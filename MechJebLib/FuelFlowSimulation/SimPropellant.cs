@@ -15,13 +15,17 @@ namespace MechJebLib.FuelFlowSimulation
         public readonly SimFlowMode FlowMode;
         public readonly double density;
 
-        public SimPropellant(int id, bool ignoreForIsp, double ratio, SimFlowMode flowMode, double density)
+        // KSP's Propellant.ignoreForThrustCurve: the thrust curve is not read at this propellant's fill
+        public readonly bool ignoreForThrustCurve;
+
+        public SimPropellant(int id, bool ignoreForIsp, double ratio, SimFlowMode flowMode, double density, bool ignoreForThrustCurve = false)
         {
             this.id = id;
             this.ignoreForIsp = ignoreForIsp;
             this.ratio = ratio;
             FlowMode = flowMode;
             this.density = density;
+            this.ignoreForThrustCurve = ignoreForThrustCurve;
         }
     }
 }

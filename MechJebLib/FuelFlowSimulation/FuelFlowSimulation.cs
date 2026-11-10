@@ -17,11 +17,19 @@ namespace MechJebLib.FuelFlowSimulation
     {
         private const int MAXSTEPS = 10_000;
 
+        // a thrust curve changes an engine's flow as its tanks drain, which a step at a fixed flow can't follow: while one
+        // burns, a step moves the fill the curve is read at by at most this much, and the curve is read again for the next
+        private const double THRUST_CURVE_FILL_STEP = 0.01;
+
+        // but a step is never shorter than KSP's physics frame, which is how often KSP reads the curve itself
+        private const double THRUST_CURVE_MIN_STEP = 0.02;
+
         public readonly List<FuelStats> Segments = new List<FuelStats>();
 
         // ReSharper disable once NullableWarningSuppressionIsUsed
         private FuelStats _currentSegment = null!;
         private double _time;
+        private double _segmentImpulse;
         public bool DVLinearThrust = true; // include cos losses
         private readonly HashSet<SimPart> _partsWithResourceDrains = new HashSet<SimPart>();
         private readonly HashSet<SimPart> _partsWithRCSDrains = new HashSet<SimPart>();
@@ -175,6 +183,8 @@ namespace MechJebLib.FuelFlowSimulation
                 if (maxTime >= double.MaxValue)
                     return;
 
+                maxTime = Min(maxTime, ThrustCurveMaxTime(vessel));
+
                 double dt = MinimumTimeStep(maxTime);
 
                 if (dt >= 0.02 && activeEngines != vessel.ActiveEngines.Count)
@@ -189,6 +199,7 @@ namespace MechJebLib.FuelFlowSimulation
                 }
 
                 _time += dt;
+                _segmentImpulse += SegmentThrust(vessel) * dt;
                 ApplyResourceDrains(dt);
 
                 vessel.UpdateMass();
@@ -451,6 +462,27 @@ namespace MechJebLib.FuelFlowSimulation
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private static double MinimumTimeStep(double maxTime) => maxTime > 0.001 ? maxTime : 0.001;
 
+        // the longest step the thrust curves of the running engines allow, in which none drifts further than the fill step
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static double ThrustCurveMaxTime(SimVessel vessel)
+        {
+            double maxTime = double.MaxValue;
+
+            for (int i = 0; i < vessel.ActiveEngines.Count; i++)
+            {
+                SimModuleEngines e = vessel.ActiveEngines[i];
+
+                if (e.UseThrustCurve)
+                    maxTime = Min(maxTime, Max(e.ThrustCurveMaxTime(THRUST_CURVE_FILL_STEP), THRUST_CURVE_MIN_STEP));
+            }
+
+            return maxTime;
+        }
+
+        // the thrust a segment counts, with or without the cosine losses of canted engines
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private double SegmentThrust(SimVessel vessel) => DVLinearThrust ? vessel.ThrustMagnitude : vessel.ThrustNoCosLoss;
+
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private double ResourceMaxTime()
         {
@@ -496,9 +528,11 @@ namespace MechJebLib.FuelFlowSimulation
                 return;
 
             double startMass = _currentSegment.StartMass;
-            double thrust = _currentSegment.Thrust;
             double endMass = vessel.Mass;
             double deltaTime = _time - _currentSegment.StartTime;
+            // the mean thrust over the segment: a thrust curve lowers it as the tanks drain, so the thrust at the segment's
+            // start would overstate the Δv.  the segment keeps that one as its Thrust, which the TWR at ignition is read from
+            double thrust = deltaTime > 0 ? _segmentImpulse / deltaTime : _currentSegment.Thrust;
             double deltaV = startMass > endMass ? thrust * deltaTime / (startMass - endMass) * Log(startMass / endMass) : 0;
             double isp = startMass > endMass ? deltaV / (G0 * Log(startMass / endMass)) : 0;
 
@@ -529,10 +563,12 @@ namespace MechJebLib.FuelFlowSimulation
             else
                 _allocatedFirstSegment = true;
 
+            _segmentImpulse = 0;
+
             _currentSegment = new FuelStats
             {
                 KSPStage = vessel.CurrentStage,
-                Thrust = DVLinearThrust ? vessel.ThrustMagnitude : vessel.ThrustNoCosLoss,
+                Thrust = SegmentThrust(vessel),
                 MaxThrust = vessel.ThrustMaxMagnitude,
                 MinThrust = vessel.ThrustMinMagnitude,
                 StartTime = _time,

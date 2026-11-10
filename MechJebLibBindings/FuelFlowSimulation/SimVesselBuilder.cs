@@ -382,7 +382,7 @@ namespace MechJebLibBindings.FuelFlowSimulation
                 engine.Propellants.Clear();
                 foreach (Propellant p in kspEngine.propellants)
                     engine.Propellants.Add(new SimPropellant(p.id, p.ignoreForIsp, p.ratio, (SimFlowMode)p.GetFlowMode(),
-                        PropellantDensity(p.id)));
+                        PropellantDensity(p.id), p.ignoreForThrustCurve));
 
                 part.IsThrottleLocked = kspEngine.throttleLocked;
                 part.IsEngine = true;

@@ -794,6 +794,35 @@ namespace MechJebLibTest.FuelFlowSimulationTests
             segments[0].MinThrust.ShouldEqual(maxFuelFlow * SEPRATRON_ISP * G0, 1e-6);
         }
 
+        // a thrust curve scales the flow and the thrust by the fill of the emptiest propellant, as KSP's ModuleEngines.ModifyFlow
+        // does (no stock engine has one, RO's solid motors do).  with the flow falling in a straight line from full to half,
+        // the burn takes 2 ln 2 times as long at the same Δv, and the stage's thrust is the one at ignition.  a propellant
+        // with ignoreForThrustCurve leaves the curve at its full reading, so the burn is the nominal one.
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void SolidMotorThrustCurveShapesTheBurn(bool ignoreForThrustCurve)
+        {
+            SimVessel v = SimVesselFixtures.SepratronTinCan(100, true, ignoreForThrustCurve);
+            double nominalBurn = SEPRATRON_SOLID_FUEL / SEPRATRON_MAX_FUEL_FLOW;
+            double endMass = SEPRATRON_TIN_CAN_MASS - SEPRATRON_SOLID_FUEL;
+
+            List<FuelStats> segments = Run(v);
+
+            Assert.Single(segments);
+            FuelStats s = segments[0];
+            s.StartMass.ShouldEqual(SEPRATRON_TIN_CAN_MASS, 1e-6);
+            s.EndMass.ShouldEqual(endMass, 1e-6);
+            s.Thrust.ShouldEqual(SEPRATRON_MAX_FUEL_FLOW * SEPRATRON_ISP * G0, 1e-6);
+            s.Isp.ShouldEqual(SEPRATRON_ISP, 1e-6);
+            s.DeltaV.ShouldEqual(SEPRATRON_ISP * G0 * Math.Log(SEPRATRON_TIN_CAN_MASS / endMass), 1e-6);
+            if (ignoreForThrustCurve)
+                s.DeltaTime.ShouldEqual(nominalBurn, 1e-6);
+            else
+                // each step reads the curve at the fill it starts from, a hundredth apart, which runs the motor down a touch early
+                Assert.InRange(s.DeltaTime, 0.995 * 2 * Math.Log(2) * nominalBurn, 2 * Math.Log(2) * nominalBurn);
+        }
+
         // higher up, the Whiplash's ATMCurve gives it a flowMultiplier below 1, and it burns its fuel more slowly, at less
         // thrust and the same isp.  the mass flow already carries the flowMultiplier, so the thrust taking it again as well
         // would lower the isp with it.  at sea level the flowMultiplier is 1, which can't tell the two apart.

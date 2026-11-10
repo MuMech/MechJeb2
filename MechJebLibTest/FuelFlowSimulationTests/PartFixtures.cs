@@ -313,8 +313,10 @@ namespace MechJebLibTest.FuelFlowSimulationTests
         }
 
         // the Sepratron I, written by hand from solidBoosterSep.cfg: a solid motor, so its throttle is locked at its thrust
-        // limiter.  only the atmosphereCurve's first key matters.
-        public static SimPart SepMotor1(SimVessel v, uint persistentId, int inverseStage, V3 thrustDirection, float throttleLimiter = 100)
+        // limiter.  only the atmosphereCurve's first key matters.  with thrustCurve it gets one no stock motor has: full
+        // thrust on a full motor, falling in a straight line to half on an empty one.
+        public static SimPart SepMotor1(SimVessel v, uint persistentId, int inverseStage, V3 thrustDirection, float throttleLimiter = 100,
+            bool thrustCurve = false, bool ignoreForThrustCurve = false)
         {
             SimPart p = NewPart(v, "sepMotor1", persistentId, inverseStage, 0.0125f);
             p.IsEngine = true;
@@ -328,10 +330,16 @@ namespace MechJebLibTest.FuelFlowSimulationTests
             e.MaxThrust = 18;
             e.ThrottleLocked = true;
             e.ThrottleLimiter = throttleLimiter;
-            e.Propellants.Add(new SimPropellant(SOLID_FUEL, false, 1, SimFlowMode.NO_FLOW, SOLID_FUEL_DENSITY));
+            e.Propellants.Add(new SimPropellant(SOLID_FUEL, false, 1, SimFlowMode.NO_FLOW, SOLID_FUEL_DENSITY, ignoreForThrustCurve));
             e.ThrustTransformMultipliers.Add(1);
             e.ThrustDirectionVectors.Add(thrustDirection);
             AppendConstant(e.AtmosphereCurve, 0, 0, 154f);
+            if (thrustCurve)
+            {
+                e.UseThrustCurve = true;
+                AppendCubicHermite(e.ThrustCurve, 0, 1, 0, 1, 0.5, 0.5, 1, 0.5);
+            }
+
             return p;
         }
 
