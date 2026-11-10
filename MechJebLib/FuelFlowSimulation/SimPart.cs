@@ -233,6 +233,9 @@ namespace MechJebLib.FuelFlowSimulation
 
         public void ClearResourceDrains() => _resourceDrains.Clear();
 
+        // the drain on a resource over the current step, in units per second
+        public double ResourceDrain(int resourceId) => _resourceDrains.TryGetValue(resourceId, out double resourceDrain) ? resourceDrain : 0;
+
         public void ClearRCSDrains() => _rcsDrains.Clear();
 
         public void AddResourceDrain(int resourceId, double resourceConsumption)

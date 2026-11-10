@@ -476,10 +476,7 @@ namespace MechJebLib.FuelFlowSimulation.PartModules
             }
 
             if (UseThrustCurve)
-                // MJ doesn't support thrust curves.  And Engines where "1.0" values don't give reasonable numbers
-                // will not work with MJ.  I don't think this will be much of a problem, but I don't care if it is.
-                //flowMultiplier *= ThrustCurve.Evaluate(0.5);
-                flowMultiplier *= 1.0;
+                flowMultiplier *= ThrustCurve.Evaluate(ThrustCurveRatio());
 
             if (UseVelCurve)
                 flowMultiplier *= VelCurve.Evaluate(_machNumber);
@@ -495,6 +492,103 @@ namespace MechJebLib.FuelFlowSimulation.PartModules
                 flowMultiplier = Clamp;
 
             return flowMultiplier;
+        }
+
+        // the fill the thrust curve is read at.  as in KSP's ModuleEngines.ModifyFlow, it is the emptiest of the propellants
+        // over the parts the engine draws each from, less the residuals, as a fraction of their capacity: a propellant with
+        // ignoreForThrustCurve, or one nothing on the vessel holds, is left out
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private double ThrustCurveRatio()
+        {
+            double ratio = 1;
+
+            for (int i = 0; i < Propellants.Count; i++)
+            {
+                SimPropellant p = Propellants[i];
+
+                if (p.ignoreForThrustCurve)
+                    continue;
+
+                PropellantTotals(p, out double amount, out double capacity, out double _);
+
+                if (capacity <= 0)
+                    continue;
+
+                double fill = System.Math.Max(amount - ModuleResiduals * capacity, 0) / capacity;
+
+                if (fill < ratio)
+                    ratio = fill;
+            }
+
+            return ratio;
+        }
+
+        // the time in which the fill the thrust curve is read at drops by fillStep, at the drains of the current step
+        public double ThrustCurveMaxTime(double fillStep)
+        {
+            double maxTime = double.MaxValue;
+
+            for (int i = 0; i < Propellants.Count; i++)
+            {
+                SimPropellant p = Propellants[i];
+
+                if (p.ignoreForThrustCurve)
+                    continue;
+
+                PropellantTotals(p, out double _, out double capacity, out double drain);
+
+                if (capacity > 0 && drain > 0)
+                    maxTime = System.Math.Min(maxTime, fillStep * capacity / drain);
+            }
+
+            return maxTime;
+        }
+
+        // the amount, capacity and current drain of a propellant over the parts the engine draws it from: the sets KSP's
+        // Part.GetConnectedResourceTotals sums for the propellant's flow mode
+        private void PropellantTotals(SimPropellant p, out double amount, out double capacity, out double drain)
+        {
+            amount   = 0;
+            capacity = 0;
+            drain    = 0;
+
+            switch (p.FlowMode)
+            {
+                case SimFlowMode.NO_FLOW:
+                    AddResourceTotals(Part, p.id, ref amount, ref capacity, ref drain);
+                    break;
+                case SimFlowMode.ALL_VESSEL:
+                case SimFlowMode.ALL_VESSEL_BALANCE:
+                case SimFlowMode.STAGE_PRIORITY_FLOW:
+                case SimFlowMode.STAGE_PRIORITY_FLOW_BALANCE:
+                    AddResourceTotals(Part.Vessel.PartsRemainingInStage[Part.Vessel.CurrentStage], p.id, ref amount, ref capacity, ref drain);
+                    break;
+                case SimFlowMode.STAGE_STACK_FLOW:
+                case SimFlowMode.STAGE_STACK_FLOW_BALANCE:
+                case SimFlowMode.STACK_PRIORITY_SEARCH:
+                    AddResourceTotals(Part.CrossFeedPartSet, p.id, ref amount, ref capacity, ref drain);
+                    break;
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static void AddResourceTotals(IReadOnlyList<SimPart> parts, int resourceId, ref double amount, ref double capacity,
+            ref double drain)
+        {
+            for (int i = 0; i < parts.Count; i++)
+                AddResourceTotals(parts[i], resourceId, ref amount, ref capacity, ref drain);
+        }
+
+        // a free resource (massless, or air from an intake) is never drained, so it has no fill to read
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static void AddResourceTotals(SimPart part, int resourceId, ref double amount, ref double capacity, ref double drain)
+        {
+            if (!part.TryGetResource(resourceId, out SimResource resource) || resource.Free)
+                return;
+
+            amount   += resource.Amount;
+            capacity += resource.MaxAmount;
+            drain    += part.ResourceDrain(resourceId);
         }
 
         // for a single EngineModule, evaluate its ISP, subject to all the different possible curves
@@ -642,7 +736,7 @@ namespace MechJebLib.FuelFlowSimulation.PartModules
             sb.Append("  Propellants:");
             foreach (SimPropellant p in Propellants)
                 sb.Append(Invariant(
-                    $" [id={p.id} ignoreForIsp={p.ignoreForIsp} ratio={p.ratio:G17} flowMode={p.FlowMode} density={p.density:G17}]"));
+                    $" [id={p.id} ignoreForIsp={p.ignoreForIsp} ratio={p.ratio:G17} flowMode={p.FlowMode} density={p.density:G17}{(p.ignoreForThrustCurve ? " ignoreForThrustCurve=True" : "")}]"));
             return sb.ToString();
         }
     }

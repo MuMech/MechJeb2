@@ -468,12 +468,12 @@ namespace MechJebLibTest.FuelFlowSimulationTests
         ///     A probe core with a Sepratron I set to throttleLimiter, in stage 0.  This has not been captured in KSP, so the
         ///     persistentIds are made up.
         /// </summary>
-        public static SimVessel SepratronTinCan(float throttleLimiter)
+        public static SimVessel SepratronTinCan(float throttleLimiter, bool thrustCurve = false, bool ignoreForThrustCurve = false)
         {
             SimVessel v = NewVessel(0);
 
             SimPart probe = ProbeStackLarge(v, 1);
-            SimPart sepratron = SepMotor1(v, 2, 0, new V3(1, 0, 0), throttleLimiter);
+            SimPart sepratron = SepMotor1(v, 2, 0, new V3(1, 0, 0), throttleLimiter, thrustCurve, ignoreForThrustCurve);
 
             MakeRoot(probe);
 
