@@ -796,8 +796,9 @@ namespace MechJebLibTest.FuelFlowSimulationTests
 
         // a thrust curve scales the flow and the thrust by the fill of the emptiest propellant, as KSP's ModuleEngines.ModifyFlow
         // does (no stock engine has one, RO's solid motors do).  with the flow falling in a straight line from full to half,
-        // the burn takes 2 ln 2 times as long at the same Δv, and the stage's thrust is the one at ignition.  a propellant
-        // with ignoreForThrustCurve leaves the curve at its full reading, so the burn is the nominal one.
+        // the burn takes 2 ln 2 times as long at the same Δv.  the stage's thrust is its mean over the burn, so the burn time the
+        // node executor works out from it is the burn's own; StartThrust is the one at ignition, and MaxAccel the highest F/m.  a
+        // propellant with ignoreForThrustCurve leaves the curve at its full reading, so the burn is the nominal one.
         [Theory]
         [InlineData(false)]
         [InlineData(true)]
@@ -813,14 +814,34 @@ namespace MechJebLibTest.FuelFlowSimulationTests
             FuelStats s = segments[0];
             s.StartMass.ShouldEqual(SEPRATRON_TIN_CAN_MASS, 1e-6);
             s.EndMass.ShouldEqual(endMass, 1e-6);
-            s.Thrust.ShouldEqual(SEPRATRON_MAX_FUEL_FLOW * SEPRATRON_ISP * G0, 1e-6);
+            double ignitionThrust = SEPRATRON_MAX_FUEL_FLOW * SEPRATRON_ISP * G0;
+            s.StartThrust.ShouldEqual(ignitionThrust, 1e-6);
             s.Isp.ShouldEqual(SEPRATRON_ISP, 1e-6);
             s.DeltaV.ShouldEqual(SEPRATRON_ISP * G0 * Math.Log(SEPRATRON_TIN_CAN_MASS / endMass), 1e-6);
             if (ignoreForThrustCurve)
+            {
                 s.DeltaTime.ShouldEqual(nominalBurn, 1e-6);
+                s.Thrust.ShouldEqual(ignitionThrust, 1e-6);
+                s.MaxThrust.ShouldEqual(ignitionThrust, 1e-6);
+                s.MaxAccel.ShouldEqual(ignitionThrust / endMass, 1e-6);
+            }
             else
+            {
                 // each step reads the curve at the fill it starts from, a hundredth apart, which runs the motor down a touch early
                 Assert.InRange(s.DeltaTime, 0.995 * 2 * Math.Log(2) * nominalBurn, 2 * Math.Log(2) * nominalBurn);
+
+                // the mean thrust: the impulse over the burn time
+                s.Thrust.ShouldEqual(SEPRATRON_SOLID_FUEL * SEPRATRON_ISP * G0 / s.DeltaTime, 1e-6);
+                s.MaxThrust.ShouldEqual(s.Thrust, 1e-6);
+
+                // the node executor's burn time, from the Δv at the thrust over the mean mass, is the burn's own
+                double executorBurn = s.DeltaV / (s.Thrust / ((s.StartMass + s.EndMass) / 2));
+                Assert.InRange(executorBurn, 0.99 * s.DeltaTime, 1.01 * s.DeltaTime);
+
+                // F/m peaks at one end of the burn: full thrust on the full motor, or half thrust on the empty one
+                double peak = Math.Max(ignitionThrust / SEPRATRON_TIN_CAN_MASS, 0.5 * ignitionThrust / endMass);
+                Assert.InRange(s.MaxAccel, 0.99 * peak, 1.01 * peak);
+            }
         }
 
         // higher up, the Whiplash's ATMCurve gives it a flowMultiplier below 1, and it burns its fuel more slowly, at less

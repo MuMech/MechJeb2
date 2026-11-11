@@ -30,6 +30,8 @@ namespace MechJebLib.FuelFlowSimulation
         private FuelStats _currentSegment = null!;
         private double _time;
         private double _segmentImpulse;
+        private bool   _segmentThrustCurve;
+        private double _segmentPeakAccel;
         public bool DVLinearThrust = true; // include cos losses
         private readonly HashSet<SimPart> _partsWithResourceDrains = new HashSet<SimPart>();
         private readonly HashSet<SimPart> _partsWithRCSDrains = new HashSet<SimPart>();
@@ -183,7 +185,10 @@ namespace MechJebLib.FuelFlowSimulation
                 if (maxTime >= double.MaxValue)
                     return;
 
-                maxTime = Min(maxTime, ThrustCurveMaxTime(vessel));
+                double curveMaxTime = ThrustCurveMaxTime(vessel);
+                if (curveMaxTime < double.MaxValue)
+                    _segmentThrustCurve = true;
+                maxTime = Min(maxTime, curveMaxTime);
 
                 double dt = MinimumTimeStep(maxTime);
 
@@ -199,7 +204,10 @@ namespace MechJebLib.FuelFlowSimulation
                 }
 
                 _time += dt;
-                _segmentImpulse += SegmentThrust(vessel) * dt;
+                double stepThrust = SegmentThrust(vessel);
+                _segmentImpulse += stepThrust * dt;
+                if (vessel.Mass > 0)
+                    _segmentPeakAccel = Max(_segmentPeakAccel, stepThrust / vessel.Mass);
                 ApplyResourceDrains(dt);
 
                 vessel.UpdateMass();
@@ -531,8 +539,21 @@ namespace MechJebLib.FuelFlowSimulation
             double endMass = vessel.Mass;
             double deltaTime = _time - _currentSegment.StartTime;
             // the mean thrust over the segment: a thrust curve lowers it as the tanks drain, so the thrust at the segment's
-            // start would overstate the Δv.  the segment keeps that one as its Thrust, which the TWR at ignition is read from
-            double thrust = deltaTime > 0 ? _segmentImpulse / deltaTime : _currentSegment.Thrust;
+            // start would overstate the Δv and understate the burn time.  Without a curve the thrust is the one it starts with.
+            double startThrust = _currentSegment.StartThrust;
+            double thrust      = _segmentThrustCurve && deltaTime > 0 ? _segmentImpulse / deltaTime : startThrust;
+            if (_segmentThrustCurve && startThrust > 0)
+            {
+                // the curve scales the flow at any throttle alike
+                double meanRatio = thrust / startThrust;
+                _currentSegment.Thrust    =  thrust;
+                _currentSegment.MaxThrust *= meanRatio;
+                _currentSegment.MinThrust *= meanRatio;
+                if (endMass > 0)
+                    _segmentPeakAccel = Max(_segmentPeakAccel, SegmentThrust(vessel) / endMass);
+                _currentSegment.PeakAccel = _segmentPeakAccel;
+            }
+
             double deltaV = startMass > endMass ? thrust * deltaTime / (startMass - endMass) * Log(startMass / endMass) : 0;
             double isp = startMass > endMass ? deltaV / (G0 * Log(startMass / endMass)) : 0;
 
@@ -563,12 +584,16 @@ namespace MechJebLib.FuelFlowSimulation
             else
                 _allocatedFirstSegment = true;
 
-            _segmentImpulse = 0;
+            _segmentImpulse     = 0;
+            _segmentThrustCurve = false;
+            _segmentPeakAccel   = 0;
 
+            double startThrust = SegmentThrust(vessel);
             _currentSegment = new FuelStats
             {
                 KSPStage = vessel.CurrentStage,
-                Thrust = SegmentThrust(vessel),
+                Thrust = startThrust,
+                StartThrust = startThrust,
                 MaxThrust = vessel.ThrustMaxMagnitude,
                 MinThrust = vessel.ThrustMinMagnitude,
                 StartTime = _time,
