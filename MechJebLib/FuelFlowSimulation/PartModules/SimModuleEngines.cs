@@ -52,6 +52,16 @@ namespace MechJebLib.FuelFlowSimulation.PartModules
         public float MinThrust;
         public float MultIsp;
         public float Clamp;
+
+        // KSP flames an engine out when its flow multiplier drops below this (ModuleEngines.CalculateThrust)
+        public double FlameoutBar;
+
+        // RealFuels reads the thrust curve at the fill of its curveResource alone, net of the residuals (-1: KSP's reading, the
+        // emptiest propellant), or with thrustCurveUseTime at the seconds since ignition, ThrustCurveTime, which the simulation
+        // advances as the engine burns
+        public int    ThrustCurveResourceId = -1;
+        public bool   ThrustCurveUseTime;
+        public double ThrustCurveTime;
         public float FlowMultCap;
         public float FlowMultCapSharpness;
         public bool ThrottleLocked;
@@ -157,6 +167,10 @@ namespace MechJebLib.FuelFlowSimulation.PartModules
         private bool CanDrawResources()
         {
             if (NoPropellants)
+                return false;
+
+            // a flow multiplier under the bar flames the engine out: an air-breather too high up, or a thrust curve near its end
+            if (FlowMultiplier < FlameoutBar)
                 return false;
 
             SimVessel vessel = Part.Vessel;
@@ -284,6 +298,10 @@ namespace MechJebLib.FuelFlowSimulation.PartModules
             ThrottleClamp = 0;
             UseThrottleCurve = false;
             Ignited = false;
+            FlameoutBar = 0;
+            ThrustCurveResourceId = -1;
+            ThrustCurveUseTime = false;
+            ThrustCurveTime = 0;
             ThrustDirectionVectors.Clear();
             PropellantFlowModes.Clear();
             ResourceConsumptions.Clear();
@@ -476,7 +494,7 @@ namespace MechJebLib.FuelFlowSimulation.PartModules
             }
 
             if (UseThrustCurve)
-                flowMultiplier *= ThrustCurve.Evaluate(ThrustCurveRatio());
+                flowMultiplier *= ThrustCurve.Evaluate(ThrustCurveUseTime ? ThrustCurveTime : ThrustCurveRatio());
 
             if (UseVelCurve)
                 flowMultiplier *= VelCurve.Evaluate(_machNumber);
@@ -500,6 +518,9 @@ namespace MechJebLib.FuelFlowSimulation.PartModules
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private double ThrustCurveRatio()
         {
+            if (ThrustCurveResourceId >= 0)
+                return CurveResourceRatio();
+
             double ratio = 1;
 
             for (int i = 0; i < Propellants.Count; i++)
@@ -523,9 +544,46 @@ namespace MechJebLib.FuelFlowSimulation.PartModules
             return ratio;
         }
 
-        // the time in which the fill the thrust curve is read at drops by fillStep, at the drains of the current step
+        // RealFuels' reading: the fill of the curve resource above its residuals, as a fraction of the capacity above them
+        private double CurveResourceRatio()
+        {
+            int i = CurvePropellantIndex();
+            if (i < 0)
+                return 1;
+
+            PropellantTotals(Propellants[i], out double amount, out double capacity, out double _);
+            double usable = capacity * (1 - ModuleResiduals);
+            if (usable <= 0)
+                return 1;
+
+            return System.Math.Max(amount - capacity * ModuleResiduals, 0) / usable;
+        }
+
+        private int CurvePropellantIndex()
+        {
+            for (int i = 0; i < Propellants.Count; i++)
+                if (Propellants[i].id == ThrustCurveResourceId)
+                    return i;
+            return -1;
+        }
+
+        // the time in which the fill the thrust curve is read at drops by fillStep, at the drains of the current step (a curve
+        // read by time: in which the time moves by fillStep of the curve's span)
         public double ThrustCurveMaxTime(double fillStep)
         {
+            if (ThrustCurveUseTime)
+                return ThrustCurve.MaxT > 0 && !double.IsInfinity(ThrustCurve.MaxT) ? fillStep * ThrustCurve.MaxT : double.MaxValue;
+
+            if (ThrustCurveResourceId >= 0)
+            {
+                int ci = CurvePropellantIndex();
+                if (ci < 0)
+                    return double.MaxValue;
+                PropellantTotals(Propellants[ci], out double _, out double cpCapacity, out double cpDrain);
+                double usable = cpCapacity * (1 - ModuleResiduals);
+                return usable > 0 && cpDrain > 0 ? fillStep * usable / cpDrain : double.MaxValue;
+            }
+
             double maxTime = double.MaxValue;
 
             for (int i = 0; i < Propellants.Count; i++)

@@ -206,6 +206,7 @@ namespace MechJebLib.FuelFlowSimulation
                 _time += dt;
                 double stepThrust = SegmentThrust(vessel);
                 _segmentImpulse += stepThrust * dt;
+                AdvanceThrustCurveTimes(vessel, dt);
                 if (vessel.Mass > 0)
                     _segmentPeakAccel = Max(_segmentPeakAccel, stepThrust / vessel.Mass);
                 ApplyResourceDrains(dt);
@@ -485,6 +486,18 @@ namespace MechJebLib.FuelFlowSimulation
             }
 
             return maxTime;
+        }
+
+        // a thrust curve read by the time since ignition moves on with each step the engine burns
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static void AdvanceThrustCurveTimes(SimVessel vessel, double dt)
+        {
+            for (int i = 0; i < vessel.ActiveEngines.Count; i++)
+            {
+                SimModuleEngines e = vessel.ActiveEngines[i];
+                if (e.UseThrustCurve && e.ThrustCurveUseTime)
+                    e.ThrustCurveTime += dt;
+            }
         }
 
         // the thrust a segment counts, with or without the cosine losses of canted engines

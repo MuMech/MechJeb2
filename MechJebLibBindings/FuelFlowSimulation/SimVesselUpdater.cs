@@ -31,6 +31,7 @@ namespace MechJebLibBindings.FuelFlowSimulation
             private static readonly FieldContext _pfDecoupled = Assembly("ProceduralFairings").Class("Keramzit.ProceduralFairingDecoupler").Field("decoupled");
             private static readonly FieldContext _rfPredictedMaximumResiduals = Assembly("RealFuels").Class("RealFuels.ModuleEnginesRF").Field("predictedMaximumResiduals");
             private static readonly FieldContext _rfIgnited = Assembly("RealFuels").Class("RealFuels.ModuleEnginesRF").Field("ignited", BindingFlags.NonPublic | BindingFlags.Instance);
+            private static readonly FieldContext _rfCurveTime = Assembly("RealFuels").Class("RealFuels.ModuleEnginesRF").Field("curveTime");
 
             private static readonly bool _isProcFairingsLoadedCorrectly;
             private static readonly bool _isRealFuelsLoadedCorrectly;
@@ -294,6 +295,10 @@ namespace MechJebLibBindings.FuelFlowSimulation
                 {
                     engine.ModuleResiduals = _rfPredictedMaximumResiduals.GetValue<double>(kspEngine);
                     engine.Ignited = _rfIgnited.GetValue<bool>(kspEngine);
+
+                    // the run advances it as the engine burns: each run starts from the engine's own
+                    if (engine.ThrustCurveUseTime)
+                        engine.ThrustCurveTime = _rfCurveTime.GetValue<float>(kspEngine);
                 }
 
                 part.EngineResiduals = Max(part.EngineResiduals, engine.ModuleResiduals);
