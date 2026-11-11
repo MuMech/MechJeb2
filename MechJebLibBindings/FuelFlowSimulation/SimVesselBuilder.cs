@@ -33,6 +33,9 @@ namespace MechJebLibBindings.FuelFlowSimulation
             private static readonly FieldContext _rfThrottleDownMult = Assembly("RealFuels").Class("RealFuels.ModuleEnginesRF").Field("throttleDownMult");
             private static readonly FieldContext _rfThrottleClamp = Assembly("RealFuels").Class("RealFuels.ModuleEnginesRF").Field("throttleClamp");
             private static readonly FieldContext _rfThrottleCurve = Assembly("RealFuels").Class("RealFuels.ModuleEnginesRF").Field("throttleCurve");
+            private static readonly FieldContext _rfCurveResource = Assembly("RealFuels").Class("RealFuels.ModuleEnginesRF").Field("curveResource");
+            private static readonly FieldContext _rfThrustCurveUseTime = Assembly("RealFuels").Class("RealFuels.ModuleEnginesRF").Field("thrustCurveUseTime");
+            private static readonly FieldContext _rfCurveTime = Assembly("RealFuels").Class("RealFuels.ModuleEnginesRF").Field("curveTime");
             private static readonly FieldContext _rp0ControllableMass = Assembly("RP-0").Class("RP0.ProceduralAvionics.ModuleProceduralAvionics").Field("controllableMass");
             private static readonly FieldContext _rp0MassLimit = Assembly("RP-0").Class("RP0.ModuleAvionics").Field("massLimit");
 
@@ -345,6 +348,7 @@ namespace MechJebLibBindings.FuelFlowSimulation
                 engine.MaxThrust = kspEngine.maxThrust;
                 engine.MinThrust = kspEngine.minThrust;
                 engine.Clamp = kspEngine.CLAMP;
+                engine.FlameoutBar = kspEngine.flameoutBar;
                 engine.FlowMultCap = kspEngine.flowMultCap;
                 engine.FlowMultCapSharpness = kspEngine.flowMultCapSharpness;
                 engine.AtmChangeFlow = kspEngine.atmChangeFlow;
@@ -418,6 +422,17 @@ namespace MechJebLibBindings.FuelFlowSimulation
                         var throttleCurve = _rfThrottleCurve.FieldInfo()?.GetValue(kspEngine) as FloatCurve;
                         engine.UseThrottleCurve = throttleCurve != null && throttleCurve.maxTime >= 0f;
                         engine.ThrottleCurve.LoadFromFloatCurve(throttleCurve);
+
+                        // RealFuels reads the thrust curve its own way: by one resource, or by the time since ignition, which
+                        // the updater reads at every run
+                        if (engine.UseThrustCurve && _rfCurveResource.IsValid && _rfThrustCurveUseTime.IsValid && _rfCurveTime.IsValid)
+                        {
+                            string curveResource = _rfCurveResource.GetValue<string>(kspEngine);
+                            PartResourceDefinition? definition =
+                                string.IsNullOrEmpty(curveResource) ? null : PartResourceLibrary.Instance.GetDefinition(curveResource);
+                            engine.ThrustCurveResourceId = definition?.id ?? -1;
+                            engine.ThrustCurveUseTime    = _rfThrustCurveUseTime.GetValue<bool>(kspEngine);
+                        }
                     }
                 }
 

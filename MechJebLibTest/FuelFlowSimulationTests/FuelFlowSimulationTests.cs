@@ -5,6 +5,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using MechJebLib.FuelFlowSimulation;
 using MechJebLib.FuelFlowSimulation.PartModules;
 using MechJebLib.Primitives;
@@ -842,6 +843,68 @@ namespace MechJebLibTest.FuelFlowSimulationTests
                 double peak = Math.Max(ignitionThrust / SEPRATRON_TIN_CAN_MASS, 0.5 * ignitionThrust / endMass);
                 Assert.InRange(s.MaxAccel, 0.99 * peak, 1.01 * peak);
             }
+        }
+
+        private static SimModuleEngines Engine(SimVessel v) => v.Parts.SelectMany(p => p.Modules).OfType<SimModuleEngines>().First();
+
+        // KSP flames an engine out once its flow multiplier is under flameoutBar.  a thrust curve that falls to 0 on an empty
+        // motor crosses the bar at 7 % fill, and the motor stops there with that fuel left, instead of creeping on for ever
+        [Fact]
+        public void ThrustCurveUnderTheFlameoutBarFlamesOut()
+        {
+            SimVessel v = SimVesselFixtures.SepratronTinCan(100, true);
+            SimModuleEngines e = Engine(v);
+            e.ThrustCurve.Clear();
+            PartFixtures.AppendCubicHermite(e.ThrustCurve, 0, 1, 0, 1, 0, 1, 1, 1);
+            e.FlameoutBar = 0.07;
+
+            List<FuelStats> segments = Run(v);
+
+            FuelStats s = segments[0];
+            double burnt = s.StartMass - s.EndMass;
+            Assert.InRange(burnt, 0.92 * SEPRATRON_SOLID_FUEL, 0.94 * SEPRATRON_SOLID_FUEL);
+        }
+
+        // RealFuels reads the curve at its curveResource's fill above the residuals, as a fraction of the capacity above them: a
+        // full motor reads 1, where KSP's reading of the emptiest propellant, net of the residuals over the whole capacity, is 0.9
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void RealFuelsCurveResourceReadsFromTheResiduals(bool curveResource)
+        {
+            SimVessel v = SimVesselFixtures.SepratronTinCan(100, true);
+            SimModuleEngines e = Engine(v);
+            e.ModuleResiduals = 0.1;
+            if (curveResource)
+                e.ThrustCurveResourceId = ResourceFixtures.SOLID_FUEL;
+
+            List<FuelStats> segments = Run(v);
+
+            double full = SEPRATRON_MAX_FUEL_FLOW * SEPRATRON_ISP * G0;
+            // the fixture's curve is 0.5 + 0.5 fill
+            segments[0].StartThrust.ShouldEqual(curveResource ? full : 0.95 * full, 1e-6);
+        }
+
+        // with thrustCurveUseTime RealFuels reads the curve at the seconds since ignition: full thrust for 2 s, then half, so the
+        // rest of the fuel takes twice as long
+        [Fact]
+        public void RealFuelsThrustCurveByTime()
+        {
+            SimVessel v = SimVesselFixtures.SepratronTinCan(100, true);
+            SimModuleEngines e = Engine(v);
+            e.ThrustCurve.Clear();
+            PartFixtures.AppendConstant(e.ThrustCurve, 0, 2, 1);
+            PartFixtures.AppendConstant(e.ThrustCurve, 2, 10, 0.5);
+            e.ThrustCurveUseTime = true;
+            e.ThrustCurveTime = 0;
+            double nominalBurn = SEPRATRON_SOLID_FUEL / SEPRATRON_MAX_FUEL_FLOW;
+
+            List<FuelStats> segments = Run(v);
+
+            FuelStats s = segments[0];
+            s.StartThrust.ShouldEqual(SEPRATRON_MAX_FUEL_FLOW * SEPRATRON_ISP * G0, 1e-6);
+            Assert.InRange(s.DeltaTime, 2 + 2 * (nominalBurn - 2) - 0.15, 2 + 2 * (nominalBurn - 2) + 0.15);
+            s.DeltaV.ShouldEqual(SEPRATRON_ISP * G0 * Math.Log(s.StartMass / s.EndMass), 1e-6);
         }
 
         // higher up, the Whiplash's ATMCurve gives it a flowMultiplier below 1, and it burns its fuel more slowly, at less
