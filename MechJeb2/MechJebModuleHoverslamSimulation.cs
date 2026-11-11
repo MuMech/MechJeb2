@@ -154,7 +154,13 @@ namespace MuMech
 
         protected override void OnModuleDisabled() => Reset();
 
-        private void Reset()
+        // the job running when Reset cancelled it: what it leaves when it stops belongs to the state before the reset
+        private bool _discardResult;
+
+        // the last failure logged: a failing run is retried every interval, so it is logged once until it changes
+        private string? _lastFailure;
+
+        private void ClearResults()
         {
             LandingPosition = new Vector3d(double.NaN, double.NaN, double.NaN);
             IgnitionUT = double.NaN;
@@ -164,7 +170,15 @@ namespace MuMech
             Lat = 0;
             Lng = 0;
             FinalThrustAccel = -1;
+        }
+
+        private void Reset()
+        {
+            ClearResults();
             _hoverslam.Cancel();
+            // a stopped job's result is dropped now; a running one's when it stops
+            if (!_hoverslam.TryMarkReady())
+                _discardResult = true;
             _lastCycleUT = 0;
         }
 
@@ -222,14 +236,24 @@ namespace MuMech
 
             Core.StageStats.RequestUpdate();
 
+            // no stages, no landing: nothing published from an earlier run stays
             if (_vacStats.Count <= 0)
+            {
+                ClearResults();
                 return;
+            }
 
             if (_hoverslam.IsRunning)
                 return;
 
-            if (_hoverslam.IsCompleted)
+            // the job Reset cancelled: what it left is not this flight's
+            bool discard = _discardResult;
+            _discardResult = false;
+
+            if (!discard && _hoverslam.IsCompleted)
             {
+                _lastFailure = null;
+
                 LandingPosition = _hoverslam.Rf.V3ToWorldRotated();
                 IgnitionUT = _hoverslam.IgnitionUT;
                 IgnitionAttitude = _hoverslam.IgnitionAttitude.V3ToWorldRotated();
@@ -241,8 +265,17 @@ namespace MuMech
                 DeltaV = CalculateDeltaV(LandingCountdown - (IgnitionUT < VesselState.Time ? 0 : IgnitionCountdown));
             }
 
-            if (_hoverslam.IsFaulted && _hoverslam.Exception != null)
-                Print($"[MechJebModuleHoverslamSimulation] {_hoverslam.Exception}");
+            else if (!discard && _hoverslam.IsFaulted)
+            {
+                // a failed run leaves nothing: the autopilot, the info items and kOS would act on the last good result
+                ClearResults();
+                string failure = _hoverslam.Exception?.ToString() ?? "no exception";
+                if (failure != _lastFailure)
+                {
+                    _lastFailure = failure;
+                    Print($"[MechJebModuleHoverslamSimulation] run failed (logged once until it changes or works): {failure}");
+                }
+            }
 
             if (!_hoverslam.TryMarkReady())
                 return;
