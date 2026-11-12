@@ -67,6 +67,21 @@ namespace MechJebLib.Maneuvers
             return args.Capture ? dv1.magnitude + dv2.magnitude : dv1.magnitude;
         }
 
+        // the cost of a cell of the scan: a cell the Lambert solver can't solve (a transfer angle of nearly 0 or 180°) is no
+        // candidate, rather than the end of the search
+        private static double ScanCost(double dt, double tt, double offset, Args args)
+        {
+            try
+            {
+                double c = Cost(dt, tt, offset, args);
+                return IsFinite(c) ? c : double.MaxValue;
+            }
+            catch (Exception)
+            {
+                return double.MaxValue;
+            }
+        }
+
         private static void NLPFunction(double[] x, ref double func, object obj) => func = Cost(x[0], x[1], x[2], (Args)obj);
 
         // the problem in units of mu = 1 and the geometric mean of the radii, with the target turned into the chaser's plane if coplanar
@@ -269,7 +284,7 @@ namespace MechJebLib.Maneuvers
             double[,] cost = new double[nDt + 1, TRANSFER_TIMES];
             for (int i = 0; i <= nDt; i++)
             for (int j = 0; j < TRANSFER_TIMES; j++)
-                cost[i, j] = Cost(i * hDt, (j + 1) * hTt, offsetScaled, args);
+                cost[i, j] = ScanCost(i * hDt, (j + 1) * hTt, offsetScaled, args);
 
             var minima = new List<(double cost, int i, int j)>();
             for (int i = 0; i <= nDt; i++)
@@ -300,11 +315,21 @@ namespace MechJebLib.Maneuvers
             {
                 (_, int i, int j) = minima[k];
 
-                // steps of at most a cell, so that each minimum is followed down its own valley instead of jumping into another one
-                (V3 dv1, double dt1, V3 dv2, double dt2) =
-                    Maneuver(mu, r1, v1, r2, v2, i * hDt * scale.TimeScale, offset, coplanar, capture, 0, found.dt1, ttmax: ttMax * scale.TimeScale,
-                        offsetMin: offset, offsetMax: offset, optguard: optguard, ttguess: (j + 1) * hTt * scale.TimeScale,
-                        stpmax: period / BURN_TIMES_PER_PERIOD * scale.TimeScale);
+                // steps of at most a cell, so that each minimum is followed down its own valley instead of jumping into another one.
+                // A refine that fails leaves the transfers found so far
+                V3 dv1, dv2;
+                double dt1, dt2;
+                try
+                {
+                    (dv1, dt1, dv2, dt2) =
+                        Maneuver(mu, r1, v1, r2, v2, i * hDt * scale.TimeScale, offset, coplanar, capture, 0, found.dt1, ttmax: ttMax * scale.TimeScale,
+                            offsetMin: offset, offsetMax: offset, optguard: optguard, ttguess: (j + 1) * hTt * scale.TimeScale,
+                            stpmax: period / BURN_TIMES_PER_PERIOD * scale.TimeScale);
+                }
+                catch (Exception)
+                {
+                    continue;
+                }
 
                 double c = capture ? dv1.magnitude + dv2.magnitude : dv1.magnitude;
 
@@ -339,9 +364,19 @@ namespace MechJebLib.Maneuvers
 
                 if (dt1 > 0)
                 {
-                    return rendezvous
-                        ? CheapestRendezvousUpTo(mu, r1, v1, r2, v2, (dv1, dt1, dv2, dt2), IsFinite(lagTime) ? -lagTime : 0, coplanar, capture, optguard)
-                        : (dv1, dt1, dv2, dt2);
+                    if (!rendezvous)
+                        return (dv1, dt1, dv2, dt2);
+
+                    // the search for an earlier, cheaper window only improves on the transfer found: if it fails, that transfer stands
+                    try
+                    {
+                        return CheapestRendezvousUpTo(mu, r1, v1, r2, v2, (dv1, dt1, dv2, dt2), IsFinite(lagTime) ? -lagTime : 0, coplanar,
+                            capture, optguard);
+                    }
+                    catch (Exception)
+                    {
+                        return (dv1, dt1, dv2, dt2);
+                    }
                 }
                 dtguess += synodicPeriod * 0.10;
             }
