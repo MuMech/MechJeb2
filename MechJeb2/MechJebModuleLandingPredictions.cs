@@ -565,6 +565,9 @@ namespace MuMech
             return null;
         }
 
+        // the ID of the result the aerobrake node was last placed for
+        private ulong _aerobrakeNodeResultId = ulong.MaxValue;
+
         protected void MaintainAerobrakeNode()
         {
             if (makeAerobrakeNodes && !Core.Node.Enabled)
@@ -581,6 +584,12 @@ namespace MuMech
 
                 //Update or create node if necessary:
                 ReentrySimulation.Result r = Result;
+
+                // a new result comes at most five times a second: the node is solved and the flight plan updated only for one
+                if (r != null && r.ID == _aerobrakeNodeResultId && aerobrakeNode != null && Vessel.patchedConicSolver.maneuverNodes.Contains(aerobrakeNode))
+                    return;
+                _aerobrakeNodeResultId = r?.ID ?? ulong.MaxValue;
+
                 // no reentering patch: the simulation ran on the current orbit, and the result is not for a pass still to come
                 Orbit preAerobrakeOrbit = r != null && r.Outcome == ReentrySimulation.Outcome.AEROBRAKED ? GetReenteringPatch() : null;
                 if (preAerobrakeOrbit != null)
