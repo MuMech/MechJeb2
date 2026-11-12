@@ -968,11 +968,21 @@ namespace MuMech
             return Mathf.Clamp((float)((curElectric - lowJuice) / (highJuice - lowJuice)), 0, 1);
         }
 
+        // The lowest throttle the acceleration limit gives: at 0 an engine shuts down (and in RealFuels spends an ignition), so a limit
+        // under the engines' minimum thrust keeps them at their minimum instead
+        private const float MIN_ACCELERATION_LIMITED_THROTTLE = 0.01f;
+
         //The throttle setting that will give an acceleration of maxAcceleration
         private float AccelerationLimitedThrottle()
         {
-            double throttleForMaxAccel = (Limits.MaxAcceleration - VesselState.MinThrustAcceleration) / (VesselState.MaxThrustAcceleration - VesselState.MinThrustAcceleration);
-            return Mathf.Clamp((float)throttleForMaxAccel, 0, 1);
+            double range = VesselState.MaxThrustAcceleration - VesselState.MinThrustAcceleration;
+
+            // no throttle range (throttle-locked SRBs): the throttle changes nothing, so it is not limited
+            if (range <= 0)
+                return 1;
+
+            double throttleForMaxAccel = (Limits.MaxAcceleration - VesselState.MinThrustAcceleration) / range;
+            return Mathf.Clamp((float)throttleForMaxAccel, MIN_ACCELERATION_LIMITED_THROTTLE, 1);
         }
 
         // Neutral controls for this vessel when the player flies it, with the player's trims kept. SetNeutralControls acts on the
