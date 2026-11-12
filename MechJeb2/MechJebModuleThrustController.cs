@@ -542,6 +542,9 @@ namespace MuMech
                 }
             }
 
+            if (!(LimitToPreventFlameout && ManageIntakes) && _intakesClosedByMechJeb.Count > 0)
+                ReopenIntakes();
+
             if (LimitToPreventFlameout)
             {
                 // This clause benefits being last: if we don't need much air
@@ -640,6 +643,7 @@ namespace MuMech
         {
             DisableDifferentialThrottle();
             Core.RCS?.Users.Remove(this);
+            ReopenIntakes();
         }
 
         public override void OnDestroy()
@@ -694,6 +698,21 @@ namespace MuMech
             const double TEMP_SAFETY_MARGIN = 0.05f;
             if (maxTempRatio < 1 - TEMP_SAFETY_MARGIN) return 1.0F;
             return (1 - maxTempRatio) / TEMP_SAFETY_MARGIN;
+        }
+
+        // The intakes OptimizeIntakes closed: they are opened again when it stops managing them
+        private readonly HashSet<ModuleResourceIntake> _intakesClosedByMechJeb = new HashSet<ModuleResourceIntake>();
+
+        private void ReopenIntakes()
+        {
+            foreach (ModuleResourceIntake intake in _intakesClosedByMechJeb)
+            {
+                // a destroyed part's module compares equal to null; one now on another vessel is left as it is
+                if (intake != null && intake.vessel == Vessel && !intake.intakeEnabled)
+                    intake.Activate();
+            }
+
+            _intakesClosedByMechJeb.Clear();
         }
 
         // Buffers of OptimizeIntakes
@@ -875,6 +894,7 @@ namespace MuMech
                         if (!intake.intakeEnabled)
                         {
                             intake.ToggleAction(param);
+                            _intakesClosedByMechJeb.Remove(intake);
                         }
 
                         airFlowSoFar += airFlowThisIntake;
@@ -887,6 +907,7 @@ namespace MuMech
                         if (intake.intakeEnabled)
                         {
                             intake.ToggleAction(param);
+                            _intakesClosedByMechJeb.Add(intake);
                         }
                     }
                 }
