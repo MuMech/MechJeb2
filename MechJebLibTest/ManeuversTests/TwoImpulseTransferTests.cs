@@ -53,6 +53,28 @@ namespace MechJebLibTest.ManeuversTests
             }
         }
 
+        // the window search steps by the synodic period of the target turned into the chaser's plane, not of the retrograde target
+        [Theory]
+        [InlineData(1.01)]
+        [InlineData(1.05)]
+        private void CoplanarRetrogradeTargetFindsAWindow(double ratio)
+        {
+            const double R1 = 1.5;
+            double r2 = R1 * ratio;
+            for (int k = 0; k < 24; k++)
+            {
+                double phase = 2 * PI * k / 24;
+                var r1v = new V3(R1, 0, 0);
+                var v1v = new V3(0, Sqrt(1.0 / R1), 0);
+                var r2v = new V3(r2 * Cos(phase), r2 * Sin(phase), 0);
+                var v2v = new V3(Sqrt(1.0 / r2) * Sin(phase), -Sqrt(1.0 / r2) * Cos(phase), 0);
+
+                (V3 _, double dt1, V3 _, double _) = TwoImpulseTransfer.NextManeuver(1.0, r1v, v1v, r2v, v2v, coplanar: true);
+
+                Assert.True(dt1 > 0);
+            }
+        }
+
         [Fact]
         private void HyperbolicTarget()
         {
