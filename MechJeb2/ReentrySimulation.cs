@@ -57,6 +57,11 @@ namespace MuMech
         private Vector3d _sunFromBody;
         private double   _reentryHeatScale;
 
+        // the seasonal terms of stock's air temperature (CelestialBody.GetAtmoThermalStats), which follow the body's own orbit around
+        // the sun and so barely change during a run
+        private double _axialTemperatureSunBias;
+        private double _eccentricityTemperatureBias;
+
         private double _maxThrustAccel;
 
         // This is the height of the ground at the point we think we will land. It is infact calculated by getting the height of the previous prediction. It is used to decide when the parachutes will be deployed.
@@ -203,6 +208,7 @@ namespace MuMech
             _bodyUp = body.bodyTransform.up;
             _sunFromBody = FlightGlobals.Bodies[0].position - body.position;
             _reentryHeatScale = HighLogic.CurrentGame.Parameters.Difficulty.ReentryHeatScale;
+            SetSeasonalTemperatureBias(body);
             _maxThrustAccel = maxThrustAccel;
             _probableLandingSiteASL = probableLandingSiteASL;
             _probableLandingSiteRadius = probableLandingSiteASL + _bodyRadius;
@@ -736,7 +742,28 @@ namespace MuMech
                     _mainBody.atmosphereGasMassLapseRate);
         }
 
-        // Lifted from the Trajectories mod.
+        // CelestialBody.GetAtmoThermalStats's seasonal terms, read on the main thread
+        private void SetSeasonalTemperatureBias(CelestialBody body)
+        {
+            _axialTemperatureSunBias = 0;
+            _eccentricityTemperatureBias = 0;
+
+            CelestialBody sun = FlightGlobals.Bodies[0];
+            if (!body.atmosphere || body == sun)
+                return;
+
+            CelestialBody bodyAroundSun = CelestialBody.GetBodyReferencing(body, sun);
+            Orbit orbit = bodyAroundSun?.orbit;
+            if (orbit == null)
+                return;
+
+            float trueAnomalyDegrees = ((float)orbit.trueAnomaly * Mathf.Rad2Deg + 360f) % 360f;
+            _axialTemperatureSunBias = body.axialTemperatureSunBiasCurve.Evaluate(trueAnomalyDegrees);
+            if (orbit.eccentricity != 0)
+                _eccentricityTemperatureBias = body.eccentricityTemperatureBiasCurve.Evaluate((float)((orbit.radius - orbit.PeR) / (orbit.ApR - orbit.PeR)));
+        }
+
+        // Lifted from the Trajectories mod, with the terms of stock's CelestialBody.GetAtmoThermalStats.
         private double GetTemperature(Vector3d position, double altitude)
         {
             if (!_mainBody.atmosphere)
@@ -763,10 +790,25 @@ namespace MuMech
             float sunBodyMinDot = (1.0f + Mathf.Cos(sunPolarAngle + bodyPolarAngle)) * 0.5f;
             float sunDotCorrected = (1.0f + Vector3.Dot(sunVector,
                 Quaternion.AngleAxis(45f * Mathf.Sign((float)_mainBody.rotationPeriod), bodyUp) * up)) * 0.5f;
-            float sunDotNormalized = (sunDotCorrected - sunBodyMinDot) / (sunBodyMaxDot - sunBodyMinDot);
+            // stock's day-night fraction, with its fallback where the range is too small (at the poles)
+            float sunBodyDotRange = sunBodyMaxDot - sunBodyMinDot;
+            float sunDotNormalized;
+            if (sunBodyDotRange > 0.001f)
+            {
+                sunDotNormalized = (sunDotCorrected - sunBodyMinDot) / sunBodyDotRange;
+                if (float.IsNaN(sunDotNormalized))
+                    sunDotNormalized = sunDotCorrected > 0.5f ? 1f : 0f;
+            }
+            else
+            {
+                sunDotNormalized = sunBodyMinDot + sunBodyDotRange * 0.5f;
+            }
+
+            // the axial term is the season's bias, scaled by the latitude
             double atmosphereTemperatureOffset = _simCurves.LatitudeTemperatureBiasCurve.Evaluate(time) +
                 (double)_simCurves.LatitudeTemperatureSunMultCurve.Evaluate(time) * sunDotNormalized +
-                _simCurves.AxialTemperatureSunMultCurve.Evaluate(sunAxialDot);
+                _axialTemperatureSunBias * _simCurves.AxialTemperatureSunMultCurve.Evaluate(time) +
+                _eccentricityTemperatureBias;
 
             double temperature;
             if (!_mainBody.atmosphereUseTemperatureCurve)
