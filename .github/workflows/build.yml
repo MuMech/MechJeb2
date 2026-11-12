@@ -29,6 +29,14 @@ on:
         required: false
         default: ''
         description: 'Git ref to build. Empty checks out the ref that triggered this run.'
+    # a called workflow passes on only the job outputs named here: create-release.yml checks out and tags this sha
+    outputs:
+      label:
+        description: 'The build label, as in the artifact name MechJeb2-<label>.'
+        value: ${{ jobs.build.outputs.label }}
+      sha:
+        description: 'The commit built.'
+        value: ${{ jobs.build.outputs.sha }}
 
 concurrency:
   # Only superseded PR builds get cancelled. Every push gets its own group so that each commit keeps its artifact.
@@ -70,6 +78,7 @@ jobs:
       pull-requests: write # comment the build on the PR
     outputs:
       label: ${{ steps.meta.outputs.label }}
+      sha: ${{ steps.meta.outputs.sha }} # the commit built, which create-release.yml tags
     steps:
       - uses: actions/checkout@v7
         with:
@@ -117,7 +126,9 @@ jobs:
           fi
           echo "label=$label" >> "$GITHUB_OUTPUT"
           echo "info=$info" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
+      # a release's version goes in every attribute create-release.yml commits, so the DLLs carry the version of their tag
       - name: Stamp version
         env:
           VERSION: ${{ inputs.version }}
@@ -125,14 +136,13 @@ jobs:
         run: |
           file=MechJeb2/Properties/AssemblyInfo.cs
           if [ -n "$VERSION" ]; then
-            sed -i -E "s/(AssemblyFileVersion\(\")[^\"]*(\"\))/\1${VERSION}\2/" "$file"
-            grep -qF "AssemblyFileVersion(\"$VERSION\")" "$file"
+            bash .github/scripts/stamp-release-version.sh "$VERSION"
           fi
           if [ -n "$INFO" ]; then
             sed -i -E "s/(AssemblyInformationalVersion\(\")[^\"]*(\"\))/\1${INFO}\2/" "$file"
             grep -qF "AssemblyInformationalVersion(\"$INFO\")" "$file"
           fi
-          grep -E 'Assembly(File|Informational)?Version' "$file"
+          grep -E 'Assembly(File|Informational)?Version|KSPAssembly' "$file"
 
       - name: Restore
         run: dotnet restore MechJeb2.sln

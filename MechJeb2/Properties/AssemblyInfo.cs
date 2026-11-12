@@ -38,7 +38,7 @@ using System.Runtime.InteropServices;
 //   % git merge -s ours master
 //   % git checkout master
 //   % git merge dev
-[assembly: AssemblyVersion("2.16.0.0")] // This should be bumped for major versions/breaking changes when the 2nd number changes
+[assembly: AssemblyVersion("2.16.0.0")] // Basically never changed: every mod that links against MechJeb2 binds to it, and breaks when it changes. The release workflow leaves it alone
 [assembly: AssemblyFileVersion("2.16.0.0")] // this one is bumped every single time for both minor/patch
 [assembly: AssemblyInformationalVersion("")] // Displayed in the window title if not empty (used to display dev #)
 
