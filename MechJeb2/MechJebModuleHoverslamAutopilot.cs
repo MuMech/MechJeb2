@@ -92,7 +92,10 @@ namespace MuMech
 
         private void UpdateAdjV() => _adjV = VesselState.SurfaceVelocity + Core.Hoverslam.FinalDescentSpeed * VesselState.Up;
 
-        private bool AlignedForBurn() => SafeAcos(Vector3d.Dot(VesselState.Forward, Core.Hoverslam.IgnitionAttitude)) < Deg2Rad(1) && Vessel.angularVelocity.magnitude < 0.001;
+        // tested on what INERTIAL_COT turns onto the ignition attitude: the thrust line, or the control forward with differential throttle
+        private bool AlignedForBurn() =>
+            SafeAcos(Vector3d.Dot(Core.Thrust.DifferentialThrottle ? VesselState.Forward : VesselState.ThrustAxis, Core.Hoverslam.IgnitionAttitude)) < Deg2Rad(1) &&
+            Vessel.angularVelocity.magnitude < 0.001;
 
         private State DetermineState(State desired)
         {
