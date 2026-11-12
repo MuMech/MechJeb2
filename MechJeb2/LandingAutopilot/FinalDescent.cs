@@ -96,7 +96,10 @@ namespace MuMech
                     {
                         if (desiredSpeed < VesselState.SpeedVertical && !_finalThrottleUpTriggered)
                         {
-                            // if we're not facing approximately retrograde, turn to point retrograde and follow min thrust limiter:
+                            // if we're not facing approximately retrograde, turn to point retrograde and follow min thrust limiter.
+                            // Kill H/S goes off first: a switch to OFF with it on makes the thrust controller drop every attitude user,
+                            // this landing's included
+                            Core.Thrust.TransKillH = false;
                             Core.Thrust.Tmode = MechJebModuleThrustController.TMode.OFF;
                             Core.Attitude.AttitudeTo(Vector3d.back, AttitudeReference.SURFACE_VELOCITY, Core.Landing);
                             Core.Thrust.RequestActiveThrottle(0.0f);
@@ -117,6 +120,7 @@ namespace MuMech
                         // if we're falling at a significant angle from vertical, our vertical speed might be
                         // quite small but we might still need to decelerate. Reduce the horizontal speed
                         // by thrusting directly retrograde
+                        Core.Thrust.TransKillH = false;
                         Core.Thrust.Tmode = MechJebModuleThrustController.TMode.OFF;
                         Core.Attitude.AttitudeTo(Vector3d.back, AttitudeReference.SURFACE_VELOCITY, Core.Landing);
                         Core.Thrust.RequestActiveThrottle(1.0f);
