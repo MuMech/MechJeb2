@@ -58,18 +58,8 @@ namespace MuMech
             //}
             result;
 
-        public ReentrySimulation.Result GetErrorResult()
-        {
-            if (null != errorResult)
-            {
-                if (null != errorResult.Body)
-                {
-                    errorResult.EndASL = errorResult.Body.TerrainAltitude(errorResult.EndPosition.Latitude, errorResult.EndPosition.Longitude);
-                }
-            }
-
-            return errorResult;
-        }
+        // CheckForResult sets its EndASL when it takes it
+        public ReentrySimulation.Result GetErrorResult() => errorResult;
 
         [ValueInfoItem("#MechJeb_SimDragScalar", InfoItem.Category.Vessel, format = ValueInfoItem.SI, units = "m/s²")] //Sim Drag Scalar
         public double simDragScalar;
