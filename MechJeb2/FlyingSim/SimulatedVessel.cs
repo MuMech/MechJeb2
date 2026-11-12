@@ -55,7 +55,8 @@ namespace MuMech
                 for (int j = 0; j < oParts[i].Modules.Count; j++)
                 {
                     var mp = oParts[i].Modules[j] as ModuleParachute;
-                    if (mp != null && v.mainBody.atmosphere)
+                    // the chutes are simulated for the body of the reentry, which can differ from the vessel's current body
+                    if (mp != null && simCurves.Body.atmosphere)
                     {
                         special = true;
                         simulatedPart = SimulatedParachute.Borrow(mp, simCurves, startTime, limitChutesStage);
