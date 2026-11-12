@@ -265,7 +265,9 @@ namespace MuMech
             double mu0 = o.referenceBody.gravParameter;
             double mu1 = targetBody.gravParameter;
             double soi = targetBody.sphereOfInfluence;
-            double tsoi = o.EndUT - ut;
+            // the coast from the burn: to the end of the patch, or, on a closed orbit with no encounter yet (FINAL, whose EndUT is one
+            // period after its start), one period from the burn
+            double tsoi = o.patchEndTransition == Orbit.PatchTransitionType.FINAL && o.eccentricity < 1 ? o.period : o.EndUT - ut;
 
             (V3 r0, V3 v0) = o.RightHandedStateVectorsAtUT(ut);
             (V3 r1, V3 v1) = target.RightHandedStateVectorsAtUT(ut);
