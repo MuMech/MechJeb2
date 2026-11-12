@@ -35,12 +35,19 @@ namespace MuMech
 
         public MechJebModuleTranslatron(MechJebCore core) : base(core) => Enabled = true;
 
+        // the typed speed as it is, fractions and signs kept; a value that is not a finite number gives 0
+        private float TypedSpeed()
+        {
+            float speed = (float)trans_spd.Val;
+            return float.IsNaN(speed) || float.IsInfinity(speed) ? 0 : speed;
+        }
+
         public void SetMode(MechJebModuleThrustController.TMode newMode)
         {
             MechJebModuleThrustController.TMode oldMode = Core.Thrust.Tmode;
             Core.Thrust.Tmode = newMode;
             if (Core.Thrust.Tmode != oldMode)
-                Core.Thrust.TransSpdAct = Convert.ToInt16(trans_spd);
+                Core.Thrust.TransSpdAct = TypedSpeed();
 
             // Membership follows the mode picked, also when it was already set: another autopilot's ThrustOff sets OFF without
             // removing the Translatron, and OFF then still releases the throttle
