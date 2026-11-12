@@ -31,6 +31,10 @@ ALGLIBFILES := $(shell find alglib -name "*.cs")
 MECHJEBUIFILES := $(shell find MechJeb2.UI/src MechJeb2.UI/KodeKit MechJeb2.UI/KodeUI -name "*.cs")
 MECHJEBWEBUIFILES := $(shell find MechJeb2.WebUI/src MechJeb2.WebUI/web -type f)
 
+# nuget restore puts the projects' PackageReferences in the global packages folder, not in a packages/ folder here
+NUGET_PACKAGES ?= ${HOME}/.nuget/packages
+JETBRAINS_ANNOTATIONS := ${NUGET_PACKAGES}/jetbrains.annotations/2023.3.0/lib/net20/JetBrains.Annotations.dll
+
 RESGEN2 := resgen2
 CSC     := csc
 GIT     := git
@@ -72,7 +76,7 @@ build/MechJebLib.dll: ${MECHJABLIBFILES} build/alglib.dll
 		/reference:"${MANAGED}/System.Core.dll" \
 		/reference:"${MANAGED}/System.dll" \
 		/reference:"build/alglib.dll" \
-		/reference:"packages/JetBrains.Annotations.2023.3.0/lib/net20/JetBrains.Annotations.dll" \
+		/reference:"${JETBRAINS_ANNOTATIONS}" \
 		/recurse:"MechJebLib/*.cs" \
 		-out:$@
 
@@ -113,7 +117,7 @@ build/MechJeb2.dll: ${MECHJEBFILES} build/MechJebLib.dll build/MechJebLibBinding
 		/reference:"build/MechJebLib.dll" \
 		/reference:"build/MechJebLibBindings.dll" \
 		/reference:"build/alglib.dll" \
-		/reference:JetBrainsAnnotations="packages/JetBrains.Annotations.2023.3.0/lib/net20/JetBrains.Annotations.dll" \
+		/reference:JetBrainsAnnotations="${JETBRAINS_ANNOTATIONS}" \
 		/recurse:"MechJeb2/*.cs" \
 		-out:$@ \
 		-resource:build/Resources.resources,MuMech.Properties.Resources.resources
