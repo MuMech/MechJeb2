@@ -28,8 +28,9 @@ namespace MuMech
             {
                 for (int iter = 0; iter < 10; iter++)
                 {
-                    Vector3d impactPosition = Orbit.WorldPositionAtUT(impactTime);
-                    double terrainRadius = MainBody.Radius + MainBody.TerrainAltitude(impactPosition);
+                    // the ground under that point at impactTime: the body turns until then
+                    MainBody.GetLatLngAltAtUT(impactTime, Orbit.WorldBCIPositionAtUT(impactTime), out double lat, out double lng, out _);
+                    double terrainRadius = MainBody.Radius + MainBody.TerrainAltitude(lat, lng);
                     impactTime = Orbit.NextTimeOfRadius(VesselState.Time, terrainRadius);
                 }
             }
