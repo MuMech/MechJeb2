@@ -38,8 +38,9 @@ namespace MuMech
             public override AutopilotStep OnFixedUpdate()
             {
                 //if we don't want to deorbit but we're already on a reentry trajectory, we can't wait until the ideal point
-                //in the orbit to deorbt; we already have deorbited.
-                if (Orbit.ApA < MainBody.RealMaxAtmosphereAltitude())
+                //in the orbit to deorbt; we already have deorbited. ApA is negative on a hyperbola: it has deorbited once its
+                //periapsis is in the atmosphere, or under the ground on an airless body.
+                if (Orbit.eccentricity < 1 ? Orbit.ApA < MainBody.RealMaxAtmosphereAltitude() : Orbit.PeA < MainBody.RealMaxAtmosphereAltitude())
                 {
                     Core.Thrust.ThrustOff();
                     return new CourseCorrection(Core);
