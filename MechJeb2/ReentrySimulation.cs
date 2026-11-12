@@ -80,7 +80,8 @@ namespace MuMech
         private double _heldAoA;
 
         private bool _orbitReenters;
-        private readonly ReferenceFrame _referenceFrame = new ReferenceFrame();
+        // a new one each run: the result keeps it, and the pooled simulation is borrowed again while the result is still drawn
+        private ReferenceFrame _referenceFrame;
 
         private double _dt;
 
@@ -205,6 +206,7 @@ namespace MuMech
             _maxThrustAccel = maxThrustAccel;
             _probableLandingSiteASL = probableLandingSiteASL;
             _probableLandingSiteRadius = probableLandingSiteASL + _bodyRadius;
+            _referenceFrame = new ReferenceFrame();
             _referenceFrame.UpdateAtCurrentTime(initialOrbit.referenceBody);
             _orbitReenters = OrbitReenters(initialOrbit);
 
