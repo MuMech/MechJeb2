@@ -502,6 +502,13 @@ namespace MuMech
                             if (result != null)
                                 result.Release();
                             result = newResult;
+
+                            // the "Sim ..." info items: the air at the start of the simulated reentry
+                            simDragScalar = result.Prediction.FirstDrag;
+                            simLiftScalar = result.Prediction.FirstLift;
+                            simDynamicPressurePa = result.Prediction.DynamicPressurekPa * 1000;
+                            simMach = result.Prediction.Mach;
+                            simSpeedOfSound = result.Prediction.SpeedOfSound;
                         }
                     }
                     else
