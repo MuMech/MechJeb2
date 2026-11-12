@@ -581,11 +581,10 @@ namespace MuMech
 
                 //Update or create node if necessary:
                 ReentrySimulation.Result r = Result;
-                if (r != null && r.Outcome == ReentrySimulation.Outcome.AEROBRAKED)
+                // no reentering patch: the simulation ran on the current orbit, and the result is not for a pass still to come
+                Orbit preAerobrakeOrbit = r != null && r.Outcome == ReentrySimulation.Outcome.AEROBRAKED ? GetReenteringPatch() : null;
+                if (preAerobrakeOrbit != null)
                 {
-                    //Compute the node dV:
-                    Orbit preAerobrakeOrbit = GetReenteringPatch();
-
                     //Put the node at periapsis, unless we're past periapsis. In that case put the node at the current time.
                     double UT;
                     if (preAerobrakeOrbit == Orbit &&

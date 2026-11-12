@@ -208,7 +208,7 @@ namespace MuMech
             _probableLandingSiteRadius = probableLandingSiteASL + _bodyRadius;
             _referenceFrame = new ReferenceFrame();
             _referenceFrame.UpdateAtCurrentTime(initialOrbit.referenceBody);
-            _orbitReenters = OrbitReenters(initialOrbit);
+            _orbitReenters = OrbitReenters(_initialOrbit, ut);
 
             // This calls some Unity function so it should be done outside the thread
             if (_orbitReenters)
@@ -336,7 +336,22 @@ namespace MuMech
             return _result;
         }
 
-        private bool OrbitReenters(Orbit initialOrbit) => initialOrbit.PeR < _decelRadius || initialOrbit.PeR < _aerobrakedRadius;
+        private bool OrbitReenters(Orbit initialOrbit, double ut)
+        {
+            if (initialOrbit.PeR >= _decelRadius && initialOrbit.PeR >= _aerobrakedRadius)
+                return false;
+
+            // A hyperbola's next periapsis is in the past once it is passed: on its way out and above the atmosphere and the braking
+            // altitude, it never comes back down.
+            if (initialOrbit.eccentricity >= 1)
+            {
+                Vector3d pos = initialOrbit.WorldBCIPositionAtUT(ut);
+                if (Vector3d.Dot(pos, initialOrbit.WorldOrbitalVelocityAtUT(ut)) > 0 && pos.magnitude > Math.Max(_decelRadius, _aerobrakedRadius))
+                    return false;
+            }
+
+            return true;
+        }
 
         private bool Landed() => _x.magnitude < _probableLandingSiteRadius;
 
