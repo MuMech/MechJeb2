@@ -25,6 +25,9 @@ namespace MuMech
 
         // which kind of run this is, for the predictor when the run throws (the result carries it otherwise)
         public bool InputMultiplierHasError => _inputMultiplierHasError;
+
+        // set by the predictor when it starts the run: which of its clears the run belongs to
+        public int Generation;
         private double _inputDT;
 
         //parameters of the problem:
@@ -832,6 +835,7 @@ namespace MuMech
             public double TimeToComplete;
 
             public ulong ID; // give each set of results a new id so we can check to see if the result has changed.
+            public int Generation; // the predictor's generation of the run (ReentrySimulation.Generation)
             public Outcome Outcome;
             public Exception Exception;
 

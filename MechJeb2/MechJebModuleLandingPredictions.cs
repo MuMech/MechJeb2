@@ -188,11 +188,15 @@ namespace MuMech
             aerobrakeNode = null;
         }
 
+        // bumped by each clear: a run started before it delivers its result to no one
+        private int _generation;
+
         // a result from before the predictor was disabled says nothing about the vessel when it is enabled again
         private void ClearResults()
         {
             lock (readyResults)
             {
+                _generation++;
                 while (readyResults.Count > 0)
                     ((ReentrySimulation.Result)readyResults.Dequeue()).Release();
 
@@ -317,6 +321,9 @@ namespace MuMech
             else
                 SimulationRunning = true;
 
+            lock (readyResults)
+                sim.Generation = _generation;
+
             //Run the simulation in a separate thread
             ThreadPool.QueueUserWorkItem(RunSimulation, sim);
             //RunSimulation(sim);
@@ -398,6 +405,8 @@ namespace MuMech
             {
                 ReentrySimulation.Result newResult = sim.RunSimulation();
 
+                // CheckForResult drops a result from before the last clear, on the main thread where the pools are used
+                newResult.Generation = sim.Generation;
                 lock (readyResults)
                 {
                     readyResults.Enqueue(newResult);
@@ -484,6 +493,13 @@ namespace MuMech
                 while (readyResults.Count > 0)
                 {
                     var newResult = (ReentrySimulation.Result)readyResults.Dequeue();
+
+                    // a run still going when the results were cleared is from before: the predictor was disabled meanwhile
+                    if (newResult.Generation != _generation)
+                    {
+                        newResult.Release();
+                        continue;
+                    }
 
                     // If running the simulation resulted in an error then just ignore it.
                     if (newResult.Outcome != ReentrySimulation.Outcome.ERROR)
