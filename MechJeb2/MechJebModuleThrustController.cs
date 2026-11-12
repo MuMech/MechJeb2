@@ -723,6 +723,11 @@ namespace MuMech
                     OptimizeIntakes(resource, safeRequirement);
                 }
 
+                // No intake can take any of it in, open or closed (vacuum, or air too thin for every intake): the engines that
+                // need it give no thrust at any throttle, and a limit would only stop the other engines
+                if (resource.IntakeAvailable <= 0)
+                    continue;
+
                 double provided = resource.IntakeProvided;
                 if (resource.Required >= provided)
                 {
