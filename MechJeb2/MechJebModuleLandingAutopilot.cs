@@ -467,6 +467,8 @@ namespace MuMech
             Core.Attitude.AttitudeDeactivate();
             _predictor.Users.Remove(this);
             _predictor.descentSpeedPolicy = null;
+            _predictor.dropStage = -1;
+            _predictor.runErrorSimulations = false;
             _predictor.maxOrbits = MechJebModuleLandingPredictions.MAX_ORBITS_FREE;
             _predictor.noSkipToFreefall = true;
             Core.Thrust.ThrustOff();
