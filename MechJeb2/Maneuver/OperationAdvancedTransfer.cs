@@ -79,7 +79,8 @@ namespace MuMech
             if (!target.NormalTargetExists)
                 return Localizer.Format("#MechJeb_adv_Preconditions3"); //"must select a target for the interplanetary transfer."
 
-            if (o.referenceBody.referenceBody == null)
+            // the Sun's referenceBody is the Sun itself: a body without an orbit orbits nothing
+            if (o.referenceBody.orbit == null)
                 return Localizer.Format("#MechJeb_adv_Preconditions4",
                     o.referenceBody.displayName
                        .LocalizeRemoveGender()); //"doesn't make sense to plot an interplanetary transfer from an orbit around <<1>> ."
