@@ -975,19 +975,37 @@ namespace MuMech
             return Mathf.Clamp((float)throttleForMaxAccel, 0, 1);
         }
 
+        // Neutral controls for this vessel when the player flies it, with the player's trims kept. SetNeutralControls acts on the
+        // active vessel, whichever vessel's MechJeb changed mode.
+        private void NeutralizeControlsKeepTrims()
+        {
+            if (Vessel != FlightGlobals.ActiveVessel)
+                return;
+
+            FlightCtrlState ctrl = Vessel.ctrlState;
+            float pitchTrim = ctrl.pitchTrim, yawTrim = ctrl.yawTrim, rollTrim = ctrl.rollTrim;
+            float wheelSteerTrim = ctrl.wheelSteerTrim, wheelThrottleTrim = ctrl.wheelThrottleTrim;
+
+            FlightInputHandler.SetNeutralControls();
+
+            foreach (FlightCtrlState state in new[] { FlightInputHandler.state, Vessel.ctrlState })
+            {
+                state.pitchTrim         = pitchTrim;
+                state.yawTrim           = yawTrim;
+                state.rollTrim          = rollTrim;
+                state.wheelSteerTrim    = wheelSteerTrim;
+                state.wheelThrottleTrim = wheelThrottleTrim;
+            }
+        }
+
         public override void OnUpdate()
         {
             if (_tmodeChanged)
             {
-                if (TransKillH && Tmode == TMode.OFF)
-                {
-                    Core.Attitude.AttitudeDeactivate();
-                }
-
                 _pid.Reset();
                 _transPrevThrust = LastThrottle;
                 _tmodeChanged = false;
-                FlightInputHandler.SetNeutralControls();
+                NeutralizeControlsKeepTrims();
             }
 
             // "Use RCS for rotation" off: the thrusters don't rotate the vessel, whether the pilot or the attitude controller (SmartASS and
