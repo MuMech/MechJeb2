@@ -60,13 +60,10 @@ namespace MuMech
                         ? forwardDeorbitTrajectory.NextTimeOfRadius(VesselState.Time, MainBody.Radius)
                         : forwardDeorbitTrajectory.NextPeriapsisTime(VesselState.Time)) -
                     VesselState.Time;
-                double planetRotationDuringFreefall =
-                    360 * freefallTime / MainBody.rotationPeriod; //Find how many degrees the planet will rotate during that time
                 Vector3d currentTargetRadialVector = MainBody.GetWorldSurfacePosition(Core.Target.targetLatitude, Core.Target.targetLongitude, 0) -
                     MainBody.position; //Find the current vector from the planet center to the target landing site
-                var freefallPlanetRotation =
-                    Quaternion.AngleAxis((float)planetRotationDuringFreefall,
-                        MainBody.angularVelocity); //Construct a quaternion representing the rotation of the planet found above
+                Quaternion freefallPlanetRotation =
+                    MainBody.RotationOver(freefallTime); //Construct a quaternion representing the rotation of the planet during that time
                 Vector3d
                     freefallEndTargetRadialVector =
                         freefallPlanetRotation *

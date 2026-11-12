@@ -545,9 +545,7 @@ namespace MuMech
             // rotate during the descent, so we have to account for that.
             Vector3d desiredLandingPosition =
                 MainBody.GetWorldSurfacePosition(Core.Target.targetLatitude, Core.Target.targetLongitude, 0) - MainBody.position;
-            float bodyRotationAngleDuringDescent = (float)(360 * (Prediction.EndUT - VesselState.Time) / MainBody.rotationPeriod);
-            var bodyRotationDuringFall = Quaternion.AngleAxis(bodyRotationAngleDuringDescent, MainBody.angularVelocity.normalized);
-            desiredLandingPosition = bodyRotationDuringFall * desiredLandingPosition;
+            desiredLandingPosition = MainBody.RotationOver(Prediction.EndUT - VesselState.Time) * desiredLandingPosition;
 
             Vector3d desiredDelta = desiredLandingPosition - actualLandingPosition;
             desiredDelta = Vector3d.Exclude(actualLandingPosition, desiredDelta);

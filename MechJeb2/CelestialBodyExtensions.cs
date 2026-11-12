@@ -26,6 +26,14 @@ namespace MuMech
             return derotated;
         }
 
+        // The turn of the body over the given time, in the world frame: about its axis (world down, as CelestialBody.angularVelocity
+        // is), by an angle signed as rotationPeriod is, so a body that rotates retrograde turns the other way. A body that does not
+        // rotate gives the identity.
+        public static Quaternion RotationOver(this CelestialBody body, double seconds) =>
+            body.angularVelocity.sqrMagnitude > 0
+                ? Quaternion.AngleAxis((float)(360 * seconds / body.rotationPeriod), Vector3.down)
+                : Quaternion.identity;
+
         //The KSP drag law is dv/dt = -b * v^2 where b is proportional to the air density and
         //the ship's drag coefficient. In this equation b has units of inverse length. So 1/b
         //is a characteristic length: a ship that travels this distance through air will lose a significant
