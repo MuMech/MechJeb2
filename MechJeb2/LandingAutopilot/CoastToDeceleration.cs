@@ -138,7 +138,8 @@ namespace MuMech
                     // Make sure if we're hovering that we don't go straight into too fast of a warp
                     // (g * 5 is average velocity falling for 10 seconds from a hover)
                     double velocityGuess = Math.Max(Math.Abs(VesselState.SpeedVertical), VesselState.LocalGravity * 5);
-                    Core.Warp.WarpRegularAtRate((float)(VesselState.AltitudeASL / (10 * velocityGuess)));
+                    double heightAboveSite = VesselState.AltitudeASL - Core.Landing.LandingAltitude;
+                    Core.Warp.WarpRegularAtRate((float)(heightAboveSite / (10 * velocityGuess)));
                 }
                 else if (Core.Warp.MechJebWarping)
                 {

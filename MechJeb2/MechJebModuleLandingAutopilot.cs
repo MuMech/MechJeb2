@@ -329,6 +329,9 @@ namespace MuMech
             }
         }
 
+        // The altitude above sea level of the ground at the predicted landing site, 0 without a landing prediction
+        public double LandingAltitude => _landingAltitude;
+
         public Vector3d LandingSite =>
             MainBody.GetWorldSurfacePosition(Prediction.EndPosition.Latitude,
                 Prediction.EndPosition.Longitude, _landingAltitude) - MainBody.position; // The current position of the landing site
