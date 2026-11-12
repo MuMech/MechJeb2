@@ -860,7 +860,8 @@ namespace MuMech
         [ValueInfoItem("#MechJeb_ParachuteControlInfo", InfoItem.Category.Misc, showInEditor = false)] //ParachuteControlInfo
         public string ParachuteControlInfo()
         {
-            if (!ParachutesDeployable()) return "N/A";
+            // the plan is made when a landing is engaged
+            if (_parachutePlan == null || !ParachutesDeployable()) return "N/A";
 
             string retVal = Localizer.Format("#MechJeb_ChuteMultiplier", _parachutePlan.Multiplier.ToString("F7")); //"'Chute Multiplier: " +
             retVal += Localizer.Format("#MechJeb_MultiplierQuality",
