@@ -684,10 +684,11 @@ namespace MuMech
             return Mathf.Clamp((float)(1.0 - FALLOFF * (pressureRatio - 1.0)), 0.0F, 1.0F);
         }
 
-        //a throttle setting that throttles down if something is close to overheating
+        //a throttle setting that throttles down if a running engine is close to overheating: the throttle cools only the engines,
+        //and another hot part (a heat shield, an ISRU) would cut it for nothing
         private double TemperatureSafetyThrottle()
         {
-            double maxTempRatio = Vessel.parts.Max(p => p.temperature / p.maxTemp);
+            double maxTempRatio = VesselState.MaxEngineTempRatio;
 
             //reduce throttle as the max temp. ratio approaches 1 within the safety margin
             const double TEMP_SAFETY_MARGIN = 0.05f;
