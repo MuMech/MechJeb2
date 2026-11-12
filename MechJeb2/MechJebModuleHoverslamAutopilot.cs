@@ -137,6 +137,10 @@ namespace MuMech
         private void TransitionTo(State next)
         {
             _state = next;
+            // the throttle is the autopilot's from the alignment on; waiting in Init, on the ground before a hop or for a first plan,
+            // it leaves the throttle to the player
+            if (next != State.Init)
+                Core.Thrust.Users.Add(this);
             switch (next)
             {
                 case State.Init:     OnEnterInit(); break;
@@ -161,7 +165,11 @@ namespace MuMech
             }
         }
 
-        private void OnEnterInit() => Core.Thrust.ThrustOff();
+        private void OnEnterInit()
+        {
+            Core.Thrust.ThrustOff();
+            Core.Thrust.Users.Remove(this);
+        }
 
         private void TickInit()
         {
