@@ -1061,8 +1061,8 @@ namespace MuMech
             //we have nothing worth saving if we're outside the editor or flight scenes:
             if (!(HighLogic.LoadedSceneIsEditor || HighLogic.LoadedSceneIsFlight)) return;
 
-            // Only Masters can save
-            if (this != vessel.GetMasterMechJeb()) return;
+            // Only the master writes the global and type files; every core keeps its own local settings in the save
+            if (sfsNode == null && this != vessel.GetMasterMechJeb()) return;
 
             //KSP calls OnSave *before* OnLoad when the first command pod is created in the editor.
             //Defend against saving empty settings.
