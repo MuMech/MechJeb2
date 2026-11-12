@@ -268,7 +268,7 @@ namespace MuMech
                 if (needsRCSUllage && IsFinite(fuelStats.RcsUllageTime) && fuelStats.RcsUllageTime > 0)
                 {
                     double m0 = fuelStats.StartMass * 1000;
-                    double thrust = fuelStats.RcsThrust;
+                    double thrust = fuelStats.RcsThrust * 1000; // kN to N, as the masses are in kg
                     double isp = fuelStats.RcsISP;
                     double bt = fuelStats.RcsUllageTime;
                     double mf = Astro.MassFromMassThrustIspBurntime(m0, thrust, isp, bt);
