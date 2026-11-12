@@ -59,14 +59,19 @@ namespace MuMech
                     new OperationException(
                         Localizer.Format("#MechJeb_approach_Exception2")); //"target for course correction must be in the same sphere of influence"
 
-            if (o.MinimumSeparationTime(target.TargetOrbit, ut) < ut + 1 ||
-                o.MinimumSeparationDistance(target.TargetOrbit, ut) > target.TargetOrbit.semiMajorAxis * 0.2)
+            var targetBody = target.Target as CelestialBody;
+
+            // An orbit with an encounter of the target body approaches it: its patch, and the separation measured on it, end at the
+            // edge of the sphere of influence, which for the Mun or Ike is more than the threshold below.
+            bool encounter = targetBody != null && o.patchEndTransition == Orbit.PatchTransitionType.ENCOUNTER && o.nextPatch != null &&
+                             o.nextPatch.referenceBody == targetBody;
+            if (!encounter && (o.MinimumSeparationTime(target.TargetOrbit, ut) < ut + 1 ||
+                               o.MinimumSeparationDistance(target.TargetOrbit, ut) > target.TargetOrbit.semiMajorAxis * 0.2))
             {
                 ErrorMessage = Localizer.Format(
                     "#MechJeb_Approach_errormsg"); //Warning: orbit before course correction doesn't seem to approach target very closely. Planned course correction may be extreme. Recommend plotting an approximate intercept orbit and then plotting a course correction.
             }
 
-            var targetBody = target.Target as CelestialBody;
             // FIXME: add an explicit check that the current course intersects the SOI of the target body
 
             Vector3d dV;
