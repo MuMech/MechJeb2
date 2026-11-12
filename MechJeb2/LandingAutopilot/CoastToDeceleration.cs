@@ -81,6 +81,10 @@ namespace MuMech
                     else
                     {
                         Vector3d deltaV = Core.Landing.ComputeCourseCorrection(true);
+
+                        // it can stop the landing
+                        if (!Core.Landing.Enabled) return null;
+
                         Status += "\n" + Localizer.Format("#MechJeb_LandingGuidance_Status2",
                             deltaV.magnitude.ToString("F3")); //"Course correction DV: " +  + " m/s"
                     }
