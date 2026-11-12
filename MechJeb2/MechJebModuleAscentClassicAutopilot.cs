@@ -359,6 +359,7 @@ namespace MuMech
                 Vessel.PlaceManeuverNode(Orbit, dV, ut);
                 _placedCircularizeNode = true;
 
+                Core.Node.RCSOnly = false;
                 Core.Node.ExecuteOneNode(this);
             }
 
