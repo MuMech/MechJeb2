@@ -695,6 +695,9 @@ namespace MuMech
         {
             float throttle = 1;
 
+            // the limit is on the main throttle, which every engine shares
+            bool otherEngineLit = ThrottledEngineWithoutIntakeLit();
+
             // For every resource that is provided by intakes, find how
             // much we need at full throttle, add a safety margin, and
             // that's the max throttle for that resource.  Take the min of
@@ -724,8 +727,9 @@ namespace MuMech
                 }
 
                 // No intake can take any of it in, open or closed (vacuum, or air too thin for every intake): the engines that
-                // need it give no thrust at any throttle, and a limit would only stop the other engines
-                if (resource.IntakeAvailable <= 0)
+                // need it give no thrust at any throttle, and a limit would only stop the other engines. With a rocket lit, a limit
+                // would starve it to keep the jets lit.
+                if (resource.IntakeAvailable <= 0 || otherEngineLit)
                     continue;
 
                 double provided = resource.IntakeProvided;
@@ -744,6 +748,33 @@ namespace MuMech
             }
 
             return throttle;
+        }
+
+        // A lit engine that follows the throttle and takes nothing from an intake: a rocket, or a multi-mode engine in its closed cycle.
+        // Solid boosters don't count, as the throttle doesn't drive them.
+        private bool ThrottledEngineWithoutIntakeLit()
+        {
+            foreach (VesselState.EngineWrapper wrapper in VesselState.EngineWrappers)
+            {
+                ModuleEngines engine = wrapper.Engine;
+                if (engine.throttleLocked || engine.flameout)
+                    continue;
+
+                bool intake = false;
+                foreach (Propellant propellant in engine.propellants)
+                {
+                    if (VesselState.Resources.TryGetValue(propellant.id, out VesselState.ResourceInfo resource) && resource.Intakes.Count > 0)
+                    {
+                        intake = true;
+                        break;
+                    }
+                }
+
+                if (!intake)
+                    return true;
+            }
+
+            return false;
         }
 
         // Open and close intakes so that they provide the required flow but no
