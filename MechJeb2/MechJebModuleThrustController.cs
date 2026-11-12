@@ -242,6 +242,9 @@ namespace MuMech
         private bool BrakingToLand =>
             (Core.Landing != null && Core.Landing.Enabled) || (_hoverslamAutopilot != null && _hoverslamAutopilot.Enabled);
 
+        // the unstable-ignition limiter held the throttle at 0 on the last tick
+        private bool _preventingIgnition;
+
         public override void OnStart(PartModule.StartState state)
         {
             _preventingUnstableIgnitionsMessage =
@@ -579,15 +582,23 @@ namespace MuMech
             else Core.RCS.Users.Remove(this);
 
             /* prevent unstable ignitions */
+            bool preventingIgnition = false;
             if (limits.LimitToPreventUnstableIgnition && s.mainThrottle > 0.0F && ThrottleLimit > 0.0F)
             {
                 if (VesselState.LowestUllage < 0.996) // prevent ignition if there is any chance of failure
                 {
+                    preventingIgnition = true;
+
+                    // re-posting the same message keeps it on screen; the log line once as the cut starts
                     ScreenMessages.PostScreenMessage(_preventingUnstableIgnitionsMessage);
-                    Debug.Log("MechJeb Unstable Ignitions: preventing ignition in state: " + VesselState.LowestUllage);
+                    if (!_preventingIgnition)
+                        Debug.Log("MechJeb Unstable Ignitions: preventing ignition in state: " + VesselState.LowestUllage);
+
                     SetTempLimit(0.0F, LimitMode.UNSTABLE_IGNITION);
                 }
             }
+
+            _preventingIgnition = preventingIgnition;
 
             // we have to force the throttle here so that rssMode can work, otherwise we don't get our last throttle command
             // back on the next tick after disabling.  we save this before applying the throttle limits so that we preserve
@@ -870,8 +881,6 @@ namespace MuMech
             // closed intakes.  If we have enough air, close any open intakes.
             // OrderBy is stable, so we'll always be opening the same intakes.
             double airFlowSoFar = 0;
-            var param = new KSPActionParam(KSPActionGroup.None,
-                KSPActionType.Activate);
             // Stable insertion sort on the group size, so we always open the same intakes
             List<int> order = _intakeOrder;
             order.Clear();
@@ -893,7 +902,7 @@ namespace MuMech
                         double airFlowThisIntake = data.TryGetValue(intake, out VesselState.ResourceInfo.IntakeData intakeData) ? intakeData.PredictedMassFlow : 0;
                         if (!intake.intakeEnabled)
                         {
-                            intake.ToggleAction(param);
+                            intake.Activate();
                             _intakesClosedByMechJeb.Remove(intake);
                         }
 
@@ -906,7 +915,7 @@ namespace MuMech
                     {
                         if (intake.intakeEnabled)
                         {
-                            intake.ToggleAction(param);
+                            intake.Deactivate();
                             _intakesClosedByMechJeb.Add(intake);
                         }
                     }
