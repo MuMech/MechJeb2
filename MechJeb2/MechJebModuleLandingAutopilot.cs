@@ -697,7 +697,8 @@ namespace MuMech
             for (int i = 0; i < VesselState.Parachutes.Count; i++)
             {
                 ModuleParachute p = VesselState.Parachutes[i];
-                if (Math.Max(p.part.inverseStage, 0) >= LimitChutesStage && p.deploymentState == ModuleParachute.deploymentStates.STOWED)
+                // the stage test DeployParachutes, the drag estimate and the simulated chutes make: a chute they leave out is not deployable
+                if (p.part.inverseStage >= LimitChutesStage && p.deploymentState == ModuleParachute.deploymentStates.STOWED)
                 {
                     return true;
                 }
