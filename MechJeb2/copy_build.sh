@@ -63,10 +63,11 @@ else
     test -f "${TARGET_DIR}/${FILENAME}.xml" && cp "${TARGET_DIR}/${FILENAME}.xml" "${KSPDIR}/GameData/MechJeb2/Plugins/"
   done
 
-  cp -r ${PROJECT_DIR}/../Bundles "${KSPDIR}/GameData/MechJeb2/"
-  cp -r ${PROJECT_DIR}/../Icons "${KSPDIR}/GameData/MechJeb2/"
-  cp -r ${PROJECT_DIR}/../Localization "${KSPDIR}/GameData/MechJeb2/"
-  cp -r ${PROJECT_DIR}/../Parts "${KSPDIR}/GameData/MechJeb2/"
+  cp -r "${PROJECT_DIR}/../Bundles" "${KSPDIR}/GameData/MechJeb2/"
+  cp -r "${PROJECT_DIR}/../Icons" "${KSPDIR}/GameData/MechJeb2/"
+  cp -r "${PROJECT_DIR}/../Localization" "${KSPDIR}/GameData/MechJeb2/"
+  cp -r "${PROJECT_DIR}/../Parts" "${KSPDIR}/GameData/MechJeb2/"
+  cp "${PROJECT_DIR}/../LandingSites.cfg" "${KSPDIR}/GameData/MechJeb2/"
 fi
 
 

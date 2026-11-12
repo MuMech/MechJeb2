@@ -173,6 +173,7 @@ package: build ${MECHJEBFILES}
 	cp -r Icons package/MechJeb2/
 	cp -r Bundles package/MechJeb2/
 	cp -r Localization package/MechJeb2/
+	cp LandingSites.cfg package/MechJeb2/
 	cp build/MechJeb2.dll build/MechJebLib.dll build/MechJebLibBindings.dll build/alglib.dll build/MechJeb2.UI.dll build/MechJeb2.WebUI.dll package/MechJeb2/Plugins/
 	cp LICENSE.md README.md package/MechJeb2/
 	cp MechJeb2.UI/KodeUI/LICENSE.md package/MechJeb2/LICENSE-KodeUI.md
@@ -200,6 +201,7 @@ install: build
 	cp -r Icons "${KSPDIR}"/GameData/MechJeb2/
 	cp -r Bundles "${KSPDIR}"/GameData/MechJeb2/
 	cp -r Localization "${KSPDIR}"/GameData/MechJeb2/
+	cp LandingSites.cfg "${KSPDIR}"/GameData/MechJeb2/
 	cp build/MechJeb2.dll build/MechJebLib.dll build/MechJebLibBindings.dll build/alglib.dll build/MechJeb2.UI.dll build/MechJeb2.WebUI.dll "${KSPDIR}"/GameData/MechJeb2/Plugins/
 
 uninstall: info
