@@ -198,29 +198,41 @@ namespace MuMech
 
         // Stock opens an armed chute only in a deploy-safe state its automateSafeDeploy allows (SAFE by default). SAFE is this heat test;
         // RISKY depends on the chute's own temperature, which the simulation does not follow, so it counts as unsafe here.
-        private bool SafeToOpen(double shockTemp) =>
-            para.automateSafeDeploy >= (int)ModuleParachute.deploymentSafeStates.UNSAFE || shockTemp * para.machHeatMult <= para.chuteMaxTemp * para.safeMult;
+        private bool SafeToOpen(double heatedTemp) =>
+            para.automateSafeDeploy >= (int)ModuleParachute.deploymentSafeStates.UNSAFE || heatedTemp <= para.chuteMaxTemp * para.safeMult;
 
-        private bool ShouldSemiDeploy(double altATGL, double altASL, double pressure, double shockTemp) =>
-            (pressure * ATM_PER_KPA >= para.minAirPressureToOpen || BelowDeployAltitude(altATGL, altASL)) && SafeToOpen(shockTemp);
+        private bool ShouldSemiDeploy(double altATGL, double altASL, double pressure, double heatedTemp) =>
+            (pressure * ATM_PER_KPA >= para.minAirPressureToOpen || BelowDeployAltitude(altATGL, altASL)) && SafeToOpen(heatedTemp);
+
+        // the chute's heat multiplier in the simulated air, as ModuleParachute.SetConvectiveStats computes it from the Mach number and density
+        private double MachHeatMult(double mach, double density)
+        {
+            if (density <= 0)
+                return 1;
+
+            double lerpStart = PhysicsGlobals.FullToCrossSectionLerpStart;
+            double mult = Math.Pow(para.machHeatMultBase + mach, para.machHeatMultPow);
+            mult = UtilMath.Lerp(1.0, mult, (mach * para.machHeatMultScalar - lerpStart) / (PhysicsGlobals.FullToCrossSectionLerpEnd - lerpStart));
+            return UtilMath.Lerp(1.0, mult, density * para.machHeatDensityFadeoutMult);
+        }
 
         // Consider activating, semi deploying or deploying a parachute, but do not actually make any changes. returns true if the state has changed
-        public override bool SimulateAndRollback(double altATGL, double altASL, double endASL, double pressure, double shockTemp, double time,
-            double semiDeployMultiplier)
+        public override bool SimulateAndRollback(double altATGL, double altASL, double endASL, double pressure, double shockTemp, double mach,
+            double density, double time, double semiDeployMultiplier)
         {
+            double heatedTemp = shockTemp * MachHeatMult(mach, density);
             bool stateChanged = false;
             switch (state)
             {
                 case ModuleParachute.deploymentStates.STOWED:
-                    if (willDeploy && altATGL < semiDeployMultiplier * para.deployAltitude &&
-                        shockTemp * para.machHeatMult < para.chuteMaxTemp * para.safeMult)
+                    if (willDeploy && altATGL < semiDeployMultiplier * para.deployAltitude && heatedTemp < para.chuteMaxTemp * para.safeMult)
                     {
                         stateChanged = true;
                     }
 
                     break;
                 case ModuleParachute.deploymentStates.ACTIVE:
-                    if (ShouldSemiDeploy(altATGL, altASL, pressure, shockTemp))
+                    if (ShouldSemiDeploy(altATGL, altASL, pressure, heatedTemp))
                     {
                         stateChanged = true;
                     }
@@ -239,20 +251,20 @@ namespace MuMech
         }
 
         // Consider activating, semi deploying or deploying a parachute. returns true if the state has changed
-        public override bool Simulate(double altATGL, double altASL, double endASL, double pressure, double shockTemp, double time,
-            double semiDeployMultiplier)
+        public override bool Simulate(double altATGL, double altASL, double endASL, double pressure, double shockTemp, double mach, double density,
+            double time, double semiDeployMultiplier)
         {
+            double heatedTemp = shockTemp * MachHeatMult(mach, density);
             switch (state)
             {
                 case ModuleParachute.deploymentStates.STOWED:
-                    if (willDeploy && altATGL < semiDeployMultiplier * para.deployAltitude &&
-                        shockTemp * para.machHeatMult < para.chuteMaxTemp * para.safeMult)
+                    if (willDeploy && altATGL < semiDeployMultiplier * para.deployAltitude && heatedTemp < para.chuteMaxTemp * para.safeMult)
                     {
                         state = ModuleParachute.deploymentStates.ACTIVE;
                         //activatedAGL = altATGL;
                         //activatedASL = altASL;
                         // Immediately check to see if the parachute should be semi deployed, rather than waiting for another iteration.
-                        if (ShouldSemiDeploy(altATGL, altASL, pressure, shockTemp))
+                        if (ShouldSemiDeploy(altATGL, altASL, pressure, heatedTemp))
                         {
                             state = ModuleParachute.deploymentStates.SEMIDEPLOYED;
                             openningTime = time;
@@ -264,7 +276,7 @@ namespace MuMech
 
                     break;
                 case ModuleParachute.deploymentStates.ACTIVE:
-                    if (ShouldSemiDeploy(altATGL, altASL, pressure, shockTemp))
+                    if (ShouldSemiDeploy(altATGL, altASL, pressure, heatedTemp))
                     {
                         state = ModuleParachute.deploymentStates.SEMIDEPLOYED;
                         openningTime = time;

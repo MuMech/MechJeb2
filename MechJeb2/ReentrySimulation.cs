@@ -490,11 +490,12 @@ namespace MuMech
                 double speedOfSound = _mainBody.GetSpeedOfSound(Pressure(xForChuteSim), airDensity);
                 double velocity = airVel.magnitude;
                 double mach = Math.Min(velocity / speedOfSound, 50f);
-                double shockTemp = ShockTemperature(velocity, mach);
+                // the chutes test the vessel's external temperature: the air's, or the shock's when it is hotter, as stock's
+                double shockTemp = Math.Max(GetTemperature(xForChuteSim, altASL), ShockTemperature(velocity, mach));
 
                 // check if the parachute will open in the next frame or if that frame will be underground
                 bool willChutesOpen = altASL < _probableLandingSiteASL || _vessel.WillChutesDeploy(altAGL, altASL, _probableLandingSiteASL, pressure,
-                    shockTemp, _t, _parachuteSemiDeployMultiplier);
+                    shockTemp, mach, airDensity, _t, _parachuteSemiDeployMultiplier);
 
                 double nextDT;
                 double errorMagnitude = Math.Max(errorv.magnitude, 10e-6);
@@ -534,7 +535,7 @@ namespace MuMech
                 else
                 {
                     _maxDragGees = Math.Max(_maxDragGees, _lastRecordedDrag.magnitude / 9.81f);
-                    bool parachutesDeploying = _vessel.Simulate(altAGL, altASL, _probableLandingSiteASL, pressure, shockTemp, _t,
+                    bool parachutesDeploying = _vessel.Simulate(altAGL, altASL, _probableLandingSiteASL, pressure, shockTemp, mach, airDensity, _t,
                         _parachuteSemiDeployMultiplier);
                     if (parachutesDeploying) _entryPhase = false; // the landing turns retrograde under its parachutes
                     _x += dx;

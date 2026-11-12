@@ -287,12 +287,12 @@ namespace MuMech
             return liftVector;
         }
 
-        public virtual bool SimulateAndRollback(double altATGL, double altASL, double endASL, double pressure, double shockTemp, double time,
-            double semiDeployMultiplier) =>
+        public virtual bool SimulateAndRollback(double altATGL, double altASL, double endASL, double pressure, double shockTemp, double mach,
+            double density, double time, double semiDeployMultiplier) =>
             false;
 
-        public virtual bool Simulate(double altATGL, double altASL, double endASL, double pressure, double shockTemp, double time,
-            double semiDeployMultiplier) =>
+        public virtual bool Simulate(double altATGL, double altASL, double endASL, double pressure, double shockTemp, double mach, double density,
+            double time, double semiDeployMultiplier) =>
             false;
 
         public static class DragCubePool
