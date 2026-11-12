@@ -170,7 +170,10 @@ namespace MuMech
                 Core.Attitude.Users.Add(this);
             }
 
-            if (Core.Attitude.Users.Contains(this) && (!Core.Thrust.TransKillH || Core.Thrust.Tmode == MechJebModuleThrustController.TMode.OFF))
+            // the PANIC burn-up points up through the Translatron's own attitude user, with Kill H/S on or off: removing it here
+            // each tick would disable and re-enable the attitude controller, and reset it, every tick
+            if (Core.Attitude.Users.Contains(this) && abort != AbortStage.BURNUP &&
+                (!Core.Thrust.TransKillH || Core.Thrust.Tmode == MechJebModuleThrustController.TMode.OFF))
             {
                 Core.Attitude.Users.Remove(this);
             }
