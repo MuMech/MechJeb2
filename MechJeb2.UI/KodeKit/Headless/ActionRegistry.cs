@@ -17,6 +17,19 @@ namespace KodeKit.Headless
         Command
     }
 
+    /// <summary>Whether a key bound to an action runs it on a second press (the first shows what it will do).</summary>
+    public enum SecondPress
+    {
+        /// <summary>Never: it runs at once, and the player can't ask for a second press (a window toggle, Abort, Disengage, Off).</summary>
+        Never,
+
+        /// <summary>A second press by default; the player can turn it off for the key.</summary>
+        OnByDefault,
+
+        /// <summary>At once by default; the player can ask for a second press.</summary>
+        OffByDefault
+    }
+
     /// <summary>
     /// One thing the player can run by id: a window toggle or a command. Its id is stable across sessions (bindings are saved by it);
     /// its label is read when shown (it follows a language switch); whether it can run now is asked each time.
@@ -26,6 +39,8 @@ namespace KodeKit.Headless
     /// <item>A command that changes the flight has a <see cref="Preview"/>: what it will do, shown before it runs (the palette's
     /// second Enter).</item>
     /// <item><see cref="Group"/> sorts the actions for the lists that offer them (null: none, a window toggle or the palette).</item>
+    /// <item>A key runs it as <see cref="RunFromKey"/>: its own way when it has one (<see cref="ByKey"/>: a dialog that asks first),
+    /// else as <see cref="Run"/>; <see cref="SecondPress"/> and <see cref="Repeatable"/> say what a key may do with it.</item>
     /// </list>
     /// </summary>
     [NotAWidget("data: one action of the action registry, run by a shortcut or the command palette")]
@@ -40,6 +55,7 @@ namespace KodeKit.Headless
         private          Func<string> why;
         private          Func<string> preview;
         private          Func<string> tag;
+        private          Action       byKey;
 
         /// <param name="id">The stable id (<c>window:MechJebModuleAscentMenu</c>).</param>
         /// <param name="label">The label as shown now.</param>
@@ -138,11 +154,46 @@ namespace KodeKit.Headless
             return this;
         }
 
+        /// <summary>Whether a key bound to it runs it on a second press (<see cref="SecondPress.Never"/> by default).</summary>
+        public SecondPress SecondPress { get; private set; }
+
+        /// <summary>Whether a key bound to it may run it again while held (Translatron's speed steps).</summary>
+        public bool Repeatable { get; private set; }
+
+        /// <summary>A key may ask for a second press before it runs: by default when <paramref name="byDefault"/>.</summary>
+        public UiAction PressedTwice(bool byDefault)
+        {
+            SecondPress = byDefault ? SecondPress.OnByDefault : SecondPress.OffByDefault;
+            return this;
+        }
+
+        /// <summary>A key may run it again while held, when the player asks.</summary>
+        public UiAction RepeatsWhileHeld()
+        {
+            Repeatable = true;
+            return this;
+        }
+
+        /// <summary>What a key does instead of <see cref="Run"/>'s action (a dialog that asks before what can't be undone).</summary>
+        public UiAction ByKey(Action action)
+        {
+            byKey = action;
+            return this;
+        }
+
         /// <summary>Runs it when it is available; false when it isn't.</summary>
         public bool Run()
         {
             if (!Available) return false;
             run?.Invoke();
+            return true;
+        }
+
+        /// <summary>Runs it as a key does (<see cref="ByKey"/>'s action when it has one); false when it isn't available.</summary>
+        public bool RunFromKey()
+        {
+            if (!Available) return false;
+            (byKey ?? run)?.Invoke();
             return true;
         }
     }

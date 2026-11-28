@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: LicenseRef-PD-hp OR Unlicense OR CC0-1.0 OR 0BSD OR MIT-0 OR MIT OR LGPL-2.1+
  */
 
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using KodeKit.Headless;
@@ -14,17 +15,17 @@ namespace MechJebLibTest.KodeKitTests
     /// <summary>The keyboard shortcuts (<see cref="ShortcutMap"/>, <see cref="ActionRegistry"/>): opt-in window toggles kept off KSP's keys.</summary>
     public class ShortcutMapTests
     {
-        private const int Q = 113, E = 101, G = 103, Alpha1 = 49, Semicolon = 59, Mouse1 = 324, Joystick1 = 330;
+        private const int Q = 113, E = 101, G = 103, KeyK = 107, Alpha1 = 49, Semicolon = 59, Mouse1 = 324, Joystick1 = 330;
 
-        // KSP's default flight bindings that matter here, as the host reads them from GameSettings
+        // KSP's default flight bindings that matter here, as the host reads them from GameSettings: MODIFIER_KEY (Left Alt, Right Alt)
+        // is not one, KSP reads it only with other keys (KspHardCoded's MODIFIER_KEY+L, +X, +F12, and its own bindings)
         private static List<ReservedKeys> Defaults() => new List<ReservedKeys>
         {
             new ReservedKeys("PITCH_DOWN", K.W), new ReservedKeys("YAW_LEFT", K.A), new ReservedKeys("PITCH_UP", K.S),
             new ReservedKeys("YAW_RIGHT", K.D), new ReservedKeys("ROLL_LEFT", Q), new ReservedKeys("ROLL_RIGHT", E),
             new ReservedKeys("THROTTLE_UP", K.LeftShift), new ReservedKeys("THROTTLE_DOWN", K.LeftControl),
             new ReservedKeys("THROTTLE_CUTOFF", K.X), new ReservedKeys("THROTTLE_FULL", K.Z), new ReservedKeys("LANDING_GEAR", G),
-            new ReservedKeys("CustomActionGroup1", Alpha1), new ReservedKeys("MODIFIER_KEY", K.LeftAlt),
-            new ReservedKeys("MODIFIER_KEY", K.RightAlt), new ReservedKeys("PAUSE", K.Escape), new ReservedKeys("LAUNCH_STAGES", K.Space)
+            new ReservedKeys("CustomActionGroup1", Alpha1), new ReservedKeys("PAUSE", K.Escape), new ReservedKeys("LAUNCH_STAGES", K.Space)
         };
 
         private sealed class Keys : IShortcutKeys
@@ -50,7 +51,29 @@ namespace MechJebLibTest.KodeKitTests
                 DownNow.Clear();
                 HeldNow.Clear();
                 DownNow.Add(c.Key);
-                foreach (int k in c.Keys()) if (k != c.Key) HeldNow.Add(k);
+                HoldMods(c.Mods);
+            }
+
+            // the chord still held, on a later frame: no key goes down
+            public void Hold(Chord c)
+            {
+                DownNow.Clear();
+                HeldNow.Clear();
+                HeldNow.Add(c.Key);
+                HoldMods(c.Mods);
+            }
+
+            // the modifier keys of a chord held (without Chord.Keys, which makes a list: the allocation facts press keys too)
+            private void HoldMods(ShortcutMods mods)
+            {
+                for (int i = 0; i < K.Modifiers.Length; i++)
+                    if ((mods & (ShortcutMods)(1 << i)) != 0) HeldNow.Add(K.Modifiers[i]);
+            }
+
+            public void Release()
+            {
+                DownNow.Clear();
+                HeldNow.Clear();
             }
         }
 
@@ -61,6 +84,7 @@ namespace MechJebLibTest.KodeKitTests
             public readonly Keys           Keys = new Keys();
             public bool Busy, Layer, AscentShown, DeltaVShown, AscentAvailable = true;
             public int AscentRuns;
+            public double Now;
 
             public Rig(bool defaults = true)
             {
@@ -70,7 +94,7 @@ namespace MechJebLibTest.KodeKitTests
                     AscentRuns++;
                 }, () => AscentAvailable));
                 Actions.Add(new UiAction("window:DeltaV", UiActionKind.ToggleWindow, () => "Delta-V Stats", () => DeltaVShown = !DeltaVShown));
-                Map = new ShortcutMap(Actions, () => Busy, () => Layer);
+                Map = new ShortcutMap(Actions, () => Busy, () => Layer) { Clock = () => Now };
                 if (defaults) Map.SetReserved(Defaults().Concat(ShortcutMap.KspHardCoded(new[] { K.LeftAlt, K.RightAlt })));
             }
 
@@ -79,6 +103,34 @@ namespace MechJebLibTest.KodeKitTests
                 Keys.Press(c);
                 return Map.Poll(Keys);
             }
+
+            public ShortcutResult Hold(Chord c)
+            {
+                Keys.Hold(c);
+                return Map.Poll(Keys);
+            }
+
+            public ShortcutResult Release()
+            {
+                Keys.Release();
+                return Map.Poll(Keys);
+            }
+
+            // a flight command: runs counted, its availability and second press as given
+            public UiAction Command(string id, SecondPress twice, bool repeatable = false, Func<bool> can = null)
+            {
+                var a = new UiAction(id, UiActionKind.Command, () => id, () => Runs[id] = Runs.TryGetValue(id, out int n) ? n + 1 : 1)
+                    .Previewing(() => "does " + id);
+                if (can != null) a.When(can, () => "can't");
+                if (twice != SecondPress.Never) a.PressedTwice(twice == SecondPress.OnByDefault);
+                if (repeatable) a.RepeatsWhileHeld();
+                Actions.Add(a);
+                return a;
+            }
+
+            public readonly Dictionary<string, int> Runs = new Dictionary<string, int>();
+
+            public int RunsOf(string id) => Runs.TryGetValue(id, out int n) ? n : 0;
         }
 
         private static readonly Chord RCtrlY = new Chord(K.Y, ShortcutMods.RightControl);
@@ -200,6 +252,320 @@ namespace MechJebLibTest.KodeKitTests
             Assert.Equal(0, runs);
         }
 
+        // ---- Left Alt ----
+
+        private static readonly Chord AltK = new Chord(KeyK, ShortcutMods.LeftAlt);
+
+        [Fact]
+        public void ALeftAltChordOnAKeyKspLeavesAloneBinds() => Assert.True(new Rig().Map.Bind("window:Ascent", AltK).Ok);
+
+        [Fact]
+        public void LeftAltWithAKeyKspReadsWithItsModifierIsRefused()
+        {
+            var t = new Rig();
+            foreach (int k in new[] { K.L, K.X, K.F12 })
+                Assert.Equal(ChordProblem.Reserved, t.Map.Check(new Chord(k, ShortcutMods.LeftAlt), "window:Ascent").Problem);
+        }
+
+        [Fact]
+        public void LeftAltWithAKeyKspBindsIsRefusedByThatBinding() =>
+            Assert.Equal("PITCH_DOWN", new Rig().Map.Check(new Chord(K.W, ShortcutMods.LeftAlt), "window:Ascent").Source);
+
+        [Fact]
+        public void AltF4IsRefusedAsTheSystems()
+        {
+            ChordCheck k = new Rig().Map.Check(new Chord(K.F4, ShortcutMods.LeftAlt), "window:Ascent");
+            Assert.Equal(ChordProblem.Reserved, k.Problem);
+            Assert.StartsWith("the system", k.Source);
+        }
+
+        [Fact]
+        public void TheModifiersHardCodedKeysFollowItWhenRebound()
+        {
+            var t = new Rig(false);
+            t.Map.SetReserved(ShortcutMap.KspHardCoded(new[] { K.RightControl }));
+            Assert.Equal(ChordProblem.Reserved, t.Map.Check(new Chord(K.L, ShortcutMods.RightControl), "a").Problem);
+            Assert.True(t.Map.Check(new Chord(K.L, ShortcutMods.LeftAlt), "a").Ok);
+        }
+
+        // ---- a second press ----
+
+        [Fact]
+        public void AChordThatAsksTwiceArmsOnTheFirstPressAndRunsOnTheSecond()
+        {
+            var t = new Rig();
+            t.Command("ascent:engage", SecondPress.OnByDefault);
+            t.Map.Bind("ascent:engage", AltK);
+            Assert.Equal(ShortcutOutcome.Armed, t.Press(AltK).Outcome);
+            Assert.Equal("ascent:engage", t.Map.Armed);
+            Assert.Equal(0, t.RunsOf("ascent:engage"));
+            t.Now = 1.5;
+            Assert.Equal(ShortcutOutcome.Fired, t.Press(AltK).Outcome);
+            Assert.Equal(1, t.RunsOf("ascent:engage"));
+            Assert.Null(t.Map.Armed);
+        }
+
+        [Fact]
+        public void ASecondPressTooLateArmsAgain()
+        {
+            var t = new Rig();
+            t.Command("c", SecondPress.OnByDefault);
+            t.Map.Bind("c", AltK);
+            t.Press(AltK);
+            t.Now = ShortcutMap.SecondPressWindow + 0.01;
+            Assert.Equal(ShortcutOutcome.Armed, t.Press(AltK).Outcome);
+            Assert.Equal(0, t.RunsOf("c"));
+        }
+
+        [Fact]
+        public void TheTimeRunningOutDisarmsWithoutAPress()
+        {
+            var t = new Rig();
+            t.Command("c", SecondPress.OnByDefault);
+            t.Map.Bind("c", AltK);
+            t.Press(AltK);
+            t.Now = ShortcutMap.SecondPressWindow + 0.01;
+            t.Release();
+            Assert.Null(t.Map.Armed);
+        }
+
+        [Fact]
+        public void AnotherChordDisarms()
+        {
+            var t = new Rig();
+            t.Command("c", SecondPress.OnByDefault);
+            t.Map.Bind("c", AltK);
+            t.Map.Bind("window:Ascent", RCtrlY);
+            t.Press(AltK);
+            t.Press(RCtrlY);
+            Assert.Null(t.Map.Armed);
+            Assert.Equal(ShortcutOutcome.Armed, t.Press(AltK).Outcome);
+        }
+
+        [Fact]
+        public void DisarmForgetsTheFirstPress()
+        {
+            var t = new Rig();
+            t.Command("c", SecondPress.OnByDefault);
+            t.Map.Bind("c", AltK);
+            t.Press(AltK);
+            t.Map.Disarm();
+            Assert.Equal(ShortcutOutcome.Armed, t.Press(AltK).Outcome);
+            Assert.Equal(0, t.RunsOf("c"));
+        }
+
+        [Fact]
+        public void ACommandThatCantRunNeverArms()
+        {
+            var t = new Rig();
+            t.Command("c", SecondPress.OnByDefault, can: () => false);
+            t.Map.Bind("c", AltK);
+            Assert.Equal(ShortcutOutcome.Unavailable, t.Press(AltK).Outcome);
+            Assert.Null(t.Map.Armed);
+        }
+
+        [Fact]
+        public void TheSecondPressChecksAgainThatItCanRun()
+        {
+            var t = new Rig();
+            bool can = true;
+            t.Command("c", SecondPress.OnByDefault, can: () => can);
+            t.Map.Bind("c", AltK);
+            t.Press(AltK);
+            can = false;
+            Assert.Equal(ShortcutOutcome.Unavailable, t.Press(AltK).Outcome);
+            Assert.Equal(0, t.RunsOf("c"));
+            Assert.Null(t.Map.Armed);
+        }
+
+        [Fact]
+        public void AnActionThatNeverAsksTwiceRunsAtOnceAndCantBeMadeTo()
+        {
+            var t = new Rig();
+            t.Command("node:abort", SecondPress.Never);
+            t.Map.Bind("node:abort", AltK);
+            Assert.False(t.Map.SetTwice("node:abort", true));
+            Assert.Equal(ShortcutOutcome.Fired, t.Press(AltK).Outcome);
+            Assert.Equal(1, t.RunsOf("node:abort"));
+        }
+
+        [Fact]
+        public void ThePlayerTurnsTheSecondPressOffOrOnPerKey()
+        {
+            var t = new Rig();
+            t.Command("on", SecondPress.OnByDefault);
+            t.Command("off", SecondPress.OffByDefault);
+            t.Map.Bind("on", AltK);
+            t.Map.Bind("off", RCtrlY);
+            Assert.True(t.Map.SetTwice("on", false));
+            Assert.True(t.Map.SetTwice("off", true));
+            Assert.Equal(ShortcutOutcome.Fired, t.Press(AltK).Outcome);
+            Assert.Equal(ShortcutOutcome.Armed, t.Press(RCtrlY).Outcome);
+            Assert.True(t.Map.SetTwice("on", null));
+            Assert.True(t.Map.AsksTwice(t.Map.Find("on")));
+        }
+
+        [Fact]
+        public void AWindowToggleNeverAsksTwice() =>
+            Assert.False(new Rig().Map.AsksTwice(new Rig().Map.Find("window:Ascent")));
+
+        // ---- repeat while held ----
+
+        [Fact]
+        public void AHeldRepeatingChordRunsAgainAfterTheDelayThenAtEachInterval()
+        {
+            var t = new Rig();
+            t.Command("translatron:speed-up", SecondPress.OffByDefault, repeatable: true);
+            t.Map.Bind("translatron:speed-up", AltK);
+            t.Map.SetRepeat("translatron:speed-up", true);
+            Assert.Equal(ShortcutOutcome.Fired, t.Press(AltK).Outcome);
+            t.Now = ShortcutMap.RepeatDelay - 0.01;
+            Assert.Equal(ShortcutOutcome.None, t.Hold(AltK).Outcome);
+            t.Now = ShortcutMap.RepeatDelay;
+            Assert.Equal(ShortcutOutcome.Repeated, t.Hold(AltK).Outcome);
+            t.Now += ShortcutMap.RepeatInterval / 2;
+            Assert.Equal(ShortcutOutcome.None, t.Hold(AltK).Outcome);
+            t.Now = ShortcutMap.RepeatDelay + ShortcutMap.RepeatInterval;
+            Assert.Equal(ShortcutOutcome.Repeated, t.Hold(AltK).Outcome);
+            Assert.Equal(3, t.RunsOf("translatron:speed-up"));
+        }
+
+        [Fact]
+        public void LettingGoOrAnotherModifierStopsTheRepeat()
+        {
+            var t = new Rig();
+            t.Command("r", SecondPress.OffByDefault, repeatable: true);
+            t.Map.Bind("r", AltK);
+            t.Map.SetRepeat("r", true);
+            t.Press(AltK);
+            t.Release();
+            t.Now = 5;
+            Assert.Equal(ShortcutOutcome.None, t.Hold(AltK).Outcome);
+            t.Press(AltK);
+            t.Now = 10;
+            Assert.Equal(ShortcutOutcome.None, t.Hold(new Chord(KeyK, ShortcutMods.LeftAlt | ShortcutMods.RightControl)).Outcome);
+            Assert.Equal(2, t.RunsOf("r"));
+        }
+
+        [Fact]
+        public void AKeyboardScopeStopsTheRepeat()
+        {
+            var t = new Rig();
+            t.Command("r", SecondPress.OffByDefault, repeatable: true);
+            t.Map.Bind("r", AltK);
+            t.Map.SetRepeat("r", true);
+            t.Press(AltK);
+            t.Busy = true;
+            t.Now = 1;
+            t.Hold(AltK);
+            t.Busy = false;
+            t.Now = 2;
+            Assert.Equal(ShortcutOutcome.None, t.Hold(AltK).Outcome);
+            Assert.Equal(1, t.RunsOf("r"));
+        }
+
+        [Fact]
+        public void OnlyARepeatableActionRepeatsAndOnlyWhenThePlayerAsked()
+        {
+            var t = new Rig();
+            t.Command("plain", SecondPress.OffByDefault);
+            t.Command("r", SecondPress.OffByDefault, repeatable: true);
+            t.Map.Bind("plain", AltK);
+            t.Map.Bind("r", RCtrlY);
+            Assert.False(t.Map.SetRepeat("plain", true));
+            Assert.False(t.Map.Repeats(t.Map.Find("r")));
+            t.Press(RCtrlY);
+            t.Now = 1;
+            Assert.Equal(ShortcutOutcome.None, t.Hold(RCtrlY).Outcome);
+        }
+
+        [Fact]
+        public void AKeyThatAsksTwiceDoesntRepeat()
+        {
+            var t = new Rig();
+            t.Command("r", SecondPress.OffByDefault, repeatable: true);
+            t.Map.Bind("r", AltK);
+            t.Map.SetRepeat("r", true);
+            t.Map.SetTwice("r", true);
+            Assert.False(t.Map.Repeats(t.Map.Find("r")));
+        }
+
+        [Fact]
+        public void ASecondPressAndARepeatAllocateNothing()
+        {
+            var t = new Rig();
+            t.Command("a", SecondPress.OnByDefault);
+            t.Command("r", SecondPress.OffByDefault, repeatable: true);
+            t.Map.Bind("a", AltK);
+            t.Map.Bind("r", RCtrlY);
+            t.Map.SetRepeat("r", true);
+            t.Keys.Read.Capacity = 100000;
+            t.Runs["a"] = 0;
+            t.Runs["r"] = 0;
+            AssertionExtensions.ShouldNotAllocate(() =>
+            {
+                for (int i = 0; i < 20; i++)
+                {
+                    t.Press(AltK);
+                    t.Press(AltK);
+                    t.Press(RCtrlY);
+                    t.Now += 1;
+                    t.Hold(RCtrlY);
+                    t.Release();
+                    t.Keys.Read.Clear();
+                }
+            });
+        }
+
+        // ---- a key's own way ----
+
+        [Fact]
+        public void AKeyRunsTheActionsByKeyWayWhenItHasOne()
+        {
+            var t = new Rig();
+            int asked = 0;
+            t.Command("node:remove-all", SecondPress.Never).ByKey(() => asked++);
+            t.Map.Bind("node:remove-all", AltK);
+            t.Press(AltK);
+            Assert.Equal(1, asked);
+            Assert.Equal(0, t.RunsOf("node:remove-all"));
+        }
+
+        // ---- the options saved ----
+
+        [Fact]
+        public void TheOptionsAreSavedAfterTheChordAndLoadedBack()
+        {
+            var t = new Rig();
+            t.Command("a", SecondPress.OnByDefault);
+            t.Command("r", SecondPress.OffByDefault, repeatable: true);
+            t.Map.Bind("a", AltK);
+            t.Map.Bind("r", RCtrlY);
+            t.Map.SetTwice("a", false);
+            t.Map.SetRepeat("r", true);
+            string text = t.Map.Save(k => k == KeyK ? "K" : k == K.LeftAlt ? "LeftAlt" : k == K.Y ? "Y" : "RightControl");
+            Assert.Equal("a=LeftAlt+K,once;r=RightControl+Y,repeat", text);
+            var u = new Rig();
+            u.Command("a", SecondPress.OnByDefault);
+            u.Command("r", SecondPress.OffByDefault, repeatable: true);
+            u.Map.Load(text, Code);
+            Assert.False(u.Map.AsksTwice(u.Map.Find("a")));
+            Assert.True(u.Map.Repeats(u.Map.Find("r")));
+        }
+
+        [Fact]
+        public void ChangingAnOptionIsAChangeOfTheBindings()
+        {
+            var t = new Rig();
+            t.Command("a", SecondPress.OnByDefault);
+            t.Map.Bind("a", AltK);
+            int changed = 0;
+            t.Map.Changed += () => changed++;
+            t.Map.SetTwice("a", false);
+            t.Map.SetTwice("a", false);
+            Assert.Equal(1, changed);
+        }
+
         // ---- binding rules ----
 
         [Fact]
@@ -253,7 +619,7 @@ namespace MechJebLibTest.KodeKitTests
         }
 
         [Fact]
-        public void AltChordsAreRefusedWhateverKspBinds()
+        public void RightAltAndAltGrChordsAreRefusedWhateverKspBinds()
         {
             var t = new Rig(false);
             Assert.Equal(ChordProblem.AltChord, t.Map.Check(new Chord(K.Y, ShortcutMods.RightAlt), "window:Ascent").Problem);
@@ -545,7 +911,7 @@ namespace MechJebLibTest.KodeKitTests
         private static string Name(int k) => k == K.RightControl ? "RightControl" : k == K.Y ? "Y" : k == K.F8 ? "F8" : k == K.W ? "W" : k.ToString();
 
         private static int Code(string s) =>
-            s == "RightControl" ? K.RightControl : s == "Y" ? K.Y : s == "F8" ? K.F8 : s == "W" ? K.W : s == "LeftAlt" ? K.LeftAlt : -1;
+            s == "RightControl" ? K.RightControl : s == "Y" ? K.Y : s == "F8" ? K.F8 : s == "W" ? K.W : s == "LeftAlt" ? K.LeftAlt : s == "RightAlt" ? K.RightAlt : s == "K" ? KeyK : -1;
 
         [Fact]
         public void AChordReadsAsItsKeyNamesModifiersFirst() => Assert.Equal("RightControl+Y", RCtrlY.Format(Name));
@@ -576,7 +942,7 @@ namespace MechJebLibTest.KodeKitTests
         public void ALoadedEntryTheFixedRulesRefuseOrThatDoesntParseIsDropped()
         {
             var t = new Rig();
-            t.Map.Load("window:Ascent=LeftAlt+Y;window:DeltaV=Nope+Y;x=;=Y", Code);
+            t.Map.Load("window:Ascent=RightAlt+Y;window:DeltaV=Nope+Y;x=;=Y", Code);
             Assert.Equal(0, t.Map.Count);
         }
 

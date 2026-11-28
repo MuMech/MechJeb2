@@ -25,7 +25,7 @@ namespace MechJebLibTest.KodeKitTests
             "ChoiceModel.Allow", "StepperModel.Allow", "TransferModel.Allow", "ReorderModel.IsFixed", "UndoStack.Guard",
             "DialogModel.OwnerAlive", "DialogModel.OnConfirm", "DialogModel.OnCancel", "DialogModel.OnOther", "ComboModel.Group",
             "CommitPath.Edited", "CommitPath.Describer", "CommitPath.ShowLabel", "ListEdits.Count", "ListEdits.Label", "ListEdits.Selected", "ListEdits.Select",
-            "ListEdits.SourceCount", "ListEdits.SourceLabel", "KeyScope.Alive", "ValueModel.Allow", "PaletteModel.Clock", "TooltipModel.Clock", "TooltipTarget.Text",
+            "ListEdits.SourceCount", "ListEdits.SourceLabel", "KeyScope.Alive", "ValueModel.Allow", "PaletteModel.Clock", "TooltipModel.Clock", "ShortcutMap.Clock", "TooltipTarget.Text",
             // the host's state of the control (ui-sdk's disabled and readOnly): asked whenever the model is used
             "ChoiceModel.EnabledWhen", "StepperModel.EnabledWhen", "ComboModel.EnabledWhen", "ValueModel.ReadOnlyWhen",
             // the owner's name for an entry that has no text of its own (asked once per entry, the text kept)

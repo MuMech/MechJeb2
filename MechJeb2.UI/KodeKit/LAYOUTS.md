@@ -1735,19 +1735,22 @@ and, once at the host's start, its flight commands (`MuMech.UI.MechJebCommands`,
 Smart A.S.S., Smart RCS, the nodes, Translatron, landing and PANIC, the same ids as the command palette's), which act on the core
 of now (their modules found again on a vessel switch and on "Restore factory default settings"). A key pressed for a command that
 can't run now says why in a toast (once per press; nothing while MechJeb's UI is hidden). MechJeb saves
-the bindings in its global settings (`UiShortcuts { SHORTCUT { action, chord } }`; a custom window's name is saved with `%XX` for
+the bindings in its global settings (`UiShortcuts { SHORTCUT { action, chord, twice, repeat } }`, the last two only when the
+player set them; a custom window's name is saved with `%XX` for
 `{ } = / %`, a newline, a tab and a space at either end, which ConfigNode would read as syntax or trim). Two custom windows with
 one name share one id: the registry keeps the first, so the chord toggles it and the other can't be bound until it is renamed.
 **None is bound by default.** A key for a flight command engages what the player bound it to (the user's decision of 2026-11-28,
 which replaced item 17's "no action engages an autopilot").
 
 - **The rules** (`Headless.ShortcutMap`, tested in MechJebLibTest): every key a chord presses, its modifiers included, is tested
-  against the keys KSP reads at run time: every `KeyBinding` of `GameSettings` (its statics and the custom axes' keys), read by
-  reflection, plus a table of keys KSP's code reads itself (`ShortcutMap.KspHardCoded`: Tab, the editor's Ctrl/Cmd+Z and +Y,
-  Delete, Insert, BackQuote, the wheel keys, the menus' arrows, the space centre camera's 0-3, PageUp, PageDown and C, the Mission Builder's Backspace and Ctrl+C/V, MODIFIER_KEY+L, +X and +F12 with whatever MODIFIER_KEY is). So Left
-  Shift and Left Ctrl (KSP's throttle) are refused and the right-hand ones are not, unless the player bound them. Alt chords are
-  refused (MODIFIER_KEY, the trim keys, Alt+F12), and Command or Windows chords (the system's); Escape, Enter and Tab are the
-  windows' own keys. Two actions on one chord is refused at bind time. A refusal comes with its reason (`ChordCheck`: the
+  against the keys KSP reads at run time: every `KeyBinding` of `GameSettings` (its statics and the custom axes' keys) but
+  MODIFIER_KEY, read by reflection, plus a table of keys KSP's code reads itself (`ShortcutMap.KspHardCoded`: Tab, the editor's Ctrl/Cmd+Z and +Y,
+  Delete, Insert, BackQuote, the wheel keys, the menus' arrows, the space centre camera's 0-3, PageUp, PageDown and C, the Mission Builder's Backspace and Ctrl+C/V, MODIFIER_KEY+L, +X and +F12 with whatever MODIFIER_KEY is, and the system's Alt+F4). So Left
+  Shift and Left Ctrl (KSP's throttle) are refused and Right Ctrl is not, unless the player bound it. **Left Alt chords are
+  allowed** (user, 2026-11-28): MODIFIER_KEY (Left Alt and Right Alt by default) is read by KSP only with other keys, which are
+  refused through their own bindings (the trim keys, warp, quicksave) or the table (L, X, F12), so Left Alt+K binds. Right Alt and
+  AltGr chords are refused (AltGr sends Left Ctrl too, KSP's throttle down), and Command or Windows chords (the system's); Escape,
+  Enter and Tab are the windows' own keys. Two actions on one chord is refused at bind time. A refusal comes with its reason (`ChordCheck`: the
   problem, the binding's name or the code's file and line, the other action); `Shortcuts.Describe` says it in words for the player: KSP's own localized name of the binding where KSP has one ("W is KSP's \"Pitch Down\" key."), else "a key KSP uses"; the field names and file:line stay in the code and the log. A binding whose action is gone (a custom window renamed or deleted) shows as "missing window <name>" and has its own Clear in Settings, like every listed binding.
 - **Live check:** the keys are read again on `GameEvents.OnGameSettingsApplied`: a KSP key rebound onto a bound chord leaves the
   binding in place, shows it as conflicting (the menu draws its chord in the Bad colour, the Settings row says why) and stops it
@@ -1758,13 +1761,27 @@ which replaced item 17's "no action engages an autopilot").
   partial lock such as Alt+L's stage lock trips), while uGUI's selected object is a text field or an IMGUI control has the
   keyboard, under any popup layer (a drop-down's list, a context menu, a dialog), and when the action can't run (MechJeb's UI
   hidden, the window not in the menu). A chord fires with exactly its modifiers held.
+- **A second press** (`UiAction.PressedTwice(byDefault)`, `SecondPress`; `ShortcutMap.AsksTwice`, `SetTwice`): a key for a
+  command that engages an autopilot or can't be brought back runs it on a second press within `SecondPressWindow` (2 s); the first
+  press arms it (`ShortcutOutcome.Armed`, `Map.Armed`) and MechJeb shows the command's preview in a toast ("… Press LAlt+K again
+  to do it."). Another bound chord, the time running out and a vessel switch (`Disarm`) disarm it; the second press checks again
+  that the command can run, and one that can't run never arms. MechJeb's defaults (`MechJebCommands.KeyRules`): a second press
+  for Engage, Smart A.S.S.'s targets, Smart RCS's Zero relative velocity, Execute node(s), landing and PANIC; never for the stops
+  (Disengage, Abort, the Off commands) or the windows; off for Translatron's modes and steps. The player turns it on or off per key.
+  Remove all nodes has none: its key asks in a dialog (`UiAction.ByKey`), as what can't be undone does.
+- **Repeat while held** (`UiAction.RepeatsWhileHeld`, `ShortcutMap.Repeats`, `SetRepeat`): a key the player set to repeat, for
+  a repeatable command (Translatron's speed ±1 m/s), runs it again while held, first after `RepeatDelay` (0.4 s), then every
+  `RepeatInterval` (a held button's 0.2 s) (`ShortcutOutcome.Repeated`). Letting go, another modifier, a keyboard scope, a layer,
+  a capture or the command turning unavailable stops it; a key that asks for a second press doesn't repeat. Time is the host's
+  `Map.Clock` (unscaled seconds).
 - **Capture:** the Settings window's Keyboard shortcuts group: pick a window, press its chord button, then the chord. The
   capture holds a keyboard scope (KSP's keyboard lock) until every key is up, so the key pressed to try a chord doesn't also fly the vessel; a
   modifier alone waits for the key; Escape or a click cancels. The menu shows a bound chord after its window's entry.
 - **Names:** a key shows as KSP's settings screen names it (the keyboard layout file's KEY_MAP, else the KeyCode's name:
   `RightControl+Y`); a chord is saved by KeyCode names, the same on every layout.
 - **Cost:** a shared driver (`KodeKitShortcuts`) runs only while a chord is bound or a capture is on; it calls `GetKeyDown` on
-  the bound keys only, and reads the modifiers only when one went down. A poll allocates nothing. MechJeb's `WindowShortcuts.Follow` runs every frame from KodeHost: two compares, and the window list's signature once a second.
+  the bound keys only, and reads the modifiers only when one went down (and each frame while a repeating key is held). A poll
+  allocates nothing, a second press and a repeat neither. MechJeb's `WindowShortcuts.Follow` runs every frame from KodeHost: two compares, and the window list's signature once a second.
 
 ## Command palette (PaletteModel, `CommandPalette`, MechJeb's `PaletteCommands`)
 

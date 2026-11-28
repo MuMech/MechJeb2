@@ -39,6 +39,7 @@ Each of these was decided in review or was a real bug. When a request needs one 
 | No shortcut is bound by default | `ShortcutMap`, bound by the player |
 | The context menu is pointer-only and never the only way to an action | The same action on a button or icon |
 | A palette command that changes the flight takes a second Enter | `.Confirm(...)` |
+| A key for a command that engages an autopilot asks for a second press by default; a stop never does | `UiAction.PressedTwice(true)`; none for a stop (`SecondPress.Never`) |
 | Abort and Disengage are instant. What can't be brought back (delete, reset) asks once | `Dialogs.Confirm` for the second kind only |
 | The agent bridge has no confirmation gates or marks: it is for tests and full control | Nothing to add |
 | A new bar or preview in a flight window is off by default | A setting |

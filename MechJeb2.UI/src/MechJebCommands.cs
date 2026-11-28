@@ -60,8 +60,43 @@ namespace MuMech.UI
             Translatron(list);
             Landing(list);
             Panic(list);
-            foreach (UiAction a in list) Shortcuts.Actions.Add(a);
+            foreach (UiAction a in list)
+            {
+                KeyRules(a);
+                Shortcuts.Actions.Add(a);
+            }
             Shortcuts.Pressed += OnPressed;
+        }
+
+        /// <summary>
+        /// What a key does with each command: a second press by default for what engages an autopilot or can't be brought back
+        /// (PANIC decouples), never for a stop (Abort, Disengage, Off), none for Remove all nodes (a key asks in a dialog), and at once
+        /// by default for Translatron's small steps, whose speed steps may repeat while held. The player can change the defaults per key.
+        /// </summary>
+        static void KeyRules(UiAction a)
+        {
+            switch (a.Id)
+            {
+                case "ascent:disengage":
+                case "smartass:off":
+                case "smartrcs:off":
+                case "node:abort":
+                case "node:remove-all":
+                case "translatron:off":
+                    return;
+                case "translatron:keep-vertical":
+                case "translatron:zero-speed":
+                case "translatron:kill-h":
+                    a.PressedTwice(false);
+                    return;
+                case "translatron:speed-up":
+                case "translatron:speed-down":
+                    a.PressedTwice(false).RepeatsWhileHeld();
+                    return;
+                default:
+                    a.PressedTwice(true);
+                    return;
+            }
         }
 
         static MechJebModuleSettings followedSettings;
@@ -73,6 +108,8 @@ namespace MuMech.UI
         public static void Follow(MechJebCore c, MechJebModuleSettings s)
         {
             if (ReferenceEquals(c, core) && ReferenceEquals(s, followedSettings)) return;
+            // a first press made for the other vessel's command must not run on this one
+            if (!ReferenceEquals(c, core)) Shortcuts.Map.Disarm();
             followedSettings = s;
             core             = c;
             ascentMenu      = c?.GetComputerModule<MechJebModuleAscentMenu>();
@@ -89,12 +126,17 @@ namespace MuMech.UI
         /// <summary>The texts are read again (a language switch, a palette opening).</summary>
         public static void ForgetTexts() => texts.Clear();
 
-        // a key pressed for a command that can't run now: why, once per press
+        // a key pressed for a command: why it can't run now, or what it will do on the second press (once per press)
         static void OnPressed(ShortcutResult r)
         {
-            if (r.Outcome != ShortcutOutcome.Unavailable) return;
+            if (r.Outcome != ShortcutOutcome.Unavailable && r.Outcome != ShortcutOutcome.Armed) return;
             UiAction a = Shortcuts.Actions.Find(r.ActionId);
             if (!IsFlightCommand(a) || !UiShown) return;
+            if (r.Outcome == ShortcutOutcome.Armed)
+            {
+                Toasts.Show(Localizer.Format("#MechJeb_NewUI_ShortcutPressAgain", a.Preview, Shortcuts.Show(Shortcuts.Map.ChordOf(a.Id))));
+                return;
+            }
             string why = a.Reason;
             if (string.IsNullOrEmpty(why)) return;
             Toasts.Show(Localizer.Format("#MechJeb_NewUI_ShortcutCantRun", a.Label, why), ToastSeverity.Warning);
@@ -306,7 +348,14 @@ namespace MuMech.UI
                 .When(() => !Locked() && HasNode() && !Executing(),
                     () => Locked() ? TechLocked() : Executing() ? L("#MechJeb_NewUI_PaletteNodeRunning") : L("#MechJeb_NewUI_PaletteNoNode"))
                 .Previewing(() => Localizer.Format("#MechJeb_NewUI_PaletteNodeRemovePreview", NodeCount()))
-                .Tagged(NodeTag));
+                .Tagged(NodeTag)
+                // it can't be undone: a key asks once, in a dialog (the palette's second Enter is its question)
+                .ByKey(() => Dialogs.Confirm(null, "#MechJeb_NewUI_RemoveNodesTitle",
+                    Localizer.Format("#MechJeb_NewUI_PaletteNodeRemovePreview", NodeCount()), "#MechJeb_NewUI_PaletteNodeRemove",
+                    () =>
+                    {
+                        if (InFlight && HasNode() && !Executing()) core.vessel.RemoveAllManeuverNodes();
+                    })));
         }
 
         // ---- Translatron (as its action groups, MechJebCore.OnTranslatron*Action) ----
