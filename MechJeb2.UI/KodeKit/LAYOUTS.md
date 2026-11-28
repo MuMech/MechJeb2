@@ -1748,7 +1748,9 @@ which replaced item 17's "no action engages an autopilot").
   Delete, Insert, BackQuote, the wheel keys, the menus' arrows, the space centre camera's 0-3, PageUp, PageDown and C, the Mission Builder's Backspace and Ctrl+C/V, MODIFIER_KEY+L, +X and +F12 with whatever MODIFIER_KEY is, and the system's Alt+F4). So Left
   Shift and Left Ctrl (KSP's throttle) are refused and Right Ctrl is not, unless the player bound it. **Left Alt chords are
   allowed** (user, 2026-11-28): MODIFIER_KEY (Left Alt and Right Alt by default) is read by KSP only with other keys, which are
-  refused through their own bindings (the trim keys, warp, quicksave) or the table (L, X, F12), so Left Alt+K binds. Right Alt and
+  refused through their own bindings (the trim keys, warp, quicksave) or the table (L, X, F12), so Left Alt+O binds (K is
+  KSP's RCS translation). EVA's walk/run toggle (`EVA_ToggleMovementMode`, Left Alt by default) reserves no modifier key: only a
+  kerbal on EVA reads it, and every Left Alt press toggles it there anyway (a main key it is rebound to stays reserved). Right Alt and
   AltGr chords are refused (AltGr sends Left Ctrl too, KSP's throttle down), and Command or Windows chords (the system's); Escape,
   Enter and Tab are the windows' own keys. Two actions on one chord is refused at bind time. A refusal comes with its reason (`ChordCheck`: the
   problem, the binding's name or the code's file and line, the other action); `Shortcuts.Describe` says it in words for the player: KSP's own localized name of the binding where KSP has one ("W is KSP's \"Pitch Down\" key."), else "a key KSP uses"; the field names and file:line stay in the code and the log. A binding whose action is gone (a custom window renamed or deleted) shows as "missing window <name>" and has its own Clear in Settings, like every listed binding.
