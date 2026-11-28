@@ -191,7 +191,7 @@ namespace MechJebLibTest.KodeKitTests
             var l = new Rows(5);
             Assert.True(l.Nav.Set(2, ChangeReason.Typeahead));
             Assert.False(l.Nav.Set(2, ChangeReason.Filter));
-            Assert.Equal(new[] { ChangeReason.Typeahead }, l.Raised);
+            Assert.Equal(new[] { ChangeReason.Typeahead }, l.Raised.ToArray());
             Assert.Equal(ChangeReason.Typeahead, l.Nav.LastReason);
         }
 
@@ -221,7 +221,7 @@ namespace MechJebLibTest.KodeKitTests
         {
             var l = new Rows(5);
             l.Nav.Move(1);
-            Assert.Equal(new[] { ChangeReason.ListNavigation }, l.Raised);
+            Assert.Equal(new[] { ChangeReason.ListNavigation }, l.Raised.ToArray());
         }
 
         [Fact]

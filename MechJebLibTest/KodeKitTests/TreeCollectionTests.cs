@@ -599,7 +599,7 @@ namespace MechJebLibTest.KodeKitTests
             t.CheckChanged += (k, c) => reasons.Add(c.Reason);
             Assert.True(t.ToggleCheck("pe", ChangeSource.Pointer));
             Assert.True(t.ToggleCheck("pe", ChangeSource.Keyboard, ChangeReason.KeyPress));
-            Assert.Equal(new[] { ChangeReason.ItemPress, ChangeReason.KeyPress }, reasons);
+            Assert.Equal(new[] { ChangeReason.ItemPress, ChangeReason.KeyPress }, reasons.ToArray());
             // a branch with some leaves checked checks all of them
             t.Check("apo", true, ChangeSource.Pointer);
             Assert.True(t.ToggleCheck("orbit", ChangeSource.Pointer));

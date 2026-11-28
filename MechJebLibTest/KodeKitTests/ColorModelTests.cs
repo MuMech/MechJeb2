@@ -73,7 +73,7 @@ namespace MechJebLibTest.KodeKitTests
             var h = new Host(new StyleColor(1, 0, 0, 0.25f));
             Assert.True(h.Model.Pick(ColorPart.Area, 0.5f, 0.5f, ChangeSource.Pointer));
             Near(ColorModel.FromHsv(0, 0.5f, 0.5f).WithAlpha(0.25f), h.Colour);
-            Assert.Equal(new[] { ChangeSource.Pointer }, h.Sets);
+            Assert.Equal(new[] { ChangeSource.Pointer }, h.Sets.ToArray());
         }
 
         [Fact]
@@ -126,7 +126,7 @@ namespace MechJebLibTest.KodeKitTests
             Assert.True(h.Model.EndDrag());
             Assert.False(h.Model.EndDrag());
             Assert.Equal(new[] { "begin", "end" }, h.Group);
-            Assert.Equal(new[] { ChangeReason.ItemPress, ChangeReason.Drag }, reasons);
+            Assert.Equal(new[] { ChangeReason.ItemPress, ChangeReason.Drag }, reasons.ToArray());
             Assert.Equal(ChangeReason.Drag, h.Model.LastReason);
             Assert.Equal(ChangeSource.Pointer, h.Model.LastSource);
         }

@@ -60,7 +60,7 @@ namespace MechJebLibTest.KodeKitTests
             Assert.True(m.IsOpen);
             Assert.True(d.IsOpen("w/a"));
             Assert.Equal(new[] { "True/Agent" }, seen);
-            Assert.Equal(new[] { ChangeSource.Agent }, heard);
+            Assert.Equal(new[] { ChangeSource.Agent }, heard.ToArray());
             Assert.Equal(ChangeSource.Agent, m.LastSource);
         }
 
@@ -74,7 +74,7 @@ namespace MechJebLibTest.KodeKitTests
             int heard = 0;
             d.Changed += (k, c) => heard++;
             Assert.True(m.Close(ChangeSource.Pointer));
-            Assert.Equal(new[] { ChangeSource.Pointer }, seen);
+            Assert.Equal(new[] { ChangeSource.Pointer }, seen.ToArray());
             Assert.Equal(ChangeSource.Pointer, m.LastSource);
             Assert.Equal(0, heard);
             Assert.Equal(ChangeSource.Program, d.LastSource);

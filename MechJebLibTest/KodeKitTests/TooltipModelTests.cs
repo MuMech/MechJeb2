@@ -48,7 +48,7 @@ namespace MechJebLibTest.KodeKitTests
             Assert.Equal(HoverChange.None, m.Tick(10.5));
             Assert.Equal(HoverChange.Opened, m.Tick(11));
             Assert.Equal(HoverChange.Closed, m.Leave(t, 12));
-            Assert.Equal(new[] { HoverChange.Opened, HoverChange.Closed }, seen);
+            Assert.Equal(new[] { HoverChange.Opened, HoverChange.Closed }, seen.ToArray());
         }
 
         [Fact]

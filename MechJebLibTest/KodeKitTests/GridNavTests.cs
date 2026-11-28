@@ -219,7 +219,7 @@ namespace MechJebLibTest.KodeKitTests
             var g = new Cells(9, 3);
             g.Nav.Reset(0);
             g.Nav.Key(PartKey.Right, ChangeReason.Enter);
-            Assert.Equal(new[] { ChangeReason.Enter }, g.Raised);
+            Assert.Equal(new[] { ChangeReason.Enter }, g.Raised.ToArray());
         }
 
         [Fact]
