@@ -124,6 +124,7 @@ namespace MuMech
             string[] incompatible =
                 fields
                    .Select(f => f.DeclaringType.GetMethod("IsCompatible", Type.EmptyTypes))
+                   .Where(m => m != null) // Mods without IsCompatible() are assumed to be compatible.
                    .Where(m => m.IsStatic)
                    .Where(m => m.ReturnType == typeof(bool))
                    .Where(m =>
