@@ -131,6 +131,75 @@ namespace MechJebLibTest.KodeKitTests
             Assert.Null(r.Find("a"));
         }
 
+        // ---- a command's conditions ----
+
+        [Fact]
+        public void ACommandThatIsNotListedCantRunAndSaysWhy()
+        {
+            int runs = 0;
+            var a = new UiAction("c", UiActionKind.Command, () => "C", () => runs++).ListedWhen(() => false, () => "not engaged");
+            Assert.False(a.Listed);
+            Assert.False(a.Available);
+            Assert.False(a.Run());
+            Assert.Equal(0, runs);
+            Assert.Equal("not engaged", a.Reason);
+        }
+
+        [Fact]
+        public void ACommandWhoseConditionFailsCantRunAndSaysWhy()
+        {
+            bool can = false;
+            var a = new UiAction("c", UiActionKind.Command, () => "C", null).When(() => can, () => "no node");
+            Assert.True(a.Listed);
+            Assert.False(a.Available);
+            Assert.Equal("no node", a.Reason);
+            can = true;
+            Assert.True(a.Available);
+            Assert.Null(a.Reason);
+        }
+
+        [Fact]
+        public void TheConstructorsConditionFailingGivesNoReason()
+        {
+            var a = new UiAction("c", UiActionKind.Command, null, null, () => false).When(() => false, () => "never shown");
+            Assert.False(a.Available);
+            Assert.Null(a.Reason);
+        }
+
+        [Fact]
+        public void ACommandWithAPreviewChangesTheFlight()
+        {
+            var plain = new UiAction("a", UiActionKind.Command, null, null);
+            var flight = new UiAction("b", UiActionKind.Command, null, null).Previewing(() => "Engages it.");
+            Assert.False(plain.ChangesFlight);
+            Assert.Null(plain.Preview);
+            Assert.True(flight.ChangesFlight);
+            Assert.Equal("Engages it.", flight.Preview);
+        }
+
+        [Fact]
+        public void AGroupAndASearchKeyAreKept()
+        {
+            UiAction a = new UiAction("smartass:prograde", UiActionKind.Command, null, null).InGroup("smartass", "Smart ASS Prograde").Tagged(() => "Active");
+            Assert.Equal("smartass", a.Group);
+            Assert.Equal("Smart ASS Prograde", a.SearchKey);
+            Assert.Equal("Active", a.Tag);
+            Assert.Null(new UiAction("w", UiActionKind.ToggleWindow, null, null).Group);
+        }
+
+        [Fact]
+        public void AKeyForACommandThatCantRunNowIsUnavailable()
+        {
+            var rig = new Rig();
+            int runs = 0;
+            rig.Actions.Add(new UiAction("node:abort", UiActionKind.Command, () => "Abort", () => runs++).ListedWhen(() => false, () => "no node running"));
+            Assert.True(rig.Map.Bind("node:abort", RCtrlY).Ok);
+            ShortcutResult r = rig.Press(RCtrlY);
+            Assert.Equal(ShortcutOutcome.Unavailable, r.Outcome);
+            Assert.Equal("node:abort", r.ActionId);
+            Assert.Equal(0, runs);
+        }
+
         // ---- binding rules ----
 
         [Fact]

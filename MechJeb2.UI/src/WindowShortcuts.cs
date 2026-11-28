@@ -11,7 +11,7 @@ namespace MuMech.UI
     /// <summary>
     /// MechJeb's side of KodeKit's keyboard shortcuts (<see cref="Shortcuts"/>): every window of the menu as a toggle action in the
     /// shared registry, and the bindings kept in MechJeb's global settings (<see cref="MechJebModuleSettings.Shortcuts"/>). Opt-in: no
-    /// chord is bound by default. Only window toggles: no action engages an autopilot.
+    /// chord is bound by default. The flight commands a key can also run are <see cref="MechJebCommands"/>'.
     /// <code>
     /// UiShortcuts { SHORTCUT { action = window:MechJebModuleAscentMenu  chord = RightControl+Y } }
     /// </code>

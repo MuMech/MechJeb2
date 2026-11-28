@@ -1723,15 +1723,23 @@ scope: a `KeyboardScope` component on an object that lives as long as its owner,
 - **Cost:** nothing runs per frame while no scope holds a lock: one shared driver reads the keys and lets locks go, enabled only
   then. A field's scope has no update of its own.
 
-## Keyboard shortcuts (opt-in window toggles: ShortcutMap, ActionRegistry, `Shortcuts`)
+## Keyboard shortcuts (opt-in, windows and flight commands: ShortcutMap, ActionRegistry, `Shortcuts`)
 
 A chord (a key, alone or with Shift or Control held, either side: a bare F8 is a chord) bound by the player to an action of the shared registry
-(`Shortcuts.Actions`, a `Headless.ActionRegistry`: id, label, kind, `Run`, `Available`; the command palette reuses it). MechJeb
-registers every menu window as a toggle (`window:<module type>`, `window:custom:<name>`; `MuMech.UI.WindowShortcuts`) and saves
+(`Shortcuts.Actions`, a `Headless.ActionRegistry`: id, label, kind, `Run`, `Available`; the command palette reuses it). An action
+can also carry a group and an English search name (`InGroup`), a condition with the reason it can't run (`When`), the times it
+has a meaning at all with the reason it hasn't (`ListedWhen`: Disengage while nothing is engaged), a preview of what it does
+(`Previewing`: it changes the flight) and a tag (`Tagged`); `Available` is listed and both conditions, `Reason` the player's words
+for why not. MechJeb registers every menu window as a toggle (`window:<module type>`, `window:custom:<name>`; `MuMech.UI.WindowShortcuts`)
+and, once at the host's start, its flight commands (`MuMech.UI.MechJebCommands`, kind `Command` with a group: the ascent autopilot,
+Smart A.S.S., Smart RCS, the nodes, Translatron, landing and PANIC, the same ids as the command palette's), which act on the core
+of now (their modules found again on a vessel switch and on "Restore factory default settings"). A key pressed for a command that
+can't run now says why in a toast (once per press; nothing while MechJeb's UI is hidden). MechJeb saves
 the bindings in its global settings (`UiShortcuts { SHORTCUT { action, chord } }`; a custom window's name is saved with `%XX` for
 `{ } = / %`, a newline, a tab and a space at either end, which ConfigNode would read as syntax or trim). Two custom windows with
 one name share one id: the registry keeps the first, so the chord toggles it and the other can't be bound until it is renamed.
-**None is bound by default**, and no action engages an autopilot.
+**None is bound by default.** A key for a flight command engages what the player bound it to (the user's decision of 2026-11-28,
+which replaced item 17's "no action engages an autopilot").
 
 - **The rules** (`Headless.ShortcutMap`, tested in MechJebLibTest): every key a chord presses, its modifiers included, is tested
   against the keys KSP reads at run time: every `KeyBinding` of `GameSettings` (its statics and the custom axes' keys), read by
@@ -1784,16 +1792,19 @@ or from a keyboard shortcut bound to its action (`palette:open`, kind `UiActionK
   opens it with an empty query. `MaxRows` (10) pooled rows show the results around the highlight; a click on a row is an Enter
   on it (with the click delay above). Its driver runs only while
   it is open: the window's syncs and a `Refresh` twice a second (no garbage when nothing changed); closed, it costs nothing.
-- **MechJeb's commands** (`MuMech.UI.PaletteCommands`), listed flight commands first when the query is empty (the windows would fill
-  the first rows otherwise): every window of the menu (from `Shortcuts.Actions`; its tag says Open or
-  Close window), and in flight: the ascent autopilot (Engage, with its target orbit in the preview; Disengage while engaged),
-  Smart A.S.S. (Off, Kill rotation, Node, Prograde, Retrograde, Normal±, Radial±, Surface velocity±, Up; unavailable while another
-  autopilot steers), Smart RCS (Off, Zero relative velocity; the second needs a target), and the nodes (Execute next, Execute all,
-  with Δv and time to the node in the preview; Abort while executing; Remove all). All of these but the windows ask for the
-  second Enter. Career tech locks are followed as the action groups and the toolbar's Execute Node do: the ascent commands need
-  Ascent Guidance unlocked, Smart A.S.S.'s need Smart A.S.S., Smart RCS's need Smart RCS (the module and its window), and
-  Execute next, Execute all and Remove all need the Maneuver Planner; a locked command is listed greyed, "not unlocked yet".
-  Abort is never locked.
+- **MechJeb's commands** (`MuMech.UI.PaletteCommands`, the rows made from `Shortcuts.Actions`), listed flight commands first when the
+  query is empty (the windows would fill the first rows otherwise): every window of the menu (its tag says Open or Close window),
+  and in flight the flight commands of `MuMech.UI.MechJebCommands`: the ascent autopilot (Engage, with its target orbit in the
+  preview; Disengage while engaged), Smart A.S.S. (Off, Kill rotation, Node, Prograde, Retrograde, Normal±, Radial±, Surface
+  velocity±, Up; unavailable while another autopilot steers), Smart RCS (Off, Zero relative velocity; the second needs a target),
+  the nodes (Execute next, Execute all, with Δv and time to the node in the preview; Abort while executing; Remove all), Translatron
+  (Off, Keep vertical speed, Zero speed, Speed ±1 m/s, Kill horizontal speed; its modes unavailable while other autopilots have
+  the throttle, as its action groups), landing (at KSC, somewhere; not while landed) and PANIC (Translatron's abort, or stopping
+  it). All of these but the windows ask for the second Enter. Career tech locks are followed as the action groups and the
+  toolbar's Execute Node do: the ascent commands need Ascent Guidance unlocked, Smart A.S.S.'s need Smart A.S.S., Smart RCS's need
+  Smart RCS (the module and its window), Execute next, Execute all and Remove all need the Maneuver Planner, Translatron's and
+  PANIC need Translatron, landing needs Landing Guidance; a locked command is listed greyed, "not unlocked yet". Abort is never
+  locked. A row shows the key bound to its command, or to its window (`Shortcuts.HintOf`).
 - **zh-cn and other languages:** the query matches the localized label character by character (the matcher has no word
   boundaries in Chinese, so a run of characters matches as a subsequence), and the English key too, so "ascent" finds 上升制导.
 

@@ -74,8 +74,10 @@ namespace MuMech.UI
             KodeKit.Agent.AgentServer.StartFromLaunch();
             MechJebModuleSettings.Changed += OnSettingsChanged;
             KodeWindow.InputHistory.Changed += OnInputHistoryChanged;
-            // the keyboard shortcuts (opt-in window toggles): KSP's keys read, the bindings followed in the settings
+            // the keyboard shortcuts (opt-in, none bound by default): KSP's keys read, the bindings followed in the settings
             WindowShortcuts.Start();
+            // the flight commands (autopilots, nodes, Translatron, landing, PANIC) that a key or the command palette runs
+            MechJebCommands.Start();
             // the command palette's "open" action, which a shortcut can be bound to (none by default)
             PaletteCommands.Start();
             // the font is searched again in each scene when the last search found none
@@ -93,6 +95,7 @@ namespace MuMech.UI
             DestroyViews();
             KodeWindow.Focus.Forget();
             WindowShortcuts.Stop();
+            MechJebCommands.Stop();
             PaletteCommands.Stop();
             // this closure would keep the host, and through it the vessel's MechJeb, in memory until the next scene's host
             KodeWindow.TitleBarOnly = () => false;
@@ -161,9 +164,11 @@ namespace MuMech.UI
             {
                 if (language != null) DestroyViews(true);
                 language = lang;
+                MechJebCommands.ForgetTexts();
             }
-            // the windows as shortcut actions, the bindings as saved
+            // the windows as shortcut actions, the bindings as saved, the flight commands on this core's modules
             WindowShortcuts.Follow(core, settings);
+            MechJebCommands.Follow(core, settings);
             PaletteCommands.Follow(core);
             if (core == null)
             {

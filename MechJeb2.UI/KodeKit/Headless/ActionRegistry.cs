@@ -13,13 +13,20 @@ namespace KodeKit.Headless
         /// <summary>Shows or hides a window.</summary>
         ToggleWindow,
 
-        /// <summary>Runs a command that is no window toggle (opens the command palette).</summary>
+        /// <summary>Runs a command that is no window toggle (opens the command palette, engages an autopilot).</summary>
         Command
     }
 
     /// <summary>
-    /// One thing the player can run by id: a window toggle. Its id is stable across sessions (bindings are saved by it); its label is
-    /// read when shown (it follows a language switch); whether it can run now is asked each time.
+    /// One thing the player can run by id: a window toggle or a command. Its id is stable across sessions (bindings are saved by it);
+    /// its label is read when shown (it follows a language switch); whether it can run now is asked each time.
+    /// <list type="bullet">
+    /// <item>It can run when it is listed (<see cref="ListedWhen"/>: it has a meaning now) and its condition holds (the constructor's
+    /// <c>available</c>, and <see cref="When"/>); <see cref="Reason"/> says why not, in the player's words, when its owner gave one.</item>
+    /// <item>A command that changes the flight has a <see cref="Preview"/>: what it will do, shown before it runs (the palette's
+    /// second Enter).</item>
+    /// <item><see cref="Group"/> sorts the actions for the lists that offer them (null: none, a window toggle or the palette).</item>
+    /// </list>
     /// </summary>
     [NotAWidget("data: one action of the action registry, run by a shortcut or the command palette")]
     public sealed class UiAction
@@ -27,6 +34,12 @@ namespace KodeKit.Headless
         private readonly Func<string> label;
         private readonly Func<bool>   available;
         private readonly Action       run;
+        private          Func<bool>   listed;
+        private          Func<string> notListed;
+        private          Func<bool>   can;
+        private          Func<string> why;
+        private          Func<string> preview;
+        private          Func<string> tag;
 
         /// <param name="id">The stable id (<c>window:MechJebModuleAscentMenu</c>).</param>
         /// <param name="label">The label as shown now.</param>
@@ -55,8 +68,75 @@ namespace KodeKit.Headless
             }
         }
 
+        /// <summary>The group it is listed under (<c>smartass</c>, <c>nodes</c>); null for none.</summary>
+        public string Group { get; private set; }
+
+        /// <summary>A language-independent name it is also found by (<c>Smart ASS Prograde</c>); null for none.</summary>
+        public string SearchKey { get; private set; }
+
+        /// <summary>Whether it has a meaning now (Disengage while something is engaged); an action that isn't listed can't run.</summary>
+        public bool Listed => listed == null || listed();
+
         /// <summary>Whether it can run now.</summary>
-        public bool Available => available == null || available();
+        public bool Available => Listed && (available == null || available()) && (can == null || can());
+
+        /// <summary>Why it can't run now, in the player's words; null when it can, or when its owner gave no reason.</summary>
+        public string Reason
+        {
+            get
+            {
+                if (!Listed) return notListed?.Invoke();
+                if (available != null && !available()) return null;
+                return can != null && !can() ? why?.Invoke() : null;
+            }
+        }
+
+        /// <summary>Whether it changes the flight (it has a preview).</summary>
+        public bool ChangesFlight => preview != null;
+
+        /// <summary>What it will do, in the player's words (null: it doesn't change the flight).</summary>
+        public string Preview => preview?.Invoke();
+
+        /// <summary>A short tag for the lists (<c>autopilot</c>, <c>active</c>); null for none.</summary>
+        public string Tag => tag?.Invoke();
+
+        /// <summary>Puts it in a group, found also by a language-independent name.</summary>
+        public UiAction InGroup(string group, string searchKey = null)
+        {
+            Group     = group;
+            SearchKey = searchKey;
+            return this;
+        }
+
+        /// <summary>Listed only while <paramref name="show"/> holds; <paramref name="whyNot"/> says why not (null: no reason).</summary>
+        public UiAction ListedWhen(Func<bool> show, Func<string> whyNot = null)
+        {
+            listed    = show;
+            notListed = whyNot;
+            return this;
+        }
+
+        /// <summary>Runs only while <paramref name="condition"/> holds; <paramref name="reason"/> says why not.</summary>
+        public UiAction When(Func<bool> condition, Func<string> reason)
+        {
+            can = condition;
+            why = reason;
+            return this;
+        }
+
+        /// <summary>It changes the flight: <paramref name="whatItDoes"/> is shown before it runs.</summary>
+        public UiAction Previewing(Func<string> whatItDoes)
+        {
+            preview = whatItDoes;
+            return this;
+        }
+
+        /// <summary>A short tag for the lists.</summary>
+        public UiAction Tagged(Func<string> text)
+        {
+            tag = text;
+            return this;
+        }
 
         /// <summary>Runs it when it is available; false when it isn't.</summary>
         public bool Run()
