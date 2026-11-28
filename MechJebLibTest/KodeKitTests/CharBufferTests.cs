@@ -30,6 +30,7 @@ namespace MechJebLibTest.KodeKitTests
         }
 
         [Theory]
+        [InvariantCulture] // ToSI formats in the current culture, CharBuffer always in the invariant one
         [InlineData(0.0)]
         [InlineData(1.0)]
         [InlineData(999.96)]
