@@ -34,7 +34,7 @@ namespace KodeKit.Headless
     {
         public const int None = 0, Backspace = 8, Tab = 9, Return = 13, Escape = 27, Space = 32, Insert = 277, Delete = 127,
             BackQuote = 96, Alpha0 = 48, A = 97, C = 99, D = 100, V = 118, PageUp = 280, PageDown = 281, L = 108, S = 115, W = 119, X = 120, Y = 121, Z = 122, KeypadEnter = 271,
-            UpArrow = 273, DownArrow = 274, RightArrow = 275, LeftArrow = 276, F1 = 282, F8 = 289, F12 = 293, F15 = 296,
+            UpArrow = 273, DownArrow = 274, RightArrow = 275, LeftArrow = 276, F1 = 282, F4 = 285, F8 = 289, F12 = 293, F15 = 296,
             NumLock = 300, CapsLock = 301, ScrollLock = 302, RightShift = 303, LeftShift = 304, RightControl = 305, LeftControl = 306,
             RightAlt = 307, LeftAlt = 308, RightCommand = 309, LeftCommand = 310, LeftWindows = 311, RightWindows = 312, AltGr = 313,
             Mouse0 = 323;
@@ -212,7 +212,7 @@ namespace KodeKit.Headless
         /// <summary>A key the windows and KSP's dialogs read for themselves (Escape, Enter, Tab).</summary>
         UiKey,
 
-        /// <summary>A chord with Alt: KSP's MODIFIER_KEY (Alt+L, Alt+X, the trim keys, Alt+F12).</summary>
+        /// <summary>A chord with Right Alt or AltGr: AltGr also sends Left Control (KSP's throttle down) on many layouts.</summary>
         AltChord,
 
         /// <summary>A chord with Command or Windows: the operating system's.</summary>
@@ -271,7 +271,13 @@ namespace KodeKit.Headless
         Conflict,
 
         /// <summary>A bound chord was pressed, but its action is gone or can't run now.</summary>
-        Unavailable
+        Unavailable,
+
+        /// <summary>A bound chord that asks for a second press was pressed once: its action runs if it is pressed again in time.</summary>
+        Armed,
+
+        /// <summary>A bound chord held down ran its action again (a binding that repeats).</summary>
+        Repeated
     }
 
     /// <summary>What a poll found: the outcome and the action it is about.</summary>
@@ -314,16 +320,26 @@ namespace KodeKit.Headless
 
         /// <summary>What it collides with now (KSP's bindings as last given): a binding with a problem doesn't fire.</summary>
         public ChordCheck Live { get; internal set; }
+
+        /// <summary>The player's choice of a second press (null: the action's default, <see cref="UiAction.SecondPress"/>).</summary>
+        public bool? Twice { get; internal set; }
+
+        /// <summary>The player asked for the action to run again while the chord is held (only for a repeatable action).</summary>
+        public bool Repeat { get; internal set; }
     }
 
     /// <summary>
     /// The keyboard shortcuts: chords bound to the actions of an <see cref="ActionRegistry"/>, opt-in (none bound by default), and the
     /// rules that keep them off KSP's keys. KodeKit's <c>Shortcuts</c> host polls it each frame and gives it KSP's live bindings.
     /// <list type="bullet">
-    /// <item>A chord is a key, alone or with Shift or Control held, either side (a bare F8 is a chord). The key is a keyboard key: no modifier alone, no lock key, no
-    /// mouse or joystick button; not Escape, Enter or Tab, which the windows and KSP's dialogs read for themselves.</item>
-    /// <item>A chord with Alt is refused (KSP's MODIFIER_KEY: Alt+L, Alt+X, the trim keys, Alt+F12), and one with Command or Windows
-    /// (the operating system's).</item>
+    /// <item>A chord is a key, alone or with Shift, Control or Left Alt held (Shift and Control either side; a bare F8 is a chord). The key
+    /// is a keyboard key: no modifier alone, no lock key, no mouse or joystick button; not Escape, Enter or Tab, which the windows and
+    /// KSP's dialogs read for themselves.</item>
+    /// <item>Left Alt is KSP's MODIFIER_KEY by default, which KSP reads only with other keys: those (MODIFIER_KEY+L, +X, +F12, and
+    /// its trim, warp and quicksave keys, which are bindings of their own) are refused through <see cref="SetReserved"/>, and
+    /// Alt+F4 (the system's). A host gives MODIFIER_KEY's keys to <see cref="KspHardCoded"/>, never as a key of their own. A chord
+    /// with Right Alt or AltGr is refused (AltGr sends Left Control too, KSP's throttle down), and one with Command or Windows (the
+    /// operating system's).</item>
     /// <item>Every key a chord presses, the modifiers included, is tested against the keys KSP reads (<see cref="SetReserved"/>):
     /// KSP's bindings read at run time and the keys its code reads (<see cref="KspHardCoded"/>). So Left Shift and Left Control
     /// (throttle by default) are refused and the right-hand ones are not, unless the player bound them.</item>
@@ -335,6 +351,15 @@ namespace KodeKit.Headless
     /// <item>Nothing fires while a keyboard scope has the keys (a field, an open drop-down, another mod's text field), under a
     /// blocking layer (a dialog, a popup), or while a chord is being captured; an action that can't run now doesn't run.</item>
     /// <item>At most one action runs per frame.</item>
+    /// <item>A binding that asks for a second press (<see cref="AsksTwice"/>: the action allows it, by default or because the player
+    /// asked) runs its action on a second press of its chord within <see cref="SecondPressWindow"/> seconds; the first press arms it
+    /// (<see cref="ShortcutOutcome.Armed"/>, <see cref="Armed"/>), so the host can show what it will do. Another bound chord pressed,
+    /// the time running out or <see cref="Disarm"/> (the host's vessel switch) disarms it; the second press checks again that the
+    /// action can run. An action that can't run now never arms.</item>
+    /// <item>A binding that repeats (<see cref="Repeats"/>: a repeatable action, the player asked, and no second press) runs its action
+    /// again while its chord stays held, first after <see cref="RepeatDelay"/> seconds, then every <see cref="RepeatInterval"/>
+    /// (<see cref="ShortcutOutcome.Repeated"/>); letting go, another modifier, a keyboard scope, a layer or the action turning
+    /// unavailable stops it. Time comes from <see cref="Clock"/>, in seconds.</item>
     /// <item>A poll with no binding reads no key; a poll reads only the bound chords' keys, and the modifiers only when one of them
     /// went down. Polling allocates nothing.</item>
     /// </list>
@@ -375,6 +400,34 @@ namespace KodeKit.Headless
 
         /// <summary>The last poll's result.</summary>
         public ShortcutResult Last { get; private set; } = ShortcutResult.Nothing;
+
+        /// <summary>Seconds in which the second press of a chord that asks for one must come.</summary>
+        public const double SecondPressWindow = 2.0;
+
+        /// <summary>Seconds a repeating chord is held before its first repeat.</summary>
+        public const double RepeatDelay = 0.4;
+
+        /// <summary>Seconds between the repeats after the first (a held button's, <see cref="HoldRepeat.Interval"/>).</summary>
+        public const double RepeatInterval = HoldRepeat.Interval;
+
+        /// <summary>The time now, in seconds (the host's unscaled time); null reads 0, so nothing times out or repeats.</summary>
+        public Func<double> Clock { get; set; }
+
+        private double Now => Clock?.Invoke() ?? 0;
+
+        /// <summary>The action whose chord was pressed once and waits for its second press (null: none).</summary>
+        public string Armed { get; private set; }
+
+        private double armedAt;
+        private ShortcutBinding repeating;
+        private double nextRepeat;
+
+        /// <summary>Forgets a first press (a vessel switch: the second press would act on another vessel) and stops a repeat.</summary>
+        public void Disarm()
+        {
+            Armed     = null;
+            repeating = null;
+        }
 
         private void Touch()
         {
@@ -435,7 +488,9 @@ namespace KodeKit.Headless
                 new ReservedKeys("MissionEditorLogic.cs:2115 (LeftControl+C: copy)", ShortcutKeys.LeftControl, ShortcutKeys.C),
                 new ReservedKeys("MissionEditorLogic.cs:2115 (RightControl+C: copy)", ShortcutKeys.RightControl, ShortcutKeys.C),
                 new ReservedKeys("MissionEditorLogic.cs:2119 (LeftControl+V: paste)", ShortcutKeys.LeftControl, ShortcutKeys.V),
-                new ReservedKeys("MissionEditorLogic.cs:2119 (RightControl+V: paste)", ShortcutKeys.RightControl, ShortcutKeys.V)
+                new ReservedKeys("MissionEditorLogic.cs:2119 (RightControl+V: paste)", ShortcutKeys.RightControl, ShortcutKeys.V),
+                // the operating system's (Alt+Tab, Alt+Enter and Alt+Escape are refused by their keys)
+                new ReservedKeys("the system (LeftAlt+F4: close the game)", ShortcutKeys.LeftAlt, ShortcutKeys.F4)
             };
             if (modifierKeys != null)
                 foreach (int m in modifierKeys)
@@ -468,7 +523,7 @@ namespace KodeKit.Headless
             if (!ShortcutKeys.IsMainKey(c.Key)) return new ChordCheck(ChordProblem.NotAKey, key: c.Key);
             if (c.Key == ShortcutKeys.Escape || c.Key == ShortcutKeys.Return || c.Key == ShortcutKeys.KeypadEnter || c.Key == ShortcutKeys.Tab)
                 return new ChordCheck(ChordProblem.UiKey, key: c.Key);
-            if ((c.Mods & ShortcutMods.Alt) != 0) return new ChordCheck(ChordProblem.AltChord);
+            if ((c.Mods & (ShortcutMods.RightAlt | ShortcutMods.AltGr)) != 0) return new ChordCheck(ChordProblem.AltChord);
             if ((c.Mods & ShortcutMods.System) != 0) return new ChordCheck(ChordProblem.SystemChord);
             for (int i = 0; i < reserved.Count; i++)
                 if (reserved[i].HitBy(c))
@@ -542,6 +597,50 @@ namespace KodeKit.Headless
             return b?.Chord ?? Chord.Empty;
         }
 
+        /// <summary>Whether a key bound to the action asks for a second press: the player's choice, else the action's default.</summary>
+        public bool AsksTwice(ShortcutBinding b)
+        {
+            UiAction a = b != null ? actions.Find(b.ActionId) : null;
+            if (a == null || a.SecondPress == SecondPress.Never) return false;
+            return b.Twice ?? a.SecondPress == SecondPress.OnByDefault;
+        }
+
+        /// <summary>Whether the binding runs its action again while its chord is held.</summary>
+        public bool Repeats(ShortcutBinding b)
+        {
+            UiAction a = b != null ? actions.Find(b.ActionId) : null;
+            return a != null && a.Repeatable && b.Repeat && !AsksTwice(b);
+        }
+
+        /// <summary>
+        /// The player's choice of a second press for the action's key (null: the action's default). False when it has no key, or when
+        /// its action never asks for one (a window, a stop).
+        /// </summary>
+        public bool SetTwice(string actionId, bool? twice)
+        {
+            ShortcutBinding b = Find(actionId);
+            UiAction a = actions.Find(actionId);
+            if (b == null || a == null || a.SecondPress == SecondPress.Never && twice == true) return false;
+            if (b.Twice == twice) return true;
+            b.Twice = twice;
+            if (Armed == actionId) Armed = null;
+            Touch();
+            return true;
+        }
+
+        /// <summary>Whether the action's key repeats while held. False when it has no key, or when its action can't repeat.</summary>
+        public bool SetRepeat(string actionId, bool repeat)
+        {
+            ShortcutBinding b = Find(actionId);
+            UiAction a = actions.Find(actionId);
+            if (b == null || a == null || !a.Repeatable && repeat) return false;
+            if (b.Repeat == repeat) return true;
+            b.Repeat = repeat;
+            if (repeating == b) repeating = null;
+            Touch();
+            return true;
+        }
+
         /// <summary>Binds <paramref name="c"/> to the action, replacing its chord, when <see cref="Check"/> passes; else nothing changes.</summary>
         public ChordCheck Bind(string actionId, Chord c)
         {
@@ -562,6 +661,8 @@ namespace KodeKit.Headless
             ShortcutBinding b = Find(actionId);
             if (b == null) return false;
             bindings.Remove(b);
+            if (Armed == actionId) Armed = null;
+            if (repeating == b) repeating = null;
             Touch();
             return true;
         }
@@ -632,6 +733,8 @@ namespace KodeKit.Headless
         public ShortcutResult Poll(IShortcutKeys keys)
         {
             ShortcutResult r = ShortcutResult.Nothing;
+            if (Capturing != null) repeating = null;
+            if (Armed != null && Now - armedAt > SecondPressWindow) Armed = null;
             if (bindings.Count > 0 && Capturing == null)
             {
                 bool modsRead = false;
@@ -649,38 +752,113 @@ namespace KodeKit.Headless
                     r = Resolve(b);
                     break;
                 }
+                if (r.Outcome == ShortcutOutcome.None && repeating != null) r = Repeat(keys);
             }
             Last = r;
             return r;
         }
 
-        private ShortcutResult Resolve(ShortcutBinding b)
+        // the chord of a repeating binding still held: its action again when due
+        private ShortcutResult Repeat(IShortcutKeys keys)
+        {
+            ShortcutBinding b = repeating;
+            if (!keys.Held(b.Chord.Key) || HeldMods(keys) != b.Chord.Mods || Blocked(b).Outcome != ShortcutOutcome.None)
+            {
+                repeating = null;
+                return ShortcutResult.Nothing;
+            }
+            double now = Now;
+            if (now < nextRepeat) return ShortcutResult.Nothing;
+            UiAction a = actions.Find(b.ActionId);
+            if (a == null || !a.RunFromKey())
+            {
+                repeating = null;
+                return new ShortcutResult(ShortcutOutcome.Unavailable, b.ActionId);
+            }
+            nextRepeat = now + RepeatInterval;
+            return new ShortcutResult(ShortcutOutcome.Repeated, b.ActionId);
+        }
+
+        // what keeps a pressed chord from doing anything now (None: nothing)
+        private ShortcutResult Blocked(ShortcutBinding b)
         {
             if (keyboardBusy != null && keyboardBusy()) return new ShortcutResult(ShortcutOutcome.KeyboardBusy, b.ActionId);
             if (layerOpen != null && layerOpen()) return new ShortcutResult(ShortcutOutcome.Layer, b.ActionId);
             if (!b.Live.Ok) return new ShortcutResult(ShortcutOutcome.Conflict, b.ActionId);
+            return ShortcutResult.Nothing;
+        }
+
+        private ShortcutResult Resolve(ShortcutBinding b)
+        {
+            repeating = null;
+            ShortcutResult blocked = Blocked(b);
+            if (blocked.Outcome != ShortcutOutcome.None) return blocked;
             UiAction a = actions.Find(b.ActionId);
-            if (a == null || !a.Run()) return new ShortcutResult(ShortcutOutcome.Unavailable, b.ActionId);
+            if (a == null || !a.Available)
+            {
+                Armed = null;
+                return new ShortcutResult(ShortcutOutcome.Unavailable, b.ActionId);
+            }
+            if (AsksTwice(b) && Armed != b.ActionId)
+            {
+                Armed   = b.ActionId;
+                armedAt = Now;
+                return new ShortcutResult(ShortcutOutcome.Armed, b.ActionId);
+            }
+            Armed = null;
+            if (!a.RunFromKey()) return new ShortcutResult(ShortcutOutcome.Unavailable, b.ActionId);
+            if (Repeats(b))
+            {
+                repeating  = b;
+                nextRepeat = Now + RepeatDelay;
+            }
             return new ShortcutResult(ShortcutOutcome.Fired, b.ActionId);
         }
 
         // ---- saved text ----
 
-        /// <summary>The bindings as one line: <c>id=chord;id=chord</c>, the chords by <paramref name="keyName"/>.</summary>
+        /// <summary>
+        /// The bindings as one line: <c>id=chord;id=chord</c>, the chords by <paramref name="keyName"/>, each followed by the player's
+        /// options (<see cref="Options"/>: <c>,twice</c> or <c>,once</c>, <c>,repeat</c>).
+        /// </summary>
         public string Save(Func<int, string> keyName)
         {
             var sb = new StringBuilder();
             for (int i = 0; i < bindings.Count; i++)
             {
                 if (sb.Length > 0) sb.Append(';');
-                sb.Append(Escape(bindings[i].ActionId)).Append('=').Append(bindings[i].Chord.Format(keyName));
+                sb.Append(Escape(bindings[i].ActionId)).Append('=').Append(bindings[i].Chord.Format(keyName)).Append(Options(bindings[i]));
             }
             return sb.ToString();
         }
 
+        /// <summary>A binding's options as saved after its chord: <c>,twice</c> or <c>,once</c> when the player chose, <c>,repeat</c>.</summary>
+        public static string Options(ShortcutBinding b)
+        {
+            string s = b.Twice == true ? ",twice" : b.Twice == false ? ",once" : "";
+            return b.Repeat ? s + ",repeat" : s;
+        }
+
+        // a chord's text with its options after it (",twice", ",once", ",repeat"; others are ignored)
+        private static Chord ParseEntry(string text, Func<string, int> keyCode, out bool? twice, out bool repeat)
+        {
+            twice  = null;
+            repeat = false;
+            if (string.IsNullOrEmpty(text)) return Chord.Empty;
+            string[] parts = text.Split(',');
+            for (int i = 1; i < parts.Length; i++)
+            {
+                string o = parts[i].Trim();
+                if (o == "twice") twice = true;
+                else if (o == "once") twice = false;
+                else if (o == "repeat") repeat = true;
+            }
+            return Chord.Parse(parts[0], keyCode);
+        }
+
         /// <summary>
         /// Replaces the bindings with <see cref="Save"/>'s text. An entry whose chord doesn't parse or that a fixed rule refuses
-        /// (Alt, a UI key, two actions on one chord: the first stays) is dropped; one that KSP reads now is kept and shown as
+        /// (Right Alt, a UI key, two actions on one chord: the first stays) is dropped; one that KSP reads now is kept and shown as
         /// conflicting; entries are kept even when their action isn't registered yet.
         /// </summary>
         public void Load(string text, Func<string, int> keyCode)
@@ -695,20 +873,25 @@ namespace KodeKit.Headless
             Load(pairs, keyCode);
         }
 
-        /// <summary>Replaces the bindings with (action id, chord text) pairs, by the rules of <see cref="Load(string, Func{string, int})"/>.</summary>
+        /// <summary>
+        /// Replaces the bindings with (action id, chord text) pairs, by the rules of <see cref="Load(string, Func{string, int})"/>; the
+        /// chord text may carry the options after it (<see cref="Options"/>). An option the action doesn't allow is kept, and does
+        /// nothing (<see cref="AsksTwice"/>, <see cref="Repeats"/>): the action may come back as it was.
+        /// </summary>
         public void Load(IEnumerable<KeyValuePair<string, string>> pairs, Func<string, int> keyCode)
         {
             bindings.Clear();
+            Disarm();
             if (pairs != null)
                 foreach (KeyValuePair<string, string> p in pairs)
                 {
                     string id = p.Key;
                     if (string.IsNullOrEmpty(id)) continue;
-                    Chord c = Chord.Parse(p.Value, keyCode);
+                    Chord c = ParseEntry(p.Value, keyCode, out bool? twice, out bool repeat);
                     ChordCheck k = Check(c, id);
                     // a chord KSP reads now stays bound, shown as conflicting (the player may move KSP's key away again)
                     if (!k.Ok && k.Problem != ChordProblem.Reserved || Find(id) != null) continue;
-                    bindings.Add(new ShortcutBinding(id, c) { Live = CheckKeys(c) });
+                    bindings.Add(new ShortcutBinding(id, c) { Live = CheckKeys(c), Twice = twice, Repeat = repeat });
                 }
             Touch();
         }

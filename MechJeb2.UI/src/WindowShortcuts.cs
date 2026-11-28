@@ -11,14 +11,16 @@ namespace MuMech.UI
     /// <summary>
     /// MechJeb's side of KodeKit's keyboard shortcuts (<see cref="Shortcuts"/>): every window of the menu as a toggle action in the
     /// shared registry, and the bindings kept in MechJeb's global settings (<see cref="MechJebModuleSettings.Shortcuts"/>). Opt-in: no
-    /// chord is bound by default. Only window toggles: no action engages an autopilot.
+    /// chord is bound by default. The flight commands a key can also run are <see cref="MechJebCommands"/>'.
     /// <code>
-    /// UiShortcuts { SHORTCUT { action = window:MechJebModuleAscentMenu  chord = RightControl+Y } }
+    /// UiShortcuts { SHORTCUT { action = window:MechJebModuleAscentMenu  chord = RightControl+Y }
+    ///               SHORTCUT { action = translatron:speed-up  chord = LeftAlt+K  twice = False  repeat = True } }
     /// </code>
     /// </summary>
     internal static class WindowShortcuts
     {
-        const string Node = "SHORTCUT", ActionKey = "action", ChordKey = "chord";
+        // twice: the player's choice of a second press (absent: the action's default); repeat: the key repeats while held
+        const string Node = "SHORTCUT", ActionKey = "action", ChordKey = "chord", TwiceKey = "twice", RepeatKey = "repeat";
 
         /// <summary>The core the actions act on (the active vessel's, or the editor ship's); null between scenes.</summary>
         static MechJebCore core;
@@ -142,7 +144,14 @@ namespace MuMech.UI
             var pairs = new List<KeyValuePair<string, string>>();
             if (node != null)
                 foreach (ConfigNode n in node.GetNodes(Node))
-                    pairs.Add(new KeyValuePair<string, string>(Unescape(n.GetValue(ActionKey)), n.GetValue(ChordKey)));
+                {
+                    // the options go after the chord, as the map reads them (",twice", ",once", ",repeat")
+                    string chord = n.GetValue(ChordKey);
+                    string twice = n.GetValue(TwiceKey);
+                    if (bool.TryParse(twice, out bool t)) chord += t ? ",twice" : ",once";
+                    if (bool.TryParse(n.GetValue(RepeatKey), out bool r) && r) chord += ",repeat";
+                    pairs.Add(new KeyValuePair<string, string>(Unescape(n.GetValue(ActionKey)), chord));
+                }
             loading = true;
             try { Shortcuts.Map.Load(pairs, Shortcuts.CodeOf); }
             finally { loading = false; }
@@ -162,6 +171,8 @@ namespace MuMech.UI
                 ConfigNode n = node.AddNode(Node);
                 n.AddValue(ActionKey, Escape(b.ActionId));
                 n.AddValue(ChordKey, b.Chord.Format(Shortcuts.CodeName));
+                if (b.Twice.HasValue) n.AddValue(TwiceKey, b.Twice.Value);
+                if (b.Repeat) n.AddValue(RepeatKey, true);
             }
             MechJebModuleSettings.SetShortcuts(node);
             if (settings != null) settings.Dirty = true;

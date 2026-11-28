@@ -13,8 +13,9 @@ namespace KodeKit
     /// The keyboard shortcuts (<see cref="ShortcutMap"/>) in game: one shared map over one shared action registry (the command palette
     /// reuses <see cref="Actions"/>), KSP's keys read at run time, and a driver that polls only the bound chords.
     /// <list type="bullet">
-    /// <item>KSP's keys are every <c>KeyBinding</c> of <c>GameSettings</c> (its statics, the custom axes' keys) plus the keys its code
-    /// reads (<see cref="ShortcutMap.KspHardCoded"/>, with MODIFIER_KEY's live keys); read again on
+    /// <item>KSP's keys are every <c>KeyBinding</c> of <c>GameSettings</c> (its statics, the custom axes' keys) but MODIFIER_KEY, which
+    /// KSP reads only with other keys, plus the keys its code reads (<see cref="ShortcutMap.KspHardCoded"/>, with MODIFIER_KEY's live
+    /// keys: MODIFIER_KEY+L, +X, +F12); read again on
     /// <c>GameEvents.OnGameSettingsApplied</c>, so a KSP key rebound onto a MechJeb chord shows as a conflict and stops it firing.</item>
     /// <item>The keyboard is busy (nothing fires) while a KodeKit keyboard scope holds its lock, while the game is paused
     /// (<c>FlightDriver.Pause</c>: the pause menu, KSP's settings and key capture opened from it, the space centre's menu), while KSP's whole keyboard lock is
@@ -27,7 +28,7 @@ namespace KodeKit
     /// </summary>
     public static class Shortcuts
     {
-        /// <summary>The actions the player can run by id (window toggles), shared with the command palette.</summary>
+        /// <summary>The actions the player can run by id (window toggles, commands), shared with the command palette.</summary>
         public static readonly ActionRegistry Actions = new ActionRegistry();
 
         /// <summary>The bindings. Public for tests and the agent bridge.</summary>
@@ -47,7 +48,8 @@ namespace KodeKit
 
         static ShortcutMap MakeMap()
         {
-            var m = new ShortcutMap(Actions, KeyboardBusy, () => Popups.Layers.Count > 0);
+            // unscaled: a second press and a repeat keep their timing under time warp and while paused
+            var m = new ShortcutMap(Actions, KeyboardBusy, () => Popups.Layers.Count > 0) { Clock = () => Time.unscaledTime };
             m.Changed += Apply;
             return m;
         }
@@ -97,10 +99,16 @@ namespace KodeKit
             var r = new List<ReservedKeys>();
             foreach (FieldInfo f in typeof(GameSettings).GetFields(BindingFlags.Public | BindingFlags.Static))
             {
+                // KSP reads MODIFIER_KEY only with other keys (its own bindings, and the code's MODIFIER_KEY+L, +X, +F12 below):
+                // alone it is no key of KSP's, so a Left Alt chord on a free key is allowed
+                if (f.Name == nameof(GameSettings.MODIFIER_KEY)) continue;
                 object v;
                 try { v = f.GetValue(null); }
                 catch (Exception) { continue; }
-                if (v is KeyBinding kb) AddBinding(r, f.Name, kb);
+                // EVA's walk/run toggle (Left Alt by default) is read only by a kerbal on EVA, where every Left Alt press toggles it
+                // anyway, chord or not: a modifier key of it reserves nothing (a main key it is rebound to still does)
+                if (v is KeyBinding eva && f.Name == nameof(GameSettings.EVA_ToggleMovementMode)) AddBinding(r, f.Name, eva, true);
+                else if (v is KeyBinding kb) AddBinding(r, f.Name, kb);
                 else if (v is AxisKeyBindingList list)
                     for (int i = 0; i < list.Length; i++) AddAxisKeys(r, f.Name + "[" + i + "]", list[i]);
                 else if (v is AxisKeyBinding ak) AddAxisKeys(r, f.Name, ak);
@@ -123,11 +131,18 @@ namespace KodeKit
             AddBinding(r, name + "-", ak.minusKeyBinding);
         }
 
-        static void AddBinding(List<ReservedKeys> r, string name, KeyBinding kb)
+        static void AddBinding(List<ReservedKeys> r, string name, KeyBinding kb, bool skipModifiers = false)
         {
             if (kb == null) return;
-            if (kb.primary != null && kb.primary.code != KeyCode.None) r.Add(new ReservedKeys(name, (int)kb.primary.code));
-            if (kb.secondary != null && kb.secondary.code != KeyCode.None) r.Add(new ReservedKeys(name, (int)kb.secondary.code));
+            AddKey(r, name, kb.primary, skipModifiers);
+            AddKey(r, name, kb.secondary, skipModifiers);
+        }
+
+        static void AddKey(List<ReservedKeys> r, string name, KeyCodeExtended k, bool skipModifiers)
+        {
+            if (k == null || k.code == KeyCode.None) return;
+            if (skipModifiers && ShortcutKeys.ModOf((int)k.code) != ShortcutMods.None) return;
+            r.Add(new ReservedKeys(name, (int)k.code));
         }
 
         // ---- key names ----
