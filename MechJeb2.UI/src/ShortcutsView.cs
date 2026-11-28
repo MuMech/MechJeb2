@@ -1,0 +1,354 @@
+using System;
+using System.Collections.Generic;
+using KodeKit;
+using KodeKit.Headless;
+using KodeUI;
+using KSP.Localization;
+using TMPro;
+using UnityEngine;
+
+namespace MuMech.UI
+{
+    /// <summary>
+    /// The Keyboard shortcuts window (<see cref="MechJebModuleShortcutsWindow"/>): every action a key can be bound to, grouped (the
+    /// flight commands by autopilot, then the windows), each on a row with its key and an options button.
+    /// <list type="bullet">
+    /// <item>A search field (an action's name, its English name, or its key) and a "Bound only" switch filter the rows; a group with no
+    /// row left is hidden.</item>
+    /// <item>The key's button starts a capture (the next key, with Shift, Ctrl or Left Alt held; Escape or a click cancels), as the
+    /// Settings row did; a refused key and a binding KSP's keys now collide with are said on a line under the row.</item>
+    /// <item>The options button opens a popover: the key with Change and Clear, "Press twice to run" for a command that may ask for it,
+    /// "Repeat while held" for a repeatable one, and why the command can't run now.</item>
+    /// <item>Built again only when the actions change (a window added or renamed); a binding made, changed or cleared shows live, so an
+    /// open popover stays open while its switches are used. The texts are made once per binding version: a frame allocates nothing.</item>
+    /// <item>A binding whose window is gone keeps its row, under "Missing windows", with its Clear.</item>
+    /// </list>
+    /// </summary>
+    [KodeViewFor(typeof(MechJebModuleShortcutsWindow))]
+    public class ShortcutsView : KodeView
+    {
+        public ShortcutsView(MechJebModuleShortcutsWindow window) : base(window) { }
+
+        protected override float MinWidth => 360;
+
+        // the list's height at scale 1: the window fits a 1080-line screen at scale 1.5
+        const float ListHeight = 380;
+
+        static ShortcutMap Map => Shortcuts.Map;
+
+        // static: a rebuild makes a new view, and the filter and the last capture must survive it (there is one such window)
+        static string query = "";
+        static bool boundOnly;
+        static string captureFor;
+
+        int builtActions = -1;
+
+        protected override void BeforeSync()
+        {
+            if (builtActions >= 0 && Shortcuts.Actions.Version != builtActions) RebuildRequested = true;
+        }
+
+        // the filter's version: rows test themselves again only when it, or a binding, changed
+        static int filterVersion;
+
+        protected override void BuildContents(KodeWindow w)
+        {
+            builtActions = Shortcuts.Actions.Version;
+            UIObject r = w.Root;
+
+            Layout search = KodeWindow.Row(r);
+            KodeWindow.Label(search, "#MechJeb_NewUI_ShortcutSearch"); //Search:
+            EditFields.Field(w, search, () => query, s =>
+            {
+                query = s ?? "";
+                filterVersion++;
+            }, 160, kind: FieldKind.Text);
+            w.Toggle(search, "#MechJeb_NewUI_ShortcutBoundOnly", () => boundOnly, v => //Bound only
+            {
+                boundOnly = v;
+                filterVersion++;
+            });
+
+            KodeWindow.ScrollList(r, ListHeight, out Layout list);
+            var shownAny = new List<Func<bool>>();
+            IReadOnlyList<UiAction> actions = Shortcuts.Actions.All;
+            foreach (string g in MechJebCommands.Groups)
+            {
+                var ids = new List<UiAction>();
+                for (int i = 0; i < actions.Count; i++)
+                    if (MechJebCommands.IsFlightCommand(actions[i]) && actions[i].Group == g) ids.Add(actions[i]);
+                shownAny.Add(BuildGroup(w, list, Localizer.Format("#MechJeb_NewUI_ShortcutGroupFlight", GroupName(g)), ids));
+            }
+            var windows = new List<UiAction>();
+            for (int i = 0; i < actions.Count; i++)
+                if (!MechJebCommands.IsFlightCommand(actions[i])) windows.Add(actions[i]);
+            shownAny.Add(BuildGroup(w, list, Localizer.Format("#MechJeb_NewUI_ShortcutGroupWindows"), windows));
+            BuildMissing(w, list, shownAny);
+
+            UIText none = KodeWindow.Label(list, "#MechJeb_NewUI_ShortcutNoMatch"); //No action matches.
+            w.Visible(none.gameObject, () =>
+            {
+                for (int i = 0; i < shownAny.Count; i++)
+                    if (shownAny[i]()) return false;
+                return true;
+            });
+
+            Layout footer = KodeWindow.Row(r);
+            KodeWindow.Label(footer, "", true);
+            UIButton clearAll = null;
+            clearAll = KodeWindow.Button(footer, "#MechJeb_NewUI_ShortcutClearAll", () => //Clear all keys…
+                Dialogs.Confirm(clearAll.gameObject, "#MechJeb_NewUI_ShortcutClearAllTitle", //Clear all keyboard shortcuts?
+                    "#MechJeb_NewUI_ShortcutClearAllWarning", "#MechJeb_NewUI_ShortcutClearAllConfirm", ClearAll)); //Clear all keys
+            w.Visible(clearAll.gameObject, () => Map.Count > 0);
+        }
+
+        static void ClearAll()
+        {
+            captureFor = null;
+            Map.CancelCapture();
+            var ids = new List<string>();
+            foreach (ShortcutBinding b in Map.Bindings) ids.Add(b.ActionId);
+            foreach (string id in ids) Map.Clear(id);
+        }
+
+        static string GroupName(string g)
+        {
+            switch (g)
+            {
+                case MechJebCommands.GroupAscent: return Localizer.Format("#MechJeb_NewUI_ShortcutGroupAscent");
+                case MechJebCommands.GroupSmartAss: return Localizer.Format("#MechJeb_NewUI_ShortcutGroupSmartAss");
+                case MechJebCommands.GroupSmartRcs: return Localizer.Format("#MechJeb_NewUI_ShortcutGroupSmartRcs");
+                case MechJebCommands.GroupNodes: return Localizer.Format("#MechJeb_NewUI_ShortcutGroupNodes");
+                case MechJebCommands.GroupTranslatron: return Localizer.Format("#MechJeb_NewUI_ShortcutGroupTranslatron");
+                case MechJebCommands.GroupLanding: return Localizer.Format("#MechJeb_NewUI_ShortcutGroupLanding");
+                case MechJebCommands.GroupPanic: return Localizer.Format("#MechJeb_NewUI_ShortcutGroupPanic");
+                default: return g;
+            }
+        }
+
+        // a group of rows; its header hidden with its last row. Returns whether any of its rows is shown now.
+        Func<bool> BuildGroup(KodeWindow w, UIObject list, string title, List<UiAction> actions)
+        {
+            if (actions.Count == 0) return () => false;
+            Layout group = w.Group(list, title);
+            var rows = new List<Row>();
+            foreach (UiAction a in actions) rows.Add(BuildRow(w, group, a.Id, a));
+            bool Any()
+            {
+                for (int i = 0; i < rows.Count; i++)
+                    if (rows[i].Shown()) return true;
+                return false;
+            }
+            w.Visible(group.gameObject, Any);
+            return Any;
+        }
+
+        // the bindings whose action is gone (a custom window renamed or deleted): their rows, to clear them
+        void BuildMissing(KodeWindow w, UIObject list, List<Func<bool>> shownAny)
+        {
+            var missing = new List<string>();
+            foreach (ShortcutBinding b in Map.Bindings)
+                if (Map.IsOrphan(b)) missing.Add(b.ActionId);
+            if (missing.Count == 0) return;
+            Layout group = w.Group(list, Localizer.Format("#MechJeb_NewUI_ShortcutGroupMissing")); //Missing windows
+            var rows = new List<Row>();
+            foreach (string id in missing) rows.Add(BuildRow(w, group, id, null));
+            bool Any()
+            {
+                for (int i = 0; i < rows.Count; i++)
+                    if (rows[i].Shown()) return true;
+                return false;
+            }
+            w.Visible(group.gameObject, Any);
+            shownAny.Add(Any);
+        }
+
+        /// <summary>One action's row: its texts made again when the bindings or the filter change, never per frame.</summary>
+        sealed class Row
+        {
+            public string   Id;
+            public UiAction Action;
+            public string   Label, Search;
+            int    madeAt = -1, matchedAt = -1, matchMapAt = -1;
+            string chord = "", why = "";
+            bool   match;
+
+            void Make()
+            {
+                int v = Map.Version;
+                if (madeAt == v) return;
+                madeAt = v;
+                ShortcutBinding b = Map.Find(Id);
+                if (Map.Capturing == Id) chord = Localizer.Format("#MechJeb_NewUI_ShortcutPress"); //Press a key… (Esc cancels)
+                else chord = b != null ? Shortcuts.Show(b.Chord) : Localizer.Format("#MechJeb_NewUI_ShortcutAdd"); //Add
+                why = "";
+                if (captureFor == Id && Map.Capturing == null && !Map.LastCapture.Ok && !Map.LastCaptured.IsEmpty)
+                    why = Localizer.Format("#MechJeb_NewUI_ShortcutRefused", Shortcuts.Show(Map.LastCaptured),
+                        Shortcuts.Describe(Map.LastCapture, Map.LastCaptured));
+                else if (b != null && !b.Live.Ok)
+                    why = Localizer.Format("#MechJeb_NewUI_ShortcutConflict", Shortcuts.Describe(b.Live, b.Chord));
+            }
+
+            public string Chord()
+            {
+                Make();
+                return chord;
+            }
+
+            public string Why()
+            {
+                Make();
+                return why;
+            }
+
+            public bool Bound => Map.Find(Id) != null;
+
+            public bool Bad
+            {
+                get
+                {
+                    ShortcutBinding b = Map.Find(Id);
+                    return b != null && (!b.Live.Ok || Map.IsOrphan(b));
+                }
+            }
+
+            static readonly FuzzyMatcher matcher = new FuzzyMatcher();
+            static string matcherQuery;
+
+            public bool Shown()
+            {
+                // a missing window's row goes once it is cleared
+                if (Action == null && !Bound) return false;
+                if (matchedAt == filterVersion && matchMapAt == Map.Version) return match;
+                matchedAt = filterVersion;
+                matchMapAt = Map.Version;
+                match = !(boundOnly && !Bound) && Matches();
+                return match;
+            }
+
+            bool Matches()
+            {
+                if (string.IsNullOrEmpty(query)) return true;
+                if (!ReferenceEquals(matcherQuery, query))
+                {
+                    matcher.Query = query;
+                    matcherQuery = query;
+                }
+                return matcher.Score(Label) != FuzzyMatcher.NoMatch || Search != null && matcher.Score(Search) != FuzzyMatcher.NoMatch ||
+                       Bound && matcher.Score(Chord()) != FuzzyMatcher.NoMatch;
+            }
+        }
+
+        Row BuildRow(KodeWindow w, UIObject parent, string id, UiAction a)
+        {
+            var row = new Row { Id = id, Action = a, Label = a != null ? a.Label : Shortcuts.ActionName(id), Search = a?.SearchKey };
+            Layout line = KodeWindow.Row(parent);
+            UIText name = KodeWindow.Label(line, row.Label, true);
+            name.gameObject.name = "ShortcutName";
+            w.ToneText(name, () => row.Bad ? KodeWindow.Tone.Bad : KodeWindow.Tone.Normal);
+
+            UIButton chord = KodeWindow.Button(line, row.Chord(), () =>
+            {
+                captureFor = id;
+                Map.BeginCapture(id);
+            });
+            chord.gameObject.name = "ShortcutChord";
+            // its text is the chord bound: named by the action
+            KodeWindow.NameButton(chord, "#MechJeb_NewUI_ShortcutKey");
+            Tooltips.Add(chord.gameObject, () => Localizer.Format("#MechJeb_NewUI_ShortcutKey_tooltip") + "\n" + Localizer.Format("#MechJeb_NewUI_ShortcutsHint"));
+            GuidanceUi.MinWidth(chord, 120);
+            TMP_Text chordText = chord.GetComponentInChildren<TMP_Text>();
+            string shown = null;
+            w.AddSync(() =>
+            {
+                string s = row.Chord();
+                if (ReferenceEquals(s, shown)) return;
+                shown = s;
+                chordText.text = s;
+            });
+
+            UIButton options = KodeWindow.Button(line, "#MechJeb_NewUI_ShortcutOptions", null); //…
+            options.gameObject.name = "ShortcutOptions";
+            Tooltips.Add(options.gameObject, "#MechJeb_NewUI_ShortcutOptions_tooltip");
+            w.Popover(options, p => BuildOptions(w, p, row), label: Localizer.Format("#MechJeb_NewUI_ShortcutOptionsFor", row.Label));
+
+            UIText why = GuidanceUi.Wrapped(parent, "");
+            why.gameObject.name = "ShortcutWhy";
+            KodeWindow.ToneText(why, KodeWindow.Tone.Bad);
+            string whyShown = null;
+            w.AddSync(() =>
+            {
+                string s = row.Why();
+                if (ReferenceEquals(s, whyShown)) return;
+                whyShown = s;
+                why.tmpText.text = s;
+            });
+
+            w.Visible(line.gameObject, row.Shown);
+            w.Visible(why.gameObject, () => row.Shown() && row.Why().Length > 0);
+            return row;
+        }
+
+        // a row's options: the key, its second press and its repeat where the action allows them, and why it can't run now
+        static void BuildOptions(KodeWindow w, UIObject p, Row row)
+        {
+            string id = row.Id;
+            UiAction a = row.Action;
+
+            Layout key = KodeWindow.Row(p);
+            KodeWindow.Label(key, "#MechJeb_NewUI_ShortcutKey", true); //Shortcut:
+            w.BoundLabel(key, row.Chord);
+            UIButton change = KodeWindow.Button(key, "#MechJeb_NewUI_ShortcutChange", () => //Change
+            {
+                captureFor = id;
+                Map.BeginCapture(id);
+            });
+            change.gameObject.name = "ShortcutChange";
+            UIButton clear = KodeWindow.Button(key, "#MechJeb_NewUI_ShortcutClear", () => //Clear
+            {
+                if (captureFor == id) captureFor = null;
+                Map.CancelCapture();
+                Map.Clear(id);
+            });
+            clear.gameObject.name = "ShortcutClear";
+            w.Visible(clear.gameObject, () => row.Bound);
+
+            if (a != null && a.SecondPress != SecondPress.Never)
+            {
+                UnityEngine.UI.Toggle twice = w.Toggle(p, "#MechJeb_NewUI_ShortcutPressTwice", () => Map.AsksTwice(Map.Find(id)), //Press twice to run
+                    v => Map.SetTwice(id, v));
+                Tooltips.Add(twice.gameObject, "#MechJeb_NewUI_ShortcutPressTwice_tooltip");
+                w.Visible(twice, () => row.Bound);
+            }
+
+            if (a != null && a.Repeatable)
+            {
+                UnityEngine.UI.Toggle repeat = w.Toggle(p, "#MechJeb_NewUI_ShortcutRepeat", () => Map.Find(id)?.Repeat == true, v => Map.SetRepeat(id, v)); //Repeat while held
+                Tooltips.Add(repeat.gameObject, "#MechJeb_NewUI_ShortcutRepeat_tooltip");
+                w.Visible(repeat, () => row.Bound && !Map.AsksTwice(Map.Find(id)));
+            }
+
+            if (a == null)
+            {
+                KodeWindow.Label(p, Shortcuts.ActionName(id));
+                return;
+            }
+
+            // why it can't run now (read when the popover is shown: twice a second)
+            string reasonShown = null, reasonText = "";
+            float nextRead = 0;
+            UIText now = w.BoundLabel(p, () =>
+            {
+                if (Time.unscaledTime < nextRead) return reasonText;
+                nextRead = Time.unscaledTime + 0.5f;
+                string reason = a.Available ? "" : a.Reason ?? Localizer.Format("#MechJeb_NewUI_PaletteCantRun");
+                if (reason == reasonShown) return reasonText;
+                reasonShown = reason;
+                reasonText = reason.Length > 0 ? Localizer.Format("#MechJeb_NewUI_ShortcutNotNow", reason) : "";
+                return reasonText;
+            }, true);
+            now.gameObject.name = "ShortcutNotNow";
+            w.Visible(now.gameObject, () => reasonText.Length > 0);
+        }
+    }
+}

@@ -1776,9 +1776,16 @@ which replaced item 17's "no action engages an autopilot").
   `RepeatInterval` (a held button's 0.2 s) (`ShortcutOutcome.Repeated`). Letting go, another modifier, a keyboard scope, a layer,
   a capture or the command turning unavailable stops it; a key that asks for a second press doesn't repeat. Time is the host's
   `Map.Clock` (unscaled seconds).
-- **Capture:** the Settings window's Keyboard shortcuts group: pick a window, press its chord button, then the chord. The
-  capture holds a keyboard scope (KSP's keyboard lock) until every key is up, so the key pressed to try a chord doesn't also fly the vessel; a
-  modifier alone waits for the key; Escape or a click cancels. The menu shows a bound chord after its window's entry.
+- **Capture:** the Keyboard shortcuts window (`MuMech.UI.ShortcutsView`, `MechJebModuleShortcutsWindow`, in the menu's Tools and
+  from the Settings group's "Keyboard shortcuts…" button): every action on a row, grouped (the flight commands by autopilot, "(in
+  flight)", then the windows, then "Missing windows" for a binding whose window is gone), with a search field (the name, the
+  English name, the key) and a "Bound only" switch. A row's key button starts the capture; its "…" button opens a popover
+  (`w.Popover`) with the key, Change and Clear, "Press twice to run" where the command allows it, "Repeat while held" for a
+  repeatable one, and why the command can't run now. A refused key and a conflict are said on a line under the row; "Clear all
+  keys…" asks in a dialog. The rows are built again only when the actions change: a binding's change shows live (texts made once per
+  binding version), so an open popover stays open. The capture holds a keyboard scope (KSP's keyboard lock) until every key is up,
+  so the key pressed to try a chord doesn't also fly the vessel; a modifier alone waits for the key; Escape or a click cancels. The
+  menu shows a bound chord after its window's entry, the command palette after its row's tag.
 - **Names:** a key shows as KSP's settings screen names it (the keyboard layout file's KEY_MAP, else the KeyCode's name:
   `RightControl+Y`); a chord is saved by KeyCode names, the same on every layout.
 - **Cost:** a shared driver (`KodeKitShortcuts`) runs only while a chord is bound or a capture is on; it calls `GetKeyDown` on

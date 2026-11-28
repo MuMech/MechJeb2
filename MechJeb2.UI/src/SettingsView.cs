@@ -181,102 +181,27 @@ namespace MuMech.UI
 
         // ---- keyboard shortcuts ----
 
-        // static: a rebuild makes a new view, and the pick and the refusal must survive it (there is one Settings window)
-        static int shortcutPick;     // the window picked in the drop-down (an index in Shortcuts.Actions)
-        static string captureFor;    // the action whose last capture this window started (its refusal shows under it)
-        int builtShortcuts = -1;     // the bindings' and actions' versions the rows were built for
-
-        static int ShortcutsVersion() => unchecked(Shortcuts.Map.Version * 31 + Shortcuts.Actions.Version);
-
-        protected override void BeforeSync()
-        {
-            // a binding made, refused or cleared, a capture started or ended, KSP's keys or the window list changed: the rows say so
-            if (builtShortcuts >= 0 && ShortcutsVersion() != builtShortcuts) RebuildRequested = true;
-        }
-
         /// <summary>
-        /// The Shortcuts group: pick a window, press its button and then the chord (the next key, with Shift or Ctrl held, either side;
-        /// Escape or a click cancels), or clear it. A refused chord and a binding that KSP's keys now collide with are said in words
-        /// under the row. Then every binding, one a line. None is bound by default.
+        /// The Shortcuts group: how many keys are bound, and the button that opens the Keyboard shortcuts window, where every window
+        /// and flight command gets its key and options (<see cref="ShortcutsView"/>). None is bound by default.
         /// </summary>
         void BuildShortcuts(KodeWindow w, UIObject r)
         {
-            builtShortcuts = ShortcutsVersion();
             UIObject keys = w.Group(r, "#MechJeb_NewUI_Shortcuts"); //Keyboard shortcuts
-            IReadOnlyList<UiAction> actions = Shortcuts.Actions.All;
-            if (actions.Count == 0) return; // no core yet: the group's header only
-            if (shortcutPick >= actions.Count) shortcutPick = 0;
-            string[] labels = new string[actions.Count];
-            for (int i = 0; i < labels.Length; i++) labels[i] = actions[i].Label;
-            UiAction picked = actions[shortcutPick];
-            ShortcutMap map = Shortcuts.Map;
-
-            Layout pick = KodeWindow.Row(keys);
-            // the rules in the tooltips, not a paragraph: the Settings window must still fit a 1080-line screen at scale 1.5
-            UIText pickLabel = KodeWindow.Label(pick, "#MechJeb_NewUI_ShortcutAction"); //Action: (a window, or the command palette)
-            pickLabel.tmpText.raycastTarget = true;
-            Tooltips.Add(pickLabel.gameObject, "#MechJeb_NewUI_ShortcutsHint");
-            new ComboBox(w, pick, () => shortcutPick, i =>
+            MechJebModuleShortcutsWindow window = Core.GetComputerModule<MechJebModuleShortcutsWindow>();
+            Layout row = KodeWindow.Row(keys);
+            int countAt = -1;
+            string countText = "";
+            w.BoundLabel(row, () =>
             {
-                if (i == shortcutPick) return;
-                shortcutPick = i;
-                captureFor = null;
-                map.CancelCapture();
-                RebuildRequested = true;
-            }, () => labels);
-
-            Layout set = KodeWindow.Row(keys);
-            KodeWindow.Label(set, "#MechJeb_NewUI_ShortcutKey"); //Shortcut:
-            ShortcutBinding bound = map.Find(picked.Id);
-            string chordText = map.Capturing == picked.Id ? Localizer.Format("#MechJeb_NewUI_ShortcutPress") //Press a key… (Esc cancels)
-                : bound != null ? Shortcuts.Show(bound.Chord) : Localizer.Format("#MechJeb_NewUI_ShortcutNone"); //None
-            UIButton chord = KodeWindow.Button(set, chordText, () =>
-            {
-                captureFor = picked.Id;
-                map.BeginCapture(picked.Id);
+                if (countAt == Shortcuts.Map.Version) return countText;
+                countAt = Shortcuts.Map.Version;
+                countText = Localizer.Format("#MechJeb_NewUI_ShortcutCount", Shortcuts.Map.Count); //<<1>> keys bound
+                return countText;
             }, true);
-            chord.gameObject.name = "ShortcutChord";
-            // its text is the chord bound: named by its label
-            KodeWindow.NameButton(chord, "#MechJeb_NewUI_ShortcutKey");
-            Tooltips.Add(chord.gameObject, () => Localizer.Format("#MechJeb_NewUI_ShortcutKey_tooltip") + "\n" + Localizer.Format("#MechJeb_NewUI_ShortcutsHint"));
-            UIButton clear = KodeWindow.Button(set, "#MechJeb_NewUI_ShortcutClear", () => //Clear
-            {
-                captureFor = null;
-                map.CancelCapture();
-                map.Clear(picked.Id);
-            });
-            clear.gameObject.name = "ShortcutClear";
-            w.Visible(clear.gameObject, () => map.Find(picked.Id) != null);
-
-            // why the last chord was refused, or why the bound one doesn't fire now
-            string why = null;
-            if (captureFor == picked.Id && map.Capturing == null && !map.LastCapture.Ok && !map.LastCaptured.IsEmpty)
-                why = Localizer.Format("#MechJeb_NewUI_ShortcutRefused", Shortcuts.Show(map.LastCaptured), Shortcuts.Describe(map.LastCapture, map.LastCaptured));
-            else if (bound != null && !bound.Live.Ok)
-                why = Localizer.Format("#MechJeb_NewUI_ShortcutConflict", Shortcuts.Describe(bound.Live, bound.Chord));
-            if (why != null)
-            {
-                UIText t = GuidanceUi.Wrapped(keys, why);
-                t.gameObject.name = "ShortcutWhy";
-                KodeWindow.ToneText(t, KodeWindow.Tone.Bad);
-            }
-
-            // every binding, each with its Clear: a binding whose window is gone (a custom window renamed or deleted) can't fire but
-            // still holds its chord, and is cleared here
-            foreach (ShortcutBinding b in map.Bindings)
-            {
-                string id = b.ActionId;
-                Layout row = KodeWindow.Row(keys);
-                UIText l = KodeWindow.Label(row, Localizer.Format("#MechJeb_NewUI_ShortcutLine", Shortcuts.ActionName(id), Shortcuts.Show(b.Chord)), true); //<<1>>: <<2>>
-                l.gameObject.name = "ShortcutLine";
-                if (!b.Live.Ok || map.IsOrphan(b)) KodeWindow.ToneText(l, KodeWindow.Tone.Bad);
-                UIButton x = KodeWindow.Button(row, "#MechJeb_NewUI_ShortcutClear", () => //Clear
-                {
-                    if (captureFor == id) captureFor = null;
-                    map.Clear(id);
-                });
-                x.gameObject.name = "ShortcutLineClear";
-            }
+            if (window == null) return;
+            UIButton open = KodeWindow.Button(row, "#MechJeb_NewUI_ShortcutsOpen", () => window.Enabled = !window.Enabled); //Keyboard shortcuts…
+            Tooltips.Add(open.gameObject, "#MechJeb_NewUI_ShortcutsHint");
         }
 
         /// <summary>
