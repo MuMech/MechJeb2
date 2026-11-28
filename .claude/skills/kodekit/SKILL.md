@@ -7,7 +7,7 @@ description: Use before planning, writing or reviewing any change the player wou
 
 MechJeb's windows have no IMGUI: each is a view in `MechJeb2.UI/src/`, built on KodeKit (uGUI + TextMeshPro, all in code). A widget's behaviour is a Unity-free model in `MechJeb2.UI/KodeKit/Headless/` with one shape (`Value`, `ValueChanged` with a source and a reason, `Enabled`, `Key(PartKey, source)`) and its parts declared once (`IPartProps`); the uGUI side draws it; every edit takes one commit path, which undo and the agent bridge read.
 
-Checked against MechJeb2 commit `ac321c4f` (the end of the ui-sdk chain, `ui/sdk-remove-obsolete`); the `dev` commit that holds it is written here once the chain is merged.
+Checked against MechJeb2 `dev` at `76211e19` (MuMech/MechJeb2#2801, the ui-sdk port's second half).
 
 ## 1. Read before the code
 
