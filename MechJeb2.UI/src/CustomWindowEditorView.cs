@@ -203,7 +203,7 @@ namespace MuMech.UI
         // a move of the edited window's items: the module's one edit, as a commit, then the list's rows follow
         void MoveItem(int from, int to)
         {
-            itemsTarget.Apply(to, _ => ed.MoveItem(from, to), reorder.Source);
+            itemsTarget.Apply(to, _ => ed.MoveItem(from, to), reorder.LastSource);
             contentsList.Removed(from, 1);
             contentsList.Inserted(to, 1);
             builtItems = Edited.items.ToArray();
@@ -213,7 +213,7 @@ namespace MuMech.UI
         void InsertItem(int rank, int at)
         {
             InfoItem item = RegistryItemAt(rank);
-            itemsTarget.Apply(at, _ => ed.AddItem(item, at), transfer.Source);
+            itemsTarget.Apply(at, _ => ed.AddItem(item, at), transfer.LastSource);
             contentsList.Inserted(Math.Min(at, contentsList.Count), 1);
             builtItems = Edited.items.ToArray();
         }

@@ -31,11 +31,28 @@ namespace MechJebLibTest.KodeKitTests
             {
                 StyleTable t = s.Table(part);
                 StyleLook rest = t[StyleFlags.None];
-                // a part is styled when rules apply and its look at rest says what to draw: a sprite, a fill, a text colour or its visibility
-                bool says = rest.SetsSprite || rest.SetsText || rest.SetsHidden || rest.Fill != StyleColor.White || rest.Tint != StyleColor.White;
+                // a part is styled when rules apply and its looks say what to draw: a sprite, a fill, a text colour, its visibility or its
+                // opacity, at rest or in a state (a drop-down's entry is the button's own white fill until it is highlighted)
+                bool says = rest.SetsSprite || rest.SetsText || rest.SetsHidden || rest.SetsAlpha || rest.Fill != StyleColor.White ||
+                            rest.Tint != StyleColor.White || States().Any(f => !t[f].SameAs(rest));
                 if (t.Rules == 0 || !says) missing.Add(s.Name + ": " + part);
             }
             Assert.True(missing.Count == 0, "parts no rule styles: " + string.Join(", ", missing));
+        }
+
+        [Fact]
+        public void ATreesBranchRowHasTheHeaderColourSelectedOrNotAndALeafRowTheTextColour()
+        {
+            foreach (string name in Skins.Names)
+            {
+                SkinPalette p = Skins.PaletteFor(name);
+                StyleSheet s = Skins.For(name);
+                foreach (StyleFlags f in new[] { StyleFlags.None, StyleFlags.Hover, StyleFlags.On })
+                    Assert.Equal(p.Header, s.Resolve(StyleParts.TreeBranch, f).Text);
+                Assert.Equal(p.Text, s.Resolve(StyleParts.ListRow, StyleFlags.None).Text);
+                // a branch is a list row otherwise: the wash under the pointer is the same
+                Assert.True(s.Resolve(StyleParts.ListRow, StyleFlags.Hover).Tint == s.Resolve(StyleParts.TreeBranch, StyleFlags.Hover).Tint, name);
+            }
         }
 
         [Fact]
@@ -198,7 +215,7 @@ namespace MechJebLibTest.KodeKitTests
             new ChoiceModel(3, () => 1, (v, src) => { }) { Label = "Mode" }.Describe(parts);
             PartDescription chosen = parts.Single(d => d.Name == "item.1"), other = parts.Single(d => d.Name == "item.0");
             Assert.Equal(p.SelectedText, s.Resolve(StyleParts.Segment, StyleStates.From(chosen.Flags)).Text);
-            Assert.Equal(p.Text, s.Resolve(StyleParts.Segment, StyleStates.From(other.Flags) & ~StyleFlags.Focus).Text);
+            Assert.Equal(p.Text, s.Resolve(StyleParts.Segment, StyleStates.From(other.Flags)).Text);
             Assert.Equal(p.AccentText, s.Resolve(StyleParts.Pill, StyleStates.From(chosen.Flags)).Text);
 
             parts.Clear();
@@ -207,6 +224,109 @@ namespace MechJebLibTest.KodeKitTests
             foreach (PartDescription stop in parts.Where(d => d.Role == PartRole.Button))
                 Assert.Equal(!stop.Has(PartFlags.Focus), s.Resolve(StyleParts.FocusFrame, StyleStates.From(stop.Flags)).Hidden);
             Assert.Contains(parts, d => d.Has(PartFlags.Focus));
+        }
+
+        // the drop-down's highlighted entry was tinted by hand: its fill times the accent mixed 60 % into white (ComboBox's Light)
+        [Fact]
+        public void ADropDownsHighlightedEntryIsTheButtonsFillMixedTowardTheAccentInEverySkin()
+        {
+            foreach (string name in Skins.Names)
+            {
+                SkinPalette p = Skins.PaletteFor(name);
+                StyleSheet s = Skins.For(name);
+                StyleColor mix = new StyleColor(1 + (p.Accent.R - 1) * 0.6f, 1 + (p.Accent.G - 1) * 0.6f, 1 + (p.Accent.B - 1) * 0.6f,
+                    1 + (p.Accent.A - 1) * 0.6f);
+                Assert.Equal(p.NormalFill, s.Resolve(StyleParts.ComboRow, StyleFlags.None).Fill);
+                Assert.Equal(p.NormalFill * mix, s.Resolve(StyleParts.ComboRow, StyleFlags.Highlighted).Fill);
+                Assert.Equal(p.NormalFill * mix, s.Resolve(StyleParts.ComboRow, StyleFlags.Highlighted | StyleFlags.Hover | StyleFlags.On).Fill);
+                // the pointer's states are the skin's button's (its own transition): the part never changes the tint
+                foreach (StyleFlags f in States()) Assert.Equal(StyleColor.White, s.Resolve(StyleParts.ComboRow, f).Tint);
+                Assert.Equal(p.NormalFill, s.Resolve(StyleParts.ComboRow, StyleFlags.Hover).Fill);
+            }
+        }
+
+        // a list's status line was toned by hand (Dim, or Bad when failed)
+        [Fact]
+        public void AListsStatusLineIsTheSkinsDimTextAndTheBadToneWhileInvalidInEverySkin()
+        {
+            foreach (string name in Skins.Names)
+            {
+                SkinPalette p = Skins.PaletteFor(name);
+                StyleSheet s = Skins.For(name);
+                Assert.Equal(p.Dim, s.Resolve(StyleParts.ListStatus, StyleFlags.None).Text);
+                Assert.Equal(Skins.BadText, s.Resolve(StyleParts.ListStatus, StyleFlags.Invalid).Text);
+            }
+        }
+
+        // the palette's unavailable command was a CanvasGroup at 0.45 over the row, its texts, separator and bar
+        [Fact]
+        public void APalettesUnavailableResultIsItsRowAt45PercentWithThePointersWashKept()
+        {
+            StyleSheet s = Skins.For("Flat");
+            Assert.Equal(1f, s.Resolve(StyleParts.PaletteRow, StyleFlags.None).Alpha);
+            Assert.Equal(0.45f, s.Resolve(StyleParts.PaletteRow, StyleFlags.Disabled).Alpha);
+            Assert.Equal(0.45f, s.Resolve(StyleParts.PaletteRow, StyleFlags.Disabled | StyleFlags.Highlighted).Alpha);
+            foreach (StyleFlags pointer in new[] { StyleFlags.None, StyleFlags.Hover, StyleFlags.Press, StyleFlags.Hover | StyleFlags.Press })
+                Assert.Equal(s.Resolve(StyleParts.ListRow, pointer).Tint, s.Resolve(StyleParts.PaletteRow, pointer | StyleFlags.Disabled).Tint);
+        }
+
+        // a menu entry's dimmed look (a CanvasGroup at 0.4 at build) and its check (SetSelected at build) are rules now, in every skin
+        [Fact]
+        public void AMenuEntryIsAListRowDimmedWhileDisabledAndInTheSelectedLookWhenOnOrOpenInEverySkin()
+        {
+            foreach (StyleSheet s in Skins.All())
+            {
+                StyleLook rest = s.Resolve(StyleParts.MenuEntry, StyleFlags.None);
+                Assert.Equal(s.Resolve(StyleParts.ListRow, StyleFlags.None).Text, rest.Text);
+                Assert.Equal(1f, rest.Alpha);
+                Assert.Equal(Skins.UnavailableAlpha, s.Resolve(StyleParts.MenuEntry, StyleFlags.Disabled).Alpha);
+                // On (a checked entry) is a selected list row's text; Highlighted (the open submenu's entry, a bar's open trigger) too, with the wash
+                Assert.Equal(s.Resolve(StyleParts.ListRow, StyleFlags.On).Text, s.Resolve(StyleParts.MenuEntry, StyleFlags.On).Text);
+                Assert.Equal(s.Resolve(StyleParts.ListRow, StyleFlags.On).Text, s.Resolve(StyleParts.MenuEntry, StyleFlags.Highlighted).Text);
+                Assert.Equal(s.Resolve(StyleParts.ListRow, StyleFlags.Hover).Tint, s.Resolve(StyleParts.MenuEntry, StyleFlags.Highlighted).Tint);
+                // the pointer's wash is still the list row's
+                Assert.Equal(s.Resolve(StyleParts.ListRow, StyleFlags.Hover).Tint, s.Resolve(StyleParts.MenuEntry, StyleFlags.Hover).Tint);
+                Assert.True(s.Resolve(StyleParts.MenuBar, StyleFlags.None).Hidden);
+                Assert.False(s.Resolve(StyleParts.MenuBar, StyleFlags.On).Hidden);
+                Assert.Equal(new StyleColor(0.95f, 0.82f, 0.35f), s.Resolve(StyleParts.MenuBar, StyleFlags.On).Fill);
+            }
+        }
+
+        [Fact]
+        public void AButtonWhoseMenuOrPanelIsOpenStaysInThePressedTintInEveryRole()
+        {
+            foreach (StyleSheet s in Skins.All())
+                foreach (string part in new[] { StyleParts.ButtonNormal, StyleParts.ButtonPrimary, StyleParts.ButtonDanger, StyleParts.ButtonSelected })
+                {
+                    Assert.Equal(s.Resolve(part, StyleFlags.Press).Tint, s.Resolve(part, StyleFlags.Highlighted).Tint);
+                    Assert.NotEqual(s.Resolve(part, StyleFlags.None).Tint, s.Resolve(part, StyleFlags.Highlighted).Tint);
+                }
+        }
+
+        // the range slider's disabled look was a CanvasGroup at 0.5 set by hand; now its root's part carries it in every skin
+        [Fact]
+        public void ADisabledRangeSliderIsHalfSeeThroughInEverySkin()
+        {
+            foreach (StyleSheet s in Skins.All())
+            {
+                Assert.Equal(1f, s.Resolve(StyleParts.RangeSlider, StyleFlags.None).Alpha);
+                Assert.Equal(1f, s.Resolve(StyleParts.RangeSlider, StyleFlags.Hover).Alpha);
+                Assert.Equal(0.5f, s.Resolve(StyleParts.RangeSlider, StyleFlags.Disabled).Alpha);
+            }
+        }
+
+        [Fact]
+        public void APalettesHighlightedResultLooksLikeASelectedListRowWithItsBar()
+        {
+            foreach (string name in Skins.Names)
+            {
+                StyleSheet s = Skins.For(name);
+                Assert.Equal(s.Resolve(StyleParts.ListRow, StyleFlags.On).Text, s.Resolve(StyleParts.PaletteRow, StyleFlags.Highlighted).Text);
+                Assert.Equal(s.Resolve(StyleParts.ListRow, StyleFlags.None).Text, s.Resolve(StyleParts.PaletteRow, StyleFlags.None).Text);
+                Assert.True(s.Resolve(StyleParts.PaletteBar, StyleFlags.None).Hidden);
+                Assert.False(s.Resolve(StyleParts.PaletteBar, StyleFlags.Highlighted | StyleFlags.Disabled).Hidden);
+                Assert.Equal(new StyleColor(0.95f, 0.82f, 0.35f), s.Resolve(StyleParts.PaletteBar, StyleFlags.Highlighted).Fill);
+            }
         }
 
         [Fact]

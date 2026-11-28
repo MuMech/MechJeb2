@@ -205,6 +205,18 @@ namespace KodeKit.Headless
         /// <summary>The source of the last selection change.</summary>
         public ChangeSource LastSource { get; private set; } = ChangeSource.Program;
 
+        /// <summary>The reason of the last pick: ItemPress for a click or <see cref="Select"/>, ListNavigation for a key that moves, Escape for a key's clear.</summary>
+        public ChangeReason LastReason { get; private set; } = ChangeReason.Programmatic;
+
+        /// <summary>
+        /// The selected item's id changed (<see cref="SelectedId"/>; <see cref="NoId"/>: none), raised after <see cref="Picked"/>
+        /// with the pick's source and reason. A pick of the item already selected raises <see cref="Picked"/> only.
+        /// </summary>
+        public event Action<ValueChange<int>> ValueChanged;
+
+        /// <summary>The selected item's id (<see cref="SelectedId"/>).</summary>
+        public int Value => SelectedId;
+
         readonly List<TimelineItem> items = new List<TimelineItem>();
         readonly List<TimelineItem> ordered = new List<TimelineItem>();
         readonly List<int> laneRows = new List<int>();
@@ -557,15 +569,26 @@ namespace KodeKit.Headless
         /// <summary>The selected item's id (<see cref="NoId"/>: none).</summary>
         public int SelectedId { get; private set; } = NoId;
 
+        // moves over the items in time order; the highlight is the selection, kept by id, so only its targets are asked
+        ListNav timeOrder;
+        ListNav TimeOrder => timeOrder ?? (timeOrder = new ListNav(() => ordered.Count));
+
         /// <summary>The selected item: null when nothing is selected or no item has the selected id.</summary>
         public TimelineItem Selected => SelectedId == NoId ? null : Find(SelectedId);
 
-        /// <summary>Selects an item (null clears) and calls <see cref="Picked"/>, even when it was already selected.</summary>
-        public bool Select(TimelineItem item, ChangeSource source)
+        /// <summary>
+        /// Selects an item (null clears) and calls <see cref="Picked"/>, even when it was already selected; an item press (reason
+        /// ItemPress).
+        /// </summary>
+        public bool Select(TimelineItem item, ChangeSource source) => Pick(item, source, ChangeReason.ItemPress);
+
+        bool Pick(TimelineItem item, ChangeSource source, ChangeReason reason)
         {
             if (item != null && !items.Contains(item)) return false;
             int id = item?.Id ?? NoId;
+            int old = SelectedId;
             LastSource = source;
+            LastReason = reason;
             if (id != SelectedId)
             {
                 SelectedId = id;
@@ -574,6 +597,7 @@ namespace KodeKit.Headless
 
             if (item != null && source != ChangeSource.Pointer) Reveal(item, source);
             Picked?.Invoke(item, source);
+            if (old != id) ValueChanged?.Invoke(new ValueChange<int>(old, id, source, reason));
             return true;
         }
 
@@ -584,7 +608,9 @@ namespace KodeKit.Headless
             return item != null && Select(item, source);
         }
 
-        public bool ClearSelection(ChangeSource source) => SelectedId != NoId && Select(null, source);
+        public bool ClearSelection(ChangeSource source) => ClearSelection(source, ChangeReason.ItemPress);
+
+        bool ClearSelection(ChangeSource source, ChangeReason reason) => SelectedId != NoId && Pick(null, source, reason);
 
         /// <summary>The next item in time order (from none: the first). False at the last.</summary>
         public bool SelectNext(ChangeSource source) => Step(1, source);
@@ -597,12 +623,17 @@ namespace KodeKit.Headless
             Layout();
             if (ordered.Count == 0) return false;
             TimelineItem sel = Selected;
-            int i = sel == null ? (dir > 0 ? 0 : ordered.Count - 1) : sel.order + dir;
-            if (i < 0 || i >= ordered.Count) return false;
-            return Select(ordered[i], source);
+            // the selection (kept by id) is the highlight: clamped, so at an end nothing moves
+            int from = sel == null ? -1 : sel.order;
+            int i = TimeOrder.Target(from, dir);
+            if (i == from) return false;
+            return Pick(ordered[i], source, ChangeReason.ListNavigation);
         }
 
-        /// <summary>A key on the focused timeline. True when the timeline handled it.</summary>
+        /// <summary>
+        /// A key on the focused timeline: Next, Previous, First and Last select (reason ListNavigation), Clear clears (Escape). True
+        /// when the timeline handled it.
+        /// </summary>
         public bool Key(TimelineKey key, ChangeSource source = ChangeSource.Keyboard)
         {
             switch (key)
@@ -611,13 +642,34 @@ namespace KodeKit.Headless
                 case TimelineKey.Previous: SelectPrevious(source); return true;
                 case TimelineKey.First:
                     Layout();
-                    if (ordered.Count > 0) Select(ordered[0], source);
+                    if (ordered.Count > 0) Pick(ordered[TimeOrder.FirstRow()], source, ChangeReason.ListNavigation);
                     return true;
                 case TimelineKey.Last:
                     Layout();
-                    if (ordered.Count > 0) Select(ordered[ordered.Count - 1], source);
+                    if (ordered.Count > 0) Pick(ordered[TimeOrder.LastRow()], source, ChangeReason.ListNavigation);
                     return true;
-                case TimelineKey.Clear: ClearSelection(source); return true;
+                case TimelineKey.Clear: ClearSelection(source, ChangeReason.Escape); return true;
+                default: return false;
+            }
+        }
+
+        /// <summary>
+        /// A key as a part key: Right and Down are Next, Left and Up Previous, Home First, End Last, Escape Clear (see
+        /// <see cref="Key(TimelineKey, ChangeSource)"/>). False for any other key.
+        /// </summary>
+        public bool Key(PartKey key, ChangeSource source)
+        {
+            switch (key)
+            {
+                case PartKey.Right:
+                case PartKey.Down:
+                    return Key(TimelineKey.Next, source);
+                case PartKey.Left:
+                case PartKey.Up:
+                    return Key(TimelineKey.Previous, source);
+                case PartKey.Home: return Key(TimelineKey.First, source);
+                case PartKey.End: return Key(TimelineKey.Last, source);
+                case PartKey.Escape: return Key(TimelineKey.Clear, source);
                 default: return false;
             }
         }

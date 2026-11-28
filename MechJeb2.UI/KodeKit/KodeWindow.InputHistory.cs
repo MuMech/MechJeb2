@@ -15,7 +15,8 @@ namespace KodeKit
     /// dialog). The component is enabled (its caret fix-up) only during the field's edit: no per-frame cost otherwise.</item>
     /// <item>While walking, the caret stays at the end of the value shown, also when a key has nothing new to show.</item>
     /// <item>Plain Up and Down: with Shift they keep TMP's selection keys, with Ctrl or Alt they do nothing.</item>
-    /// <item>Not on a stepper's field, whose Up and Down nudge the value.</item>
+    /// <item>Not on a stepper's field, whose Up and Down nudge the value, a time field's, whose Up and Down step its segment, or a
+    /// multi-line field's, whose Up and Down move the caret between lines.</item>
     /// <item>Recorded: the field's settled commit of the player that changed the value (<see cref="Headless.InputHistory.Recordable"/>)
     /// and parses (the field's valid check).</item>
     /// </list>
@@ -104,6 +105,9 @@ namespace KodeKit
         void Walk(Headless.ScopeKeys k)
         {
             if (this == null || input == null || !input.isFocused) return;
+            // made multi-line after it was given its history: the arrows are the caret's
+            FieldFocus focus = input.GetComponent<FieldFocus>();
+            if (focus != null && focus.Model != null && focus.Model.MultiLine) return;
             bool up = k == Headless.ScopeKeys.Up, down = k == Headless.ScopeKeys.Down;
             if (!up && !down) return;
             if (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift) || Input.GetKey(KeyCode.LeftControl) ||
@@ -174,13 +178,15 @@ namespace KodeKit
         /// Opts <paramref name="field"/> (a KodeKit field) into the input history under <paramref name="key"/>: Up and Down while it
         /// has the keyboard show the recent values the player committed in fields of that key (<see cref="FieldHistory"/>). The key
         /// names what the field holds and is the same in every language and build ("planner.apoapsis"); fields of one quantity may
-        /// share it. Not for a stepper's field (its Up and Down nudge): that field is returned unchanged. Returns the field.
+        /// share it. Not for a stepper's field (its Up and Down nudge), a time field's (they step a segment) or a multi-line field's
+        /// (they move the caret): that field is returned unchanged. Returns the field.
         /// </summary>
         public static TMP_InputField History(this TMP_InputField field, string key)
         {
             if (field == null || string.IsNullOrEmpty(key) || field.GetComponent<FieldHistory>() != null) return field;
             var focus = field.GetComponent<FieldFocus>();
-            if (focus == null || focus.Target == null || focus.Target.Kind == "Stepper") return field;
+            if (focus == null || focus.Target == null || focus.Target.Kind == "Stepper" || focus.Target.Kind == "TimeField") return field;
+            if (focus.Model != null && focus.Model.MultiLine) return field;
             field.gameObject.AddComponent<FieldHistory>().Init(field, focus.Target, focus.Valid, key);
             return field;
         }

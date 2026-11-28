@@ -91,6 +91,28 @@ namespace MechJebLibTest.KodeKitTests
         }
 
         [Fact]
+        public void BackspaceReachesOnlyAScopeThatRoutesItAndAllLeavesItOut()
+        {
+            Assert.Equal(ScopeKeys.None, ScopeKeys.All & ScopeKeys.Backspace);
+            Owner plain = DropDown();
+            plain.Scope.Open();
+            Frame(ScopeKeys.Backspace);
+            Release(ScopeKeys.Backspace);
+            Assert.Empty(plain.Keys);
+            plain.Scope.Drop();
+            Owner chips = new Owner(scopes, ScopeKeys.All | ScopeKeys.Backspace, true);
+            chips.Scope.Open();
+            Frame(ScopeKeys.Backspace);
+            AssertionExtensions.EqualSequence(new[] { ScopeKeys.Backspace }, chips.Keys);
+        }
+
+        [Fact]
+        public void ABackspaceIsAPartKeyThatMapsToTheScopesBackspace()
+        {
+            Assert.Equal(ScopeKeys.Backspace, PartKeys.ToScopeKeys(PartKey.Backspace));
+        }
+
+        [Fact]
         public void AKeyHeldAsADialogClosesDoesNotReachTheFieldUnderIt()
         {
             Owner field = Field();
@@ -119,6 +141,23 @@ namespace MechJebLibTest.KodeKitTests
             Frame(ScopeKeys.Up);
             AssertionExtensions.EqualSequence(new[] { ScopeKeys.Up }, field.Keys);
             AssertionExtensions.EqualSequence(new[] { ScopeKeys.Up }, second);
+        }
+
+        [Fact]
+        public void EachOwnerThatRoutesKeysGetsOnlyItsOwnKeys()
+        {
+            Owner field = Field();
+            var arrows = new List<ScopeKeys>();
+            var enter = new List<ScopeKeys>();
+            field.Scope.Route(ScopeKeys.Up | ScopeKeys.Down, k => arrows.Add(k));
+            field.Scope.Route(ScopeKeys.Enter, k => enter.Add(k));
+            field.Scope.Open();
+            Frame(ScopeKeys.Up);
+            Release(ScopeKeys.Up);
+            Frame(ScopeKeys.Enter);
+            Release(ScopeKeys.Enter);
+            AssertionExtensions.EqualSequence(new[] { ScopeKeys.Up }, arrows);
+            AssertionExtensions.EqualSequence(new[] { ScopeKeys.Enter }, enter);
         }
 
         [Fact]

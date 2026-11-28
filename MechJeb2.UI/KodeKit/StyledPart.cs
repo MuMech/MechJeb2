@@ -22,7 +22,7 @@ namespace KodeKit
             return new SkinPalette
             {
                 Name = th.Name,
-                Text = C(th.Text), Dim = C(th.Dim), Accent = C(th.Accent), AccentText = C(th.AccentText),
+                Text = C(th.Text), Dim = C(th.Dim), Header = C(th.Header), Accent = C(th.Accent), AccentText = C(th.AccentText),
                 NormalFill = C(normal.Tint), NormalText = C(normal.TextColor),
                 PrimaryFill = C(primary.Tint), PrimaryText = C(primary.TextColor),
                 DangerFill = C(danger.Tint), DangerText = C(danger.TextColor),
@@ -84,13 +84,14 @@ namespace KodeKit
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class StyledPart : UIBehaviour, IPointerEnterHandler, IPointerExitHandler, IPointerDownHandler, IPointerUpHandler,
-        ISelectHandler, IDeselectHandler
+        ISelectHandler, IDeselectHandler, Headless.IPartPaint
     {
         string part;
         Image image;
         Selectable selectable;
         TMP_Text[] labels;
         Image[] icons;
+        CanvasGroup group;
         List<StyledPart> followers;
         Theme theme;
         StyleTable table;
@@ -214,6 +215,22 @@ namespace KodeKit
             Paint(false);
         }
 
+        /// <summary>
+        /// Sets the widget flags of <paramref name="mask"/> to those of <paramref name="set"/> in one call (a <c>PartBinder</c>
+        /// painting a model's part flags), leaving the others, and repaints when the look changes.
+        /// </summary>
+        public void SetWidgetFlags(StyleFlags set, StyleFlags mask)
+        {
+            if (this == null) return; // destroyed with its widget; a binder still holds it
+            StyleFlags f = (flags & ~mask) | (set & mask);
+            if (f == flags) return;
+            flags = f;
+            Paint(false);
+        }
+
+        /// <summary>The widget flags set now (not the pointer's, the selection's or the Selectable's).</summary>
+        public StyleFlags WidgetFlags => flags;
+
         /// <summary>Paints the part with <paramref name="th"/>'s sheet, every value written (a skin switch, a new part name).</summary>
         public void Use(Theme th)
         {
@@ -273,6 +290,12 @@ namespace KodeKit
             if (l.SetsBold && (all || l.Bold != old.Bold))
                 for (int k = 0; k < labels.Length; k++)
                     labels[k].fontStyle = l.Bold ? labels[k].fontStyle | FontStyles.Bold : labels[k].fontStyle & ~FontStyles.Bold;
+            if (l.SetsAlpha && (all || l.Alpha != old.Alpha || !old.SetsAlpha))
+            {
+                // the part with all it holds (its texts, icons and overlays), as uGUI fades a group
+                if (group == null) group = GetComponent<CanvasGroup>() ?? gameObject.AddComponent<CanvasGroup>();
+                group.alpha = l.Alpha;
+            }
             if (followers == null) return;
             StyleFlags owned = f & ~(StyleFlags.Hover | StyleFlags.Press);
             for (int k = 0; k < followers.Count; k++)

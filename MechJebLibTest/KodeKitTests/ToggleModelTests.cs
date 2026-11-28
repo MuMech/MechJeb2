@@ -67,11 +67,11 @@ namespace MechJebLibTest.KodeKitTests
         {
             bool on = false;
             var  m  = new ToggleModel(ToggleKind.Switch, () => on, (v, s) => on = v);
-            Assert.True(m.Key(PartKey.Space));
+            Assert.True(m.Key(PartKey.Space, ChangeSource.Keyboard));
             Assert.True(on);
-            Assert.True(m.Key(PartKey.Enter));
+            Assert.True(m.Key(PartKey.Enter, ChangeSource.Keyboard));
             Assert.False(on);
-            Assert.False(m.Key(PartKey.Left));
+            Assert.False(m.Key(PartKey.Left, ChangeSource.Keyboard));
             Assert.Equal(ChangeSource.Keyboard, m.Value.LastSource);
         }
 
@@ -129,11 +129,11 @@ namespace MechJebLibTest.KodeKitTests
         {
             int at = 2;
             var m  = new Switch3Model(Names, () => at, (v, s) => at = v);
-            Assert.True(m.Key(PartKey.Right));
+            Assert.True(m.Key(PartKey.Right, ChangeSource.Keyboard));
             Assert.Equal(2, at);
-            m.Key(PartKey.Left);
+            m.Key(PartKey.Left, ChangeSource.Keyboard);
             Assert.Equal(1, at);
-            m.Key(PartKey.Home);
+            m.Key(PartKey.Home, ChangeSource.Keyboard);
             Assert.Equal(0, at);
         }
 

@@ -98,8 +98,12 @@ namespace KodeKit
         public bool Draggable = true;
 
         public RectTransform Rect { get; private set; }
-        public bool Hovered { get; private set; }
-        public bool Locked { get; private set; }
+
+        /// <summary>The click-through lock policy: the pointer over the window and the lock it holds. The window does what the model answers.</summary>
+        public InputLockModel InputLock { get; } = new InputLockModel();
+
+        public bool Hovered => InputLock.Hovered;
+        public bool Locked => InputLock.Locked;
 
         string lockId;
 
@@ -306,9 +310,6 @@ namespace KodeKit
 
         public void NotifyMoved() => Moved?.Invoke(this);
 
-        // the parent's and the window's sizes at the last clamp
-        Vector2 clampedParent, clampedSize;
-
         // the model takes the window's place: its top-left corner (pivot 0,1) in the parent's units, its size, its scale
         void LoadFrame()
         {
@@ -316,8 +317,14 @@ namespace KodeKit
             Vector3 pos = Rect.localPosition;
             Rect r = Rect.rect;
             Frame.Load(pos.x, pos.y, r.width, r.height, Scale, new FrameBox(p.xMin, p.yMax, p.xMax, p.yMin));
-            clampedParent = p.size;
-            clampedSize = r.size;
+        }
+
+        // the canvas or the window has another size than at the last load (the model keeps the sizes it was loaded with)
+        bool SizesChanged()
+        {
+            Rect p = ((RectTransform)Rect.parent).rect;
+            Rect r = Rect.rect;
+            return Frame.NeedsClamp(new FrameBox(p.xMin, p.yMax, p.xMax, p.yMin), r.width, r.height);
         }
 
         // the window's box in its parent's units (y up), read without touching its frame or its clamp state
@@ -404,27 +411,29 @@ namespace KodeKit
 
             // the resolution or KSP's UI scale (the canvas size) changed, or the window grew: keep it on screen, as IMGUI's
             // DisplayModule.WindowPos does every frame (the owner's stored position only changes when the player drags it)
-            if (((RectTransform)Rect.parent).rect.size != clampedParent || Rect.rect.size != clampedSize) Clamp();
+            if (SizesChanged()) Clamp();
 
             // Same policy as MechJebCore.PreventClickthrough: lock while hovered, but not when a right-drag
             // (camera rotation) starts over the window. Off when the host application owns the lock (MechJeb).
-            if (!ManageLocks)
-            {
-                if (Locked) Unlock();
-                return;
-            }
-            if (!Locked && Hovered && !Input.GetMouseButton(1)) Lock();
-            else if (Locked && !Hovered) Unlock();
+            // the lock part is named like the window (the title, and its translation after a language switch)
+            if ((object)InputLock.Label != Frame.Label) InputLock.Label = Frame.Label;
+            ApplyLock(InputLock.Step(ManageLocks, InputLock.NeedsRightButton(ManageLocks) && Input.GetMouseButton(1)));
         }
 
         // ---- click-through locks ----
 
-        public void OnPointerEnter(PointerEventData e) => Hovered = true;
+        public void OnPointerEnter(PointerEventData e) => InputLock.SetHovered(true);
 
-        public void OnPointerExit(PointerEventData e) => Hovered = false;
+        public void OnPointerExit(PointerEventData e) => InputLock.SetHovered(false);
 
         /// <summary>For tests and for code that knows the pointer state (e.g. after showing a window under the mouse).</summary>
-        public void SetHovered(bool hovered) => Hovered = hovered;
+        public void SetHovered(bool hovered) => InputLock.SetHovered(hovered);
+
+        void ApplyLock(InputLockAction a)
+        {
+            if (a == InputLockAction.Lock) Lock();
+            else if (a == InputLockAction.Unlock) Unlock();
+        }
 
         public string LockId => lockId;
 
@@ -437,14 +446,12 @@ namespace KodeKit
                 EditorLogic.fetch?.Lock(true, true, true, lockId);
             else if (HighLogic.LoadedSceneIsFlight || HighLogic.LoadedSceneHasPlanetarium)
                 InputLockManager.SetControlLock(HoverLock, lockId);
-            Locked = true;
         }
 
         void Unlock()
         {
             // what EditorLogic.Unlock does, also when the editor is already gone
             InputLockManager.RemoveControlLock(lockId);
-            Locked = false;
         }
 
         void OnDisable()
@@ -454,8 +461,7 @@ namespace KodeKit
             Frame.EndDrag();
             Theme.Changed -= Restyle;
             GameEvents.onLanguageSwitched.Remove(Relocalize);
-            Hovered = false;
-            if (Locked) Unlock();
+            ApplyLock(InputLock.Release());
         }
     }
 }

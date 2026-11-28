@@ -5,7 +5,9 @@ description: Use before planning, writing or reviewing any change the player wou
 
 # KodeKit
 
-MechJeb's windows have no IMGUI: each is a view in `MechJeb2.UI/src/`, built on KodeKit (uGUI + TextMeshPro, all in code). A widget's behaviour is a Unity-free model in `MechJeb2.UI/KodeKit/Headless/`; the uGUI side draws it; every edit takes one commit path, which undo and the agent bridge read.
+MechJeb's windows have no IMGUI: each is a view in `MechJeb2.UI/src/`, built on KodeKit (uGUI + TextMeshPro, all in code). A widget's behaviour is a Unity-free model in `MechJeb2.UI/KodeKit/Headless/` with one shape (`Value`, `ValueChanged` with a source and a reason, `Enabled`, `Key(PartKey, source)`) and its parts declared once (`IPartProps`); the uGUI side draws it; every edit takes one commit path, which undo and the agent bridge read.
+
+Checked against MechJeb2 commit `ac321c4f` (the end of the ui-sdk chain, `ui/sdk-remove-obsolete`); the `dev` commit that holds it is written here once the chain is merged.
 
 ## 1. Read before the code
 
@@ -14,14 +16,14 @@ MechJeb's windows have no IMGUI: each is a view in `MechJeb2.UI/src/`, built on 
 | Task | 1. Read this file | 2. Then these sections |
 |---|---|---|
 | A window, a row or a setting in one | [build-window.md](references/build-window.md) | PORTING: Widget map, Edits go through the widgets, Rules. LAYOUTS: Conventions, and each widget used |
-| A widget, or behaviour on one | [new-widget.md](references/new-widget.md) | LAYOUTS: The headless pattern, Keyboard scopes, Rules learned, and the closest widget |
+| A widget, or behaviour on one | [new-widget.md](references/new-widget.md) | LAYOUTS: The headless pattern (all its subsections), Keyboard scopes, Design notes, Rules learned, and the closest widget |
 | Names, ids, driving the UI | [agent-ready.md](references/agent-ready.md) | LAYOUTS: Names and descriptions, The agent bridge |
 | Any change, before calling it done | [testing.md](references/testing.md) | LAYOUTS: How to test a model |
 
 The guides:
 
 - PORTING is [MechJeb2.UI/PORTING.md](../../../MechJeb2.UI/PORTING.md): how to write a window.
-- LAYOUTS is [MechJeb2.UI/KodeKit/LAYOUTS.md](../../../MechJeb2.UI/KodeKit/LAYOUTS.md): every widget, about 150 KB. Never read it whole: search it for `^#` with line numbers, then read each section you need from its heading to the next one of the same level, to its end.
+- LAYOUTS is [MechJeb2.UI/KodeKit/LAYOUTS.md](../../../MechJeb2.UI/KodeKit/LAYOUTS.md): every widget, about 190 KB. Never read it whole: search it for `^#` with line numbers, then read each section you need from its heading to the next one of the same level, to its end.
 
 Then open the closest existing view or model and copy its shape.
 

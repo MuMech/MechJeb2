@@ -55,6 +55,48 @@ namespace KodeKit.Headless
 
         /// <summary>A keyboard key a chord can end on: not a modifier, a lock key, a mouse or joystick button.</summary>
         public static bool IsMainKey(int key) => key > 0 && key < NumLock;
+
+        /// <summary>
+        /// A key's short name for a hint: a modifier as <c>RShift</c>, <c>LCtrl</c>, a letter or digit as itself, <c>F3</c>, an arrow, the
+        /// common keys by name, any other as its number. These are English; a host gives localized names for every key, the modifiers
+        /// included (<see cref="ShortcutMap.HintOf(string, Func{int, string})"/>).
+        /// </summary>
+        public static string ShortName(int key)
+        {
+            switch (key)
+            {
+                case LeftShift: return "LShift";
+                case RightShift: return "RShift";
+                case LeftControl: return "LCtrl";
+                case RightControl: return "RCtrl";
+                case LeftAlt: return "LAlt";
+                case RightAlt: return "RAlt";
+                case AltGr: return "AltGr";
+                case LeftCommand: return "LCmd";
+                case RightCommand: return "RCmd";
+                case LeftWindows: return "LWin";
+                case RightWindows: return "RWin";
+                case Backspace: return "Backspace";
+                case Tab: return "Tab";
+                case Return: return "Enter";
+                case KeypadEnter: return "Enter";
+                case Escape: return "Esc";
+                case Space: return "Space";
+                case Delete: return "Del";
+                case Insert: return "Ins";
+                case PageUp: return "PgUp";
+                case PageDown: return "PgDn";
+                case UpArrow: return "Up";
+                case DownArrow: return "Down";
+                case LeftArrow: return "Left";
+                case RightArrow: return "Right";
+                case BackQuote: return "`";
+            }
+            if (key >= Alpha0 && key <= Alpha0 + 9) return ((char)key).ToString();
+            if (key >= A && key <= A + 25) return ((char)(key - A + 'A')).ToString();
+            if (key >= F1 && key <= F15) return "F" + (key - F1 + 1);
+            return "#" + key;
+        }
     }
 
     /// <summary>A key and the modifier keys held with it. <see cref="Key"/> is a Unity <c>KeyCode</c> value.</summary>
@@ -449,6 +491,49 @@ namespace KodeKit.Headless
         /// fire, still holds its chord, and is cleared like any other.
         /// </summary>
         public bool IsOrphan(ShortcutBinding b) => b != null && actions.Find(b.ActionId) == null;
+
+        // the hints made at a binding version, one table per key-name function (a menu entry, a palette row and a tooltip ask each frame
+        // it is drawn, and may not use the same function: each keeps its own, so none clears another's)
+        private readonly Dictionary<Func<int, string>, Dictionary<string, string>> hints = new Dictionary<Func<int, string>, Dictionary<string, string>>();
+        private int hintVersion = -1;
+        private static readonly Func<int, string> DefaultNames = ShortcutKeys.ShortName;
+
+        // a caller that makes a new function at each call (a capturing lambda) would add a table each time: past this many they are dropped
+        private const int MaxNameFunctions = 8;
+
+        /// <summary>
+        /// The keys bound to an action as short text for a menu entry, a palette row or a tooltip (<c>RCtrl+F8</c>); empty while it has
+        /// no chord (none is bound by default) or its chord collides now (<see cref="ShortcutBinding.Live"/>: it doesn't fire). Every key,
+        /// the modifiers included, is named by <paramref name="keyName"/> (a host's localized names; null:
+        /// <see cref="ShortcutKeys.ShortName"/>). The text is made once per <see cref="Version"/> and name function and kept, a table
+        /// per function (callers with different functions don't clear each other's): asking again allocates nothing.
+        /// </summary>
+        public string HintOf(string actionId, Func<int, string> keyName = null)
+        {
+            if (string.IsNullOrEmpty(actionId)) return "";
+            if (hintVersion != Version)
+            {
+                hints.Clear();
+                hintVersion = Version;
+            }
+            if (keyName == null) keyName = DefaultNames;
+            if (!hints.TryGetValue(keyName, out Dictionary<string, string> made))
+            {
+                if (hints.Count >= MaxNameFunctions) hints.Clear();
+                hints[keyName] = made = new Dictionary<string, string>();
+            }
+            if (made.TryGetValue(actionId, out string text)) return text;
+            text = MakeHint(actionId, keyName);
+            made[actionId] = text;
+            return text;
+        }
+
+        private string MakeHint(string actionId, Func<int, string> keyName)
+        {
+            ShortcutBinding b = Find(actionId);
+            if (b == null || !b.Live.Ok) return "";
+            return b.Chord.Format(keyName);
+        }
 
         /// <summary>The chord of an action (empty: none).</summary>
         public Chord ChordOf(string actionId)

@@ -37,6 +37,23 @@ namespace MechJebLibTest.KodeKitTests
         }
 
         [Fact]
+        public void AHandlerThatSetsAgainRaisesTheSecondChangeInsideTheFirst()
+        {
+            var b = new Box<int>(0);
+            var m = new ValueModel<int>(() => b.V, b.Set);
+            var heard = new List<string>();
+            m.ValueChanged += c =>
+            {
+                heard.Add("A " + c.Old + ">" + c.New);
+                if (c.New == 1) m.Set(2, ChangeSource.Program);
+            };
+            m.ValueChanged += c => heard.Add("B " + c.Old + ">" + c.New + " shown " + m.Shown + " " + m.LastSource);
+            Assert.True(m.Set(1, ChangeSource.Pointer));
+            // the documented order: B hears 1>2 before 0>1, and reads the value now from Shown
+            Assert.Equal(new[] { "A 0>1", "A 1>2", "B 1>2 shown 2 Program", "B 0>1 shown 2 Program" }, heard);
+        }
+
+        [Fact]
         public void ASetIsRefusedWithNothingCalledWhileReadOnly()
         {
             var  b        = new Box<int>(3);
@@ -78,12 +95,12 @@ namespace MechJebLibTest.KodeKitTests
         }
 
         [Fact]
-        public void ShownChangedFiresAndVersionCountsOnEveryChangeWhoeverMadeIt()
+        public void ValueChangedFiresAndVersionCountsOnEveryChangeWhoeverMadeIt()
         {
             var b     = new Box<int>(3);
             var m     = new ValueModel<int>(() => b.V, b.Set);
             int fired = 0;
-            m.ShownChanged += () => fired++;
+            m.ValueChanged += _ => fired++;
             m.Set(4, ChangeSource.Pointer);
             b.V = 7;
             Assert.True(m.Sync());
@@ -98,7 +115,7 @@ namespace MechJebLibTest.KodeKitTests
             var b     = new Box<bool>(false) { Keep = true };
             var m     = new ValueModel<bool>(() => b.V, b.Set);
             int fired = 0;
-            m.ShownChanged += () => fired++;
+            m.ValueChanged += _ => fired++;
             Assert.True(m.Set(true, ChangeSource.Pointer));
             Assert.False(m.Shown);
             Assert.Equal(0, m.Version);

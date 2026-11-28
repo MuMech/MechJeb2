@@ -62,14 +62,99 @@ namespace KodeKit.Headless
         /// <summary>A flat clickable column header (a list row with dim text).</summary>
         public const string HeaderButton = "list-row.header";
 
+        /// <summary>A tree's branch row: a list row whose text is in the theme's header colour, selected or not.</summary>
+        public const string TreeBranch = "list-row.branch";
+
         /// <summary>The keyboard-focus frame of a field or a dialog's button (shown with Focus).</summary>
         public const string FocusFrame = "focus-frame";
+
+        /// <summary>
+        /// A drop-down's entry: its fill only (the skin's button draws its sprite and its pointer states), in the accent mix while
+        /// Highlighted (the row the keys moved to).
+        /// </summary>
+        public const string ComboRow = "combo-row";
+
+        /// <summary>A command palette's result (a list row): Highlighted as a selected row, dimmed with all it holds while Disabled.</summary>
+        public const string PaletteRow = "list-row.palette";
+
+        /// <summary>A palette result's bar on its left (shown while its row is Highlighted).</summary>
+        public const string PaletteBar = "palette-bar";
+
+        /// <summary>A range slider's thumb (Highlighted: the one the keys act on; the pointer's press while it is dragged).</summary>
+        public const string RangeThumb = "range-thumb";
+
+        /// <summary>A range slider's root (Disabled: dimmed with its thumbs and track).</summary>
+        public const string RangeSlider = "range-slider";
+
+        /// <summary>A multi-select drop-down's chip in its button: a light pill with an x (Disabled with the drop-down).</summary>
+        public const string ComboChip = "combo-chip";
+
+        /// <summary>A multi-select drop-down row's check mark (shown while the row is On).</summary>
+        public const string ComboCheck = "combo-check";
+
+        /// <summary>A key's name as a small framed chip (a shortcut hint's key): a thin frame and dim text, the same in every state.</summary>
+        public const string Kbd = "kbd";
+
+        /// <summary>A hold-to-confirm button's fill under its label (shown while On: held), the accent at under half its strength.</summary>
+        public const string HoldFill = "hold-fill";
+
+        /// <summary>A busy meter's sliding segment (shown while Busy): the accent over the track.</summary>
+        public const string BusyBar = "busy-bar";
+
+        /// <summary>A spinner glyph beside a busy button or list state (shown while Busy), dim.</summary>
+        public const string Spinner = "spinner";
+
+        /// <summary>One pip's empty icon, the track a full pip lies on.</summary>
+        public const string Pip = "pip";
+
+        /// <summary>One pip's filled part (shown while On: full, or half its width for a half).</summary>
+        public const string PipFill = "pip-fill";
+
+        /// <summary>The frame of a colour swatch (a preset or a recent colour): the pointer's wash and a keyboard focus; the colour is its own.</summary>
+        public const string Swatch = "swatch";
+        /// <summary>A list's one status line (Loading, Failed, Empty, no match): the muted text; Invalid (the Failed state) gives it the bad tone.</summary>
+        public const string ListStatus = "list-status";
+
+        /// <summary>
+        /// A menu entry, and a menu bar's trigger: a list row (its rules) that is dimmed while Disabled and shows the selected look
+        /// while On (a checked entry) or Highlighted (a submenu's entry or a bar's trigger whose menu is open: the binder paints
+        /// Expanded as Highlighted).
+        /// </summary>
+        public const string MenuEntry = "list-row.menu";
+
+        /// <summary>A checked menu entry's bar at the left of its row (shown while the entry is On).</summary>
+        public const string MenuBar = "menu-bar";
+        /// <summary>A split's handle between two panels: a faint bar, stronger under the pointer, in the accent while it is dragged (Press).</summary>
+        public const string SplitHandle = "split-handle";
+
+        /// <summary>A tree row's check box (On: all its leaves checked, Highlighted: some: its Mixed).</summary>
+        public const string TreeCheck = "tree-check";
+
+        /// <summary>A check box's tick (shown while its box is On) and dash (shown while it is Highlighted, partly checked).</summary>
+        public const string TreeCheckTick = "tree-check-tick", TreeCheckDash = "tree-check-dash";
+
+        /// <summary>A breadcrumb's crumb: a link in the accent, the place now (On) in the text colour and bold.</summary>
+        public const string Crumb = "crumb";
+
+        /// <summary>A node canvas's background.</summary>
+        public const string CanvasArea = "canvas-area";
+
+        /// <summary>A canvas node (On: selected).</summary>
+        public const string CanvasNode = "canvas-node";
+
+        /// <summary>A canvas node's port (On: it starts the link being made).</summary>
+        public const string CanvasPort = "canvas-port";
+
+        /// <summary>A canvas link's line (On: selected).</summary>
+        public const string CanvasLink = "canvas-link";
 
         /// <summary>Every part a KodeKit widget paints through a sheet.</summary>
         public static readonly string[] All =
         {
             ButtonNormal, ButtonPrimary, ButtonDanger, ButtonSelected, Switch, SwitchKnob, Segment, Tab, TabLine, Pill, StepperField,
-            StepperButton, Chip, TitleIcon, TitleClose, ListRow, HeaderButton, FocusFrame
+            StepperButton, Chip, TitleIcon, TitleClose, ListRow, HeaderButton, TreeBranch, FocusFrame, ComboRow, PaletteRow, PaletteBar,
+            RangeThumb, RangeSlider, ComboChip, ComboCheck, Kbd, HoldFill, ListStatus, MenuEntry, MenuBar, BusyBar, Spinner, Pip, PipFill, Swatch, SplitHandle,
+            TreeCheck, TreeCheckTick, TreeCheckDash, Crumb, CanvasArea, CanvasNode, CanvasPort, CanvasLink
         };
     }
 
@@ -105,6 +190,9 @@ namespace KodeKit.Headless
         public string Name;
         public StyleColor Text, Dim, Accent, AccentText;
 
+        /// <summary>The colour of a tree's branch labels (the theme's header colour; the dim text for a skin's own palette).</summary>
+        public StyleColor Header;
+
         /// <summary>The fill (its Image colour) and text of a button by role.</summary>
         public StyleColor NormalFill, NormalText, PrimaryFill, PrimaryText, DangerFill, DangerText, SelectedFill, SelectedText;
 
@@ -121,9 +209,9 @@ namespace KodeKit.Headless
             StyleColor white = StyleColor.White;
             return new SkinPalette
             {
-                Name = name, Text = text, Dim = dim, Accent = accent, AccentText = accentText,
+                Name = name, Text = text, Dim = dim, Header = dim, Accent = accent, AccentText = accentText,
                 NormalFill = white, NormalText = buttonText,
-                PrimaryFill = white * new StyleColor(0.62f, 0.8f, 1f), PrimaryText = buttonText,
+                PrimaryFill = white *new StyleColor(0.62f, 0.8f, 1f), PrimaryText = buttonText,
                 DangerFill = white * new StyleColor(1f, 0.6f, 0.55f), DangerText = buttonText,
                 SelectedFill = white * new StyleColor(0.6f, 1f, 0.65f), SelectedText = buttonText
             };
@@ -136,9 +224,9 @@ namespace KodeKit.Headless
             StyleColor white = StyleColor.White;
             return new SkinPalette
             {
-                Name = name, Text = text, Dim = dim, Accent = accent, AccentText = accentText,
+                Name = name, Text = text, Dim = dim, Header = dim, Accent = accent, AccentText = accentText,
                 NormalFill = white, NormalText = buttonText,
-                PrimaryFill = white, PrimaryText = accentText,
+                PrimaryFill = white,PrimaryText = accentText,
                 DangerFill = white, DangerText = dangerText,
                 SelectedFill = white, SelectedText = accentText
             };
@@ -222,6 +310,18 @@ namespace KodeKit.Headless
             RowHover = new StyleColor(1, 1, 1, 0.12f), RowPress = new StyleColor(1, 1, 1, 0.2f),
             CloseRed = new StyleColor(0.85f, 0.25f, 0.2f, 0.85f), RowSelected = new StyleColor(0.95f, 0.82f, 0.35f);
 
+        /// <summary>How far a drop-down's highlighted entry's fill moves toward the accent.</summary>
+        public const float ComboHighlightMix = 0.6f;
+
+        /// <summary>The opacity of a palette's unavailable command.</summary>
+        public const float UnavailableAlpha = 0.45f;
+
+        /// <summary>The text of an invalid status line: the bad tone of KodeKit's theme.</summary>
+        public static readonly StyleColor BadText = new StyleColor(1f, 0.35f, 0.35f);
+
+        /// <summary>The opacity of a disabled range slider.</summary>
+        public const float DisabledSliderAlpha = 0.5f;
+
         /// <summary>
         /// The disabled tint of a part whose tint at rest is <paramref name="normal"/>: uGUI's grey (200, 200, 200, 128), as see-through
         /// as <paramref name="normal"/>, so a cell clear at rest stays clear when disabled.
@@ -249,6 +349,9 @@ namespace KodeKit.Headless
 
             // buttons with a role: the skin's sprite by role, its fill and text (icons too); one set of tints for every role
             Tints(s, "button", StyleFlags.None, white, Grey92, Grey78);
+            // a button whose menu or panel is open (a split button's arrow, a popover's trigger; the binder paints Expanded as Highlighted)
+            // stays in the pressed tint
+            s.Rule("button", StyleFlags.Highlighted).Tint(Grey78);
             s.Rule(StyleParts.ButtonNormal).Sprite(SpriteIds.RoleNormal).Fill(p.NormalFill).Text(p.NormalText);
             s.Rule(StyleParts.ButtonPrimary).Sprite(SpriteIds.RolePrimary).Fill(p.PrimaryFill).Text(p.PrimaryText);
             s.Rule(StyleParts.ButtonDanger).Sprite(SpriteIds.RoleDanger).Fill(p.DangerFill).Text(p.DangerText);
@@ -303,10 +406,111 @@ namespace KodeKit.Headless
             Tints(s, StyleParts.ListRow, StyleFlags.None, clear, RowHover, RowPress);
             s.Rule(StyleParts.HeaderButton).Text(p.Dim);
             s.Rule(StyleParts.HeaderButton, StyleFlags.On).Text(RowSelected);
+            s.Rule(StyleParts.TreeBranch).Text(p.Header);
+
+            // a menu entry is a list row: dimmed while it can't be picked, and an entry or a bar's trigger whose menu is open keeps the
+            // pointer's wash and the selected text (Highlighted: the binder paints Expanded as it)
+            s.Rule(StyleParts.MenuEntry).Alpha(1);
+            s.Rule(StyleParts.MenuEntry, StyleFlags.Highlighted).Text(RowSelected).Tint(RowHover);
+            s.Rule(StyleParts.MenuEntry, StyleFlags.Disabled).Alpha(UnavailableAlpha);
+            s.Rule(StyleParts.MenuBar).Fill(RowSelected).Hidden(true);
+            s.Rule(StyleParts.MenuBar, StyleFlags.On).Hidden(false);
 
             // the keyboard focus: one frame in the accent, for fields and dialog buttons alike
             s.Rule(StyleParts.FocusFrame).Sprite(SpriteIds.Frame).Fill(p.Accent).Hidden(true);
             s.Rule(StyleParts.FocusFrame, StyleFlags.Focus).Hidden(false);
+
+            // a drop-down's entry: the button's fill, mixed 60 % toward the accent on the row the keys highlight
+            s.Rule(StyleParts.ComboRow).Fill(p.NormalFill);
+            s.Rule(StyleParts.ComboRow, StyleFlags.Highlighted).Fill(p.NormalFill * StyleColor.Lerp(white, p.Accent, ComboHighlightMix));
+
+            // a multi-select drop-down: a chip is a light pill; a row's check mark shows while it is on
+            s.Rule(StyleParts.ComboChip).Sprite(SpriteIds.Pill).Fill(p.Text.WithAlpha(0.2f)).Text(p.Text);
+            Tints(s, StyleParts.ComboChip, StyleFlags.None, white, Grey92, Grey80);
+            s.Rule(StyleParts.ComboChip, StyleFlags.Disabled).Alpha(UnavailableAlpha);
+            s.Rule(StyleParts.ComboCheck).Fill(p.Accent).Hidden(true);
+            s.Rule(StyleParts.ComboCheck, StyleFlags.On).Hidden(false);
+
+            // a list's status line: muted, and the bad tone (Theme's Bad) while it is Invalid
+            s.Rule(StyleParts.ListStatus).Text(p.Dim);
+            s.Rule(StyleParts.ListStatus, StyleFlags.Invalid).Text(BadText);
+
+            // a palette's result: the highlighted one as a selected row with its bar; an unavailable one at 45 % with its tag and
+            // lines, keeping the pointer's wash
+            s.Rule(StyleParts.PaletteRow).Alpha(1);
+            s.Rule(StyleParts.PaletteRow, StyleFlags.Highlighted).Text(RowSelected);
+            s.Rule(StyleParts.PaletteRow, StyleFlags.Disabled).Alpha(UnavailableAlpha).Tint(clear);
+            s.Rule(StyleParts.PaletteRow, StyleFlags.Disabled | StyleFlags.Hover).Tint(RowHover);
+            s.Rule(StyleParts.PaletteRow, StyleFlags.Disabled | StyleFlags.Press).Tint(RowPress);
+            s.Rule(StyleParts.PaletteBar).Fill(RowSelected).Hidden(true);
+            s.Rule(StyleParts.PaletteBar, StyleFlags.Highlighted).Hidden(false);
+
+            // a range slider's thumb: the text colour (as the slider's handle), the accent while it is the one the keys act on, washed
+            // under the pointer and while it is pressed
+            s.Rule(StyleParts.RangeThumb).Fill(p.Text);
+            s.Rule(StyleParts.RangeThumb, StyleFlags.Highlighted).Fill(p.Accent);
+            Tints(s, StyleParts.RangeThumb, StyleFlags.None, white, Grey92, Pressed);
+
+            // a range slider as a whole: half see-through while it is disabled
+            s.Rule(StyleParts.RangeSlider).Alpha(1);
+            s.Rule(StyleParts.RangeSlider, StyleFlags.Disabled).Alpha(DisabledSliderAlpha);
+
+            // a key chip: a thin frame and dim text, a part that takes no pointer (no state tints)
+            s.Rule(StyleParts.Kbd).Sprite(SpriteIds.Frame).Fill(p.Dim.WithAlpha(0.7f)).Text(p.Dim);
+
+            // a hold-to-confirm button's fill: the accent, part of its strength, only while held
+            s.Rule(StyleParts.HoldFill).Fill(p.Accent.WithAlpha(0.45f)).Hidden(true);
+            s.Rule(StyleParts.HoldFill, StyleFlags.On).Hidden(false);
+
+            // feedback: a busy meter's sliding segment and a spinner show only while Busy; a pip is a dim track with the accent on it
+            // while full; a swatch's frame is a thin outline that the pointer and the focus wash
+            s.Rule(StyleParts.BusyBar).Fill(p.Accent).Hidden(true);
+            s.Rule(StyleParts.BusyBar, StyleFlags.Busy).Hidden(false);
+            s.Rule(StyleParts.Spinner).Fill(p.Dim).Hidden(true);
+            s.Rule(StyleParts.Spinner, StyleFlags.Busy).Hidden(false);
+            s.Rule(StyleParts.Pip).Fill(p.Text.WithAlpha(0.2f));
+            s.Rule(StyleParts.PipFill).Fill(p.Accent).Hidden(true);
+            s.Rule(StyleParts.PipFill, StyleFlags.On).Hidden(false);
+            s.Rule(StyleParts.Swatch).Sprite(SpriteIds.Frame).Fill(p.Dim.WithAlpha(0.7f));
+            s.Rule(StyleParts.Swatch, StyleFlags.Hover).Fill(p.Text);
+            s.Rule(StyleParts.Swatch, StyleFlags.Focus).Fill(p.Accent);
+            s.Rule(StyleParts.Swatch, StyleFlags.Disabled).Alpha(UnavailableAlpha);
+            // a split's handle: a faint bar of the text colour, stronger under the pointer, the accent while it is dragged
+            s.Rule(StyleParts.SplitHandle).Fill(p.Text.WithAlpha(0.18f));
+            s.Rule(StyleParts.SplitHandle, StyleFlags.Hover).Fill(p.Text.WithAlpha(0.45f));
+            s.Rule(StyleParts.SplitHandle, StyleFlags.Press).Fill(p.Accent);
+            s.Rule(StyleParts.SplitHandle, StyleFlags.Disabled).Alpha(UnavailableAlpha);
+
+            // a tree row's check box: an outline at rest, filled with the accent when all its leaves are checked or only some are (the
+            // tick for all, the dash for some)
+            s.Rule(StyleParts.TreeCheck).Sprite(SpriteIds.Frame).Fill(p.Dim);
+            s.Rule(StyleParts.TreeCheck, StyleFlags.Hover).Fill(p.Text);
+            s.Rule(StyleParts.TreeCheck, StyleFlags.On).Sprite(SpriteIds.Rounded).Fill(p.Accent);
+            s.Rule(StyleParts.TreeCheck, StyleFlags.Highlighted).Sprite(SpriteIds.Rounded).Fill(p.Accent);
+            s.Rule(StyleParts.TreeCheck, StyleFlags.Disabled).Alpha(UnavailableAlpha);
+            s.Rule(StyleParts.TreeCheckTick).Fill(p.AccentText).Hidden(true);
+            s.Rule(StyleParts.TreeCheckTick, StyleFlags.On).Hidden(false);
+            s.Rule(StyleParts.TreeCheckDash).Fill(p.AccentText).Hidden(true);
+            s.Rule(StyleParts.TreeCheckDash, StyleFlags.Highlighted).Hidden(false);
+
+            // a breadcrumb's crumb: the accent as a link, a wash under the pointer; the place now is plain bold text and no link
+            s.Rule(StyleParts.Crumb).Sprite(null).Fill(white).Text(p.Accent).Bold(false);
+            Tints(s, StyleParts.Crumb, StyleFlags.None, clear, HoverWash, PressWash);
+            s.Rule(StyleParts.Crumb, StyleFlags.On).Text(p.Text).Bold(true);
+            Tints(s, StyleParts.Crumb, StyleFlags.On, clear, clear, clear);
+
+            // a node canvas: a faint field, nodes as the skin's buttons (the selected one as a selected button), ports lit by the pointer
+            // and while a link starts at them, links in the dim colour and the accent when selected
+            s.Rule(StyleParts.CanvasArea).Sprite(null).Fill(p.Text.WithAlpha(0.06f));
+            s.Rule(StyleParts.CanvasNode).Sprite(SpriteIds.RoleNormal).Fill(p.NormalFill).Text(p.NormalText);
+            Tints(s, StyleParts.CanvasNode, StyleFlags.None, white, Grey92, Grey80);
+            s.Rule(StyleParts.CanvasNode, StyleFlags.On).Sprite(SpriteIds.RoleSelected).Fill(p.SelectedFill).Text(p.SelectedText);
+            Tints(s, StyleParts.CanvasNode, StyleFlags.On, white, Grey92, Grey80);
+            s.Rule(StyleParts.CanvasPort).Sprite(SpriteIds.Pill).Fill(p.Dim);
+            s.Rule(StyleParts.CanvasPort, StyleFlags.Hover).Fill(p.Text);
+            s.Rule(StyleParts.CanvasPort, StyleFlags.On).Fill(p.Accent);
+            s.Rule(StyleParts.CanvasLink).Fill(p.Dim.WithAlpha(0.9f));
+            s.Rule(StyleParts.CanvasLink, StyleFlags.On).Fill(p.Accent);
         }
 
         /// <summary>Every skin's sheet, normal and COMPACT, with the default palettes (for tests).</summary>

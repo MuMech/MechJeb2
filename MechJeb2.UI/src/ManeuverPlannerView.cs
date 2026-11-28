@@ -170,7 +170,7 @@ namespace MuMech.UI
             }
 
             // destructive on the left, the main action last on the right; the create buttons say what they do to the nodes
-            KodeWindow.ActionBarRow bar = KodeWindow.ActionBar(r);
+            KodeWindow.ActionBarRow bar = KodeWindow.ActionBar(r, w);
             UIButton removeAll = bar.Danger("#MechJeb_Maneu_button3", () => planner.Vessel.RemoveAllManeuverNodes()); //Remove ALL nodes
             GuidanceUi.Enable(w, removeAll, () => AnyNode);
             UIButton createExecute = bar.Normal(createExecuteKeys[0], () => CreateNodes(true));

@@ -63,6 +63,13 @@ namespace KodeKit.Headless
         /// <summary>The source of the last change.</summary>
         public ChangeSource LastSource { get; private set; } = ChangeSource.Program;
 
+        /// <summary>
+        /// The reason of the last change: ItemPress for a verb (a row set or toggled, a range, all, a clear, a removal), Programmatic
+        /// for <see cref="Prune"/>. The set reports its changes by <see cref="Version"/> and <see cref="Changed"/>: a
+        /// <c>ValueChange</c> of the old and new key sets would allocate per change.
+        /// </summary>
+        public ChangeReason LastReason { get; private set; } = ChangeReason.Programmatic;
+
         /// <summary>The selection changed.</summary>
         public event Action Changed;
 
@@ -154,6 +161,14 @@ namespace KodeKit.Headless
             return true;
         }
 
+        /// <summary>Unselects <paramref name="key"/>, whether a row has it now or not. False when it wasn't selected.</summary>
+        public bool RemoveKey(TKey key, ChangeSource source)
+        {
+            if (!Drop(key)) return false;
+            Done(source);
+            return true;
+        }
+
         /// <summary>Turns row <paramref name="row"/> to the other state. False outside the list.</summary>
         public bool Toggle(int row, ChangeSource source) => row >= 0 && row < Rows && Set(row, !IsSelected(row), source);
 
@@ -213,7 +228,7 @@ namespace KodeKit.Headless
                 keys.RemoveAt(i);
                 changed = true;
             }
-            if (changed) Done(LastSource);
+            if (changed) Done(LastSource, ChangeReason.Programmatic);
             return changed;
         }
 
@@ -270,9 +285,10 @@ namespace KodeKit.Headless
             return removed;
         }
 
-        void Done(ChangeSource source)
+        void Done(ChangeSource source, ChangeReason reason = ChangeReason.ItemPress)
         {
             LastSource = source;
+            LastReason = reason;
             Version++;
             Changed?.Invoke();
         }

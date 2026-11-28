@@ -300,6 +300,66 @@ namespace KodeKit
             return t;
         }
 
+        UIText status;
+        StyledPart statusPart;
+        int statusSeen = -1;
+
+        /// <summary>
+        /// The one status row of the list (<see cref="VirtualListModel.State"/>): shown at the top in place of the rows while the state
+        /// is Loading, Failed or Empty, with the model's text (the view's own for a state the host gave none), muted, and red for Failed.
+        /// A "no row" label (<see cref="EmptyLabel"/>) is hidden while it shows.
+        /// </summary>
+        public UIText StatusLabel()
+        {
+            if (status != null) return status;
+            if (Model.DefaultStatusText == null) Model.DefaultStatusText = StatusTextOf;
+            UIText t = KodeWindow.Label(Content, "");
+            RectTransform r = t.rectTransform;
+            r.anchorMin = new Vector2(0, 1);
+            r.anchorMax = new Vector2(1, 1);
+            r.pivot = new Vector2(0.5f, 1);
+            r.offsetMin = new Vector2(8, 0);
+            r.offsetMax = new Vector2(-8, 0);
+            KodeWindow.Styled(t.gameObject, th => r.sizeDelta = new Vector2(r.sizeDelta.x, TextMeasure.Measure("X", th).y + 4));
+            // muted, and the bad tone while Invalid (the Failed state, the only flag set by hand: the list has no part props)
+            statusPart = StyledPart.Add(t.gameObject, StyleParts.ListStatus, null, null, new[] { t.tmpText });
+            // the text is the language's: written again after a language switch
+            t.GetComponentInParent<WindowBehaviour>()?.AddRelocalize(() => statusSeen = -1);
+            status = t;
+            statusSeen = -1;
+            t.gameObject.SetActive(false);
+            Sync();
+            return t;
+        }
+
+        static string StatusTextOf(ListState state)
+        {
+            switch (state)
+            {
+                case ListState.Loading: return KodeWindow.Loc("#MechJeb_NewUI_ListLoading");
+                case ListState.Failed: return KodeWindow.Loc("#MechJeb_NewUI_ListFailed");
+                case ListState.Empty: return KodeWindow.Loc("#MechJeb_NewUI_ListEmpty");
+                default: return null;
+            }
+        }
+
+        // the status row shows the state's text while a state other than Loaded is on
+        void SyncStatus()
+        {
+            if (status == null) return;
+            if (status.gameObject.activeSelf != Model.ShowsStatus) status.gameObject.SetActive(Model.ShowsStatus);
+            // the offset is kept while a status shows, so the row stays at the viewport's top
+            if (Model.ShowsStatus)
+            {
+                RectTransform r = status.rectTransform;
+                if (Math.Abs(r.anchoredPosition.y + Model.Offset) > 0.01f) r.anchoredPosition = new Vector2(r.anchoredPosition.x, -Model.Offset);
+            }
+            if (statusSeen == Model.StatusVersion || !Model.ShowsStatus) return;
+            statusSeen = Model.StatusVersion;
+            status.tmpText.text = Model.ShownStatusText;
+            statusPart.Set(StyleFlags.Invalid, Model.State == ListState.Failed);
+        }
+
         void OnScrolled(Vector2 _)
         {
             float y = content.anchoredPosition.y;
@@ -332,7 +392,8 @@ namespace KodeKit
                 PushOffset();
             }
 
-            if (empty != null && empty.activeSelf != (Model.Count == 0)) empty.SetActive(Model.Count == 0);
+            if (empty != null && empty.activeSelf != (Model.Count == 0 && !Model.ShowsStatus)) empty.SetActive(Model.Count == 0 && !Model.ShowsStatus);
+            SyncStatus();
 
             bool geometry = laidVersion != Model.GeometryVersion;
             if (geometry)

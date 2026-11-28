@@ -30,6 +30,12 @@ namespace KodeKit
             return scopes;
         }
 
+        /// <summary>
+        /// Whether Escape went down this frame. For a popup that owns no scope (a menu, which takes no keyboard lock) to tell Escape from
+        /// the other keys that close it; the key is not taken (KSP still pauses on it).
+        /// </summary>
+        public static bool EscapeWentDown => Input.GetKeyDown(KeyCode.Escape);
+
         string lockId;
         KeyScope scope;
 
@@ -144,6 +150,7 @@ namespace KodeKit
                     if (Input.GetKey(KeyCode.LeftArrow)) k |= ScopeKeys.Left;
                     if (Input.GetKey(KeyCode.RightArrow)) k |= ScopeKeys.Right;
                     if (Input.GetKey(KeyCode.Tab)) k |= ScopeKeys.Tab;
+                    if (Input.GetKey(KeyCode.Backspace)) k |= ScopeKeys.Backspace;
                     return k;
                 }
             }
@@ -162,6 +169,7 @@ namespace KodeKit
                 if (Input.GetKeyDown(KeyCode.LeftArrow)) k |= ScopeKeys.Left;
                 if (Input.GetKeyDown(KeyCode.RightArrow)) k |= ScopeKeys.Right;
                 if (Input.GetKeyDown(KeyCode.Tab)) k |= ScopeKeys.Tab;
+                if (Input.GetKeyDown(KeyCode.Backspace)) k |= ScopeKeys.Backspace;
                 return k;
             }
         }

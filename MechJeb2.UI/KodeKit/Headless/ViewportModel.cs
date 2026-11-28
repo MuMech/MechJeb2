@@ -244,6 +244,24 @@ namespace KodeKit.Headless
             }
         }
 
+        /// <summary>
+        /// A key as a part key: Left and Right pan, Up zooms in and Down out, Home and End go to the data's ends (see
+        /// <see cref="Key(ViewportKey, ChangeSource)"/>). False for any other key.
+        /// </summary>
+        public bool Key(PartKey key, ChangeSource source)
+        {
+            switch (key)
+            {
+                case PartKey.Left: return Key(ViewportKey.PanLeft, source);
+                case PartKey.Right: return Key(ViewportKey.PanRight, source);
+                case PartKey.Up: return Key(ViewportKey.ZoomIn, source);
+                case PartKey.Down: return Key(ViewportKey.ZoomOut, source);
+                case PartKey.Home: return Key(ViewportKey.Home, source);
+                case PartKey.End: return Key(ViewportKey.End, source);
+                default: return false;
+            }
+        }
+
         // ---- the rules ----
 
         static bool Finite(double x) => !double.IsNaN(x) && !double.IsInfinity(x);

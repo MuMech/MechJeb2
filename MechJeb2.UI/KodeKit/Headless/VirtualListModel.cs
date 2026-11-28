@@ -45,11 +45,49 @@ namespace KodeKit.Headless
     /// <item><see cref="ScrollTo"/> takes an index outside the list to its nearest row.</item>
     /// <item>While nothing is drawn (no row, or rows of no height yet) a scroll leaves the view at the top; rows inserted into an
     /// empty list show from the top; a count that drops the expanded row ends the expansion.</item>
+    /// <item><see cref="State"/> (Loaded by default): while Loading, Failed or Empty no row is rendered and the view shows one status
+    /// row in their place (<see cref="ShownStatusText"/>); the offset and the anchor are kept, so a list that loads again comes back
+    /// where it was. The state is the host's: nothing here reads time or a source.</item>
     /// </list>
     /// </summary>
-    [NotAWidget("helper: a long list's geometry (which rows to build); the list and its rows have no part description yet (roadmap item 32)")]
+    [NotAWidget("helper: a long list's geometry (which rows to build); the list and its rows have no part description yet (roadmap item 32); the status row is described by the model that owns the list")]
     public sealed class VirtualListModel
     {
+        readonly ListStatus status = new ListStatus();
+
+        /// <summary>
+        /// What the list shows: its rows (<see cref="ListState.Loaded"/>, the default), or one status row in their place. A change
+        /// bumps <see cref="GeometryVersion"/> and renders no row while a status row shows.
+        /// </summary>
+        public ListState State
+        {
+            get => status.State;
+            set => status.Set(value, status.Text);
+        }
+
+        /// <summary>The status row's text (null: <see cref="DefaultStatusText"/>'s for the state, else English).</summary>
+        public string StatusText
+        {
+            get => status.Text;
+            set => status.Set(status.State, value);
+        }
+
+        /// <summary>The text a view localizes for a state when <see cref="StatusText"/> is null.</summary>
+        public Func<ListState, string> DefaultStatusText
+        {
+            get => status.DefaultText;
+            set => status.DefaultText = value;
+        }
+
+        /// <summary>What the status row says now (null while loaded).</summary>
+        public string ShownStatusText => status.ShownText;
+
+        /// <summary>A status row replaces the rows now.</summary>
+        public bool ShowsStatus => status.ShowsStatus;
+
+        /// <summary>Bumped at every change of the state or its text.</summary>
+        public int StatusVersion => status.Version;
+
         float rowHeight, spacing, viewport, offset;
         int count, overscan = 2, expanded = -1;
         float expandedExtra;
@@ -70,6 +108,11 @@ namespace KodeKit.Headless
             this.rowHeight = Math.Max(0, rowHeight);
             this.spacing = Math.Max(0, spacing);
             viewport = Math.Max(0, viewportHeight);
+            status.Changed += () =>
+            {
+                GeometryVersion++;
+                Update();
+            };
             Update();
         }
 
@@ -116,7 +159,7 @@ namespace KodeKit.Headless
         public int RenderedCount => RenderLast - RenderFirst + 1;
 
         // nothing to draw: no row, or uniform rows of no height
-        bool Empty => count == 0 || (heightOf == null && rowHeight <= 0);
+        bool Empty => count == 0 || status.ShowsStatus || (heightOf == null && rowHeight <= 0);
 
         /// <summary>The whole list's height: the rows and the spacing between them.</summary>
         public float ContentHeight => count == 0 ? 0 : RowTop(count - 1) + HeightOf(count - 1);
@@ -177,24 +220,7 @@ namespace KodeKit.Headless
         {
             if (count == 0) return offset;
             index = Math.Max(0, Math.Min(count - 1, index));
-            float top = RowTop(index), h = HeightOf(index), target = offset;
-            switch (align)
-            {
-                case ScrollAlign.Start:
-                    target = top;
-                    break;
-                case ScrollAlign.Center:
-                    target = top + h / 2 - viewport / 2;
-                    break;
-                case ScrollAlign.End:
-                    target = top + h - viewport;
-                    break;
-                case ScrollAlign.Nearest:
-                    if (top < offset || h > viewport) target = top;
-                    else if (top + h > offset + viewport) target = top + h - viewport;
-                    break;
-            }
-            SetOffset(target, source);
+            SetOffset(ScrollAreaModel.AlignedOffset(offset, viewport, RowTop(index), HeightOf(index), align), source);
             return offset;
         }
 

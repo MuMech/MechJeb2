@@ -63,6 +63,12 @@ namespace KodeKit.Headless
         /// <summary>Who made the change: the actor of <see cref="Source"/>; for an undo's commit, who undid (the player, an agent).</summary>
         public ChangeActor Actor { get; internal set; }
 
+        /// <summary>
+        /// Why: the reason the widget's model gave around its setter call (<see cref="CommitPath.Because"/>), else the one its source
+        /// implies (<see cref="ChangeReasons.Of"/>). A grouped gesture's commit has its latest change's reason.
+        /// </summary>
+        public ChangeReason Reason { get; internal set; }
+
         /// <summary>The number of setter calls in this commit: 1, more for a grouped gesture.</summary>
         public int Count { get; internal set; }
 
@@ -193,6 +199,9 @@ namespace KodeKit.Headless
         /// <summary>A view's mark on the target (the planner tags the node executor's settings), for a guard or a host; null: none.</summary>
         public string Tag { get; set; }
 
+        /// <summary>The control's error in the form it is a field of (<see cref="FormModel"/>); null when it is in none.</summary>
+        public FieldError FormError { get; set; }
+
         /// <summary>True once the path let the target go (<see cref="CommitPath.Remove"/>): its control is gone, and writes are refused.</summary>
         public bool Removed { get; internal set; }
 
@@ -229,17 +238,29 @@ namespace KodeKit.Headless
             if (State == null || Removed) return false;
             object before = State.Take();
             object old = Read();
-            Path.setting++;
+            ChangeReason reason = CommitPath.ReasonFor(source);
+            // hidden from the setter and from the commit's observers: what they write is not this gesture
+            CommitPath.ReasonScope hidden = CommitPath.NoReason();
             try
             {
-                if (!State.Restore(state)) return false;
+                bool restored;
+                Path.setting++;
+                try
+                {
+                    restored = State.Restore(state);
+                }
+                finally
+                {
+                    Path.setting--;
+                }
+                if (!restored) return false;
+                Path.Record(this, old, Read(), state, source, reason, before, State.Take());
+                return true;
             }
             finally
             {
-                Path.setting--;
+                hidden.Dispose();
             }
-            Path.Record(this, old, Read(), state, source, before, State.Take());
-            return true;
         }
 
         /// <summary>
@@ -316,16 +337,26 @@ namespace KodeKit.Headless
         {
             object before = State?.Take();
             T old = get();
-            Path.setting++;
+            ChangeReason reason = CommitPath.ReasonFor(source);
+            // hidden from the setter and from the commit's observers: what they write is not this gesture
+            CommitPath.ReasonScope hidden = CommitPath.NoReason();
             try
             {
-                set(value);
+                Path.setting++;
+                try
+                {
+                    set(value);
+                }
+                finally
+                {
+                    Path.setting--;
+                }
+                Path.Record(this, old, get(), value, source, reason, before, State?.Take());
             }
             finally
             {
-                Path.setting--;
+                hidden.Dispose();
             }
-            Path.Record(this, old, get(), value, source, before, State?.Take());
         }
 
         /// <summary>
@@ -336,16 +367,26 @@ namespace KodeKit.Headless
         {
             object before = State?.Take();
             T old = get();
-            Path.setting++;
+            ChangeReason reason = CommitPath.ReasonFor(source);
+            // hidden from the action and from the commit's observers: what they write is not this gesture
+            CommitPath.ReasonScope hidden = CommitPath.NoReason();
             try
             {
-                act(asked);
+                Path.setting++;
+                try
+                {
+                    act(asked);
+                }
+                finally
+                {
+                    Path.setting--;
+                }
+                Path.Record(this, old, get(), asked, source, reason, before, State?.Take());
             }
             finally
             {
-                Path.setting--;
+                hidden.Dispose();
             }
-            Path.Record(this, old, get(), asked, source, before, State?.Take());
         }
 
         /// <inheritdoc />
@@ -628,7 +669,8 @@ namespace KodeKit.Headless
             Last = null;
         }
 
-        internal void Record<TV, TA>(CommitTarget t, TV old, TV now, TA asked, ChangeSource source, object before, object after)
+        internal void Record<TV, TA>(CommitTarget t, TV old, TV now, TA asked, ChangeSource source, ChangeReason reason, object before,
+            object after)
         {
             if (t.Persist) Edited?.Invoke();
             Commit c = t.open;
@@ -637,6 +679,7 @@ namespace KodeKit.Headless
                 c.New = now;
                 c.After = after;
                 c.Asked = asked;
+                c.Reason = reason;
                 c.Count++;
             }
             else
@@ -654,6 +697,7 @@ namespace KodeKit.Headless
                     New = now,
                     Asked = asked,
                     Source = source,
+                    Reason = reason,
                     Actor = source == ChangeSource.Undo ? undoActor : ChangeSources.Actor(source),
                     Count = 1,
                     Seq = ++seq,
@@ -766,6 +810,70 @@ namespace KodeKit.Headless
             if (overrides == 0) return false;
             overrides = 0;
             return true;
+        }
+
+        // ---- the reason a model gives ----
+
+        // per thread, as the source override; set by a model around its setter call, hidden from the setters that call runs
+        [ThreadStatic] static bool reasonSet;
+        [ThreadStatic] static ChangeReason reasonNow;
+
+        /// <summary>
+        /// While the returned scope is open, a commit made by a setter called now gets <paramref name="reason"/>
+        /// (<see cref="Commit.Reason"/>): a widget's model opens it around its setter call (a pick: ItemPress, a key: ListNavigation).
+        /// <list type="bullet">
+        /// <item>The innermost scope wins: the model closest to the setter knows the gesture.</item>
+        /// <item>A setter that writes another control (a nested commit), or an observer of the commit that writes one, doesn't pass the
+        /// reason on: that commit has the reason its own model gives, or its source's.</item>
+        /// <item>An undo stack's write (<see cref="ChangeSource.Undo"/>) is always <see cref="ChangeReason.Undo"/>.</item>
+        /// <item>A struct: opening one allocates nothing. Dispose it once, with <c>using</c>: disposing puts back the reason in force
+        /// when it opened.</item>
+        /// </list>
+        /// </summary>
+        public static ReasonScope Because(ChangeReason reason)
+        {
+            var scope = new ReasonScope(reasonSet, reasonNow);
+            reasonSet = true;
+            reasonNow = reason;
+            return scope;
+        }
+
+        // hides the reason from the setter a target calls: what that setter writes is not this gesture
+        internal static ReasonScope NoReason()
+        {
+            var scope = new ReasonScope(reasonSet, reasonNow);
+            reasonSet = false;
+            return scope;
+        }
+
+        /// <summary>The reason a commit made now with <paramref name="source"/> gets (see <see cref="Because"/>).</summary>
+        public static ChangeReason ReasonFor(ChangeSource source) =>
+            source == ChangeSource.Undo ? ChangeReason.Undo : reasonSet ? reasonNow : ChangeReasons.Of(source);
+
+        /// <summary>The scope of <see cref="Because"/>; a struct, so opening one allocates nothing.</summary>
+        public struct ReasonScope : IDisposable
+        {
+            bool live;
+            readonly bool wasSet;
+            readonly ChangeReason was;
+
+            internal ReasonScope(bool wasSet, ChangeReason was)
+            {
+                live = true;
+                this.wasSet = wasSet;
+                this.was = was;
+            }
+
+            /// <summary>
+            /// Puts back the reason in force when the scope opened, once (a default scope, or this one disposed again, does nothing).
+            /// </summary>
+            public void Dispose()
+            {
+                if (!live) return;
+                live = false;
+                reasonSet = wasSet;
+                reasonNow = was;
+            }
         }
 
         /// <summary>The scope of <see cref="As"/>; a struct, so opening one allocates nothing.</summary>

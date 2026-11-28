@@ -570,7 +570,7 @@ namespace MechJebLibTest.KodeKitTests
             Assert.Contains(PartKey.Enter, parts[1].Keys);
             PartDescription node = parts.Single(p => p.Name == "node:one");
             Assert.True(node.Has(PartFlags.Disabled));
-            Assert.Single(parts, p => p.Has(PartFlags.Focus));
+            Assert.Single(parts, p => p.Has(PartFlags.Highlighted));
             Assert.Empty(Patterns.Check(m));
         }
 

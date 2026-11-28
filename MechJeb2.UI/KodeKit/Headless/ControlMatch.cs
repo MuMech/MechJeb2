@@ -154,7 +154,7 @@ namespace KodeKit.Headless
 
         readonly Dictionary<int, Numbers> windows = new Dictionary<int, Numbers>();
 
-        /// <summary>The ref of the object <paramref name="objectId"/> of <paramref name="kind"/> ('b', 'd', 'r', 't') in the window <paramref name="window"/>.</summary>
+        /// <summary>The ref of the object <paramref name="objectId"/> of <paramref name="kind"/> ('b', 'c', 'd', 'i', 'm', 'p', 'r', 's', 't') in the window <paramref name="window"/>.</summary>
         public string Of(int window, char kind, int objectId)
         {
             if (!windows.TryGetValue(window, out Numbers w)) windows[window] = w = new Numbers();

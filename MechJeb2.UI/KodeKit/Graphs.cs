@@ -956,25 +956,35 @@ namespace KodeKit
     /// </summary>
     public class ColorPicker
     {
-        readonly Func<Color> get;
         // a colour, not a setting the window's owner saves: commits, but no Edited, as before the commit path
         readonly Headless.CommitTarget<Color> target;
+        // the behaviour: the colour, its hue, saturation and brightness, the picks and the drag; this class draws it
+        readonly Headless.ColorModel model;
         readonly Texture2D sv;
         readonly Color32[] svPixels;
         readonly RectTransform svMarker, hueMarker;
         readonly RectTransform[] rgbaMarkers = new RectTransform[4];
         readonly Texture2D[] rgbaTex = new Texture2D[4];
         readonly RawImage swatch;
-        float h, s, v;
-        Color shown = new Color(-1, -1, -1, -1);
         float svHue = -1;
 
         const int SV = 96;
 
-        public ColorPicker(KodeWindow w, UIObject parent, Func<Color> get, Action<Color> set)
+        static Headless.StyleColor ToStyle(Color c) => new Headless.StyleColor(c.r, c.g, c.b, c.a);
+        static Color ToColor(Headless.StyleColor c) => new Color(c.R, c.G, c.B, c.A);
+
+        /// <summary>The picker's model (<see cref="Headless.ColorModel"/>).</summary>
+        public Headless.ColorModel Model => model;
+
+        /// <param name="label">What the picker is called, for its description and the bridge (null: none).</param>
+        public ColorPicker(KodeWindow w, UIObject parent, Func<Color> get, Action<Color> set, string label = null)
         {
-            this.get = get;
+            window = w;
+            host = parent;
             target = w.Target("ColorPicker", get, set, null, false);
+            model = new Headless.ColorModel(() => ToStyle(get()), (c, source) => target.Set(ToColor(c), source), null,
+                () => target.BeginGroup(true), target.EndGroup) { Label = label };
+            target.Model = model;
             Layout top = KodeWindow.Row(parent);
 
             RectTransform svArea = Graphs.Surface(top, SV, SV, "SV");
@@ -982,7 +992,7 @@ namespace KodeKit
             svPixels = new Color32[SV * SV];
             var svImg = Graphs.Fill<RawImage>(svArea, "SVTexture");
             svImg.texture = OwnedTextures.Own(svImg, sv);
-            Grouped(svImg.gameObject.AddComponent<PickArea>()).Picked = n => { s = n.x; v = n.y; PushHsv(); };
+            Grouped(svImg.gameObject.AddComponent<PickArea>(), Headless.ColorPart.Area).Picked = n => model.Pick(Headless.ColorPart.Area, n.x, n.y, KodeWindow.Pointer);
             svMarker = Marker(svArea);
 
             RectTransform hueArea = Graphs.Surface(top, 16, SV, "Hue");
@@ -991,7 +1001,7 @@ namespace KodeKit
             hueTex.Apply();
             var hueImg = Graphs.Fill<RawImage>(hueArea, "HueTexture");
             hueImg.texture = OwnedTextures.Own(hueImg, hueTex);
-            Grouped(hueImg.gameObject.AddComponent<PickArea>()).Picked = n => { h = n.y; PushHsv(); };
+            Grouped(hueImg.gameObject.AddComponent<PickArea>(), Headless.ColorPart.Hue).Picked = n => model.Pick(Headless.ColorPart.Hue, n.x, n.y, KodeWindow.Pointer);
             hueMarker = Marker(hueArea);
 
             RectTransform swatchArea = Graphs.Surface(top, 32, SV, "Swatch");
@@ -1008,18 +1018,131 @@ namespace KodeKit
                 rgbaTex[c] = new Texture2D(32, 1, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
                 var img = Graphs.Fill<RawImage>(bar, "Gradient");
                 img.texture = OwnedTextures.Own(img, rgbaTex[c]);
-                Grouped(img.gameObject.AddComponent<PickArea>()).Picked = n =>
-                {
-                    Color col = get();
-                    col[ch] = n.x;
-                    // Sync takes the new saturation and value, and the hue unless the colour is grey or black
-                    Push(col);
-                };
+                var part = (Headless.ColorPart)(3 + ch);
+                Grouped(img.gameObject.AddComponent<PickArea>(), part).Picked = n => model.Pick(part, n.x, n.y, KodeWindow.Pointer);
                 rgbaMarkers[c] = Marker(bar);
             }
 
-            w.AddSync(Sync);
-            Sync();
+            model.ValueChanged += _ => Repaint();
+            // a hue, saturation or brightness set that leaves the colour as it was (a hue on a grey) moves the markers and the square
+            model.HsvChanged += Repaint;
+            w.AddSync(() => model.Sync());
+            Repaint();
+        }
+
+        // ---- presets and recent colours (opt-in rows of swatches under the bars) ----
+
+        readonly KodeWindow window;
+        readonly UIObject host;
+        Layout swatchBox, presetRow, recentRow;
+        Headless.PartBinder swatchBinder;
+
+        // a swatch is made once and recoloured: what it registers with the window (its restyle, its tooltip) lives as long as it does
+        sealed class SwatchCell
+        {
+            public GameObject Go;
+            public Image Fill;
+            public string Tip;
+        }
+
+        readonly List<SwatchCell> presetCells = new List<SwatchCell>(), recentCells = new List<SwatchCell>();
+
+        /// <summary>
+        /// Adds a row of preset swatches under the bars (<see cref="Headless.ColorModel.SetPresets"/>): a press sets the colour to
+        /// one, as one commit. <paramref name="names"/> are the tooltips (a '#key' or a text; null: the colour's hex text).
+        /// </summary>
+        public ColorPicker Presets(IReadOnlyList<Color> colours, IReadOnlyList<string> names = null)
+        {
+            var list = new List<Headless.StyleColor>(colours.Count);
+            for (int i = 0; i < colours.Count; i++) list.Add(ToStyle(colours[i]));
+            void Hand()
+            {
+                List<string> shown = null;
+                if (names != null)
+                {
+                    shown = new List<string>(names.Count);
+                    for (int i = 0; i < names.Count; i++) shown.Add(names[i] == null ? null : KodeWindow.ShownLabel(names[i]) ?? names[i]);
+                }
+                model.SetPresets(list, shown);
+            }
+
+            Hand();
+            EnsureSwatches();
+            // the names again in the new language
+            window.Behaviour.AddRelocalize(Hand);
+            return this;
+        }
+
+        /// <summary>
+        /// Adds a row of the colours the player picked last (<see cref="Headless.ColorModel.SetRecent"/>), newest first, kept in
+        /// <paramref name="history"/> under <paramref name="key"/> (the host keeps and saves the history; pickers may share a key).
+        /// </summary>
+        public ColorPicker Recent(Headless.InputHistory history, string key, int max = 8)
+        {
+            model.SetRecent(history, key, max);
+            EnsureSwatches();
+            return this;
+        }
+
+        void EnsureSwatches()
+        {
+            if (swatchBox == null)
+            {
+                swatchBox = KodeWindow.Panel(host);
+                swatchBinder = new Headless.PartBinder(model);
+                presetRow = KodeWindow.Row(swatchBox);
+                KodeWindow.Label(presetRow, "#MechJeb_NewUI_ColorPresets");
+                recentRow = KodeWindow.Row(swatchBox);
+                KodeWindow.Label(recentRow, "#MechJeb_NewUI_ColorRecent");
+                model.PartsChanged += ShowSwatches;
+                // the host's history outlives the picker: its Changed would keep the model (and the view) alive for the session
+                swatchBox.gameObject.AddComponent<SwatchBoxLifetime>().Destroyed = () =>
+                {
+                    model.PartsChanged -= ShowSwatches;
+                    model.SetRecent(null, null);
+                };
+            }
+            ShowSwatches();
+        }
+
+        // the swatches as the model has them: a row is there while it has a swatch, a swatch is made when a row first needs it and
+        // recoloured and named after that. A drag's start and end touch the parts too, and change nothing here.
+        void ShowSwatches()
+        {
+            if (swatchBox == null) return;
+            int presets = model.PresetCount, recent = model.RecentCount;
+            presetRow.gameObject.SetActive(presets > 0);
+            recentRow.gameObject.SetActive(recent > 0);
+            for (int i = 0; i < presets; i++) Show(presetRow, presetCells, Headless.ColorModel.PresetSlot, i, model.PresetAt(i), "preset.");
+            for (int i = 0; i < recent; i++)
+            {
+                model.TryRecent(i, out Headless.StyleColor c);
+                Show(recentRow, recentCells, Headless.ColorModel.RecentSlot, i, c, "recent.");
+            }
+            SetActive(presetCells, presets);
+            SetActive(recentCells, recent);
+        }
+
+        void Show(Layout row, List<SwatchCell> cells, int slot, int item, Headless.StyleColor colour, string name)
+        {
+            if (item >= cells.Count)
+            {
+                var cell = new SwatchCell();
+                int at = item;
+                StyledPart part = KodeWindow.Swatch(row, name + item, () => cell.Tip, () => model.Press(slot, at, KodeWindow.Pointer), out Selectable s, out cell.Fill);
+                cell.Go = part.gameObject;
+                cells.Add(cell);
+                swatchBinder.Bind(slot, item, part, s);
+            }
+            SwatchCell shown = cells[item];
+            shown.Fill.color = ToColor(colour);
+            shown.Tip = model.LabelOf(slot, item);
+        }
+
+        static void SetActive(List<SwatchCell> cells, int count)
+        {
+            for (int i = 0; i < cells.Count; i++)
+                if (cells[i].Go.activeSelf != i < count) cells[i].Go.SetActive(i < count);
         }
 
         static RectTransform Marker(RectTransform area)
@@ -1036,38 +1159,18 @@ namespace KodeKit
 
         // a press and its drag are one commit, closed on the release, or when the picker is hidden in the middle of a drag (the
         // handle closes its group when disabled)
-        PickArea Grouped(PickArea area)
+        PickArea Grouped(PickArea area, Headless.ColorPart part)
         {
             if (target.Control == null) target.Control = area;
-            area.gameObject.AddComponent<CommitGroupHandle>().Target = target;
+            area.gameObject.AddComponent<ColorDragHandle>().Set(model, part);
             return area;
         }
 
-        void Push(Color c)
+        // draws the colour the model shows: the textures that depend on it, the markers and the swatch
+        void Repaint()
         {
-            target.Set(c, KodeWindow.Pointer);
-            Sync();
-        }
-
-        // HSVToRGB's colour is opaque: keep the colour's alpha (only the A bar changes it)
-        void PushHsv()
-        {
-            Color c = Color.HSVToRGB(h, s, v);
-            c.a = get().a;
-            Push(c);
-        }
-
-        void Sync()
-        {
-            Color c = get();
-            if (c == shown) return;
-            // keep hue when the colour is grey or black (HSV would lose it)
-            Color.RGBToHSV(c, out float nh, out float ns, out float nv);
-            if (ns > 0.001f && nv > 0.001f) h = nh;
-            s = ns;
-            v = nv;
-            shown = c;
-
+            Color c = ToColor(model.Shown);
+            float h = model.Hue, s = model.Saturation, v = model.Brightness;
             if (!Mathf.Approximately(svHue, h))
             {
                 svHue = h;
@@ -1102,5 +1205,50 @@ namespace KodeKit
 
         /// <summary>For tests: the picker's areas.</summary>
         public PickArea[] Areas(UIObject root) => root.GetComponentsInChildren<PickArea>();
+    }
+
+    /// <summary>Tells a colour picker when its swatch box is destroyed (the box's <c>OnDestroy</c>), so the picker lets go of the host's history.</summary>
+    public sealed class SwatchBoxLifetime : MonoBehaviour
+    {
+        public Action Destroyed;
+
+        void OnDestroy() => Destroyed?.Invoke();
+    }
+
+    /// <summary>
+    /// Opens a colour picker's drag on the press of a part and closes it on the release or when the picker is hidden in the middle of
+    /// a drag, so a press and its drag are one commit (added after the part's <see cref="PickArea"/>, so the press's own pick is
+    /// taken in).
+    /// </summary>
+    public class ColorDragHandle : MonoBehaviour, IPointerDownHandler, IPointerUpHandler
+    {
+        Headless.ColorModel model;
+        Headless.ColorPart part;
+
+        /// <summary>The model and the part this handle holds.</summary>
+        public void Set(Headless.ColorModel m, Headless.ColorPart p)
+        {
+            model = m;
+            part = p;
+        }
+
+        public void OnPointerDown(PointerEventData e)
+        {
+            if (e.button != PointerEventData.InputButton.Left || model == null) return;
+            model.EndDrag();
+            model.BeginDrag(part);
+        }
+
+        public void OnPointerUp(PointerEventData e)
+        {
+            if (e.button == PointerEventData.InputButton.Left) Release();
+        }
+
+        void OnDisable() => Release();
+
+        void Release()
+        {
+            if (model != null && model.DragPart == part) model.EndDrag();
+        }
     }
 }

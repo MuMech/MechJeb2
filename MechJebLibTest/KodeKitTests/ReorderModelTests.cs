@@ -207,7 +207,7 @@ namespace MechJebLibTest.KodeKitTests
             Assert.Equal("acbd", Join(items));
             Assert.True(m.MoveBy(1, 1, ChangeSource.Keyboard));
             Assert.Equal("abcd", Join(items));
-            Assert.Equal(ChangeSource.Keyboard, m.Source);
+            Assert.Equal(ChangeSource.Keyboard, m.LastSource);
         }
 
         [Fact]
@@ -248,7 +248,7 @@ namespace MechJebLibTest.KodeKitTests
         {
             ReorderModel m = Model(Items(3));
             m.Begin(0, ChangeSource.Agent);
-            Assert.Equal(ChangeSource.Agent, m.Source);
+            Assert.Equal(ChangeSource.Agent, m.LastSource);
         }
 
         // ---- where the pointer falls: gaps on a virtual list's geometry ----

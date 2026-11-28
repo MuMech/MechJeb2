@@ -154,7 +154,7 @@ namespace MechJebLibTest.KodeKitTests
             ListTransfer t = m.Transfer(0, 50, ChangeSource.Agent);
             Assert.True(t.Done);
             Assert.Equal(2, t.At);
-            Assert.Equal(ChangeSource.Agent, m.Source);
+            Assert.Equal(ChangeSource.Agent, m.LastSource);
             t = m.Transfer(1, -3, ChangeSource.Pointer);
             Assert.Equal(0, t.At);
             Assert.Equal(new[] { "b", "x", "y", "a" }, target);
@@ -167,7 +167,7 @@ namespace MechJebLibTest.KodeKitTests
             m.Begin(0, ChangeSource.Agent);
             m.Over(0);
             m.Drop();
-            Assert.Equal(ChangeSource.Agent, m.Source);
+            Assert.Equal(ChangeSource.Agent, m.LastSource);
         }
     }
 }

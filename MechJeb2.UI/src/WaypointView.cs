@@ -349,6 +349,7 @@ namespace MuMech.UI
         void BuildSettingsPage(KodeWindow w, UIObject page)
         {
             settingsScroll = KodeWindow.ScrollList(page, ListHeight, out Layout content, 2);
+            ScrollAreaView.ModelOf(settingsScroll).Label = "Settings"; // the page's name, as its button and the title say it
             MechJebModuleCustomWindowEditor ed = Core.GetComputerModule<MechJebModuleCustomWindowEditor>();
 
             // rover: PID and traction
@@ -377,6 +378,7 @@ namespace MuMech.UI
         void BuildRoutesPage(KodeWindow w, UIObject page)
         {
             routeScroll = KodeWindow.ScrollList(page, ListHeight, out routeContent, 2);
+            ScrollAreaView.ModelOf(routeScroll).Label = "Routes"; // the page's name, as its button and the title say it
 
             Layout buttons = KodeWindow.Row(page);
             EditFields.Field(w, buttons, () => m._saveName, s => m._saveName = s, 150, label: "#MechJeb_NewUI_Label_RouteName", kind: FieldKind.Text); //Route name

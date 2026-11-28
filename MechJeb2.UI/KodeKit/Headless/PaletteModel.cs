@@ -27,6 +27,7 @@ namespace KodeKit.Headless
         private          Func<string>         reason;
         private          Func<string>         preview;
         private          Func<string>         tag;
+        private          Func<string>         hint;
         private          Func<bool>           listed;
 
         /// <param name="id">The stable id (<c>window:MechJebModuleAscentMenu</c>, <c>node:execute-one</c>); unique in a palette.</param>
@@ -95,6 +96,24 @@ namespace KodeKit.Headless
         public PaletteCommand Tagged(Func<string> text)
         {
             tag = text;
+            return this;
+        }
+
+        /// <summary>The keys bound to the command now (<see cref="ShortcutMap.HintOf(string, Func{int, string})"/>), shown after its tag; empty: none.</summary>
+        public string Hint => hint?.Invoke() ?? "";
+
+        /// <summary>Gives the command a hint, asked when its row is drawn (null or an empty text shows none).</summary>
+        public PaletteCommand Hinted(Func<string> text)
+        {
+            hint = text;
+            return this;
+        }
+
+        /// <summary>Gives the command the keys <paramref name="map"/> has bound to <paramref name="actionId"/> (none while unbound) as its hint.</summary>
+        public PaletteCommand Hinted(ShortcutMap map, string actionId, Func<int, string> keyName = null)
+        {
+            if (map == null) throw new ArgumentNullException(nameof(map));
+            hint = () => map.HintOf(actionId, keyName);
             return this;
         }
 
@@ -190,7 +209,7 @@ namespace KodeKit.Headless
     /// command (nor what their delegates reach): only the last run's id and label are kept.</item>
     /// </list>
     /// </summary>
-    public sealed class PaletteModel : IDescribeParts
+    public sealed class PaletteModel : IPartProps
     {
         /// <summary>The rows Page Up and Page Down move by.</summary>
         public const int Page = 8;
@@ -216,6 +235,20 @@ namespace KodeKit.Headless
         private          string[]             labels  = new string[0];
         private          FuzzyFilter          filter;
         private          string               query = "";
+        private readonly ListNav              nav;
+        private readonly OpenState            state = new OpenState();
+
+        public PaletteModel()
+        {
+            // clamped, no Home or End (they are the query field's), from none to the first result
+            nav = new ListNav(() => results.Count) { PageStep = Page, HomeEnd = false, FromNoneToFirst = true };
+            resultSlot = new PartSlot("result", PartRole.Option, true, false, null, r => shown[results[r]].Id);
+            // every change of a part's flags comes with one of these (a refresh that finds a command now unavailable raises ResultsChanged)
+            ResultsChanged += clock.Bump;
+            HighlightChanged += clock.Bump;
+            StatusChanged += clock.Bump;
+            state.OpenChanged += c => clock.Bump();
+        }
 
         /// <summary>What the palette is called (its title), as shown.</summary>
         public string Label { get; set; }
@@ -226,7 +259,7 @@ namespace KodeKit.Headless
         /// <summary>What its result list is called, as shown.</summary>
         public string ResultsLabel { get; set; } = "Commands";
 
-        public bool IsOpen { get; private set; }
+        public bool IsOpen => state.IsOpen;
 
         /// <summary>The query as typed.</summary>
         public string Query => query;
@@ -252,7 +285,7 @@ namespace KodeKit.Headless
         public bool ResultAvailable(int r) => r >= 0 && r < results.Count && can[results[r]];
 
         /// <summary>The highlighted result (-1: none).</summary>
-        public int Highlight { get; private set; } = -1;
+        public int Highlight => nav.Highlight;
 
         /// <summary>The highlighted command (null: none).</summary>
         public PaletteCommand Highlighted => ResultAt(Highlight);
@@ -267,7 +300,7 @@ namespace KodeKit.Headless
         public PaletteCommand StatusCommand { get; private set; }
 
         /// <summary>Why the last palette closed (valid once one closed).</summary>
-        public PaletteClose LastClose { get; private set; }
+        public PaletteClose LastClose => CloseReasons.ToPaletteClose(state.LastClose);
 
         /// <summary>The id of the last command run (null: none yet), its label as listed, and the source it ran with.</summary>
         public string LastRunId { get; private set; }
@@ -282,6 +315,16 @@ namespace KodeKit.Headless
         /// <summary>Called once when the open palette closes, with the reason; the host tears its popup down here.</summary>
         public event Action<PaletteClose> Closed;
 
+        /// <summary>
+        /// The palette opened or closed, with the shared reason and the source: raised before <see cref="Opened"/> and before
+        /// <see cref="Closed"/>. Opening an open palette starts it again without a close, and raises nothing here.
+        /// </summary>
+        public event Action<OpenChange> OpenChanged
+        {
+            add => state.OpenChanged += value;
+            remove => state.OpenChanged -= value;
+        }
+
         /// <summary>Called after the results changed (a query, a refresh).</summary>
         public event Action ResultsChanged;
 
@@ -295,7 +338,10 @@ namespace KodeKit.Headless
         public event Action<PaletteCommand, ChangeSource> Ran;
 
         /// <summary>Opens the palette on <paramref name="commands"/>, with an empty query. Opening an open palette starts it again.</summary>
-        public void Open(IEnumerable<PaletteCommand> commands)
+        public void Open(IEnumerable<PaletteCommand> commands) => Open(commands, ChangeSource.Program);
+
+        /// <summary>Opens the palette (see <see cref="Open(IEnumerable{PaletteCommand})"/>), with the source of the gesture that opened it.</summary>
+        public void Open(IEnumerable<PaletteCommand> commands, ChangeSource source)
         {
             all.Clear();
             ids.Clear();
@@ -303,10 +349,11 @@ namespace KodeKit.Headless
                 foreach (PaletteCommand c in commands)
                     if (c != null && ids.Add(c.Id))
                         all.Add(c);
-            IsOpen        = true;
+            bool opened   = state.Open(null, source);
+            OpenChange change = state.LastChange;
             query         = "";
             Armed         = null;
-            Highlight     = -1;
+            nav.Reset();
             StatusCommand = null;
             Status        = PaletteStatus.Hint;
             ReadListed();
@@ -314,6 +361,7 @@ namespace KodeKit.Headless
             ReadAvailable();
             Rank(null);
             Status = results.Count == 0 ? PaletteStatus.NoMatch : PaletteStatus.Hint;
+            if (opened) state.Announce(change);
             Opened?.Invoke();
             ResultsChanged?.Invoke();
             HighlightChanged?.Invoke();
@@ -337,12 +385,11 @@ namespace KodeKit.Headless
         public bool Move(int delta)
         {
             if (!IsOpen || results.Count == 0) return false;
-            int to = Highlight < 0 ? 0 : Highlight + delta;
-            if (to < 0) to = 0;
-            if (to > results.Count - 1) to = results.Count - 1;
+            int to = nav.Target(Highlight, delta);
+            // a move disarms, even one that stays at an end
             if (Armed != null) SetStatus(PaletteStatus.Hint, null);
             if (to == Highlight) return false;
-            Highlight = to;
+            nav.Reset(to);
             if (Status == PaletteStatus.Unavailable) SetStatus(PaletteStatus.Hint, null);
             HighlightChanged?.Invoke();
             return true;
@@ -356,15 +403,18 @@ namespace KodeKit.Headless
             {
                 case ScopeKeys.Up: return Move(-1);
                 case ScopeKeys.Down: return Move(1);
-                case ScopeKeys.PageUp: return Move(-Page);
-                case ScopeKeys.PageDown: return Move(Page);
+                case ScopeKeys.PageUp: return Move(-nav.PageStep);
+                case ScopeKeys.PageDown: return Move(nav.PageStep);
                 case ScopeKeys.Enter: return Enter(source) != PaletteEnter.Nothing;
                 case ScopeKeys.Escape:
-                    Close(PaletteClose.Escape);
+                    Close(CloseReason.Escape, source);
                     return true;
                 default: return false;
             }
         }
+
+        /// <summary>A key as a part key (<see cref="Handle"/>'s keys: Up, Down, PageUp, PageDown, Enter, Escape). True when it did something.</summary>
+        public bool Key(PartKey key, ChangeSource source) => Handle(PartKeys.ToScopeKeys(key), source);
 
         /// <summary>Enter on the highlighted command: runs it, arms it, or says why it can't run.</summary>
         public PaletteEnter Enter(ChangeSource source)
@@ -384,7 +434,7 @@ namespace KodeKit.Headless
                 return PaletteEnter.Armed;
             }
             string label = Highlight >= 0 && Highlight < results.Count ? labels[results[Highlight]] : c.Label;
-            Close(PaletteClose.Ran);
+            Close(CloseReason.Picked, source);
             LastRunId    = c.Id;
             LastRunLabel = label;
             LastSource   = source;
@@ -406,7 +456,7 @@ namespace KodeKit.Headless
                 return PaletteEnter.Armed;
             if (r != Highlight)
             {
-                Highlight = r;
+                nav.Reset(r);
                 if (Status != PaletteStatus.Hint && Status != PaletteStatus.NoMatch) SetStatus(PaletteStatus.Hint, null);
                 HighlightChanged?.Invoke();
             }
@@ -439,13 +489,24 @@ namespace KodeKit.Headless
         /// <summary>Closes the open palette with <paramref name="reason"/> (an armed command is dropped); nothing happens when closed.</summary>
         public void Close(PaletteClose reason)
         {
-            if (!IsOpen) return;
-            IsOpen        = false;
-            LastClose     = reason;
+            CloseReason r = CloseReasons.From(reason);
+            Close(r, OpenState.SourceOf(r));
+        }
+
+        /// <summary>
+        /// Closes the open palette with <paramref name="reason"/>, reported as <paramref name="source"/>'s (a view passes its gesture's,
+        /// or the source a host imposes); an armed command is dropped, and nothing happens when it is closed. <see cref="OpenChanged"/>,
+        /// then <see cref="Closed"/> with the palette's reason (the two map one to one), then the lists are cleared unless reopened.
+        /// </summary>
+        public void Close(CloseReason reason, ChangeSource source)
+        {
+            if (!state.Close(reason, source)) return;
+            OpenChange closed = state.LastChange;
             Armed         = null;
             StatusCommand = null;
             Status        = PaletteStatus.Hint;
-            Closed?.Invoke(reason);
+            state.Announce(closed);
+            Closed?.Invoke(CloseReasons.ToPaletteClose(reason));
             // nothing of the commands (their delegates reach the game's modules and vessel) kept while closed
             if (IsOpen) return;
             all.Clear();
@@ -454,7 +515,7 @@ namespace KodeKit.Headless
             ids.Clear();
             labels    = new string[0];
             can       = new bool[0];
-            Highlight = -1;
+            nav.Reset();
             filter?.SetItems(labels, labels);
         }
 
@@ -563,34 +624,83 @@ namespace KodeKit.Headless
                         h = r;
                         break;
                     }
-            Highlight = h;
+            nav.Reset(h);
         }
 
         /// <summary>
         /// The palette (a Dialog, Expanded while open), its search field (a TextBox that takes the keyboard: Up, Down, Page Up, Page
-        /// Down, Enter, Escape), the result list (a ListBox) and one Option per result (Focus: highlighted; Disabled: can't run now;
+        /// Down, Enter, Escape), the result list (a ListBox) and one Option per result (Highlighted: the one the keys act on; Disabled: can't run now;
         /// named by its command's id), then the status line while it says something about a command (a Status; Invalid when the
         /// command can't run).
         /// </summary>
-        public void Describe(List<PartDescription> into)
+        public void Describe(List<PartDescription> into) => PartProps.Describe(this, into);
+
+        // ---- part props: the palette (slot 0), the query (1), the result list (2), its results (3), the status (4) ----
+
+        /// <summary>The slots of the palette, its query field, its result list, the results and the status line.</summary>
+        public const int PaletteSlot = 0, QuerySlot = 1, ListSlot = 2, ResultSlot = 3, StatusSlot = 4;
+
+        private static readonly PartSlot[] FixedSlots =
         {
-            into.Add(new PartDescription { Name = "palette", Role = PartRole.Dialog, Label = Label, Flags = IsOpen ? PartFlags.Expanded : PartFlags.None });
-            into.Add(new PartDescription { Name = "query", Role = PartRole.TextBox, Label = QueryLabel, Focusable = true, Keys = queryKeys });
-            into.Add(new PartDescription { Name = "results", Role = PartRole.ListBox, Label = ResultsLabel });
-            for (int r = 0; r < results.Count; r++)
-            {
-                PaletteCommand c = shown[results[r]];
-                PartFlags f = PartFlags.None;
-                if (r == Highlight) f |= PartFlags.Focus;
-                if (!can[results[r]]) f |= PartFlags.Disabled;
-                into.Add(new PartDescription { Name = c.Id, Role = PartRole.Option, Label = labels[results[r]], Flags = f });
-            }
-            if (StatusCommand != null)
-                into.Add(new PartDescription
-                {
-                    Name = "status", Role = PartRole.Status, Label = StatusCommand.Label,
-                    Flags = Status == PaletteStatus.Unavailable ? PartFlags.Invalid : PartFlags.None
-                });
+            new PartSlot("palette", PartRole.Dialog), new PartSlot("query", PartRole.TextBox, false, true, queryKeys),
+            new PartSlot("results", PartRole.ListBox)
+        };
+
+        private static readonly PartSlot StatusPart = new PartSlot("status", PartRole.Status);
+        private readonly PartSlot resultSlot;
+        private readonly PartsClock clock = new PartsClock();
+
+        public int PartsVersion => clock.Version;
+
+        public event Action PartsChanged
+        {
+            add => clock.Changed += value;
+            remove => clock.Changed -= value;
         }
+
+        public int SlotCount => 5;
+
+        public PartSlot Slot(int slot) => slot < ResultSlot ? FixedSlots[slot] : slot == ResultSlot ? resultSlot : StatusPart;
+
+        public int ItemCount(int slot) =>
+            slot < ResultSlot ? 1 : slot == ResultSlot ? results.Count : slot == StatusSlot && StatusCommand != null ? 1 : 0;
+
+        /// <summary>
+        /// The palette: Expanded while open; a result: Highlighted when the keys act on it, Disabled when its command can't run now; the
+        /// status: Invalid when its command can't run.
+        /// </summary>
+        public PartFlags Flags(int slot, int item)
+        {
+            switch (slot)
+            {
+                case PaletteSlot: return PartProps.If(IsOpen, PartFlags.Expanded);
+                case ResultSlot:
+                    if (item < 0 || item >= results.Count) return PartFlags.None;
+                    return PartProps.If(item == Highlight, PartFlags.Highlighted) | PartProps.If(!can[results[item]], PartFlags.Disabled);
+                case StatusSlot: return PartProps.If(Status == PaletteStatus.Unavailable, PartFlags.Invalid);
+                default: return PartFlags.None;
+            }
+        }
+
+        /// <summary>The parts' labels; the status's is its command's label, which the command makes when asked (a description only reads it).</summary>
+        public string LabelOf(int slot, int item)
+        {
+            switch (slot)
+            {
+                case PaletteSlot: return Label;
+                case QuerySlot: return QueryLabel;
+                case ListSlot: return ResultsLabel;
+                case ResultSlot: return ResultLabel(item);
+                default: return StatusCommand?.Label;
+            }
+        }
+
+        /// <summary>A click on a result picks it (<see cref="Pick"/>: it runs, arms or says why it can't).</summary>
+        public bool Press(int slot, int item, ChangeSource source) =>
+            slot == ResultSlot && item >= 0 && item < results.Count && Pick(item, source) != PaletteEnter.Nothing;
+
+        public bool Hover(int slot, int item, bool inside, ChangeSource source) => false;
+
+        public bool Key(int slot, int item, PartKey key, ChangeSource source) => Key(key, source);
     }
 }

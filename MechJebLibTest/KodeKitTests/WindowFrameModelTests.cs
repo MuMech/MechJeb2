@@ -442,5 +442,191 @@ namespace MechJebLibTest.KodeKitTests
             Assert.Equal(150, x);
             Assert.Equal(100, y);
         }
+
+        // ---- part props ----
+
+        private static string Line(IDescribeParts m)
+        {
+            var parts = new System.Collections.Generic.List<PartDescription>();
+            m.Describe(parts);
+            Assert.Single(parts);
+            return parts[0].Name + "|" + parts[0].Role + "|" + (parts[0].Label ?? "~") + "|" + parts[0].Flags;
+        }
+
+        [Fact]
+        public void AWindowFrameDescribesItsWindowAndIsGrabbedWhileItsTitleBarIsDragged()
+        {
+            WindowFrameModel f = Make();
+            f.Label = "Ascent Guidance";
+            Assert.Equal("window|Window|Ascent Guidance|None", Line(f));
+            f.BeginDrag(10, 10);
+            Assert.Equal("window|Window|Ascent Guidance|Grabbed", Line(f));
+            f.EndDrag();
+            Assert.Equal("window|Window|Ascent Guidance|None", Line(f));
+            Assert.Equal("window|Window|~|None", Line(new WindowFrameModel()));
+        }
+
+        [Fact]
+        public void AWindowFramesPartsVersionMovesWhenADragBeginsAndEndsOnly()
+        {
+            WindowFrameModel f = Make();
+            int raised = 0;
+            f.PartsChanged += () => raised++;
+            int v = f.PartsVersion;
+            f.Place(10, 10);
+            f.MoveBy(5, 5);
+            f.Clamp();
+            Assert.Equal(v, f.PartsVersion);
+            f.BeginDrag(0, 0);
+            f.DragTo(30, 30);
+            Assert.Equal(v + 1, f.PartsVersion);
+            f.EndDrag();
+            f.EndDrag();
+            Assert.Equal(v + 2, f.PartsVersion);
+            Assert.Equal(2, raised);
+        }
+
+        [Fact]
+        public void AWindowFrameTakesNoPressHoverOrKey()
+        {
+            WindowFrameModel f = Make();
+            Assert.Equal(1, f.SlotCount);
+            Assert.Equal(1, f.ItemCount(0));
+            Assert.Equal(0, f.ItemCount(1));
+            Assert.False(f.Press(0, 0, ChangeSource.Agent));
+            Assert.False(f.Hover(0, 0, true, ChangeSource.Pointer));
+            Assert.False(f.Key(0, 0, PartKey.Enter, ChangeSource.Keyboard));
+            Assert.False(f.Dragging);
+        }
+
+        [Fact]
+        public void AWindowFramesLastSourceIsThePointerDuringADragAndTheProgramOtherwise()
+        {
+            WindowFrameModel f = Make();
+            Assert.Equal(ChangeSource.Program, f.LastSource);
+            Assert.Equal(ChangeReason.Programmatic, f.LastReason);
+            f.BeginDrag(0, 0);
+            f.DragTo(5, 5);
+            Assert.Equal(ChangeSource.Pointer, f.LastSource);
+            Assert.Equal(ChangeReason.Drag, f.LastReason);
+            f.EndDrag();
+            f.MoveBy(1, 1);
+            Assert.Equal(ChangeSource.Program, f.LastSource);
+            Assert.Equal(ChangeReason.Programmatic, f.LastReason);
+        }
+
+        [Fact]
+        public void AWindowFrameNeedsAClampWhenTheCanvasOrTheWindowChangesSizeSinceTheLastLoad()
+        {
+            var f = new WindowFrameModel();
+            Assert.True(f.NeedsClamp(_canvas, 300, 200));
+            f.Load(0, 0, 300, 200, 1, _canvas);
+            Assert.False(f.NeedsClamp(_canvas, 300, 200));
+            Assert.False(f.NeedsClamp(new FrameBox(-900, 600, 1020, -480), 300, 200)); // moved, same size
+            Assert.True(f.NeedsClamp(new FrameBox(-640, 360, 640, -360), 300, 200));
+            Assert.True(f.NeedsClamp(_canvas, 301, 200));
+            Assert.True(f.NeedsClamp(_canvas, 300, 199));
+        }
+
+        [Fact]
+        public void ASizeWithinUnitysVectorToleranceNeedsNoClamp()
+        {
+            WindowFrameModel f = Make();
+            Assert.False(f.NeedsClamp(_canvas, 300 + 1e-6f, 200));
+            Assert.True(f.NeedsClamp(_canvas, 300 + 1e-4f, 200));
+        }
+
+        [Fact]
+        public void TheClampTestAndTheDescriptionAllocateNothingOnceMade()
+        {
+            WindowFrameModel f = Make();
+            f.Label = "W";
+            var r = new ResizeModel { Label = "W" };
+            f.NeedsClamp(_canvas, 300, 200);
+            f.Flags(0, 0);
+            f.LabelOf(0, 0);
+            r.LabelOf(0, 0);
+            long before = System.GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 100; i++)
+            {
+                f.NeedsClamp(_canvas, 300, 200);
+                f.Flags(0, 0);
+                f.ItemCount(0);
+                f.LabelOf(0, 0);
+                r.Flags(0, 0);
+                r.LabelOf(0, 0);
+            }
+            Assert.Equal(before, System.GC.GetAllocatedBytesForCurrentThread());
+        }
+
+        [Fact]
+        public void ABeginDuringADragDoesNotMoveThePartsVersion()
+        {
+            WindowFrameModel f = Make();
+            f.BeginDrag(1, 1);
+            int v = f.PartsVersion;
+            f.BeginDrag(2, 2);
+            Assert.Equal(v, f.PartsVersion);
+            Assert.True(f.Dragging);
+            var r = new ResizeModel();
+            r.Begin(0, 0, 100, 100);
+            v = r.PartsVersion;
+            r.Begin(5, 5, 100, 100);
+            Assert.Equal(v, r.PartsVersion);
+            Assert.True(r.Dragging);
+        }
+
+        [Fact]
+        public void ANaNSizeNeedsAClamp()
+        {
+            WindowFrameModel f = Make();
+            Assert.True(f.NeedsClamp(_canvas, float.NaN, 200));
+            Assert.True(f.NeedsClamp(new FrameBox(float.NaN, 0, 0, 0), 300, 200));
+        }
+
+        [Fact]
+        public void AResizeGripDescribesItselfAndIsGrabbedWhileDragged()
+        {
+            var r = new ResizeModel { Label = "Ascent Guidance" };
+            Assert.Equal("grip|Separator|resize Ascent Guidance|None", Line(r));
+            r.Begin(290, 190, 300, 200);
+            Assert.Equal("grip|Separator|resize Ascent Guidance|Grabbed", Line(r));
+            Assert.True(r.End());
+            Assert.Equal("grip|Separator|resize Ascent Guidance|None", Line(r));
+            Assert.Equal("grip|Separator|~|None", Line(new ResizeModel()));
+            r.Label = "";
+            Assert.Equal("grip|Separator|~|None", Line(r));
+            r.Label = "Delta-V";
+            Assert.Equal("resize Delta-V", r.LabelOf(0, 0));
+        }
+
+        [Fact]
+        public void AResizeGripsPartsVersionMovesWhenADragBeginsAndEndsOnly()
+        {
+            var r = new ResizeModel();
+            int raised = 0;
+            r.PartsChanged += () => raised++;
+            r.Begin(0, 0, 100, 100);
+            r.DragTo(10, 10);
+            Assert.Equal(1, r.PartsVersion);
+            Assert.True(r.End());
+            Assert.False(r.End());
+            Assert.Equal(2, r.PartsVersion);
+            Assert.Equal(2, raised);
+            Assert.False(r.Press(0, 0, ChangeSource.Agent));
+            Assert.False(r.Hover(0, 0, true, ChangeSource.Pointer));
+            Assert.False(r.Key(0, 0, PartKey.Enter, ChangeSource.Keyboard));
+        }
+
+        [Fact]
+        public void AResizeGripsLastSourceIsThePointerOnceADragBegan()
+        {
+            var r = new ResizeModel();
+            Assert.Equal(ChangeSource.Program, r.LastSource);
+            Assert.Equal(ChangeReason.Programmatic, r.LastReason);
+            r.Begin(0, 0, 100, 100);
+            Assert.Equal(ChangeSource.Pointer, r.LastSource);
+            Assert.Equal(ChangeReason.Drag, r.LastReason);
+        }
     }
 }

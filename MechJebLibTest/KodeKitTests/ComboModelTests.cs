@@ -501,7 +501,7 @@ namespace MechJebLibTest.KodeKitTests
             var m = new ComboModel(() => 0, (i, s) => { }) { Filterable = true };
             m.SetItems(items);
             m.Open();
-            string[] queries = { "e", "en", "ent", "entr", "entry", "entry 4", "entry 49", "" };
+            string[] queries = { "e", "en", "ent", "entr", "entry", "entry 4", "entry 49", "entry 49 ", "" };
             foreach (string q in queries) m.SetFilter(q);
             for (int i = 0; i < 20; i++) m.Handle(ScopeKeys.Down);
             m.SetFilter("x");

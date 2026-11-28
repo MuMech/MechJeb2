@@ -157,6 +157,23 @@ namespace MechJebLibTest.KodeKitTests
         }
 
         [Fact]
+        public void ASetWithMoreLinesThanAMultiLineFieldTakesIsAnErrorAndWritesNothing()
+        {
+            var    h    = new Host();
+            string text = "a";
+            CommitTarget<string> t = h.Path.Target("Field", () => text, s => text = s);
+            var m = new TextFieldModel(() => text, t.Set, TextCommit.AsTyped, null, null, null, null, () => t.BeginGroup(), t.EndGroup)
+                { MultiLine = true, MaxLines = 3 };
+            t.Model = m;
+            Assert.Contains("at most 3 lines", ControlActions.Run(t, "set", new[] { "1\n2\n3\n4" }));
+            Assert.Equal("a", text);
+            Assert.Empty(h.Settled);
+            Assert.False(m.Editing);
+            Assert.Null(ControlActions.Run(t, "set", new[] { "1\n2\n3" }));
+            Assert.Equal("1\n2\n3", text);
+        }
+
+        [Fact]
         public void AnInlineEditThatRefusesTheTextIsAnErrorAndTheEditEnds()
         {
             var    h    = new Host();
@@ -245,8 +262,8 @@ namespace MechJebLibTest.KodeKitTests
             Assert.Equal(new[] { "b", "c", "a" }, items);
             Assert.Null(ControlActions.Run(t, "add", new[] { "1", "0" }));
             Assert.Equal(new[] { "y", "b", "c", "a" }, items);
-            Assert.Equal(ChangeSource.Agent, reorder.Source);
-            Assert.Equal(ChangeSource.Agent, transfer.Source);
+            Assert.Equal(ChangeSource.Agent, reorder.LastSource);
+            Assert.Equal(ChangeSource.Agent, transfer.LastSource);
             Assert.Equal(new[] { "select", "move", "add" }, ControlInfo.Of(t).Actions);
         }
 

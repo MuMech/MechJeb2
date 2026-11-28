@@ -78,7 +78,7 @@ namespace KodeKit.Headless
         /// <summary>The target's gap under the pointer (-1: outside the target, or no drag).</summary>
         public int Gap { get; private set; } = -1;
 
-        public ChangeSource Source { get; private set; } = ChangeSource.Program;
+        public ChangeSource LastSource { get; private set; } = ChangeSource.Program;
 
         /// <summary>True while a drop would transfer: the host draws the indicator at <see cref="Gap"/> in the target.</summary>
         public bool ShowsIndicator => Dragging && Gap >= 0;
@@ -92,7 +92,7 @@ namespace KodeKit.Headless
             if (!Allowed(sourceIndex)) return false;
             Dragging = true;
             SourceIndex = sourceIndex;
-            Source = source;
+            LastSource = source;
             return true;
         }
 
@@ -114,7 +114,7 @@ namespace KodeKit.Headless
         {
             if (!Dragging) return new ListTransfer(-1, -1, Mode, false);
             int from = SourceIndex, at = Gap;
-            ChangeSource source = Source;
+            ChangeSource source = LastSource;
             Cancel();
             if (at < 0) return new ListTransfer(from, -1, Mode, false);
             return Transfer(from, at, source);
@@ -133,7 +133,7 @@ namespace KodeKit.Headless
         {
             if (!Allowed(sourceIndex)) return new ListTransfer(sourceIndex, -1, Mode, false);
             at = Math.Max(0, Math.Min(targetCount(), at));
-            Source = source;
+            LastSource = source;
             insert(sourceIndex, at);
             if (Mode == TransferMode.Move) remove(sourceIndex);
             return new ListTransfer(sourceIndex, at, Mode, true);

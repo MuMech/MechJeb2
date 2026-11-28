@@ -195,6 +195,37 @@ namespace MechJebLibTest.KodeKitTests
             Assert.True(c.Enabled);
         }
 
+        // the bridge's enabled is the root part's Disabled, the flag the view paints: a locked choice, stepper or drop-down says so
+        [Fact]
+        public void ADisabledChoiceStepperAndDropDownReportEnabledFalse()
+        {
+            CommitPath p = Path();
+            int v = 0;
+            string text = "1";
+            bool on = false;
+            CommitTarget<int> choice = p.Target("Segmented", () => v, x => v = x);
+            choice.Model = new ChoiceModel(2, () => v, choice.Set) { Label = "Mode", EnabledWhen = () => on };
+            CommitTarget<string> stepper = p.Target("Stepper", () => text, x => text = x);
+            stepper.Model = new StepperModel(() => text, (s, src) => text = s, (d, src) => { }, () => 1) { Label = "Alt", EnabledWhen = () => on };
+            CommitTarget<int> combo = p.Target("ComboBox", () => v, x => v = x);
+            var cm = new ComboModel(() => v, combo.Set) { Label = "Body", EnabledWhen = () => on };
+            cm.SetItems(new[] { "Kerbin", "Duna" });
+            combo.Model = cm;
+            foreach (CommitTarget t in new CommitTarget[] { choice, stepper, combo }) Assert.False(ControlInfo.Of(t).Enabled, t.Kind);
+            on = true;
+            foreach (CommitTarget t in new CommitTarget[] { choice, stepper, combo }) Assert.True(ControlInfo.Of(t).Enabled, t.Kind);
+        }
+
+        [Fact]
+        public void ADisabledSwitchReportsEnabledFalseFromItsPart()
+        {
+            CommitPath p = Path();
+            bool v = true;
+            CommitTarget<bool> t = p.Target("Switch", () => v, x => v = x);
+            t.Model = new ToggleModel(ToggleKind.Switch, () => v, t.Set, () => false) { Label = "Autostage" };
+            Assert.False(ControlInfo.Of(t).Enabled);
+        }
+
         [Fact]
         public void AWidgetWithNoModelIsDescribedFromItsTarget()
         {

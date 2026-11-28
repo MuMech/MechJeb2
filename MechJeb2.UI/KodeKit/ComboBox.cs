@@ -45,10 +45,12 @@ namespace KodeKit
         RectTransform list;
         // the entries array the open popup's rows were made from: a list that changes comes as a new array, which closes it
         string[] popupEntries;
-        // the open popup's rows (the built path) and the highlighted one (-1: none), with its own tint
+        // the open popup's rows (the built path), their painted parts, and the highlighted one kept in view (-1: none)
         UIButton[] rows;
+        StyledPart[] rowParts;
         int highlight = -1;
-        Color highlightWas;
+        // the model's part props on the rows: the highlighted entry is Highlighted (the skin's combo-row rules paint it)
+        readonly Headless.PartBinder parts;
         // the typeable path: the filter field and the virtual rows
         TMP_InputField filterField;
         VirtualList<Row> virtualRows;
@@ -110,7 +112,8 @@ namespace KodeKit
             string name = null)
         {
             this.get = get;
-            string rowLabel = name ?? KodeWindow.LabelBefore(parent);
+            window = w;
+            string rowLabel = nameLabel = name ?? KodeWindow.LabelBefore(parent);
             Headless.CommitTarget<int> target = w.Target("ComboBox", get, set);
             Target = target;
             this.set = i =>
@@ -125,9 +128,14 @@ namespace KodeKit
                 target.Set(i, source);
                 Picked?.Invoke(i, source);
             }, 1.0, entries);
+            // locked by the owner: the model refuses opening and picking, and the bridge reports it disabled
+            Model.EnabledWhen = () => IsEnabled;
             Model.HighlightChanged += ShowHighlight;
             Model.RowsChanged += RowsChanged;
             Model.Closed += Teardown;
+            // the pooled chips and the open list's status line are repainted from the model's flags too (Disabled, Invalid)
+            parts = new Headless.PartBinder(Model).BindRows(Headless.ComboModel.RowSlot, RowPart)
+                .BindRows(Headless.ComboModel.ChipSlot, ChipPart).BindRows(Headless.ComboModel.StatusSlot, StatusPart);
             Button = KodeWindow.Button(parent, "", Toggle, flexible);
             target.Control = Button;
             target.Model = Model;
@@ -135,11 +143,7 @@ namespace KodeKit
             label = Button.GetComponentInChildren<TMP_Text>();
             // on the button, which outlives the popup: the lock waits for the closing key's release, and a closing window drops it
             keys = Button.gameObject.AddComponent<KeyboardScope>();
-            Headless.KeyScope scope = keys.Configure(Headless.ScopeKeys.All, true);
-            scope.Key += Key;
-            scope.Typed += Typeahead;
-            // Escape closes the scope, and the list's layer with it
-            scope.Dismissed += () => Dismiss(Headless.PopupDismiss.Escape);
+            WireScope(Headless.ScopeKeys.All);
 
             // a dropdown field: dark field background, entry on the left, a caret on the right
             Button.Content.ChildAlignment(TextAnchor.MiddleLeft);
@@ -181,12 +185,27 @@ namespace KodeKit
                     dim.alpha = on ? 1 : LockedAlpha;
                 }
                 if (!on && IsOpen) Close();
+                Model.Sync();
 
                 string[] e = this.entries();
-                if (IsOpen && e != popupEntries) Close();
-                if (Model.IsOpen) Model.SetItems(e, Keys?.Invoke());
+                if (IsOpen && e != popupEntries)
+                {
+                    // a typeable list waiting for its rows (it showed its status row) takes the new entries in place: the model's rows
+                    // redraw it (RowsChanged); any other list closes
+                    if (virtualRows != null && Model.FillsInPlace) popupEntries = e;
+                    else Close();
+                }
+                // the chips' entries are known while closed too (a pick by an agent, a chosen entry's name)
+                if (Model.IsOpen || Model.MultiSelect) Model.SetItems(e, Keys?.Invoke());
+                // chips (multi-select): the button shows the entries chosen, rebuilt when they or their names change
+                if (chipsBox != null)
+                {
+                    SyncChips(e);
+                    return;
+                }
                 int i = Mathf.Clamp(this.get(), 0, Math.Max(0, e.Length - 1));
-                string s = e.Length == 0 ? "" : e[i];
+                // a free text: the button shows the text the host holds
+                string s = Model.FreeText ? Model.Text : e.Length == 0 ? "" : e[i];
                 if (s == shown) return;
                 shown = s;
                 Button.Text(s);
@@ -253,7 +272,8 @@ namespace KodeKit
                     dimArrows.alpha = on ? 1 : LockedAlpha;
                 }
 
-                bool a = UseArrowSelector();
+                // the arrows step the single value: a drop-down of chips or a typed text has none
+                bool a = UseArrowSelector() && !Model.MultiSelect && !Model.FreeText;
                 if (a == useArrows) return;
                 useArrows = a;
                 Button.gameObject.SetActive(!a);
@@ -293,9 +313,19 @@ namespace KodeKit
             public UIText Header;
             internal Image Dot;
             internal Color DotColor = Color.white;
-            internal bool Lit;
-            internal Color Unlit;
+            internal StyledPart Part;
         }
+
+        // the painted part of the row showing row r of the open list (null: not built, or out of view)
+        StyledPart RowPart(int r)
+        {
+            if (rowParts != null) return r >= 0 && r < rowParts.Length ? rowParts[r] : null;
+            return virtualRows?.RowAt(r)?.Part;
+        }
+
+        StyledPart ChipPart(int k) => k >= 0 && k < chipParts.Count ? chipParts[k] : null;
+
+        StyledPart StatusPart(int k) => k == 0 ? statusPart : null;
 
         /// <summary>
         /// When set and false, the selection is fixed: the button and the arrows are greyed out, and an open list closes
@@ -384,19 +414,196 @@ namespace KodeKit
             return dot;
         }
 
+        // the keys the open list's scope routes, and what it does with them
+        void WireScope(Headless.ScopeKeys routes)
+        {
+            Headless.KeyScope scope = keys.Configure(routes, true);
+            scope.Key += Key;
+            scope.Typed += Typeahead;
+            // Escape closes the scope, and the list's layer with it
+            scope.Dismissed += () => Dismiss(Headless.PopupDismiss.Escape);
+        }
+
+        // ---- the opt-in extras: chips, a typed text, a status row ----
+
+        readonly KodeWindow window;
+        string nameLabel;
+        Layout chipsBox;
+        string[] chipsEntries;
+        int chipsVersion = -1;
+        string placeholder;
+        bool statusRows;
+        UIText statusLabel;
+        // the status line's painted part (null: a plain drop-down, whose "No item matches." line keeps the label's own look)
+        StyledPart statusPart;
+        // the chips, made when the chosen entries first need that many and kept: a sync shows, hides and renames them
+        readonly List<UIButton> chipPool = new List<UIButton>();
+        readonly List<TMP_Text> chipTexts = new List<TMP_Text>();
+        readonly List<StyledPart> chipParts = new List<StyledPart>();
+        int filterChangedFrame = -1;
+        bool suppressFilter;
+        bool warnedNoKeys;
+
+        /// <summary>
+        /// Several entries at once (<see cref="Headless.ComboModel.MultiSelect"/>): the button shows each entry chosen as a chip with an
+        /// x (a press removes it), the list keeps a check mark on its rows and stays open while entries are picked, and Backspace in
+        /// its empty filter removes the last chip. The setter given to the constructor is not used: the chosen entries are
+        /// <c>Model.Selection</c>, and the host listens to <c>Model.SelectionChanged</c>. The list is the typeable one (a filter field
+        /// over the rows). The choices are kept by the entries' keys (<see cref="Keys"/>), else by their labels: entries whose labels
+        /// change with the language need <see cref="Keys"/>, or a language switch drops every chip (a warning is logged once).
+        /// </summary>
+        /// <param name="placeholderText">What the button says while no entry is chosen (a '#key' or a text).</param>
+        public ComboBox MultiSelect(string placeholderText = "#MechJeb_NewUI_ComboNoneChosen")
+        {
+            Model.MultiSelect = true;
+            placeholder = placeholderText;
+            // Backspace is routed only here: the other drop-downs' scopes leave it to their fields
+            WireScope(Headless.ScopeKeys.All | Headless.ScopeKeys.Backspace);
+            chipsBox = KodeWindow.FlowWrap(Button.Content, 2);
+            // the placeholder says it in the new language: the chips are shown again at the next sync
+            window.Behaviour.AddRelocalize(() =>
+            {
+                chipsVersion = -1;
+                if (Keys != null || warnedNoKeys || Model.ChipCount == 0) return;
+                warnedNoKeys = true;
+                Debug.LogWarning("[KodeKit] a multi-select drop-down with no Keys keeps its choices by label: localized labels lose them at a language switch");
+            });
+            // a preset selection and an agent's pick need the entries before the list is first opened
+            Model.SetItems(entries(), Keys?.Invoke());
+            return this;
+        }
+
+        /// <summary>
+        /// A typed text as the value (<see cref="Headless.ComboModel.FreeText"/>): the button shows the text the host holds; a press opens
+        /// the typeable list with the field holding that text selected, the entries as suggestions
+        /// (<see cref="Headless.ComboModel.Match"/>), and Enter, a press outside or a click on a suggestion commits the text.
+        /// The getter and setter given to the constructor are not used: the drop-down's commit target is replaced by
+        /// <see cref="TextTarget"/>, a target of the text on the window's commit path (a commit, undo, the bridge's change feed).
+        /// </summary>
+        public ComboBox FreeText(Func<string> getText, Action<string> setText, Headless.FilterMatch match = Headless.FilterMatch.Contains)
+        {
+            if (getText == null) throw new ArgumentNullException(nameof(getText));
+            if (setText == null) throw new ArgumentNullException(nameof(setText));
+            Model.FreeText = true;
+            Model.Match = match;
+            window.Commits.Remove(Target);
+            Headless.CommitTarget<string> text = window.Target("ComboBox", getText, setText);
+            text.Control = Button;
+            text.Model = Model;
+            // the removed target's label is the model's: give it again, so a language switch finds the new target
+            Model.Label = null;
+            window.LabelTarget(text, nameLabel);
+            TextTarget = text;
+            Model.UseText(getText, (t, source) =>
+            {
+                if (IsEnabled) text.Set(t, source);
+            });
+            return this;
+        }
+
+        /// <summary>The target of the typed text on the window's commit path (null unless <see cref="FreeText"/> was called).</summary>
+        public Headless.CommitTarget<string> TextTarget { get; private set; }
+
+        /// <summary>
+        /// Rows or a status row (<see cref="Headless.ComboModel.State"/>): while Loading, Failed or Empty the open list shows one
+        /// status line (muted, red when it failed) in place of the entries. The list is the typeable one.
+        /// </summary>
+        public ComboBox ListStates()
+        {
+            statusRows = true;
+            Model.DefaultStatusText = StatusTextOf;
+            return this;
+        }
+
+        static string StatusTextOf(Headless.ListState state)
+        {
+            switch (state)
+            {
+                case Headless.ListState.Loading: return KodeWindow.Loc("#MechJeb_NewUI_ListLoading");
+                case Headless.ListState.Failed: return KodeWindow.Loc("#MechJeb_NewUI_ListFailed");
+                case Headless.ListState.Empty: return KodeWindow.Loc("#MechJeb_NewUI_ListEmpty");
+                default: return null;
+            }
+        }
+
+        // the status line of the open list: the state's text and tone, or the filter's "no match" line
+        void ShowStatus()
+        {
+            if (statusLabel == null) return;
+            if (Model.ShowsStatus)
+            {
+                if (Model.DefaultStatusText == null) Model.DefaultStatusText = StatusTextOf;
+                statusLabel.tmpText.text = Model.ShownStatusText;
+            }
+            else
+            {
+                // a typed text that matches no entry is a valid value: no "no match" line
+                statusLabel.tmpText.text = Model.FreeText ? "" : KodeWindow.Loc("#MechJeb_NewUI_FilterNone");
+            }
+            // the tone is the part's: muted, red while the model's status slot is Invalid (Failed)
+            if (statusPart != null) parts.PaintItem(Headless.ComboModel.StatusSlot, 0, statusPart);
+        }
+
+        // the chips in the button: rebuilt when the entries chosen or the entries array change
+        void SyncChips(string[] e)
+        {
+            if (Model.Selection.Version == chipsVersion && ReferenceEquals(e, chipsEntries)) return;
+            chipsVersion = Model.Selection.Version;
+            chipsEntries = e;
+            int n = Model.ChipCount;
+            // no chip: the button says what it is for
+            label.gameObject.SetActive(n == 0);
+            chipsBox.gameObject.SetActive(n > 0);
+            if (n == 0) Button.Text(KodeWindow.Loc(placeholder));
+            // the chips are pooled: one is made only when more are chosen than ever before, the others are renamed, shown or hidden
+            for (int k = 0; k < n; k++)
+            {
+                if (k == chipPool.Count) AddChip(k);
+                int item = Model.ChipItem(k);
+                // a choice whose entry isn't listed now (the rows are still loading) is kept: its chip shows its key until the entry is back
+                string text = item >= 0 && item < e.Length ? e[item] : Model.Selection.Keys[k];
+                if (chipTexts[k].text != text) chipTexts[k].text = text;
+                chipPool[k].gameObject.SetActive(true);
+                parts.PaintItem(Headless.ComboModel.ChipSlot, k, chipParts[k]);
+            }
+            for (int k = n; k < chipPool.Count; k++) chipPool[k].gameObject.SetActive(false);
+        }
+
+        // a chip: its × press removes chip number <paramref name="chip"/> (the index is the pool's, so a reused chip needs nothing set)
+        void AddChip(int chip)
+        {
+            UIButton b = KodeWindow.Button(chipsBox, "", () => Model.Press(Headless.ComboModel.ChipSlot, chip, KodeWindow.Pointer));
+            b.Content.Padding(8, 4, 1, 1);
+            b.Content.Spacing(4);
+            UnityEngine.Object.Destroy(b.GetComponent<ClickFlash>());
+            Image cross = KodeWindow.AddIcon(b, Sprites.Cross, false);
+            Tooltips.Add(b.gameObject, "#MechJeb_NewUI_ComboRemoveChip");
+            TMP_Text text = b.GetComponentInChildren<TMP_Text>();
+            // Disabled with the drop-down: the binder repaints it from the model's part props
+            chipParts.Add(StyledPart.Add(b.gameObject, Headless.StyleParts.ComboChip, b.GetComponent<Image>(), b.GetComponent<Button>(),
+                new[] { text }, new[] { cross }));
+            chipTexts.Add(text);
+            chipPool.Add(b);
+        }
+
         void Toggle()
         {
             if (IsOpen) Close();
-            else Show();
+            else Show(KodeWindow.Pointer); // the button takes no selection, so only a click (or a host's act) presses it
         }
 
-        public void Show()
+        /// <summary>Opens the list, for the program (or the source a host imposes).</summary>
+        public void Show() => Show(KodeWindow.Source(ChangeSource.Program));
+
+        /// <summary>Opens the list; <paramref name="source"/> is the gesture that opened it (the model's <see cref="ComboModel.OpenChanged"/>).</summary>
+        public void Show(ChangeSource source)
         {
             Open?.Close();
             Open = this;
             keys.Lock();
             Layer = Popups.Push(Button.gameObject);
-            Layer.Dismissed += _ => Close();
+            // the layer's reason reaches the model (an outside press, Escape, the owner, a scene change)
+            Layer.Dismissed += d => Close(Headless.OpenState.FromDismiss(d));
 
             Canvas root = Overlay.Root;
             var canvasRt = (RectTransform)root.transform;
@@ -435,7 +642,8 @@ namespace KodeKit
 
             string[] e = entries();
             popupEntries = e;
-            bool typeable = Filter && e.Length >= FilterMinEntries;
+            // chips, a typed text and a status row are all drawn by the typeable popup, whose rows are the model's
+            bool typeable = Filter && e.Length >= FilterMinEntries || Model.MultiSelect || Model.FreeText || statusRows || Model.ShowsStatus;
             Model.Filterable = typeable;
             Model.Group = typeable ? Group : null;
             Model.SetItems(e, Keys?.Invoke());
@@ -448,13 +656,14 @@ namespace KodeKit
             if (typeable)
             {
                 opening = true;
-                Model.Open();
+                Model.Open(source);
                 ShowTypeable(panel, scale);
                 opening = false;
                 return;
             }
 
             var rows = new UIButton[e.Length];
+            var painted = new StyledPart[e.Length];
             string lastGroup = null;
             for (int i = 0; i < e.Length; i++)
             {
@@ -462,7 +671,9 @@ namespace KodeKit
                 if (g != null && g != lastGroup) KodeWindow.Header(panel, g, true);
                 lastGroup = g;
                 int k = i;
-                UIButton b = rows[i] = KodeWindow.Button(panel, e[i], () => Model.PickRow(k, KodeWindow.Pointer), true);
+                UIButton b = rows[i] = KodeWindow.Button(panel, e[i], () => Model.Press(Headless.ComboModel.RowSlot, k, KodeWindow.Pointer), true);
+                // its fill only: the skin's button keeps its sprite and pointer states
+                painted[i] = StyledPart.Add(b.gameObject, Headless.StyleParts.ComboRow, b.GetComponent<Image>());
                 ReportHover(b.gameObject, this, () => k);
                 b.GetComponentInChildren<TMP_Text>().alignment = TextAlignmentOptions.Left;
                 if (Group != null) b.Content.Padding(14, 6, 1, 1);
@@ -475,6 +686,7 @@ namespace KodeKit
             }
             panel.gameObject.AddComponent<LayoutElement>().minWidth = ((RectTransform)Button.transform).rect.width;
             this.rows = rows;
+            rowParts = painted;
 
             LayoutRebuilder.ForceRebuildLayoutImmediate(list);
             float maxHeight = MaxListHeight() / scale;
@@ -482,7 +694,7 @@ namespace KodeKit
             PlaceUnderButton();
             // the model highlights the selected entry: its rows are the entries, one for one
             opening = true;
-            Model.Open();
+            Model.Open(source);
             opening = false;
         }
 
@@ -524,6 +736,15 @@ namespace KodeKit
             driver.Combo = this;
 
             filterField = FilterInput(panel, theme);
+            // a free text starts as the text the button shows, selected: the first key replaces it
+            if (Model.FreeText)
+            {
+                filterField.onFocusSelectAll = true;
+                // the suggestions stay all of them until a key is typed: the text shown is not a filter yet
+                suppressFilter = true;
+                filterField.text = Model.Text;
+                suppressFilter = false;
+            }
 
             // the rows' heights: an entry and a header, measured on a row made for it and dropped
             Row probe = MakeRow(panel);
@@ -554,8 +775,14 @@ namespace KodeKit
             var le = v.View.GetComponent<LayoutElement>() ?? v.View.gameObject.AddComponent<LayoutElement>();
             le.minWidth = le.preferredWidth = width;
             v.SetRowHeights((r, w) => Model.IsHeader(r) ? headerHeight : entryHeight);
-            v.EmptyLabel("#MechJeb_NewUI_FilterNone");
+            statusLabel = v.EmptyLabel("#MechJeb_NewUI_FilterNone");
+            // list states, a multi-select and a typed text give the line the part's muted look (red when failed); a plain drop-down's
+            // "No item matches." keeps the label's own
+            statusPart = statusRows || Model.MultiSelect || Model.FreeText
+                ? StyledPart.Add(statusLabel.gameObject, Headless.StyleParts.ListStatus, null, null, new[] { statusLabel.tmpText })
+                : null;
             virtualRows = v;
+            ShowStatus();
             Scroll = v.ScrollRect;
 
             LayoutRebuilder.ForceRebuildLayoutImmediate(list);
@@ -566,6 +793,8 @@ namespace KodeKit
             EventSystem events = EventSystem.current;
             if (events != null) events.SetSelectedGameObject(filterField.gameObject);
             filterField.ActivateInputField();
+            // only the first focus selects the text: a field that takes the keyboard back mid-typing keeps what was typed
+            filterField.onFocusSelectAll = false;
         }
 
         // the widest entry of an entries array, kept while the array and the theme are the same
@@ -614,7 +843,13 @@ namespace KodeKit
                 Color c = th.Field.TextColor;
                 hint.color = new Color(c.r, c.g, c.b, 0.45f);
             });
-            input.onValueChanged.AddListener(s => Model.SetFilter(s));
+            input.onValueChanged.AddListener(s =>
+            {
+                if (suppressFilter) return;
+                // a Backspace that emptied the field this frame is not one for the chips
+                filterChangedFrame = Time.frameCount;
+                Model.SetFilter(s);
+            });
             return input;
         }
 
@@ -649,7 +884,7 @@ namespace KodeKit
             {
                 // the list as it is at the click: the rows made in its constructor were made before it was assigned
                 int r = virtualRows != null ? virtualRows.IndexOf(row) : -1;
-                if (r >= 0) Model.PickRow(r, KodeWindow.Pointer);
+                if (r >= 0) Model.Press(Headless.ComboModel.RowSlot, r, KodeWindow.Pointer);
             }, true);
             ReportHover(row.Entry.gameObject, this, () =>
             {
@@ -660,7 +895,23 @@ namespace KodeKit
             row.Entry.Content.ChildAlignment(TextAnchor.MiddleLeft);
             if (Group != null) row.Entry.Content.Padding(14, 6, 1, 1);
             if (dots != null) row.Dot = Dot(row.Entry, () => row.DotColor);
-            row.Unlit = row.Entry.GetComponent<Image>().color;
+            row.Part = StyledPart.Add(row.Entry.gameObject, Headless.StyleParts.ComboRow, row.Entry.GetComponent<Image>());
+            // chips: a check mark before the text, shown while the row is On (the skin's combo-check rules)
+            if (Model.MultiSelect)
+            {
+                var go = new GameObject("Check", typeof(RectTransform), typeof(Image), typeof(LayoutElement)) { layer = row.Entry.gameObject.layer };
+                go.transform.SetParent(row.Entry.Content.transform, false);
+                go.transform.SetSiblingIndex(0);
+                var tick = go.GetComponent<Image>();
+                tick.sprite = Sprites.Tick;
+                tick.raycastTarget = false;
+                tick.preserveAspect = true;
+                var le = go.GetComponent<LayoutElement>();
+                // the size follows the theme; the colour and whether it shows are the skin's combo-check rules
+                KodeWindow.Styled(go, th => le.minWidth = le.preferredWidth = le.minHeight = le.preferredHeight = Mathf.Round(th.FontSize * 0.9f));
+                row.Entry.Content.Spacing(4);
+                row.Part.Follower(go, Headless.StyleParts.ComboCheck, tick);
+            }
             return row;
         }
 
@@ -680,9 +931,10 @@ namespace KodeKit
 
         void BindRow(Row row, int r)
         {
+            // the row's flags as the item it shows now (a header has none)
+            parts.PaintItem(Headless.ComboModel.RowSlot, r, row.Part);
             if (Model.IsHeader(r))
             {
-                Light(row, false);
                 BindHeader(row, Model.HeaderAt(r));
                 PointerRowBound(row.Entry.gameObject, -1);
                 return;
@@ -695,20 +947,6 @@ namespace KodeKit
                 row.DotColor = dots(item);
                 row.Dot.color = row.DotColor;
             }
-            Light(row, r == Model.Highlight);
-        }
-
-        void Light(Row row, bool on)
-        {
-            if (row.Lit == on) return;
-            row.Lit = on;
-            var img = row.Entry.GetComponent<Image>();
-            if (on)
-            {
-                row.Unlit = img.color;
-                img.color = row.Unlit * Color.Lerp(Color.white, KodeWindow.ThemeOf(Button.gameObject).Accent, 0.6f);
-            }
-            else img.color = row.Unlit;
         }
 
         // a new filter: the virtual list shows the model's rows from the top (or around the selected entry, for a cleared filter)
@@ -728,6 +966,7 @@ namespace KodeKit
             virtualRows.Rebind();
             if (Model.Highlight > 0) virtualRows.ScrollTo(Model.Highlight, ScrollAlign.Center);
             else virtualRows.SetOffset(0);
+            ShowStatus();
         }
 
         // the room for the rows under the filter field, and the height the list has now
@@ -748,6 +987,8 @@ namespace KodeKit
         {
             if (!IsOpen || !Model.IsOpen || k == ScopeKeys.Escape) return;
             if (filterField != null && (k & (ScopeKeys.Up | ScopeKeys.Down | ScopeKeys.PageUp | ScopeKeys.PageDown)) != 0) caretToEnd = true;
+            // Backspace: the field takes it while it has text; only one in an empty field (not emptied by this very key) is the chips'
+            if (k == ScopeKeys.Backspace && (filterField == null || filterField.text.Length > 0 || filterChangedFrame == Time.frameCount)) return;
             Model.Handle(k, KodeWindow.Source(ChangeSource.Keyboard));
         }
 
@@ -766,32 +1007,23 @@ namespace KodeKit
             KeepFilterFocus();
         }
 
-        // the model's highlight, painted and kept in view, and reported (a key moved it; not the one the list opens with)
+        // the model's highlight kept in view, and reported (a key moved it; not the one the list opens with); the binder paints it
         void ShowHighlight()
         {
             if (!opening && Model.IsOpen && Model.HighlightedItem >= 0) EntryHovered?.Invoke(Model.HighlightedItem, KodeWindow.Source(ChangeSource.Keyboard));
             if (virtualRows != null)
             {
-                VirtualListModel vm = virtualRows.Model;
-                for (int r = vm.RenderFirst; r <= vm.RenderLast && r < vm.Count; r++)
-                {
-                    Row row = virtualRows.RowAt(r);
-                    if (row != null && !Model.IsHeader(r)) Light(row, r == Model.Highlight);
-                }
                 if (Model.Highlight >= 0) virtualRows.ScrollTo(Model.Highlight, ScrollAlign.Nearest, KodeWindow.Source(ChangeSource.Keyboard));
                 return;
             }
             Highlight(Model.Highlight);
         }
 
+        // keeps the highlighted built row in view
         void Highlight(int i)
         {
             if (rows == null || i < 0 || i >= rows.Length || i == highlight) return;
-            if (highlight >= 0 && rows[highlight] != null) rows[highlight].GetComponent<Image>().color = highlightWas;
             highlight = i;
-            var img = rows[i].GetComponent<Image>();
-            highlightWas = img.color;
-            img.color = highlightWas * Color.Lerp(Color.white, KodeWindow.ThemeOf(Button.gameObject).Accent, 0.6f);
             if (Scroll == null) return;
             // keep the highlighted row in view
             var row = (RectTransform)rows[i].transform;
@@ -869,10 +1101,12 @@ namespace KodeKit
         }
 
         /// <summary>Closes the list without a change.</summary>
-        public void Close()
+        public void Close() => Close(Headless.CloseReason.Program);
+
+        void Close(Headless.CloseReason reason)
         {
             // the model's Closed tears the popup down; with the model closed already, it is done here
-            if (Model.IsOpen) Model.Close();
+            if (Model.IsOpen) Model.Close(reason, KodeWindow.Source(Headless.OpenState.SourceOf(reason)));
             else Teardown();
         }
 
@@ -884,6 +1118,7 @@ namespace KodeKit
             Layer = null;
             if (layer != null && layer.IsOpen) layer.Dismiss(Headless.PopupDismiss.Program);
             rows = null;
+            rowParts = null;
             highlight = -1;
             pointerRow = null;
             pointerItem = -1;
@@ -895,6 +1130,8 @@ namespace KodeKit
             Scroll = null;
             filterField = null;
             virtualRows = null;
+            statusLabel = null;
+            statusPart = null;
             if (Open == this) Open = null;
         }
 

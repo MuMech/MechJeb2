@@ -3,6 +3,7 @@
 #endif
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text;
 
 // No Unity here: this folder is compiled into MechJeb2.UI and, on its own, into MechJebLibTest, whose build would fail on
@@ -37,11 +38,14 @@ namespace KodeKit.Headless
         /// <summary>A content column's <see cref="TableColumn.ContentChars"/> changed: the host measures it again.</summary>
         Widths = 4,
 
-        /// <summary>The highlighted row (<see cref="TableModel.Highlighted"/>).</summary>
+        /// <summary>The highlighted row (<see cref="TableModel.Highlight"/>).</summary>
         Highlight = 8,
 
         /// <summary>The selection (<see cref="TableModel.Selection"/>).</summary>
-        Selection = 16
+        Selection = 16,
+
+        /// <summary>The rows are in another order (<see cref="TableModel.OrderVersion"/>): a sort was set or cleared, or the values sorted differently.</summary>
+        Order = 32
     }
 
     /// <summary>
@@ -102,6 +106,46 @@ namespace KodeKit.Headless
 
         /// <summary>Whether <see cref="TableModel.Hide"/> may hide it (a table's key column stays).</summary>
         public bool Hideable { get; set; } = true;
+
+        internal Comparison<int> Compare;
+
+        // set by SortWithKey: whether a row has no number (NaN); such rows go last in either direction
+        internal Func<int, bool> Unordered;
+
+        /// <summary>Whether the table sorts by this column (<see cref="SortWith"/> gave it a comparison).</summary>
+        public bool Sortable => Compare != null;
+
+        /// <summary>
+        /// Makes the column sortable: <paramref name="compare"/> orders two rows of the owner's data, given as the row indexes the
+        /// owner's formatter gets (negative: the first comes first, as <see cref="Comparison{T}"/>). Ties keep the source order.
+        /// Set once while the table is made; returns the column.
+        /// </summary>
+        public TableColumn SortWith(Comparison<int> compare)
+        {
+            Compare = compare;
+            Unordered = null;
+            return this;
+        }
+
+        /// <summary>Makes the column sortable by a number the owner gives per row (smallest first); a NaN sorts last, ascending and descending.</summary>
+        public TableColumn SortWithKey(Func<int, double> key)
+        {
+            if (key == null) throw new ArgumentNullException(nameof(key));
+            Unordered = r => double.IsNaN(key(r));
+            Compare = (a, b) =>
+            {
+                double x = key(a), y = key(b);
+                bool nx = double.IsNaN(x), ny = double.IsNaN(y);
+                return nx || ny ? (nx ? 1 : 0) - (ny ? 1 : 0) : x.CompareTo(y);
+            };
+            return this;
+        }
+
+        /// <summary>Whether the user may drag the column's width (<see cref="TableModel.WithResizableColumns"/> must be on); false: a column of buttons.</summary>
+        public bool Resizable { get; set; } = true;
+
+        /// <summary>The width the user dragged the column to, in layout units; 0: none, the width rule decides. Overrides the rule until <see cref="TableModel.ResetWidths()"/>.</summary>
+        public float UserWidth { get; internal set; }
     }
 
     /// <summary>
@@ -119,13 +163,25 @@ namespace KodeKit.Headless
     /// with a TMP tag). Formatting allocates nothing: each cell keeps its buffer.</item>
     /// <item>A content column's width only grows: <see cref="TableColumn.ContentChars"/> is its widest cell so far, reset when
     /// its header changes (and by <see cref="ResetWidths"/>).</item>
-    /// <item>The highlighted row (<see cref="Highlighted"/>, -1 for none) is the owner's: a value outside the rows highlights none.</item>
+    /// <item>The highlighted row (<see cref="Highlight"/>, -1 for none) is the owner's: a value outside the rows highlights none.</item>
     /// <item><see cref="Hide"/> hides a column through the owner (Delta-V Stats: a click on its header); a column that isn't
     /// hideable, or a table without a hide callback, refuses.</item>
     /// <item>The selection (<see cref="Selection"/>: rows toggled, a cell range) is kept by row key; rows that vanish leave it.
     /// <see cref="CopyText"/> writes the selected cells as shown, tab and newline separated; <see cref="CopyRows"/> (a Copy button)
     /// every row's when nothing is selected; <see cref="CopyMarkdown"/> the same rows as a Markdown table.</item>
     /// <item><see cref="Changed"/> fires with what changed, whoever changed it.</item>
+    /// <item>Sorting is opt-in per column (<see cref="TableColumn.SortWith"/>). <see cref="SortBy"/> cycles a column ascending,
+    /// descending, none, and another column starts ascending. The rows then show in a permutation the model keeps
+    /// (<see cref="SourceRow"/>, <see cref="DisplayRow"/>): everything the table hands out (<see cref="Cell"/>, <see cref="Highlight"/>,
+    /// the selection, <see cref="RowCount"/>'s rows, the copies, the description) is in the shown order, and everything the owner
+    /// gives or is given as a row (the formatter's row, the row keys, the highlight source, the comparison) is its own row. Ties keep
+    /// the owner's order, also when descending. The order is made again whenever the cells are formatted, by a stable merge sort
+    /// over arrays reused once they are big enough: no garbage after the first sort of a table that doesn't grow.</item>
+    /// <item>Column resize is opt-in (<see cref="WithResizableColumns"/>): a dragged width (<see cref="BeginColumnDrag"/>,
+    /// <see cref="DragColumnBy"/>, <see cref="EndColumnDrag"/>, or <see cref="ResizeColumn"/>) is a <see cref="TableColumn.UserWidth"/>,
+    /// never below <see cref="MinColumnWidth"/>, that overrides the width rule until <see cref="ResetWidths()"/>;
+    /// <see cref="FitColumn"/> (a double-click on the edge) hands a content column back to its widest cell, and gives a fixed one the
+    /// width the view measured.</item>
     /// </list>
     /// </summary>
     public sealed class TableModel : IDescribeParts
@@ -141,6 +197,13 @@ namespace KodeKit.Headless
         Action<int, ChangeSource> hide;
         long formattedVersion;
         bool formatted, dirty;
+
+        // the sort: the column index (-1: none), the shown order (display row -> owner's row, valid while orderCount == RowCount),
+        // its inverse, and the spare arrays the merge sort works in
+        int sortColumn = -1;
+        bool sortDescending, orderStale;
+        int[] order = new int[0], rank = new int[0], workA = new int[0], workB = new int[0];
+        int orderCount;
 
         public TableModel(Func<int> rowCount, TableCellFormat format)
         {
@@ -208,12 +271,207 @@ namespace KodeKit.Headless
         public int RowCount { get; private set; }
 
         /// <summary>The highlighted row, -1 for none.</summary>
-        public int Highlighted { get; private set; } = -1;
+        public int Highlight { get; private set; } = -1;
 
         /// <summary>Bumped whenever the shape changes (row count, a column shown or hidden, a header's text).</summary>
         public int ShapeVersion { get; private set; }
 
         public TableSelection Selection { get; }
+
+        // ---- sorting ----
+
+        /// <summary>The column index the rows are sorted by, -1 for none.</summary>
+        public int SortColumn => sortColumn;
+
+        /// <summary>The <see cref="TableColumn.Key"/> of the sorted column; -1 when <see cref="IsSorted"/> is false.</summary>
+        public int SortKey => sortColumn >= 0 ? columns[sortColumn].Key : -1;
+
+        /// <summary>Whether a sort is set.</summary>
+        public bool IsSorted => sortColumn >= 0;
+
+        /// <summary>True when the sort is descending (meaningless while none is set).</summary>
+        public bool SortDescending => sortColumn >= 0 && sortDescending;
+
+        /// <summary>Bumped whenever the shown order changes.</summary>
+        public int OrderVersion { get; private set; }
+
+        /// <summary>
+        /// The owner's row that is shown as row <paramref name="row"/> (the same index while no sort is set, or before the first sort has
+        /// run). The formatter, the row keys and a row card's owner want this one.
+        /// </summary>
+        public int SourceRow(int row) => sortColumn >= 0 && row >= 0 && row < orderCount && orderCount == RowCount ? order[row] : row;
+
+        /// <summary>The shown row of the owner's row <paramref name="sourceRow"/>: the inverse of <see cref="SourceRow"/>.</summary>
+        public int DisplayRow(int sourceRow) => sortColumn >= 0 && sourceRow >= 0 && sourceRow < orderCount && orderCount == RowCount ? rank[sourceRow] : sourceRow;
+
+        /// <summary>
+        /// A press on a column's header: that column ascending; on the sorted column, ascending then descending then none. Runs a sync, so the
+        /// cells are in their new order on return. False when the column doesn't exist or isn't sortable.
+        /// </summary>
+        public bool SortBy(int column, ChangeSource source)
+        {
+            if (column < 0 || column >= columns.Count || !columns[column].Sortable) return false;
+            if (column != sortColumn) return SetSort(column, false, source);
+            return sortDescending ? ClearSort(source) : SetSort(column, true, source);
+        }
+
+        /// <summary>Sorts by a column in a direction. False when the column doesn't exist or isn't sortable.</summary>
+        public bool SetSort(int column, bool descending, ChangeSource source)
+        {
+            if (column < 0 || column >= columns.Count || !columns[column].Sortable) return false;
+            sortColumn = column;
+            sortDescending = descending;
+            return Resorted(source);
+        }
+
+        /// <summary>Back to the owner's order. False when no sort was set.</summary>
+        public bool ClearSort(ChangeSource source)
+        {
+            if (sortColumn < 0) return false;
+            sortColumn = -1;
+            sortDescending = false;
+            return Resorted(source);
+        }
+
+        bool Resorted(ChangeSource source)
+        {
+            LastSource = source;
+            orderStale = true;
+            dirty = true;
+            Sync();
+            return true;
+        }
+
+        // ---- column widths ----
+
+        bool resizable;
+        float minColumnWidth = 24, dragStart;
+        TableColumn dragged;
+        float pressUserWidth;
+
+        /// <summary>Lets the user drag a column's width (a drag zone on each header's edge); <paramref name="minWidth"/> is the narrowest (layout units).</summary>
+        public TableModel WithResizableColumns(float minWidth = 24)
+        {
+            resizable = true;
+            minColumnWidth = minWidth > 0 && !float.IsInfinity(minWidth) ? minWidth : 24;
+            return this;
+        }
+
+        /// <summary>Whether the user may resize the columns that are <see cref="TableColumn.Resizable"/>.</summary>
+        public bool ColumnsResizable => resizable;
+
+        /// <summary>The narrowest a column may be dragged to.</summary>
+        public float MinColumnWidth => minColumnWidth;
+
+        /// <summary>Bumped whenever a column's <see cref="TableColumn.UserWidth"/> changes (a drag move, a fit, a reset): the host sizes the columns again.</summary>
+        public int UserWidthVersion { get; private set; }
+
+        /// <summary>Whether a column drag is open.</summary>
+        public bool ResizingColumn => dragged != null;
+
+        /// <summary>The column being dragged, or null.</summary>
+        public TableColumn DraggedColumn => dragged;
+
+        /// <summary>A column's width was set by the user (a drag's release, <see cref="ResizeColumn"/>, <see cref="FitColumn"/>), once per gesture.</summary>
+        public event Action<TableColumn, ChangeSource> ColumnResized;
+
+        bool CanResize(int column) => resizable && column >= 0 && column < columns.Count && columns[column].Resizable && columns[column].Visible;
+
+        /// <summary>
+        /// Sets a column's width as the user's (at least <see cref="MinColumnWidth"/>), once. False when columns aren't resizable, the
+        /// column isn't shown or can't be, the width isn't a number, or it is the width already.
+        /// </summary>
+        public bool ResizeColumn(int column, float width, ChangeSource source)
+        {
+            if (!CanResize(column) || dragged != null || !SetUserWidth(columns[column], width)) return false;
+            LastSource = source;
+            ColumnResized?.Invoke(columns[column], source);
+            return true;
+        }
+
+        /// <summary>
+        /// A drag on a column's edge begins; <paramref name="currentWidth"/> is the width it has now (the view's measure), where the drag
+        /// is counted from. False when one is open or the column can't be resized.
+        /// </summary>
+        public bool BeginColumnDrag(int column, float currentWidth)
+        {
+            if (dragged != null || !CanResize(column) || float.IsNaN(currentWidth)) return false;
+            dragged = columns[column];
+            dragStart = currentWidth;
+            pressUserWidth = dragged.UserWidth;
+            return true;
+        }
+
+        /// <summary>The pointer is <paramref name="units"/> from where it pressed (right is wider): the width that gives. Allocates nothing. False outside a drag.</summary>
+        public bool DragColumnBy(float units)
+        {
+            if (dragged == null || float.IsNaN(units)) return false;
+            // a drag that has not moved the edge sets nothing: the column keeps following its width rule
+            if (dragged.UserWidth == 0 && Math.Max(minColumnWidth, dragStart + units) == dragStart) return true;
+            SetUserWidth(dragged, dragStart + units);
+            return true;
+        }
+
+        /// <summary>
+        /// The drag ends: <see cref="ColumnResized"/> once when the width at the end differs from the one at the press. A column that
+        /// followed its width rule and is back at the width it had at the press follows the rule again (no user width, no event). False
+        /// when none was open.
+        /// </summary>
+        public bool EndColumnDrag(ChangeSource source = ChangeSource.Pointer)
+        {
+            if (dragged == null) return false;
+            TableColumn c = dragged;
+            dragged = null;
+            if (pressUserWidth == 0 && c.UserWidth != 0 && c.UserWidth == dragStart)
+            {
+                c.UserWidth = 0;
+                Widened();
+                return true;
+            }
+            if (c.UserWidth == pressUserWidth) return true;
+            LastSource = source;
+            ColumnResized?.Invoke(c, source);
+            return true;
+        }
+
+        /// <summary>
+        /// A double-click on a column's edge: the column fits its content. A content column drops its user width and follows its widest
+        /// cell again; a fixed column takes <paramref name="contentWidth"/>, the width of its header and cells the view measured.
+        /// False when the column can't be resized or nothing changed.
+        /// </summary>
+        public bool FitColumn(int column, float contentWidth, ChangeSource source)
+        {
+            if (!CanResize(column) || dragged != null) return false;
+            TableColumn c = columns[column];
+            bool changed;
+            if (c.WidthRule == TableWidthRule.Content)
+            {
+                changed = c.UserWidth != 0;
+                c.UserWidth = 0;
+                if (changed) Widened();
+            }
+            else changed = !float.IsNaN(contentWidth) && SetUserWidth(c, contentWidth);
+            if (!changed) return false;
+            LastSource = source;
+            ColumnResized?.Invoke(c, source);
+            return true;
+        }
+
+        bool SetUserWidth(TableColumn c, float width)
+        {
+            if (float.IsNaN(width) || float.IsInfinity(width)) return false;
+            float w = Math.Max(minColumnWidth, width);
+            if (w == c.UserWidth) return false;
+            c.UserWidth = w;
+            Widened();
+            return true;
+        }
+
+        void Widened()
+        {
+            UserWidthVersion++;
+            Changed?.Invoke(TableChange.Widths);
+        }
 
         /// <summary>The source of the last <see cref="Hide"/> or selection change.</summary>
         public ChangeSource LastSource { get; internal set; } = ChangeSource.Program;
@@ -251,8 +509,12 @@ namespace KodeKit.Headless
             return c.Cells[row];
         }
 
-        /// <summary>A row's key (its index unless the owner gave keys).</summary>
-        public long KeyOf(int row) => rowKey != null ? rowKey(row) : row;
+        /// <summary>A shown row's key: the owner's key of its row, which is its index unless the owner gave keys (so a selection follows a row through a sort).</summary>
+        public long KeyOf(int row)
+        {
+            int source = SourceRow(row);
+            return rowKey != null ? rowKey(source) : source;
+        }
 
         /// <summary>The next sync formats the cells even if the source's version didn't change.</summary>
         public void Invalidate() => dirty = true;
@@ -263,12 +525,29 @@ namespace KodeKit.Headless
         /// </summary>
         public int WidthVersion { get; private set; }
 
-        /// <summary>Forgets every content column's widest cell (a restyle): the next sync measures them afresh.</summary>
-        public void ResetWidths()
+        /// <summary>
+        /// Forgets every content column's widest cell (a restyle) and every width the user dragged: the next sync measures them afresh and
+        /// the width rules decide again.
+        /// </summary>
+        public void ResetWidths() => ResetWidths(true);
+
+        /// <summary>
+        /// <see cref="ResetWidths()"/>, keeping the widths the user dragged when <paramref name="userWidths"/> is false (a restyle of a
+        /// table whose widths the user set).
+        /// </summary>
+        public void ResetWidths(bool userWidths)
         {
             for (int i = 0; i < columns.Count; i++) columns[i].ContentChars = 0;
             WidthVersion++;
             dirty = true;
+            if (!userWidths) return;
+            bool any = false;
+            for (int i = 0; i < columns.Count; i++)
+            {
+                any |= columns[i].UserWidth != 0;
+                columns[i].UserWidth = 0;
+            }
+            if (any) UserWidthVersion++;
         }
 
         /// <summary>Pulls the owner's state and formats what is needed. Returns what changed (<see cref="Changed"/> fired with it).</summary>
@@ -304,14 +583,36 @@ namespace KodeKit.Headless
 
             int hl = highlight != null ? highlight() : -1;
             if (hl < 0 || hl >= rows) hl = -1;
-            if (hl != Highlighted)
+
+            long ver = version != null ? version() : 0;
+            bool format = version == null || shape || dirty || !formatted || ver != formattedVersion;
+            // the order is made again with the cells: the values it sorts by may have changed
+            if (sortColumn >= 0 && columns[sortColumn].Sortable && (format || orderStale))
             {
-                Highlighted = hl;
+                orderStale = false;
+                if (Reorder(rows)) change |= TableChange.Order;
+                format = true;
+            }
+            else if (sortColumn >= 0 && orderStale) orderStale = false;
+            else if (sortColumn < 0 && orderCount != 0)
+            {
+                // a sort cleared: the identity order, and the cells in the owner's order
+                orderCount = 0;
+                OrderVersion++;
+                change |= TableChange.Order;
+                format = true;
+            }
+            if (sortColumn >= 0 && !columns[sortColumn].Sortable) orderCount = 0;
+            if (sortColumn < 0) orderStale = false;
+
+            if (hl >= 0) hl = DisplayRow(hl);
+            if (hl != Highlight)
+            {
+                Highlight = hl;
                 change |= TableChange.Highlight;
             }
 
-            long ver = version != null ? version() : 0;
-            if (version == null || shape || dirty || !formatted || ver != formattedVersion)
+            if (format)
             {
                 formattedVersion = ver;
                 formatted = true;
@@ -320,9 +621,73 @@ namespace KodeKit.Headless
                 change |= TableChange.Values;
             }
 
+            // a cell range is of the rows as shown: when they move it would cover other data
+            if ((change & TableChange.Order) != 0 && Selection.ClearRange()) change |= TableChange.Selection;
             if (Selection.Prune()) change |= TableChange.Selection;
             if (change != TableChange.None) Changed?.Invoke(change);
             return change;
+        }
+
+        // The shown order by the sorted column: a stable bottom-up merge sort of 0..rows-1 in the spare arrays (no delegate, closure or
+        // array made once they are big enough), ties broken by the owner's row index, so a descending sort keeps its ties in the owner's
+        // order. True when the order changed.
+        bool Reorder(int rows)
+        {
+            if (workA.Length < rows)
+            {
+                int size = Math.Max(rows, workA.Length * 2);
+                workA = new int[size];
+                workB = new int[size];
+                rank = new int[size];
+                int[] bigger = new int[size];
+                Array.Copy(order, bigger, Math.Min(orderCount, order.Length));
+                order = bigger;
+            }
+            Comparison<int> compare = columns[sortColumn].Compare;
+            Func<int, bool> unordered = columns[sortColumn].Unordered;
+            bool down = sortDescending;
+            int[] src = workA, dst = workB;
+            for (int i = 0; i < rows; i++) src[i] = i;
+            for (int width = 1; width < rows; width *= 2)
+            {
+                for (int lo = 0; lo < rows; lo += 2 * width)
+                {
+                    int mid = Math.Min(lo + width, rows), hi = Math.Min(lo + 2 * width, rows);
+                    int a = lo, b = mid, k = lo;
+                    while (a < mid && b < hi)
+                    {
+                        // the right-hand row goes first only when it is strictly less (greater, descending): ties keep the left's
+                        int c = compare(src[b], src[a]);
+                        if (down && unordered != null)
+                        {
+                            // a row with no number goes last in this direction too: the ascending comparison puts it after the rest, which
+                            // descending would turn into first
+                            bool ub = unordered(src[b]), ua = unordered(src[a]);
+                            if (ub || ua) c = (ua ? 1 : 0) - (ub ? 1 : 0);
+                        }
+                        if (down ? c > 0 : c < 0) dst[k++] = src[b++];
+                        else dst[k++] = src[a++];
+                    }
+                    while (a < mid) dst[k++] = src[a++];
+                    while (b < hi) dst[k++] = src[b++];
+                }
+                int[] t = src;
+                src = dst;
+                dst = t;
+            }
+            bool changed = orderCount != rows;
+            for (int i = 0; i < rows && !changed; i++) changed = order[i] != src[i];
+            if (changed)
+            {
+                // the sorted array becomes the order, the old order a spare
+                if (ReferenceEquals(src, workA)) workA = order;
+                else workB = order;
+                order = src;
+                OrderVersion++;
+            }
+            orderCount = rows;
+            for (int i = 0; i < rows; i++) rank[order[i]] = i;
+            return changed;
         }
 
         // every visible cell, its value then its unit; true when a content column's widest cell grew
@@ -340,7 +705,7 @@ namespace KodeKit.Headless
                 {
                     CharBuffer b = c.Cells[r].Clear();
                     string unit = c.Unit;
-                    format(r, c.Key, b, ref unit);
+                    format(SourceRow(r), c.Key, b, ref unit);
                     int valueLength = b.Length;
                     c.ValueLengths[r] = valueLength;
                     int length = valueLength + (unit?.Length ?? 0);
@@ -544,15 +909,23 @@ namespace KodeKit.Headless
                 TableColumn c = columns[i];
                 if (!c.Visible) continue;
                 if (first < 0) first = i;
-                // a column without a header text (PSG Stages' buttons) is described by its name
-                into.Add(new PartDescription { Name = "column." + c.Key, Role = PartRole.ColumnHeader, Label = string.IsNullOrEmpty(c.Header) ? c.Name : c.Header });
+                // a column without a header text (PSG Stages' buttons) is described by its name, else by its key
+                string shown = !string.IsNullOrEmpty(c.Header) ? c.Header : c.Name ?? c.Key.ToString(CultureInfo.InvariantCulture);
+                PartFlags sort = i != sortColumn ? PartFlags.None : sortDescending ? PartFlags.SortedDescending : PartFlags.SortedAscending;
+                into.Add(new PartDescription { Name = "column." + c.Key, Role = PartRole.ColumnHeader, Label = shown, Flags = sort });
+                if (resizable && c.Resizable)
+                    into.Add(new PartDescription
+                    {
+                        Name = "resize." + c.Key, Role = PartRole.Separator, Label = "resize " + shown.Trim(),
+                        Flags = dragged == c ? PartFlags.Grabbed : PartFlags.None
+                    });
             }
             var text = new StringBuilder();
             for (int r = 0; r < RowCount; r++)
             {
                 text.Length = 0;
                 if (first >= 0) AppendShown(text, r, first);
-                PartFlags flags = (Selection.IsRowSelected(r) ? PartFlags.On : PartFlags.None) | (r == Highlighted ? PartFlags.Current : PartFlags.None);
+                PartFlags flags = (Selection.IsRowSelected(r) ? PartFlags.On : PartFlags.None) | (r == Highlight ? PartFlags.Current : PartFlags.None);
                 into.Add(new PartDescription { Name = "row." + r, Role = PartRole.Row, Label = text.ToString(), Flags = flags });
             }
             if (!Selection.HasRange) return;
@@ -574,7 +947,8 @@ namespace KodeKit.Headless
     /// <item>Selected rows are kept by key (<see cref="TableModel.KeyOf"/>): a row that vanishes leaves the selection; one that
     /// moves keeps it.</item>
     /// <item>A range of rows (<see cref="SelectRows"/>) follows the table's order, whichever end is given first.</item>
-    /// <item>A cell range is an anchor and a focus cell (row, column index); it is clamped to the rows that are left.</item>
+    /// <item>A cell range is an anchor and a focus cell (row, column index); it is clamped to the rows that are left, and cleared when the
+    /// shown order changes (a sort), since it is by shown row.</item>
     /// <item>Every change records its source and fires the table's <see cref="TableModel.Changed"/> with
     /// <see cref="TableChange.Selection"/>, and <see cref="Changed"/>.</item>
     /// </list>
@@ -668,6 +1042,15 @@ namespace KodeKit.Headless
             table.LastSource = source;
             Changed?.Invoke();
             table.RaiseSelection();
+        }
+
+        // the shown order changed: a cell range is by shown row, so it goes (rows selected by key follow their rows). True when there was one.
+        internal bool ClearRange()
+        {
+            if (!HasRange) return false;
+            anchorRow = -1;
+            Changed?.Invoke();
+            return true;
         }
 
         // after the rows changed: keys of rows that are gone leave, the range is clamped to the rows left. True when it changed.

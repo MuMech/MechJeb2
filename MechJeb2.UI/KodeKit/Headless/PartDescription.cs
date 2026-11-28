@@ -28,7 +28,7 @@ namespace KodeKit.Headless
         /// <summary>A list of options of which at most one is chosen (an open drop-down's list, a timeline).</summary>
         ListBox,
 
-        /// <summary>An entry of a list box (On: chosen; Focus: highlighted).</summary>
+        /// <summary>An entry of a list box (On: chosen; Highlighted: the one the keys act on).</summary>
         Option,
 
         Tree,
@@ -79,11 +79,23 @@ namespace KodeKit.Headless
         MenuItem,
 
         /// <summary>A value on a known scale, drawn as a filled bar (ARIA's meter: a gauge; Invalid: no value to show).</summary>
-        Meter
+        Meter,
+
+        /// <summary>A panel a control shows and hides (a folding section's contents; present only while it is open).</summary>
+        Region,
+
+        /// <summary>A short text shown beside what the pointer rests on (a tooltip or a hover card; present only while it is shown).</summary>
+        Tooltip,
+
+        /// <summary>A link to a place (a breadcrumb's crumb; On and Current: the place now).</summary>
+        Link,
+
+        /// <summary>The links that lead through a hierarchy (a breadcrumb).</summary>
+        Navigation
     }
 
     /// <summary>The keys a part can handle, whichever model it belongs to.</summary>
-    public enum PartKey { Left, Right, Up, Down, Home, End, PageUp, PageDown, Enter, Space, Escape, Tab }
+    public enum PartKey { Left, Right, Up, Down, Home, End, PageUp, PageDown, Enter, Space, Escape, Tab, Backspace }
 
     /// <summary>The state flags a part reports.</summary>
     [System.Flags]
@@ -105,7 +117,31 @@ namespace KodeKit.Headless
         Grabbed = 64,
 
         /// <summary>The item that stands for now (ARIA's aria-current): a table's row of the stage that burns.</summary>
-        Current = 128
+        Current = 128,
+
+        /// <summary>
+        /// The active option of a list or a radio group (ui-sdk's <c>data-highlighted</c>): the one the keys act on, apart from the
+        /// keyboard's <see cref="Focus"/> (a drop-down's highlighted row while its filter field has the keyboard).
+        /// </summary>
+        Highlighted = 256,
+
+        /// <summary>Shown but not editable now (ui-sdk's <c>data-readonly</c>): the value refuses every edit and still looks usable.</summary>
+        ReadOnly = 512,
+
+        /// <summary>Held down now (a repeat button while its hold runs); it has no style flag, the pointer's press tint is the skin's.</summary>
+        Pressed = 1024,
+
+        /// <summary>
+        /// At work with no end in sight (ARIA's <c>aria-busy</c>): a gauge whose value is unknown, a button whose action is pending.
+        /// The skin shows it (<see cref="StyleFlags.Busy"/>). 8192: 2048 and 4096 are the sort order's.
+        /// </summary>
+        Busy = 8192,
+
+        /// <summary>A table's column header the rows are sorted by, smallest first (ARIA's aria-sort="ascending").</summary>
+        SortedAscending = 2048,
+
+        /// <summary>A table's column header the rows are sorted by, largest first (aria-sort="descending").</summary>
+        SortedDescending = 4096
     }
 
     /// <summary>
@@ -163,8 +199,8 @@ namespace KodeKit.Headless
     /// (<see cref="NeedsLabel"/>: groups, buttons, dialogs, text boxes, drop-downs, list boxes and their options, trees and their
     /// items, sliders, windows, menus and their items, meters).</item>
     /// <item>A focusable part handles at least one key.</item>
-    /// <item>A radio group (or a tab list) has exactly one item on and at most one focused.</item>
-    /// <item>A list box has at most one option on and at most one highlighted (Focus).</item>
+    /// <item>A radio group (or a tab list) has exactly one item on, at most one focused and at most one highlighted.</item>
+    /// <item>A list box has at most one option on, at most one focused and at most one highlighted.</item>
     /// <item>Part names are unique.</item>
     /// </list>
     /// </summary>
@@ -194,6 +230,10 @@ namespace KodeKit.Headless
                 case PartRole.Menu:
                 case PartRole.MenuItem:
                 case PartRole.Meter:
+                case PartRole.Region:
+                case PartRole.Tooltip:
+                case PartRole.Link:
+                case PartRole.Navigation:
                     return true;
                 default:
                     return false;
@@ -208,7 +248,7 @@ namespace KodeKit.Headless
             model.Describe(parts);
             string control = string.IsNullOrEmpty(model.Label) ? "(no label)" : model.Label;
             if (string.IsNullOrEmpty(model.Label)) failures.Add("the control has no label");
-            int radios = 0, on = 0, focusedRadios = 0, optionsOn = 0, optionsFocused = 0;
+            int radios = 0, on = 0, focusedRadios = 0, litRadios = 0, optionsOn = 0, optionsFocused = 0, optionsLit = 0;
             for (int i = 0; i < parts.Count; i++)
             {
                 PartDescription p = parts[i];
@@ -225,16 +265,20 @@ namespace KodeKit.Headless
                 {
                     if (p.Has(PartFlags.On)) optionsOn++;
                     if (p.Has(PartFlags.Focus)) optionsFocused++;
+                    if (p.Has(PartFlags.Highlighted)) optionsLit++;
                 }
                 if (p.Role != PartRole.Radio && p.Role != PartRole.Tab) continue;
                 radios++;
                 if (p.Has(PartFlags.On)) on++;
                 if (p.Has(PartFlags.Focus)) focusedRadios++;
+                if (p.Has(PartFlags.Highlighted)) litRadios++;
             }
             if (radios > 0 && on != 1) failures.Add($"radio group \"{control}\": {on} items on, not 1");
             if (focusedRadios > 1) failures.Add($"radio group \"{control}\": {focusedRadios} items focused");
             if (optionsOn > 1) failures.Add($"list \"{control}\": {optionsOn} options on, not at most 1");
-            if (optionsFocused > 1) failures.Add($"list \"{control}\": {optionsFocused} options highlighted");
+            if (litRadios > 1) failures.Add($"radio group \"{control}\": {litRadios} items highlighted");
+            if (optionsFocused > 1) failures.Add($"list \"{control}\": {optionsFocused} options focused");
+            if (optionsLit > 1) failures.Add($"list \"{control}\": {optionsLit} options highlighted");
             return failures;
         }
 
