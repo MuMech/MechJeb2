@@ -17,8 +17,8 @@ namespace KodeKit
     {
         public Image Target;
         public static Color FlashColor = new Color(0.55f, 1f, 0.55f, 1f);
-        const float Duration = 0.35f;
-        float start = -1;
+        // the timing is the model's: the view keeps the colours
+        readonly Headless.PressFlash timing = new Headless.PressFlash();
         Color baseColor, written;
 
         /// <summary>Adds a flash to the button, started by its onClick, so a click of a disabled button shows none.</summary>
@@ -35,36 +35,34 @@ namespace KodeKit
         public void Flash()
         {
             if (Target == null || !gameObject.activeInHierarchy) return;
-            if (start < 0) written = baseColor = Target.color;
-            start = Time.unscaledTime;
+            if (timing.Begin(Time.unscaledTime)) written = baseColor = Target.color;
             enabled = true;
         }
 
         void Update()
         {
-            if (start < 0)
+            if (!timing.Active)
             {
                 enabled = false;
                 return;
             }
             // repainted since the last frame (a selection turning green, a role change): fade back to the new colour
             if (Target.color != written) baseColor = Target.color;
-            float t = (Time.unscaledTime - start) / Duration;
-            if (t >= 1)
+            float weight = timing.Step(Time.unscaledTime);
+            if (weight < 0)
             {
                 Target.color = baseColor;
-                start = -1;
                 enabled = false;
                 return;
             }
-            Target.color = written = Color.Lerp(FlashColor, baseColor, t * t);
+            Target.color = written = Color.Lerp(FlashColor, baseColor, weight);
         }
 
         void OnDisable()
         {
-            if (start < 0 || Target == null) return;
+            if (!timing.Active || Target == null) return;
             Target.color = baseColor;
-            start = -1;
+            timing.End();
         }
     }
 
@@ -74,6 +72,13 @@ namespace KodeKit
     /// </summary>
     public class KodeRootWindow : LayoutPanel
     {
+    }
+
+    /// <summary>Holds the <see cref="Headless.ButtonModel"/> of a list row, so <see cref="KodeWindow.SetSelected"/> finds it.</summary>
+    public class ButtonPart : MonoBehaviour
+    {
+        /// <summary>The row's model: its click, its selected state and its part props.</summary>
+        public Headless.ButtonModel Model;
     }
 
     /// <summary>Calls Click when the object is clicked (labels that act like buttons).</summary>
@@ -93,13 +98,26 @@ namespace KodeKit
         public Action Action;
 
         /// <summary>When set, a hold is one commit on this target (its first action and every repeat).</summary>
-        public Headless.CommitTarget Group;
-        const float Interval = 0.2f;
-        bool held;
-        float next;
-        // the press's source (Pointer, or a host's scope around the press): the repeats keep it, so a hold stays one commit
-        Headless.ChangeSource source;
+        public Headless.CommitTarget Group
+        {
+            get => hold.Group;
+            set => hold.Group = value;
+        }
+
+        /// <summary>The hold-to-repeat timer (the button model's <see cref="Headless.ButtonModel.Hold"/>).</summary>
+        public Headless.HoldRepeat Hold => hold;
+
+        /// <summary>
+        /// When set and true, the press does nothing and a hold that runs ends at its next repeat (a button whose action is already
+        /// under way: <see cref="KodeWindow.RepeatButton(UIObject, string, Action, out Headless.ButtonModel)"/> sets it to the model's
+        /// <see cref="Headless.ButtonModel.IsPending"/>).
+        /// </summary>
+        public Func<bool> Refuse;
+
+        readonly Headless.HoldRepeat hold;
         Selectable button;
+
+        public RepeatTrigger() => hold = new Headless.HoldRepeat(() => Action?.Invoke());
 
         void Awake() => button = GetComponent<Selectable>();
 
@@ -108,45 +126,30 @@ namespace KodeKit
             // like Unity's Button: the left button only, and nothing while the button is disabled (a right drag turns the camera)
             if (e.button != PointerEventData.InputButton.Left) return;
             if (button != null && !button.IsInteractable()) return;
-            Release();
-            held = true;
-            source = KodeWindow.Pointer;
-            Group?.BeginGroup();
-            next = Time.unscaledTime + Interval;
-            Action?.Invoke();
+            if (Refuse != null && Refuse()) return;
+            hold.Begin(Time.unscaledTime, KodeWindow.Pointer);
         }
 
         // another button's release (a right click during the hold) leaves the left button's repeat running
         public void OnPointerUp(PointerEventData e)
         {
-            if (e.button == PointerEventData.InputButton.Left) Release();
+            if (e.button == PointerEventData.InputButton.Left) hold.Release();
         }
-        public void OnPointerExit(PointerEventData e) => Release();
-        void OnDisable() => Release();
+        public void OnPointerExit(PointerEventData e) => hold.Release();
+        void OnDisable() => hold.Release();
 
-        void Release()
-        {
-            if (!held) return;
-            held = false;
-            Group?.EndGroup();
-        }
-
+        // idle (nothing held): nothing is read; held but not due yet: only the time
         void Update()
         {
-            if (!held || Time.unscaledTime < next) return;
-            if (button != null && !button.IsInteractable())
-            {
-                Release();
-                return;
-            }
-            next = Time.unscaledTime + Interval;
-            using (Headless.CommitPath.As(source))
-                Action?.Invoke();
+            if (!hold.Held) return;
+            float now = Time.unscaledTime;
+            if (!hold.Due(now)) return;
+            hold.Repeat(now, (button == null || button.IsInteractable()) && (Refuse == null || !Refuse()));
         }
     }
 
     /// <summary>
-    /// Makes a press-and-drag on its object one gesture of <see cref="Slider"/> (or one group of <see cref="Target"/>): one commit. It
+    /// Makes a press-and-drag on its object one gesture of <see cref="Slider"/>: one commit. It
     /// begins on the press, taking in the change the press itself made (uGUI's slider moves before this hears the press), and ends on
     /// the release or when hidden.
     /// </summary>
@@ -155,23 +158,11 @@ namespace KodeKit
         /// <summary>The slider's model, whose drag the press begins and the release ends.</summary>
         public Headless.SliderModel Slider;
 
-        /// <summary>For a control with no model of its own (the colour picker's area): the target whose group the gesture holds.</summary>
-        public Headless.CommitTarget Target;
-        bool held;
-
         public void OnPointerDown(PointerEventData e)
         {
-            if (e.button != PointerEventData.InputButton.Left) return;
-            if (Slider != null)
-            {
-                Slider.EndDrag();
-                Slider.BeginDrag();
-                return;
-            }
-            if (Target == null) return;
-            Release();
-            held = true;
-            Target.BeginGroup(true);
+            if (e.button != PointerEventData.InputButton.Left || Slider == null) return;
+            Slider.EndDrag();
+            Slider.BeginDrag();
         }
 
         public void OnPointerUp(PointerEventData e)
@@ -181,13 +172,7 @@ namespace KodeKit
 
         void OnDisable() => Release();
 
-        void Release()
-        {
-            Slider?.EndDrag();
-            if (!held) return;
-            held = false;
-            Target?.EndGroup();
-        }
+        void Release() => Slider?.EndDrag();
     }
 
     /// <summary>
@@ -463,7 +448,23 @@ namespace KodeKit
         /// GUILayout.HorizontalSlider: a flexible-width slider bound to a value. <paramref name="label"/> names it (a '#key' or a text; null:
         /// the label right before it in its row, <see cref="LabelBefore"/>).
         /// </summary>
-        public Slider Slider(UIObject parent, Func<float> get, Action<float> set, float min = 0, float max = 1, string label = null)
+        public Slider Slider(UIObject parent, Func<float> get, Action<float> set, float min = 0, float max = 1, string label = null) =>
+            Slider(parent, get, set, min, max, label, Headless.ScaleKind.Linear, out _);
+
+        /// <summary>
+        /// <see cref="Slider(UIObject, Func{float}, Action{float}, float, float, string)"/> on a <paramref name="scale"/> (an overload of
+        /// its own, so the first one's signature stays as it was). A <see cref="Headless.ScaleKind.Log"/> scale spaces the values by
+        /// ratio along the track (min must be above 0).
+        /// </summary>
+        public Slider Slider(UIObject parent, Func<float> get, Action<float> set, float min, float max, string label, Headless.ScaleKind scale) =>
+            Slider(parent, get, set, min, max, label, scale, out _);
+
+        /// <summary>
+        /// <see cref="Slider(UIObject, Func{float}, Action{float}, float, float, string, Headless.ScaleKind)"/> that also gives the
+        /// model it draws. A <see cref="Headless.ScaleKind.Log"/> scale spaces the values by ratio along the track (min must be above 0).
+        /// </summary>
+        public Slider Slider(UIObject parent, Func<float> get, Action<float> set, float min, float max, string label, Headless.ScaleKind scale,
+            out Headless.SliderModel model)
         {
             label = label ?? LabelBefore(parent);
             GameObject go = DefaultControls.CreateSlider(new DefaultControls.Resources());
@@ -474,8 +475,10 @@ namespace KodeKit
             le.flexibleWidth = 1;
             le.minWidth = 40;
             var slider = NoSelect(go.GetComponent<Slider>());
-            slider.minValue = min;
-            slider.maxValue = max;
+            // a log scale moves uGUI's slider along the track (0 to 1) and the model maps that to values; a linear one is in values
+            bool log = scale == Headless.ScaleKind.Log;
+            slider.minValue = log ? 0 : min;
+            slider.maxValue = log ? 1 : max;
             // uGUI's navigation would move a selected slider with the arrow keys, which are KSP's camera keys: the slider's keys are its
             // model's, for a host that routes them through a keyboard scope
             slider.navigation = new Navigation { mode = Navigation.Mode.None };
@@ -483,23 +486,26 @@ namespace KodeKit
             target.Control = slider;
             // the behaviour: a drag (one commit, with the click on the track that may start it: uGUI's slider moves before the handle
             // hears the press) and an agent's moves both go through the model
-            var model = new Headless.SliderModel(get, target.Set, min, max, 0, () => target.BeginGroup(true), target.EndGroup);
-            target.Model = model;
+            var made = new Headless.SliderModel(get, target.Set, min, max, 0, () => target.BeginGroup(true), target.EndGroup, null, scale);
+            model = made;
+            target.Model = made;
             LabelTarget(target, label);
-            slider.SetValueWithoutNotify(model.Shown);
+            Headless.ValueScale along = made.Scale;
+            float Position(float v) => log ? along.ToUnit(v) : v;
+            slider.SetValueWithoutNotify(Position(made.Shown));
             void Show()
             {
-                if (!Mathf.Approximately(slider.value, model.Shown)) slider.SetValueWithoutNotify(model.Shown);
+                if (!Mathf.Approximately(slider.value, Position(made.Shown))) slider.SetValueWithoutNotify(Position(made.Shown));
             }
             slider.onValueChanged.AddListener(v =>
             {
                 // drawn again after every set: a refused set, or a setter that keeps the old value (the model's Shown doesn't change
-                // then, so no ShownChanged), puts back the control uGUI moved
-                model.Set(v, Pointer);
+                // then, so no ValueChanged), puts back the control uGUI moved
+                made.Set(log ? along.FromUnit(v) : v, Pointer);
                 Show();
             });
-            model.Value.ShownChanged += Show;
-            go.AddComponent<CommitGroupHandle>().Slider = model;
+            made.Value.ValueChanged += _ => Show();
+            go.AddComponent<CommitGroupHandle>().Slider = made;
             // thin track with a round handle: DefaultControls' 10 px bar and 20 px square handle are too heavy
             Image[] images = go.GetComponentsInChildren<Image>(true);
             foreach (Image img in images)
@@ -538,7 +544,7 @@ namespace KodeKit
                     else img.color = img.gameObject.name == "Fill" ? th.Good * 0.8f : new Color(1, 1, 1, 0.25f);
                 }
             });
-            syncs.Add(() => model.Sync());
+            syncs.Add(() => made.Sync());
             return slider;
         }
 
@@ -569,7 +575,6 @@ namespace KodeKit
             sv.BackgroundColor(ListBackground);
             ScrollRect sr = sv.ScrollRect;
             sr.movementType = ScrollRect.MovementType.Clamped;
-            sr.scrollSensitivity = 25;
             sr.inertia = false;
 
             content = sv.Content;
@@ -605,6 +610,7 @@ namespace KodeKit
                 barImage.color = new Color(0, 0, 0, 0.35f);
                 handleImage.color = new Color(th.Text.r, th.Text.g, th.Text.b, 0.6f);
             });
+            ScrollAreaView.Attach(sv); // the model of the scroll area; its wheel step is the ScrollRect's sensitivity
             return sv;
         }
 
@@ -629,23 +635,32 @@ namespace KodeKit
         /// A flat, left-aligned clickable row for lists (item pickers, help topics): no button frame, a hover highlight
         /// and a hairline separator. SetSelected marks the selected row (yellow text and a bar on the left).
         /// </summary>
-        public static UIButton ListRow(UIObject parent, string text, Action onClick)
+        public static UIButton ListRow(UIObject parent, string text, Action onClick) => ListRow(parent, text, onClick, out _);
+
+        /// <summary>What a list row with no text is called: "Empty row".</summary>
+        internal const string EmptyRowLabelKey = "#MechJeb_NewUI_Label_EmptyRow";
+
+        /// <summary>A <see cref="ListRow(UIObject, string, Action)"/> and its <see cref="Headless.ButtonModel"/> (its click, its selected state).</summary>
+        public static UIButton ListRow(UIObject parent, string text, Action onClick, out Headless.ButtonModel model)
         {
             UIButton b = parent.Add<UIButton>("ListRow");
-            b.Text("").OnClick(() =>
-            {
-                ReportPress(b);
-                onClick();
-            });
+            Button button = null;
+            TMP_Text label = null;
+            // named by its text; a row with none yet (a virtual list's row not bound to an entry) is "Empty row"
+            Headless.ButtonModel m = model = new Headless.ButtonModel(onClick, () => button != null && button.IsInteractable(),
+                () => label != null && !string.IsNullOrEmpty(label.text) ? label.text : ShownLabel(EmptyRowLabelKey));
+            m.Pressed += s => ReportPress(b, s);
+            b.Text("").OnClick(() => m.Activate(Pointer));
+            b.gameObject.AddComponent<ButtonPart>().Model = m;
             b.FlexibleLayout(true, false);
             b.Finish();
             b.Content.Padding(8, 8, 2, 2);
             b.Content.ChildAlignment(TextAnchor.MiddleLeft);
-            TMP_Text label = b.GetComponentInChildren<TMP_Text>();
+            label = b.GetComponentInChildren<TMP_Text>();
             label.alignment = TextAlignmentOptions.Left;
             SetText(label, text);
             NameButtonByKey(b, text);
-            var button = NoSelect(b.GetComponent<Button>());
+            button = NoSelect(b.GetComponent<Button>());
             var img = b.GetComponent<Image>();
 
             // separator and selection bar: drawn over the row, outside its layout
@@ -660,17 +675,18 @@ namespace KodeKit
                 line.color = new Color(1, 1, 1, 0.07f);
             });
             // a wash under the pointer; the selected row's text in its bar's colour (On)
-            StyledPart.Add(b.gameObject, Headless.StyleParts.ListRow, img, button, new[] { label });
+            StyledPart part = StyledPart.Add(b.gameObject, Headless.StyleParts.ListRow, img, button, new[] { label });
+            // the selected state is the model's: the bar follows it, and the row's On comes from its part props
+            m.SelectedChanged += on => bar.gameObject.SetActive(on);
+            new Headless.PartBinder(m, Headless.StyleFlags.On).Bind(0, 0, part);
             return b;
         }
 
-        /// <summary>Mark a ListRow as selected or not.</summary>
+        /// <summary>Mark a ListRow as selected or not (its <see cref="Headless.ButtonModel.SetSelected"/>); nothing changes when it is in that state.</summary>
         public static void SetSelected(UIButton row, bool selected)
         {
-            Transform bar = row.transform.Find("SelectBar");
-            if (bar == null || bar.gameObject.activeSelf == selected) return;
-            bar.gameObject.SetActive(selected);
-            row.GetComponent<StyledPart>()?.Set(Headless.StyleFlags.On, selected);
+            ButtonPart part = row.GetComponent<ButtonPart>();
+            if (part != null) part.Model.SetSelected(selected);
         }
 
         /// <summary>A flat clickable column header (stage stats): dim text that brightens on hover, no button frame.</summary>
@@ -710,7 +726,8 @@ namespace KodeKit
             return img;
         }
 
-        static readonly Dictionary<string, bool> sectionState = new Dictionary<string, bool>();
+        // the folding sections by window and title for the session: a section folded or opened keeps that, the others their default
+        static readonly Headless.Disclosure<string> sectionState = new Headless.Disclosure<string>(remembersClosed: true);
 
         /// <summary>
         /// A panel shown while <paramref name="visible"/> holds, its contents made by <paramref name="build"/> the first time
@@ -735,14 +752,14 @@ namespace KodeKit
 
         // a folded section's content is filled while active (TMP needs an active parent, FINDINGS rule 4) and folded in
         // the window's first sync, which runs before the window is first drawn
-        void FoldInFirstSync(Layout content, Action folded)
+        void FoldInFirstSync(Layout content, Headless.FoldModel fold, Action folded)
         {
             bool done = false;
             syncs.Add(() =>
             {
                 if (done) return;
                 done = true;
-                content.gameObject.SetActive(false);
+                content.gameObject.SetActive(fold.IsOpen);
                 folded?.Invoke();
             });
         }
@@ -753,16 +770,15 @@ namespace KodeKit
         void BuildWhenShown(Layout panel, Action<Layout> build)
         {
             string scope = NextPanelScope();
-            if (panel.gameObject.activeInHierarchy)
+            var lazy = new Headless.LazyBuild();
+            if (lazy.Take(panel.gameObject.activeInHierarchy))
             {
                 BuildInScope(scope, build, panel);
                 return;
             }
-            bool built = false;
             syncs.Add(() =>
             {
-                if (built || !panel.gameObject.activeInHierarchy) return;
-                built = true;
+                if (lazy.Built || !lazy.Take(panel.gameObject.activeInHierarchy)) return;
                 BuildInScope(scope, build, panel);
             });
         }
@@ -797,7 +813,12 @@ namespace KodeKit
         {
             WindowBehaviour wb = go.GetComponentInParent<WindowBehaviour>();
             apply(wb != null ? wb.Theme ?? T : T);
-            wb?.AddRestyle(() => apply(wb.Theme ?? T));
+            // a destroyed object's closure stays on the window's list: it is skipped, not run into a destroyed component
+            wb?.AddRestyle(() =>
+            {
+                if (go == null) return;
+                apply(wb.Theme ?? T);
+            });
         }
 
         /// <summary>Text, or the localized string when it is a '#key'.</summary>
@@ -996,25 +1017,30 @@ namespace KodeKit
             return s;
         }
 
-        public static UIButton Button(UIObject parent, string text, Action onClick, bool flexible = false)
+        public static UIButton Button(UIObject parent, string text, Action onClick, bool flexible = false) =>
+            Button(parent, text, onClick, flexible, out _);
+
+        /// <summary>A <see cref="Button(UIObject, string, Action, bool)"/> and its <see cref="Headless.ButtonModel"/> (its click and its part).</summary>
+        public static UIButton Button(UIObject parent, string text, Action onClick, bool flexible, out Headless.ButtonModel model)
         {
             UIButton b = parent.Add<UIButton>();
-            b.Text("").OnClick(() =>
-            {
-                ReportPress(b);
-                onClick();
-            });
+            Button button = null;
+            TMP_Text label = null;
+            Headless.ButtonModel m = model = new Headless.ButtonModel(onClick, () => button != null && button.IsInteractable(), () => label != null ? label.text : null);
+            // the report and the action of a click are the model's: report, action, then the flash (added to onClick below)
+            m.Pressed += s => ReportPress(b, s);
+            b.Text("").OnClick(() => m.Activate(Pointer));
             if (flexible) b.FlexibleLayout(true, false);
             b.Finish();
             b.Content.Padding(6, 6, 1, 1);
             // the text at its preferred width, not KodeUI's flexible one, so an icon stays beside it: a wide button centres the two
             b.ChildText.FlexibleLayout(false, false);
             b.Content.ChildAlignment(TextAnchor.MiddleCenter);
-            TMP_Text label = b.GetComponentInChildren<TMP_Text>();
+            label = b.GetComponentInChildren<TMP_Text>();
             label.alignment = TextAlignmentOptions.Center; // like GUILayout.Button
             SetText(label, text);
             NameButtonByKey(b, text);
-            var button = NoSelect(b.GetComponent<Button>());
+            button = NoSelect(b.GetComponent<Button>());
             var img = b.GetComponent<Image>();
             ClickFlash.Add(button, img);
             var buttonLe = b.gameObject.GetComponent<LayoutElement>() ?? b.gameObject.AddComponent<LayoutElement>();
@@ -1038,6 +1064,14 @@ namespace KodeKit
             if (b == null || string.IsNullOrEmpty(name)) return;
             ButtonName n = b.GetComponent<ButtonName>() ?? b.gameObject.AddComponent<ButtonName>();
             n.Name = ScopeOf(b.transform) + name;
+        }
+
+        /// <summary><see cref="NameButton(UIButton, string)"/> for a button that is no <c>UIButton</c> (a check box, a ×); a name given again replaces it.</summary>
+        public static void NameButton(GameObject go, string name)
+        {
+            if (go == null || string.IsNullOrEmpty(name)) return;
+            ButtonName n = go.GetComponent<ButtonName>() ?? go.AddComponent<ButtonName>();
+            n.Name = ScopeOf(go.transform) + name;
         }
 
         static void NameButtonByKey(UIButton b, string textOrKey)
@@ -1106,15 +1140,31 @@ namespace KodeKit
             return row;
         }
 
-        public static UIButton RepeatButton(UIObject parent, string text, Action action)
+        public static UIButton RepeatButton(UIObject parent, string text, Action action) => RepeatButton(parent, text, action, out _);
+
+        /// <summary>A <see cref="RepeatButton(UIObject, string, Action)"/> and its model: its <see cref="Headless.ButtonModel.Hold"/> is the hold-repeat, its part Pressed while held.</summary>
+        public static UIButton RepeatButton(UIObject parent, string text, Action action, out Headless.ButtonModel model)
         {
-            UIButton b = Button(parent, text, () => { });
-            b.gameObject.AddComponent<RepeatTrigger>().Action = action;
+            UIButton b = Button(parent, text, () => { }, false, out model);
+            RepeatTrigger trigger = b.gameObject.AddComponent<RepeatTrigger>();
+            trigger.Action = action;
+            // a pending button refuses the pointer's hold as the model refuses a press (ButtonModel.Pending)
+            Headless.ButtonModel m = model;
+            trigger.Refuse = () => m.IsPending;
+            model.AttachHold(trigger.Hold);
             return b;
         }
 
         /// <summary>A state shown by a text colour (Theme.ToneColor): Normal, green, yellow, red, dimmed, or orange (Caution).</summary>
-        public enum Tone { Normal, Good, Warn, Bad, Dim, Caution }
+        public enum Tone
+        {
+            Normal = (int)Headless.StatusTone.Normal,
+            Good = (int)Headless.StatusTone.Good,
+            Warn = (int)Headless.StatusTone.Warn,
+            Bad = (int)Headless.StatusTone.Bad,
+            Dim = (int)Headless.StatusTone.Dim,
+            Caution = (int)Headless.StatusTone.Caution
+        }
 
         /// <summary>A toggle whose label colour follows a state (MechJeb's Green/Yellow/RedToggle styles).</summary>
         public Toggle Toggle(UIObject parent, string text, Func<bool> get, Action<bool> set, Func<Tone> tone) =>
@@ -1180,11 +1230,11 @@ namespace KodeKit
             toggle.onValueChanged.AddListener(v =>
             {
                 // drawn again after every set: a refused set, or a setter that keeps the old value (the model's Shown doesn't change
-                // then, so no ShownChanged), puts back the control uGUI moved
+                // then, so no ValueChanged), puts back the control uGUI moved
                 model.Set(v, Pointer);
                 Show();
             });
-            model.Value.ShownChanged += Show;
+            model.Value.ValueChanged += _ => Show();
 
             var box = t.GetComponent<Image>();
             var check = (Image)toggle.graphic;
@@ -1205,29 +1255,31 @@ namespace KodeKit
         /// (a '#key' or a text; null: the label right before it, <see cref="LabelBefore"/>); <paramref name="label"/> is the entry shown.
         /// </summary>
         public void ArrowSelector(UIObject parent, Func<int> get, Action<int> set, int count, Func<string> label, string name = null) =>
-            ArrowSelector(parent, get, set, () => count, label, name);
+            ArrowCore(parent, get, set, count, null, label, name);
 
         /// <summary>ArrowSelector over a list whose length changes (e.g. maneuver nodes).</summary>
-        public void ArrowSelector(UIObject parent, Func<int> get, Action<int> set, Func<int> count, Func<string> label, string name = null)
+        public void ArrowSelector(UIObject parent, Func<int> get, Action<int> set, Func<int> count, Func<string> label, string name = null) =>
+            ArrowCore(parent, get, set, 0, count ?? throw new ArgumentNullException(nameof(count)), label, name);
+
+        // a fixed count reads no function each frame
+        void ArrowCore(UIObject parent, Func<int> get, Action<int> set, int fixedCount, Func<int> countOf, Func<string> label, string name)
         {
             name = name ?? LabelBefore(parent);
             Layout row = Row(parent);
             Headless.CommitTarget<int> target = Target("ArrowSelector", get, set);
             target.Control = row;
-            // its entry count, for a host's select by "#n"
-            target.Model = new Headless.IndexChoice(count);
+            // the behaviour: the wrapping step, and the entry count a host's select by "#n" is checked against
+            // the entries are not drawn one by one: their number, as a host's select takes it, is their name
+            Headless.ChoiceModel choice = countOf != null
+                ? new Headless.ChoiceModel(countOf, get, target.Set)
+                : new Headless.ChoiceModel(Math.Max(0, fixedCount), get, target.Set);
+            choice.ItemLabel = i => "#" + i;
+            target.Model = choice;
             LabelTarget(target, name);
-            Button(row, "<", () =>
-            {
-                int n = count();
-                if (n > 0) target.Set((Mathf.Clamp(get(), 0, n - 1) - 1 + n) % n, Pointer);
-            });
+            Button(row, "<", () => choice.Step(-1, true, Pointer));
             BoundLabel(row, label, true).tmpText.alignment = TextAlignmentOptions.Center;
-            Button(row, ">", () =>
-            {
-                int n = count();
-                if (n > 0) target.Set((Mathf.Clamp(get(), 0, n - 1) + 1) % n, Pointer);
-            });
+            Button(row, ">", () => choice.Step(1, true, Pointer));
+            syncs.Add(() => choice.Sync());
         }
 
         /// <summary>GUILayout.SelectionGrid with one row: a button per item, the selected one tinted green (<see cref="Segmented"/> is the joined control).</summary>
@@ -1237,30 +1289,41 @@ namespace KodeKit
         {
             label = label ?? LabelBefore(parent);
             Headless.CommitTarget<int> target = Target("SelectionGrid", get, set);
-            target.Model = new Headless.IndexChoice(() => items.Length);
+            // the behaviour (what is selected, what a click does) is Headless.ChoiceModel, which this draws
+            var choice = new Headless.ChoiceModel(items.Length, get, target.Set) { ItemLabels = new string[items.Length] };
+            void ItemLabels()
+            {
+                for (int i = 0; i < items.Length; i++) choice.ItemLabels[i] = ShownLabel(items[i]) ?? "";
+            }
+            ItemLabels();
+            target.Model = choice;
             LabelTarget(target, label);
+            // the items follow a language switch, like their buttons
+            Behaviour.AddRelocalize(ItemLabels);
             var images = new Image[items.Length];
             for (int i = 0; i < items.Length; i++)
             {
                 int k = i;
-                UIButton b = Button(parent, items[i], () => target.Set(k, Pointer), true);
+                UIButton b = Button(parent, items[i], () => choice.Press(Headless.ChoiceModel.ItemSlot, k, Pointer), true);
                 if (i == 0) target.Control = b;
                 if (padding > 0) Padded(b, padding);
                 images[i] = b.GetComponent<Image>();
             }
 
-            int shown = -1;
+            // the green is written in the window's sync, a frame after the model changed: the buttons' own state tints (pressed,
+            // selected) are written by the click itself, and a green written before them would be lost until the value changes again
+            int painted = -2; // the first sync always paints, whatever the value
             Action paint = () =>
             {
                 for (int i = 0; i < images.Length; i++)
-                    images[i].color = i == shown ? new Color(0.5f, 1f, 0.5f) : T.Button.Tint;
+                    images[i].color = i == painted ? new Color(0.5f, 1f, 0.5f) : T.Button.Tint;
             };
             Behaviour.AddRestyle(paint);
             syncs.Add(() =>
             {
-                int v = get();
-                if (v == shown) return;
-                shown = v;
+                choice.Sync();
+                if (choice.Shown == painted) return;
+                painted = choice.Shown;
                 paint();
             });
         }

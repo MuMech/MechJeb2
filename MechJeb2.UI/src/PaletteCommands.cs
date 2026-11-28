@@ -33,7 +33,7 @@ namespace MuMech.UI
         {
             if (registered) return;
             registered = true;
-            Shortcuts.Actions.Add(new UiAction(OpenId, UiActionKind.Command, () => Localizer.Format("#MechJeb_NewUI_Palette"), Open, () => Shown));
+            Shortcuts.Actions.Add(new UiAction(OpenId, UiActionKind.Command, () => Localizer.Format("#MechJeb_NewUI_Palette"), OpenByKey, () => Shown));
         }
 
         /// <summary>
@@ -65,12 +65,18 @@ namespace MuMech.UI
 
         static bool InFlight => HighLogic.LoadedSceneIsFlight && core != null && core.vessel != null && core.vessel == FlightGlobals.ActiveVessel;
 
-        /// <summary>Opens the palette on the commands of now.</summary>
-        public static void Open()
+        /// <summary>Opens the palette on the commands of now, from the menu's button (a click, or the source a host imposes).</summary>
+        public static void Open() => Open(KodeWindow.Pointer);
+
+        // the shortcut's action: a key press (or the source a host imposes)
+        static void OpenByKey() => Open(KodeWindow.Source(ChangeSource.Keyboard));
+
+        /// <summary>Opens the palette on the commands of now; <paramref name="source"/> is the gesture that opened it.</summary>
+        public static void Open(ChangeSource source)
         {
             if (core == null) return;
             texts.Clear();
-            CommandPalette.Open(Commands());
+            CommandPalette.Open(Commands(), source);
         }
 
         /// <summary>

@@ -96,30 +96,108 @@ namespace KodeKit.Headless
     /// ends the search: every leaf shows again and the branches open before the search are open again.</item>
     /// <item><see cref="Check"/> sets a node and all its descendants. A branch's state is computed from its leaves: all, some or none
     /// checked (<see cref="StateOf"/>); a branch without leaves has its own.</item>
+    /// <item>Folds and checks take the source (and, when the caller has one, the reason) of the change: the overloads without them
+    /// are the program's. <see cref="OpenChanged"/> and <see cref="CheckChanged"/> report them, <see cref="LastSource"/> and
+    /// <see cref="LastReason"/> keep the last one. A change is made in one order: the state (open set, <see cref="Version"/>, the row
+    /// list, <see cref="LastSource"/>, <see cref="LastReason"/>), then <see cref="OpenChanged"/> or <see cref="CheckChanged"/>, then
+    /// <see cref="PartsChanged"/>; a handler reads the final tree. <see cref="OpenChanged"/> reports every branch whose open state
+    /// changed, through <see cref="CloseAll"/> and a search's folding too (the program's), so a mirror of the open branches stays
+    /// exact. <see cref="CloseAll"/> sets <see cref="LastSource"/> and <see cref="LastReason"/> (the program's); a search does not, it is not a fold or a check.</item>
+    /// <item>Its parts (<see cref="IPartProps"/>): the tree, and a <c>node.&lt;key&gt;</c> tree item per visible row, Expanded while open, On
+    /// or Mixed by its check; a press on a row that can fold folds it.</item>
     /// <item>Every change bumps <see cref="Version"/>: a view compares it once a frame. Reading <see cref="VisibleRows"/> rebuilds the
     /// list only after a change, and allocates nothing once its buffer fits.</item>
     /// </list>
     /// </summary>
-    public sealed class TreeCollection<T> : IDescribeParts
+    public sealed class TreeCollection<T> : IPartProps
     {
         /// <summary>What the tree is called, for <see cref="IDescribeParts"/> (null: the factory gave none).</summary>
         public string Label { get; set; }
 
+        /// <summary>The source of the last fold or check that changed something.</summary>
+        public ChangeSource LastSource { get; private set; } = ChangeSource.Program;
+
+        /// <summary>The reason of the last fold or check that changed something.</summary>
+        public ChangeReason LastReason { get; private set; } = ChangeReason.Unspecified;
+
+        /// <summary>
+        /// A branch opened or closed, by <see cref="Open(string)"/>, <see cref="Close(string)"/>, <see cref="Toggle(string)"/>,
+        /// <see cref="OpenAll"/>, <see cref="CloseAll"/>, <see cref="Reveal"/> or a search (<see cref="Find"/> opens the branches with a
+        /// match and closes the others, and its end opens again those open before it): its key and the change.
+        /// </summary>
+        public event Action<string, OpenChange> OpenChanged;
+
+        /// <summary>
+        /// A check changed: the key of the node asked to change and its <see cref="StateOf"/> before and after, with the source and reason.
+        /// The states of its ancestors, which are computed from their leaves, move with it and are not reported.
+        /// </summary>
+        public event Action<string, ValueChange<CheckState>> CheckChanged;
+
         /// <summary>The tree and each visible row, by key (a tree item: expanded when open; on or mixed by its check, when it has one).</summary>
-        public void Describe(List<PartDescription> into)
-        {
-            into.Add(new PartDescription { Name = "tree", Role = PartRole.Tree, Label = Label });
-            IReadOnlyList<TreeRow<T>> visible = VisibleRows;
-            for (int i = 0; i < visible.Count; i++)
+        public void Describe(List<PartDescription> into) => PartProps.Describe(this, into);
+
+        // ---- part props: the tree (slot 0) and its visible rows (slot 1) ----
+
+        /// <summary>The slot of the tree items, one per visible row.</summary>
+        public const int NodeSlot = 1;
+
+        PartSlot[] slots;
+
+        /// <summary>The same as <see cref="Version"/>: every change of the nodes, folds, checks or search may change a part.</summary>
+        public int PartsVersion => Version;
+
+        /// <summary>Raised whenever <see cref="Version"/> moves.</summary>
+        public event Action PartsChanged;
+
+        /// <summary>Two: the tree and its rows.</summary>
+        public int SlotCount => 2;
+
+        /// <summary>Slot 0 is the tree, <see cref="NodeSlot"/> its rows, named <c>node.</c> + the node's key.</summary>
+        public PartSlot Slot(int slot) =>
+            (slots ?? (slots = new[]
             {
-                TreeRow<T> r = visible[i];
-                CheckState check = StateOf(r.Node.Key);
-                PartFlags f = r.Open ? PartFlags.Expanded : PartFlags.None;
-                if (check == CheckState.All) f |= PartFlags.On;
-                else if (check == CheckState.Some) f |= PartFlags.Mixed;
-                into.Add(new PartDescription { Name = "node." + r.Node.Key, Role = PartRole.TreeItem, Label = r.Node.Label, Flags = f });
-            }
+                new PartSlot("tree", PartRole.Tree),
+                new PartSlot("node", PartRole.TreeItem, repeated: true, nameOf: i => "node." + VisibleRows[i].Node.Key)
+            }))[slot];
+
+        /// <summary>One tree, and a row per visible node.</summary>
+        public int ItemCount(int slot) => slot == 0 ? 1 : slot == NodeSlot ? VisibleRows.Count : 0;
+
+        /// <summary>A row is Expanded while open, On when all its leaves are checked, Mixed when some are.</summary>
+        public PartFlags Flags(int slot, int item)
+        {
+            if (slot != NodeSlot) return PartFlags.None;
+            IReadOnlyList<TreeRow<T>> visible = VisibleRows;
+            if (item < 0 || item >= visible.Count) return PartFlags.None;
+            TreeRow<T> r = visible[item];
+            PartFlags f = PartProps.If(r.Open, PartFlags.Expanded);
+            CheckState check = StateOf(r.Node.Key);
+            if (check == CheckState.All) f |= PartFlags.On;
+            else if (check == CheckState.Some) f |= PartFlags.Mixed;
+            return f;
         }
+
+        /// <summary>The tree's label, or a row's node label.</summary>
+        public string LabelOf(int slot, int item)
+        {
+            if (slot == 0) return Label;
+            IReadOnlyList<TreeRow<T>> visible = VisibleRows;
+            return slot == NodeSlot && item >= 0 && item < visible.Count ? visible[item].Node.Label : null;
+        }
+
+        /// <summary>A click on a row folds a branch that can fold (<see cref="Toggle(string, ChangeSource, ChangeReason)"/>, <see cref="ChangeReason.ItemPress"/>); a leaf, or a row out of range, does nothing.</summary>
+        public bool Press(int slot, int item, ChangeSource source)
+        {
+            IReadOnlyList<TreeRow<T>> visible = VisibleRows;
+            if (slot != NodeSlot || item < 0 || item >= visible.Count || !visible[item].Expandable) return false;
+            return Toggle(visible[item].Node.Key, source, ChangeReason.ItemPress);
+        }
+
+        /// <summary>A tree has no hover behaviour: false.</summary>
+        public bool Hover(int slot, int item, bool inside, ChangeSource source) => false;
+
+        /// <summary>A tree takes no key (the keys that would fold it are KSP's flight keys): false.</summary>
+        public bool Key(int slot, int item, PartKey key, ChangeSource source) => false;
 
         readonly List<TreeNode<T>> nodes = new List<TreeNode<T>>();
         readonly List<TreeNode<T>> roots = new List<TreeNode<T>>();
@@ -129,9 +207,34 @@ namespace KodeKit.Headless
         int rowsVersion = -1;
         bool countsValid;
 
-        public TreeCollection(TreeState state = null) => State = state ?? new TreeState();
+        public TreeCollection(TreeState state = null)
+        {
+            State = state ?? new TreeState();
+            folds = new Disclosure<string>(State.Open);
+            // the disclosure raises this inside its own change: the tree is not final yet, so the event waits for Raise
+            folds.Changed += (k, c) =>
+            {
+                LastSource = c.Source;
+                LastReason = foldReason;
+                if (OpenChanged != null) pendingOpens.Add(new PendingOpen { Key = k, Change = c });
+            };
+        }
+
+        struct PendingOpen
+        {
+            public string Key;
+            public OpenChange Change;
+        }
+
+        readonly List<PendingOpen> pendingOpens = new List<PendingOpen>();
 
         public TreeState State { get; }
+
+        // the open branches, over the state's set (a search refills that set itself)
+        readonly Disclosure<string> folds;
+
+        // the reason of the fold in progress, read by the disclosure's event
+        ChangeReason foldReason = ChangeReason.Programmatic;
 
         /// <summary>Bumped by every change of the nodes, the open branches, the checks or the search.</summary>
         public int Version { get; private set; }
@@ -195,42 +298,85 @@ namespace KodeKit.Headless
             Changed();
         }
 
+        // A change is made in this order: the state (the open set, Version and the row cache, LastSource, LastReason), then the
+        // specific events (OpenChanged per branch, or CheckChanged), then PartsChanged. A handler of any of them reads the final tree.
         void Changed()
+        {
+            Touch();
+            Raise();
+        }
+
+        void Touch()
         {
             Version++;
             countsValid = false;
         }
 
+        void Raise()
+        {
+            while (pendingOpens.Count > 0)
+            {
+                PendingOpen e = pendingOpens[0];
+                pendingOpens.RemoveAt(0);
+                OpenChanged?.Invoke(e.Key, e.Change);
+            }
+            PartsChanged?.Invoke();
+        }
+
         // ---- folding ----
 
-        public bool IsOpen(string key) => key != null && State.Open.Contains(key);
+        public bool IsOpen(string key) => key != null && folds.IsOpen(key);
 
         /// <summary>Opens a branch; false when nothing changed (a leaf, a branch with no visible child, already open).</summary>
-        public bool Open(string key)
+        public bool Open(string key) => Open(key, ChangeSource.Program);
+
+        /// <summary>Opens a branch for <paramref name="source"/>; false when nothing changed.</summary>
+        public bool Open(string key, ChangeSource source) => Open(key, source, ChangeReasons.Of(source));
+
+        /// <summary>Opens a branch for <paramref name="source"/> and <paramref name="reason"/>; false when nothing changed.</summary>
+        public bool Open(string key, ChangeSource source, ChangeReason reason)
         {
             TreeNode<T> n = Get(key);
-            if (n == null || !Expandable(n) || !State.Open.Add(key)) return false;
+            if (n == null || !Expandable(n)) return false;
+            foldReason = reason;
+            if (!folds.Open(key, source)) return false;
             Changed();
             return true;
         }
 
         /// <summary>Closes a branch; false when nothing changed.</summary>
-        public bool Close(string key)
+        public bool Close(string key) => Close(key, ChangeSource.Program);
+
+        /// <summary>Closes a branch for <paramref name="source"/>; false when nothing changed.</summary>
+        public bool Close(string key, ChangeSource source) => Close(key, source, ChangeReasons.Of(source));
+
+        /// <summary>Closes a branch for <paramref name="source"/> and <paramref name="reason"/>; false when nothing changed.</summary>
+        public bool Close(string key, ChangeSource source, ChangeReason reason)
         {
-            if (Get(key) == null || !State.Open.Remove(key)) return false;
+            if (Get(key) == null) return false;
+            foldReason = reason;
+            if (!folds.Close(key, source)) return false;
             Changed();
             return true;
         }
 
         /// <summary>Opens a closed branch or closes an open one; false when nothing changed.</summary>
-        public bool Toggle(string key) => IsOpen(key) ? Close(key) : Open(key);
+        public bool Toggle(string key) => Toggle(key, ChangeSource.Program);
+
+        /// <summary>Opens a closed branch or closes an open one, for <paramref name="source"/>; false when nothing changed.</summary>
+        public bool Toggle(string key, ChangeSource source) => Toggle(key, source, ChangeReasons.Of(source));
+
+        /// <summary>Opens a closed branch or closes an open one, for <paramref name="source"/> and <paramref name="reason"/>; false when nothing changed.</summary>
+        public bool Toggle(string key, ChangeSource source, ChangeReason reason) =>
+            IsOpen(key) ? Close(key, source, reason) : Open(key, source, reason);
 
         /// <summary>Opens every branch that has a visible child.</summary>
         public void OpenAll()
         {
             bool changed = false;
+            foldReason = ChangeReason.Programmatic;
             for (int i = 0; i < nodes.Count; i++)
-                if (Expandable(nodes[i]) && State.Open.Add(nodes[i].Key))
+                if (Expandable(nodes[i]) && folds.Open(nodes[i].Key, ChangeSource.Program))
                     changed = true;
             if (changed) Changed();
         }
@@ -238,8 +384,12 @@ namespace KodeKit.Headless
         /// <summary>Closes every branch.</summary>
         public void CloseAll()
         {
-            if (State.Open.Count == 0) return;
-            State.Open.Clear();
+            if (OpenChanged != null)
+                foreach (string k in State.Open)
+                    pendingOpens.Add(new PendingOpen { Key = k, Change = new OpenChange(false, CloseReason.Program, ChangeSource.Program) });
+            if (!folds.CloseAll(ChangeSource.Program)) return;
+            LastSource = ChangeSource.Program;
+            LastReason = ChangeReason.Programmatic;
             Changed();
         }
 
@@ -248,8 +398,9 @@ namespace KodeKit.Headless
         {
             TreeNode<T> n = Get(key);
             bool changed = false;
+            foldReason = ChangeReason.Programmatic;
             for (TreeNode<T> p = n?.Parent; p != null; p = p.Parent)
-                if (State.Open.Add(p.Key))
+                if (folds.Open(p.Key, ChangeSource.Program))
                     changed = true;
             if (changed) Changed();
         }
@@ -321,9 +472,11 @@ namespace KodeKit.Headless
                     Query = "";
                     if (State.BeforeSearch != null)
                     {
+                        KeepOpenSet();
                         State.Open.Clear();
                         State.Open.UnionWith(State.BeforeSearch);
                         State.BeforeSearch = null;
+                        QueueOpenDiff();
                     }
                     for (int i = 0; i < nodes.Count; i++) nodes[i].Matched = false;
                     Changed();
@@ -334,13 +487,39 @@ namespace KodeKit.Headless
             if (State.BeforeSearch == null) State.BeforeSearch = new HashSet<string>(State.Open, StringComparer.Ordinal);
             Query = query;
             for (int i = 0; i < nodes.Count; i++) Score(nodes[i]);
-            Changed();
+            // the open set is final before PartsChanged, whose listeners read the rows
+            Touch();
             Counts();
+            KeepOpenSet();
             State.Open.Clear();
             for (int i = 0; i < nodes.Count; i++)
                 if (nodes[i].IsBranch && nodes[i].MatchCount > 0)
                     State.Open.Add(nodes[i].Key);
+            QueueOpenDiff();
+            Raise();
             return MatchCount;
+        }
+
+        // the open set before a search refills it, for the OpenChanged of each branch it opened or closed (kept to allocate nothing)
+        readonly HashSet<string> openBefore = new HashSet<string>(StringComparer.Ordinal);
+
+        void KeepOpenSet()
+        {
+            openBefore.Clear();
+            if (OpenChanged != null) openBefore.UnionWith(State.Open);
+        }
+
+        // queues a close for each branch open before and not now, then an open for each open now and not before (the program's)
+        void QueueOpenDiff()
+        {
+            if (OpenChanged == null) return;
+            foreach (string k in openBefore)
+                if (!State.Open.Contains(k))
+                    pendingOpens.Add(new PendingOpen { Key = k, Change = new OpenChange(false, CloseReason.Program, ChangeSource.Program) });
+            foreach (string k in State.Open)
+                if (!openBefore.Contains(k))
+                    pendingOpens.Add(new PendingOpen { Key = k, Change = new OpenChange(true, CloseReason.Program, ChangeSource.Program) });
+            openBefore.Clear();
         }
 
         // a leaf matches by its label, or its search key (a label wins a tie, as in FuzzyFilter)
@@ -391,12 +570,31 @@ namespace KodeKit.Headless
         // ---- checks ----
 
         /// <summary>Checks (or unchecks) a node and all its descendants.</summary>
-        public void Check(string key, bool on)
+        public void Check(string key, bool on) => Check(key, on, ChangeSource.Program, ChangeReason.Programmatic);
+
+        /// <summary>Checks (or unchecks) a node and all its descendants for <paramref name="source"/>; true when the node's state changed.</summary>
+        public bool Check(string key, bool on, ChangeSource source) => Check(key, on, source, ChangeReasons.Of(source));
+
+        /// <summary>
+        /// Checks (or unchecks) a node and all its descendants for <paramref name="source"/> and <paramref name="reason"/>; true when the
+        /// node's <see cref="StateOf"/> changed (<see cref="CheckChanged"/> then fires). <see cref="Version"/> moves whatever it does to a node that exists.
+        /// </summary>
+        public bool Check(string key, bool on, ChangeSource source, ChangeReason reason)
         {
             TreeNode<T> n = Get(key);
-            if (n == null) return;
+            if (n == null) return false;
+            CheckState old = StateOf(key);
             SetChecked(n, on);
-            Changed();
+            CheckState now = StateOf(key);
+            if (now != old)
+            {
+                LastSource = source;
+                LastReason = reason;
+            }
+            Touch();
+            if (now != old) CheckChanged?.Invoke(key, new ValueChange<CheckState>(old, now, source, reason));
+            Raise();
+            return now != old;
         }
 
         void SetChecked(TreeNode<T> n, bool on)
@@ -408,6 +606,12 @@ namespace KodeKit.Headless
 
         /// <summary>A click on a check box: a node all checked unchecks, any other (none or some) checks all.</summary>
         public void ToggleCheck(string key) => Check(key, StateOf(key) != CheckState.All);
+
+        /// <summary>A click on a check box for <paramref name="source"/> (reason <see cref="ChangeReason.ItemPress"/>); true when the state changed.</summary>
+        public bool ToggleCheck(string key, ChangeSource source) => ToggleCheck(key, source, ChangeReason.ItemPress);
+
+        /// <summary>A click on a check box for <paramref name="source"/> and <paramref name="reason"/>; true when the state changed.</summary>
+        public bool ToggleCheck(string key, ChangeSource source, ChangeReason reason) => Check(key, StateOf(key) != CheckState.All, source, reason);
 
         /// <summary>A leaf's state, or a branch's from its leaves: all, some or none checked (a branch without leaves: its own).</summary>
         public CheckState StateOf(string key)
@@ -475,8 +679,20 @@ namespace KodeKit.Headless
         readonly TreeCollection<T> tree;
         int anchor = -1;
 
+        ChangeReason moveReason = ChangeReason.Drag;
+        bool moving;
+
         /// <summary>Called after a move: the node, its old and its new index among its siblings.</summary>
         public event Action<TreeNode<T>, int, int> Moved;
+
+        /// <summary>A move, with its source and reason: the node and its index among its siblings before (<c>Old</c>) and after (<c>New</c>).</summary>
+        public event Action<TreeNode<T>, ValueChange<int>> ValueChanged;
+
+        /// <summary>The source of the last move: the drag's (its <see cref="ReorderModel.Begin"/>), or a <see cref="Move(int, int, ChangeSource)"/>'s.</summary>
+        public ChangeSource LastSource { get; private set; } = ChangeSource.Program;
+
+        /// <summary>The reason of the last move: <see cref="ChangeReason.Drag"/> for a drop, a <see cref="Move(int, int, ChangeSource, ChangeReason)"/>'s own otherwise.</summary>
+        public ChangeReason LastReason { get; private set; } = ChangeReason.Unspecified;
 
         public TreeReorder(TreeCollection<T> tree)
         {
@@ -497,9 +713,14 @@ namespace KodeKit.Headless
         }
 
         /// <summary>Moves visible row <paramref name="row"/> to visible index <paramref name="to"/> (clamped to its siblings); false when nothing moved.</summary>
-        public bool Move(int row, int to, ChangeSource source)
+        public bool Move(int row, int to, ChangeSource source) => Move(row, to, source, ChangeReasons.Of(source));
+
+        /// <summary>Moves visible row <paramref name="row"/> to visible index <paramref name="to"/> for <paramref name="source"/> and <paramref name="reason"/>; false when nothing moved.</summary>
+        public bool Move(int row, int to, ChangeSource source, ChangeReason reason)
         {
             anchor = row;
+            moving = true;
+            moveReason = reason;
             try
             {
                 return Model.Move(row, to, source);
@@ -507,6 +728,7 @@ namespace KodeKit.Headless
             finally
             {
                 anchor = -1;
+                moving = false;
             }
         }
 
@@ -515,7 +737,14 @@ namespace KodeKit.Headless
         {
             TreeNode<T> n = tree.VisibleRows[from].Node;
             int ci = tree.SiblingIndex(n), co = ci + (to - from);
-            if (tree.MoveChild(n.Parent?.Key, ci, co)) Moved?.Invoke(n, ci, co);
+            if (!tree.MoveChild(n.Parent?.Key, ci, co)) return;
+            // Model.LastSource is the drag's, or the Move call's: it is set before the move
+            ChangeSource source = Model.LastSource;
+            ChangeReason reason = moving ? moveReason : Model.LastReason;
+            LastSource = source;
+            LastReason = reason;
+            Moved?.Invoke(n, ci, co);
+            ValueChanged?.Invoke(n, new ValueChange<int>(ci, co, source, reason));
         }
     }
 }

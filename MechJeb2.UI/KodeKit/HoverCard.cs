@@ -61,6 +61,7 @@ namespace KodeKit
         {
             Theme = theme;
             Updates = 0;
+            FirstTitle = null;
             threw = false;
             usedLines = usedRows = order = 0;
             fills.Clear();
@@ -80,10 +81,15 @@ namespace KodeKit
         /// <summary>A title line (bold, one line). Text may be a '#key'.</summary>
         public UIText Title(string textOrKey)
         {
-            UIText t = Line(KodeWindow.Loc(textOrKey), false, false);
+            string s = KodeWindow.Loc(textOrKey);
+            UIText t = Line(s, false, false);
             t.tmpText.fontStyle = FontStyles.Bold;
+            if (FirstTitle == null) FirstTitle = s;
             return t;
         }
+
+        /// <summary>The first title line of the card as shown (null: none); the shown card's label for its tooltip part.</summary>
+        public string FirstTitle { get; private set; }
 
         /// <summary>A line of text that wraps at the card's width (a description). Text may be a '#key'; empty adds nothing.</summary>
         public UIText Text(string textOrKey, bool dim = false)

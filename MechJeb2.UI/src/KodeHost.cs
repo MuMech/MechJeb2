@@ -53,11 +53,20 @@ namespace MuMech.UI
         MechJebModuleSettings settings;
         string language;
 
+        // KSP's day and year (a calendar mod's when one replaces the formatter); Kerbin's when the formatter gives no length
+        static KodeKit.Headless.KspCalendar GameCalendar()
+        {
+            IDateTimeFormatter f = KSPUtil.dateTimeFormatter;
+            return f != null && f.Day > 0 && f.Year > 0 ? KodeKit.Headless.KspCalendar.FromLengths(f.Day, f.Year) : KodeKit.Headless.KspCalendar.Kerbin;
+        }
+
         void Start()
         {
             WindowBehaviour.ManageLocks = false;
             ComboBox.UseArrowSelector = () => GuiUtils.DontUseDropDownMenu;
             KodeWindow.TooltipFor = TooltipTexts.For;
+            // a time field's days and years: KSP's date formatter's, as in MechJeb's other times (GuiUtils.TimeToDHMS)
+            EditFields.Calendar = GameCalendar;
             KodeWindow.TitleBarOnly = () => settings != null && settings.UseTitlebarDragging;
             MechJebUiHost.Register(this);
             // the agent bridge, for tests and full control: off unless KSP is launched with -mechjeb-ui-agent <port>
@@ -105,7 +114,7 @@ namespace MuMech.UI
             // a toast takes the click that dismisses it: the part or the map under it mustn't get it too
             if (Toasts.PointerOver) return true;
             // an open context menu under the pointer: its click is the menu's
-            if (ContextMenus.Hovered) return true;
+            if (ContextMenus.Hovered || KodeWindow.MenusHovered) return true;
             // overlays (custom windows as a HUD) don't lock the game's controls, as in GuiUtils.MouseIsOverWindow
             foreach (KodeView v in views.Values)
                 if (v.Visible && !v.Module.IsOverlay && v.Window.Behaviour.Hovered) return true;

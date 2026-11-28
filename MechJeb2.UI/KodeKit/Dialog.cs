@@ -141,7 +141,7 @@ namespace KodeKit
 
         static void Hide(DialogModel d)
         {
-            Log(d, "ended: " + d.Result + " (" + d.ResultSource + ")");
+            Log(d, "ended: " + d.Result + " (" + d.LastSource + ")");
             PopupLayer layer = Layer;
             Layer = null;
             layer?.Dismiss(d.Result == DialogResult.Dismissed ? PopupDismiss.OwnerClosed : PopupDismiss.Program);
@@ -223,6 +223,8 @@ namespace KodeKit
 
         readonly Dictionary<DialogStop, UIButton> buttons = new Dictionary<DialogStop, UIButton>();
         readonly Dictionary<DialogStop, StyledPart> frames = new Dictionary<DialogStop, StyledPart>();
+        // the model's part props on the buttons: each focus frame from its stop's Focus, Confirm's interactable from its Disabled
+        readonly Headless.PartBinder parts;
         readonly GameObject owner;
         readonly RectTransform canvasRt;
         float scale = 1;
@@ -235,6 +237,9 @@ namespace KodeKit
         internal DialogView(DialogModel d, GameObject owner)
         {
             Model = d;
+            parts = new Headless.PartBinder(d, Headless.StyleFlags.Focus);
+            // its first stamp, before the parts are bound: a change from here on repaints them
+            d.Sync();
             this.owner = owner;
             Canvas root = KodeKit.Overlay.Root;
             canvasRt = (RectTransform)root.transform;
@@ -253,7 +258,7 @@ namespace KodeKit
             Stretch(brt);
             Blocker.AddComponent<Image>().color = new Color(0, 0, 0, 0.35f);
 
-            Window = new KodeWindow(rt, d.Title, 340, Vector2.zero);
+            Window = new KodeWindow(rt, d.Title, d.Width > 0 ? d.Width : 340, Vector2.zero);
             KodeWindow w = Window;
             // the owner's theme (a custom window's own Compact setting), set before the widgets are made
             w.Behaviour.ThemeOverride = () => owner != null ? KodeWindow.ThemeOf(owner) : null;
@@ -266,6 +271,9 @@ namespace KodeKit
             w.TitleMenu.enabled = false;
 
             if (!string.IsNullOrEmpty(d.Message)) KodeWindow.Paragraph(w.Root, d.Message);
+
+            // a dialog that holds more than a question (a file picker's tree): its owner draws it
+            if (d.Content is Action<KodeWindow, UIObject> content) content(w, w.Root);
 
             if (d.HasInput)
             {
@@ -305,6 +313,7 @@ namespace KodeKit
                 buttons[stop] = b;
                 // the keyboard focus: the field's frame, 2 px outside the button
                 frames[stop] = StyledPart.FocusFrame(b.transform, 2);
+                parts.Bind(DialogModel.StopSlot, i, frames[stop], stop == DialogStop.Confirm ? b.GetComponent<UnityEngine.UI.Button>() : null);
             }
 
             // the window and its title were styled before the theme override was set
@@ -312,7 +321,7 @@ namespace KodeKit
 
             FollowScale();
 
-            if (d.HasInput && d.Focused == DialogStop.Input && EventSystem.current != null) EventSystem.current.SetSelectedGameObject(Field.gameObject);
+            if (d.HasInput && d.Highlight == DialogStop.Input && EventSystem.current != null) EventSystem.current.SetSelectedGameObject(Field.gameObject);
             LayoutRebuilder.ForceRebuildLayoutImmediate(w.Root.rectTransform);
             Sync();
         }
@@ -349,18 +358,10 @@ namespace KodeKit
             if (shownVersion != Model.Version)
             {
                 shownVersion = Model.Version;
-                DialogStop focused = Model.Focused;
-                FollowFocus(focused);
-                foreach (KeyValuePair<DialogStop, StyledPart> f in frames)
-                    if (f.Value != null)
-                        f.Value.Set(Headless.StyleFlags.Focus, f.Key == focused);
-                UIButton confirm = Button(DialogStop.Confirm);
-                if (confirm != null)
-                {
-                    var button = confirm.GetComponent<UnityEngine.UI.Button>();
-                    if (button.interactable != Model.CanConfirm) button.interactable = Model.CanConfirm;
-                }
+                FollowFocus(Model.Highlight);
             }
+            // the frames and Confirm repaint when the focus, the input's validity or the result moved (the binder)
+            Model.Sync();
             RectTransform rt = Window.Root.rectTransform;
             Vector2 size = rt.rect.size;
             if (size == placedSize) return;

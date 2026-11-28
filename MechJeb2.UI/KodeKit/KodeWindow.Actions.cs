@@ -72,18 +72,18 @@ namespace KodeKit
         }
 
         // a button of a window was pressed (a click, or the agent's): its window found only when someone observes
-        static void ReportPress(Component button)
+        static void ReportPress(Component button, Headless.ChangeSource source)
         {
             if (anyAction.Length == 0 || button == null) return;
             KodeWindow w = button.GetComponentInParent<WindowBehaviour>()?.Window;
             if (w == null) return; // a dialog's or a popup's button: the dialog's answer is reported by its model
-            ReportAction(w, new ViewAction { Type = "press", Control = button, Source = Pointer });
+            ReportAction(w, new ViewAction { Type = "press", Control = button, Source = source });
         }
 
-        void ReportFold(Component header, string title, bool open)
+        void ReportFold(Component header, string title, bool open, Headless.ChangeSource source)
         {
             if (anyAction.Length == 0) return;
-            ReportAction(this, new ViewAction { Type = "fold", Label = ShownLabel(title), Value = open ? "open" : "closed", Control = header, Source = Pointer });
+            ReportAction(this, new ViewAction { Type = "fold", Label = ShownLabel(title), Value = open ? "open" : "closed", Control = header, Source = source });
         }
     }
 }

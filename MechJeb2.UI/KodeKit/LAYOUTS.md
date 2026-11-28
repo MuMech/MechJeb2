@@ -1,31 +1,49 @@
 # KodeKit layouts and widgets
 
-KodeKit's basic widgets come from IMGUI: rows, panels, scroll lists, labels, buttons, fields. The views build their windows
-with them and with the widgets and layouts below. Everything is built in code (no asset bundle), follows the theme, and makes
-no garbage per frame once built.
+KodeKit's basic widgets are rows, panels, scroll lists, labels, buttons and fields. The views build their windows with them
+and with the widgets and layouts below. Everything is built in code (no asset bundle), follows the theme, and makes no
+garbage per frame once built.
 
-Screenshots are from KSP 1.12.5 at 1920×1080, with Compact spacing, over the main menu. Each widget is shown in its own
-window. The widget sections show the Flat skin; the Skins and Segmented sections show Classic, Flat and Glass.
+This guide has three parts: the reference (Settings to Conventions, then the agent bridge: what each widget is, its API and
+its rules), the guide to writing a widget's model ("The headless pattern", with the index of the models), and the design
+notes (why some rules are what they are). Each widget's behaviour lives in a Unity-free model in `KodeKit/Headless/`; the
+reference names the model a widget draws.
+
+Screenshots: KSP 1.12.5 at 1920×1080 on the development player, UI scale 1, Compact spacing, opacity 0.85, taken by a
+test mod. The widgets are shown each in its own small window
+over a plain dark backdrop; the three MechJeb windows in the Segmented section are shot in flight, on the launch pad. The
+widget sections show the Flat skin; the Skins section shows all four skins, the Segmented section Classic, Flat and Glass.
+The images of the opt-in widgets (Numbers, Choices, Panels, Trees, Time field, Multi-line text, Forms, Menus and Feedback) are
+shot the same way on the launch pad, in English, each widget in a state worth seeing: a menu or a drop-down open, a sorted table, a
+checked tree, a form showing its errors. A popup is cropped with the window it opens from.
 
 ## Settings
 
-The new UI's Settings window has three settings for this. All are saved globally (`MechJebModuleSettings`).
+The Settings window (`SettingsView`) has these settings for the windows. All are saved globally (`MechJebModuleSettings`).
 
-| Setting | Field | Values | Effect |
-|---|---|---|---|
-| Skin | `UiSkin` | Classic, Flat (default), Glass, ZTheme | The look (see Skins). It applies to every new-UI window at once, without a rebuild. |
-| Compact | `UiCompact` | on (default) / off | Tighter margins and rows, in every skin (`Theme.Compact`). MechJeb's IMGUI skin no longer decides this. A custom window's own Compact switch can follow it, or override it on or off. |
-| Section headers | `UiSectionHeaders` | on (default) / off | The headers the views add to long windows (`KodeWindow.Header`). Changing it rebuilds the open windows. |
+| Group | Setting | Field | Values | Effect |
+|---|---|---|---|---|
+| Appearance | UI Scale | `UIScale` | 0.75, 1, 1.25, 1.5, 2 (`UiScalePresets`, buttons) or a typed value | The canvas scale of every window, applied when the typed value's edit ends. |
+| Appearance | Skin | `UiSkin` | Classic, Flat (default), Glass, ZTheme | The look (see Skins). It applies to every window at once, without a rebuild. |
+| Appearance | Opacity | `UiOpacity` | 0.3 to 1 (0.85 by default), a slider | The window backgrounds' alpha. |
+| Appearance | Compact | `UiCompact` | on (default) / off | Tighter margins and rows, in every skin (`Theme.Compact`). A custom window's own Compact switch can follow it, or override it on or off. |
+| Appearance | Section headers | `UiSectionHeaders` | on (default) / off | The headers the views add to long windows (`KodeWindow.Header`). Changing it rebuilds the open windows. |
+| Windows | Replace drop-down menus with arrow selectors | `DontUseDropDownMenu` | off (default) / on | Every `ComboBox` is drawn as `[<] entry [>]`. |
+| Windows | Show refresh-rate settings | `ShowAdvancedWindowSettings` | off (default) / on | The custom windows' refresh rate fields. |
+| Windows | Snap windows to edges | `UiSnapWindows` | on (default) / off | A dragged window's edge snaps to the screen's or another window's ("Moving and resizing windows"). |
+| Windows | Preview maneuvers on the map | `UiPlannerPreview` | off (default) / on | The Maneuver Planner's hover preview ("Previews"). |
+| Windows | Show throttle and acceleration meters | `UiMeters` | off (default) / on | Utilities' meters ("Meter"). |
+| Menu | Menu animation time | `MenuAnimationTime` | 0 to 1 s (1 by default), a slider | How long the menu takes to slide in or out. |
+| Keyboard shortcuts | a chord per window | `UiShortcuts` node | none bound by default | "Keyboard shortcuts". |
 
 `KodeHost` passes the headers setting to `KodeWindow.ShowHeaders` before it builds the windows. `KodeHost.ThemeFor(skin, compact, opacity)` builds a skin's theme. Tests use the same call.
 
-The choice style is not a setting. Each choice picks its own, by the rule under Segmented. A **Choices** setting was
-used to compare the three styles window by window, then dropped (2026-10-30).
+The choice style is not a setting: each choice picks its own, by the rule under Segmented.
 
 ## Skins
 
-`Theme.Classic`, `Theme.Flat`, `Theme.Glass` and `Theme.ZTheme` derive from the base theme (KSP's stock sprites,
-LiberationSans 13 px, MechJeb's row heights). Each sets the accent colour, the header colour, the hairline (`Rule`) colour,
+`Theme.Classic`, `Theme.Flat`, `Theme.Glass` and `Theme.ZTheme` derive from KSP's stock theme (`Theme.KspStock`: KSP's
+sprites, its TMP font at 13 px, MechJeb's row heights). Each sets the accent colour, the header colour, the hairline (`Rule`) colour,
 and the `Primary` / `Danger` / `Selected` button styles. Flat, Glass and ZTheme also replace every sprite with rounded boxes
 drawn in code (`Sprites.RoundedBox`, 9-sliced at the corner radius, cached per parameters). The window opacity setting goes
 into the window tint's alpha.
@@ -42,8 +60,12 @@ into the window tint's alpha.
 
 ![](doc/Glass_all.jpg)
 
+**ZTheme**
+
+![](doc/ZTheme_all.jpg)
+
 - **Classic**: KSP's sprites, with its own accent colour. Main buttons are tinted blue, destructive ones red, and selected
-  choices green, as in IMGUI's selection grids.
+  choices green.
 - **Flat**: solid dark panels with 4 to 7 px corners and one green accent.
 - **Glass**: translucent panels with cyan outlines, close to KSP's navball and map HUD.
 - **ZTheme**: purple-tinted dark greys and a green accent, the colours of the ZTheme mod (github.com/zapSNH/ZTheme). It
@@ -54,43 +76,51 @@ into the window tint's alpha.
 The widgets whose look changes with their state (a chosen segment, a switch that is on, hover and press, disabled, the
 keyboard focus) paint from their skin's rule sheet, not from a closure of their own. Each skin is a rule set
 (`Headless.Skins`, no Unity type, tested in MechJebLibTest): rules keyed by a part name (`Headless.StyleParts`) and state
-flags (`StyleFlags`: Hover, Press, Focus, On, Disabled, Invalid), compiled once into a table of the 64 flag combinations per
-part.
+flags (`StyleFlags`: Hover, Press, Focus, On, Disabled, Invalid, Highlighted, Busy), compiled once into a table of the 256 flag
+combinations per part.
 
 - **Parts:** `button.normal|primary|danger|selected` (role buttons and `BindRole`), `switch` and `switch-knob` (Switch,
   Switch3), `segmented`, `segmented-tab` and `segmented-tab-line`, `segmented-pill`, `stepper-field`, `stepper-button`, `chip`,
-  `title-icon` and `title-icon.close`, `list-row` and `list-row.header` (ListRow, HeaderButton, the virtual list's and tree's
-  rows), `focus-frame` (a field's and a dialog button's keyboard focus). A '.' refines a part (`button.primary` takes
-  `button`'s rules first); a '-' names a part of its own.
+  `title-icon` and `title-icon.close`, `list-row`, `list-row.header` and `list-row.branch` (ListRow, HeaderButton, the virtual list's and tree's
+  rows; a tree's branch row in the header colour), `focus-frame` (a field's and a dialog button's keyboard focus), `combo-row` (a drop-down's entry: its fill only, mixed
+  60 % toward the accent while Highlighted; the skin's button keeps its sprite and pointer states), `list-row.palette` and
+  `palette-bar` (a palette's result: Highlighted as a selected row with its bar, at 45 % with all it holds while Disabled). A
+  '.' refines a part (`button.primary` takes `button`'s rules first); a '-' names a part of its own.
+- **Highlighted** is the active option of a list, the row the keys act on (`PartFlags.Highlighted`), apart from the pointer's
+  Hover: a row can be hovered, highlighted, or both, and each looks its own.
 - **Specificity:** of the rules that match, the deeper part wins, then the rule with more needed flags, then the later one,
   value by value (sprite id, fill, tint, text colour, bold, hidden). The tints follow uGUI's order: disabled over pressed over
   focused (uGUI's selected: a button just clicked shows its normal tint) over hovered.
 - **Values:** the fill is the graphic's colour; the tint is the state colour on its canvas renderer, so hover and press
   rebuild no mesh. Sprites are ids (`Headless.SpriteIds`): `Styling.SpriteOf` maps them to the theme's sprites (a role's
-  sprite is `Theme.Role(role).Normal`).
+  sprite is `Theme.Role(role).Normal`). An opacity (`Alpha`) fades the part with everything inside it, through a CanvasGroup
+  the part adds at its first alpha (its texts, icons and overlays, which the part's other values don't reach).
 - **Palettes:** a skin's rules take the theme's colours (`SkinPalette`: text, dim, accent, the buttons by role), read from
   the live theme by `Styling.PaletteOf`; `SkinPalette.Classic()` and the others are the same values for the tests (they must
   match). Compact shares its skin's sheet: it is a spacing, not a look.
-- **`StyledPart`** draws a part on one graphic: the widget sets On (and Focus for a frame) from its model, the pointer sets
-  Hover and Press, uGUI's selection Focus, and the Selectable's `interactable` (CanvasGroups included) Disabled, caught by one
+- **`StyledPart`** draws a part on one graphic: the model's part props set On, Highlighted, Invalid (and Focus for a frame)
+  through a `PartBinder` ("Part props" below; `SetWidgetFlags`), the pointer sets Hover and Press, uGUI's selection Focus,
+  and the Selectable's `interactable` (CanvasGroups included) Disabled, caught by one
   shared check a frame. Every change is an array index into the table, with no allocation; fill, sprite and text are written
   only when they change, so a click's flash isn't cut by a hover. Followers (a switch's knob, a tab's underline) take their
   owner's flags. A part registers with its window in the restyles' order, so a skin switch repaints it after its widget's own
   restyle and before a tone text added later.
 - **Still on closures:** the plain skin elements (`ElementStyle`: buttons, toggles, fields, boxes with the skin's sprite swap,
   or `InstantTint` where a skin gives no state sprites), sizes and fonts (layout tokens, not looks), tone texts, badges and
-  status bars (their colour is a state the view gives, not a skin's), graphs, the timeline, and the drop-down's highlight
-  and the inline edit's look (each a state machine of its own, drawn on pooled rows or a field).
+  status bars (their colour is a state the view gives, not a skin's), graphs, the timeline, and the inline edit's look (a
+  state machine of its own, drawn on a field).
 
 ```csharp
 // a widget's part: the skin's rules paint it; the widget only says what its model holds
 StyledPart part = StyledPart.Add(b.gameObject, Headless.StyleParts.Chip, b.GetComponent<Image>(), b.GetComponent<Button>(), new[] { label });
 part.Set(Headless.StyleFlags.On, get());
+// a part of a model with part props: the binder sets its flags from the model's, on every change
+new Headless.PartBinder(choice).Bind(Headless.ChoiceModel.ItemSlot, i, part, button);
 ```
 
 ## Layouts
 
-Three uGUI layout groups, in `LayoutGroups.cs`:
+Three uGUI layout groups, in KodeUI's `LayoutGroups.cs` (`MechJeb2.UI/KodeUI/`):
 
 | Group | What it does |
 |---|---|
@@ -102,7 +132,7 @@ They reuse their lists from one layout pass to the next and make no garbage when
 
 ### UniformGrid
 
-![](doc/Flat_Uniform_grid.png)
+![](doc/Flat_Uniform_grid.jpg)
 
 Every cell has the same size, whatever its label. Used by the SmartASS targets (OFF / KILL ROT / NODE, the SURF and TGT
 targets), the SmartRcs targets and the joined choice bar.
@@ -115,7 +145,7 @@ w.BindRole(b, () => ss.target == Target.PROGRADE ? ButtonRole.Selected : ButtonR
 
 ### Compass
 
-![](doc/Flat_Compass.png)
+![](doc/Flat_Compass.jpg)
 
 Up to eight cells around a centre, in a 3×3 uniform grid. Used by the SmartASS navball cross (normal up, anti-normal down,
 radial in and out at the sides, prograde in the centre, retrograde in a corner, each with its navball marker), and by the
@@ -132,10 +162,10 @@ navball colour.
 
 ### FlowWrap
 
-![](doc/Flat_Flow_wrap_and_chips.png)
+![](doc/Flat_Flow_wrap_and_chips.jpg)
 
-Children wrap to the window's width. Used by the Flight Recorder legend (16 series chips), the Delta-V stats options, and
-the pill style of choices.
+Children wrap to the window's width. Used by the Flight Recorder legend (16 series chips), the PSG Solution graph's legend
+and option rows, the Delta-V stats options, and the pill style of choices.
 
 ```csharp
 Layout chips = KodeWindow.FlowWrap(parent, spacing: 4);
@@ -144,11 +174,13 @@ w.Chip(chips, "Altitude", () => g.displayed[i], v => g.displayed[i] = v, seriesC
 
 ### PropertyGrid
 
-![](doc/Flat_Property_grid.png)
+![](doc/Flat_Property_grid.jpg)
 
 Option rows in shared columns, `[switch] label [field] unit`, so the fields of a block line up. A row whose switch is off
-dims its field and unit. Used by Utilities, Ascent Settings (thrust limits, steering, autostage), PSG Settings, Landing
-Guidance (autopilot options), Docking Autopilot and the Node Editor (with steppers in the field column).
+dims its field and unit. Used by Utilities, Ascent Settings (thrust limits, steering, autostage, PSG's settings), PSG Stages,
+Landing Guidance (autopilot options), Docking Autopilot, Rendezvous Autopilot, Attitude Adjustment (and its controller
+panels), the Node Editor (with steppers in the field column) and the custom info windows' items (inline edits, the electric
+limit).
 
 ```csharp
 KodeWindow.PropertyGrid g = w.Properties(parent);
@@ -169,25 +201,46 @@ g.FlexibleColumn = 0;                              // for label | control | unit
 
 ### MasterDetail
 
-![](doc/Flat_Master_detail.png)
+![](doc/Flat_Master_detail.jpg)
 
 A scroll list on the left, the selected item's details on the right. Consecutive items of the same group are listed under
-its header. Meant for the Maneuver Planner's operations, waypoint routes and the Custom Window Editor. The planner uses the
-grouped dropdown.
+its header. No MechJeb window uses it (the planner picks its operation with the grouped dropdown); it stays as API.
 
 ```csharp
 Layout detail = w.MasterDetail(parent, listWidth: 160, height: 150, ops.Length, i => ops[i].GetName(), i => GroupName(i),
     () => planner.OperationId, i => planner.OperationId = i);
 ```
 
+An overload with `out Headless.SplitModel` puts the list and the details in a resizable split ("Panels" below).
+
 The list is a `Headless.ChoiceModel` with `ItemRole = PartRole.Option` (a list box: nothing chosen is allowed, Up and Down move,
 the pattern checks allow at most one option on): a click picks through `choice.Select(i, Pointer)`, and the model's shown entry
-marks the row (`ShownChanged`), so a pick, the agent's or a change from outside marks it at once. The overload with
+marks the row (`ValueChanged`), so a pick, the agent's or a change from outside marks it at once. The overload with
 `out Headless.ChoiceModel` hands the model to a test or the agent bridge.
+
+### Scroll lists (ScrollAreaModel, ScrollAreaView)
+
+`KodeWindow.ScrollList(parent, height, out content)` (also MasterDetail's list and the drop-down's list) is a uGUI `ScrollRect`
+that keeps the drag, the wheel, the scrollbar and the drawing (clamped, no inertia, a scrollbar that hides when the content
+fits). Each carries a `Headless.ScrollAreaModel` (no Unity, tested in MechJebLibTest `ScrollAreaModelTests`) in a
+`ScrollAreaView` component on the scroll view: `ScrollAreaView.ModelOf(scrollView)`. The model holds the content's and the
+viewport's heights, the offset (from the content's top, down, clamped), the overflow rule (`Overflows`, `ScrollbarVisible`), the
+wheel step (25 per notch) and `ScrollBy`, `SetOffset`, `SetFraction`, `Wheel` and `ScrollIntoView(top, height, ScrollAlign)`; its
+parts are the viewport (a `Region`) and, while the content overflows, the scrollbar (a `Slider`). The view follows the ScrollRect
+on its `onValueChanged` (which uGUI raises when the position or a size changes, never every frame) and moves the content when the
+model's offset changes from outside; `ScrollAreaView.ScrollTo(rectTransform, align, source)` scrolls a row of the content into
+view. Who made a change: a move in the frame the wheel turned over the list is the pointer's `Wheel`, one while the content is
+dragged or the scrollbar is held (the view's begin/end drag handlers, and a watch on the scrollbar) is the pointer's `Drag`, and
+any other, a layout's or a program's, is `Program`/`Programmatic`, even while the left button holds a slider elsewhere.
+`VirtualList` keeps `VirtualListModel`, which shares the alignment rule (`ScrollAreaModel.AlignedOffset`).
+
+The agent bridge lists a scroll list only once the view names it: `ScrollAreaView.Expose(scrollView, "#key or text")` makes it a
+`scroll` control that the agent scrolls (`scroll 40`, `scroll bottom`, see The agent bridge). Name a list the agent needs to
+scroll (a long list whose rows it reads); the others stay out of the snapshot.
 
 ### Tabs
 
-![](doc/Flat_Tabs.png)
+![](doc/Flat_Tabs.jpg)
 
 One window, several pages: underlined tabs over one panel per page, with only the selected panel shown. Without get/set,
 the window keeps the selection itself.
@@ -197,8 +250,15 @@ Layout[] pages = w.Tabs(parent, new[] { "Guidance", "Settings", "Path" });
 ```
 
 The tabs are `Segmented`'s `ChoiceModel` with `ItemRole = PartRole.Tab` (a tab list: exactly one tab on), and the pages follow
-its shown entry (`ShownChanged`): a pick shows its page in the same frame, a change from outside at the next sync. The overload
+its shown entry (`ValueChanged`): a pick shows its page in the same frame, a change from outside at the next sync. The overload
 with `out Headless.ChoiceModel` hands out the model.
+
+The tab list and the page it shows are a `Headless.TabPanelModel` over that `ChoiceModel` (no Unity, tested in MechJebLibTest
+`TabPanelModelTests`): `Page` is the shown page (-1 when the value is outside the pages), `PageChanged` says when it moved, and
+the parts are the tab list's group and tabs plus the shown page's panel (a `Region` labelled by its tab). The window's own
+selection, for tabs given no get/set, is a `Headless.TabIndex`. `Tabs(..., out Headless.TabPanelModel tabs, out Headless.ChoiceModel
+model)` hands the model out; it is also the control's `CommitTarget.Model`, so the agent bridge reads the tabs' kind, items and
+shown tab from it. Pages are made by the caller into the panels `Tabs` returns, all at once (a lazy page is a `LazyPanel`).
 
 ### Tables (TableModel, TableGrid)
 
@@ -244,10 +304,12 @@ void Format(int row, int key, CharBuffer into, ref string unit)   // the value i
   table (`Headless.MarkdownTable`: the headers, an alignment row with every column right-aligned `---:`, `|` written `\|`, a
   line break a space, units kept). A column with `Copied = false` (PSG Stages' buttons) and a hidden column are left out,
   and the rows are written in the model's order. `StageStatsTable.CopyButtons(parent,
-  () => model)` adds Copy and Copy table as Markdown (two buttons rather than a format choice: each is one click and neither
-  hides a state that changes the other), each with a toast of the row count. The rule: a copy writes what the table draws, so
+  () => model)` adds Copy and Copy table as Markdown, each with a toast of the row count. The rule: a copy writes what the table draws, so
   a host whose lines are not its data's rows makes the model's rows its drawn lines (PSG Stages).
-- **Sorting:** none; no table sorts today.
+- **Sorting and column resize:** opt-in per column and per table ("Panels: resizable splits, sorting and column resize").
+- **Hover cards and widths:** `TableGrid.RowCards((row, card) => …)` gives each row a hover card shared by its cells (Delta-V
+  Stats' stage card), `RowHover` reports the row under the pointer, and `ResetWidths` lets the content columns shrink again.
+  `TableModel.AnyHidden` is raised for every column hidden in any table (the agent bridge's feed).
 - **Finding a grid:** `window.Root.GetComponentInChildren<TableGridHandle>().Grid` (a test, the agent bridge).
 
 PSG Stages draws its own rows (stage rows with check boxes and buttons, a coast row, skipped stages): its headers, widths,
@@ -274,16 +336,15 @@ target.Apply(n, _ => selection.RemoveSelected(module.RemoveItem, source), source
 ```
 
 - **Names:** each box is named after the row it is bound to (`rowName` through `rowFormat`), so an agent and the pattern
-  checks tell the boxes apart (review 4 R4-2); nothing is drawn for it. The name is made again only when the box's row
+  checks tell the boxes apart; nothing is drawn for it. The name is made again only when the box's row
   changes, the list's data does (`VirtualList.BindVersion`: a reorder, a remove, a rename rebind rows that keep their index)
   or a language switch relabelled it: no garbage on a frame with no change.
 - **Keys, not indexes:** a row keeps its check when rows above it come, go or move, on a rebind, a scroll of the virtual list and a
   rebuilt view; `Prune()` drops the keys of rows that are gone (the host calls it when its rows change). A list that can hold the
   same item twice keys a row by the item and its place among the equal rows (the window editor's `ItemKey`); `RemoveSelected`
   drops each key as it removes its row, so a check never passes to the other copy.
-- **No key, no modifier:** a click toggles a box (`Toggle`, `Set`); there is no Shift range or Ctrl toggle, since Left Shift and
-  Left Ctrl are KSP's throttle keys, live over a window (held over a click, they move the throttle, and the selection
-  still takes one row). `SelectRange` exists for a host or an agent.
+- **No key, no modifier:** a click toggles a box (`Toggle`, `Set`); there is no Shift range or Ctrl toggle (Design notes).
+  `SelectRange` exists for a host or an agent.
 - **A filter** (`ShowOnly(i => shown)`) hides rows without unchecking them; `SelectAll`, `SelectRange` and the actions take only
   shown rows, so a hidden row is never removed or moved unseen (`HiddenCount` counts them).
 - **Actions:** `SelectedIndexes` (list order, not click order); `MoveSelected(±1, move)` moves the checked rows one place as blocks
@@ -294,7 +355,7 @@ target.Apply(n, _ => selection.RemoveSelected(module.RemoveItem, source), source
   text beside it.
 - **Uses:** the custom window editor's contents list: a box per row and an All box over it; with rows checked, Remove, Move up and
   Move down act on them and say how many ("Remove (3)"), each one commit of the item list (its undo puts the items back);
-  with none checked they act on the selected row as before. The checks live on the editor module (`itemChecks`: the host builds a new view on a rebuild), kept across rebuilds of the same window and emptied
+  with none checked they act on the selected row. The checks live on the editor module (`itemChecks`: the host builds a new view on a rebuild), kept across rebuilds of the same window and emptied
   when another window is edited.
 - **Per frame:** each box pulls its state once a frame (`IsSelected`: the row's key and a look-up in the few checked keys), no
   garbage; with nothing checked it returns at once.
@@ -302,7 +363,7 @@ target.Apply(n, _ => selection.RemoveSelected(module.RemoveItem, source), source
 
 ### ActionBar
 
-![](doc/Flat_Action_bar.png)
+![](doc/Flat_Action_bar.jpg)
 
 The bottom of a window, under a hairline: destructive actions on the left, the others on the right, the primary action
 last. Used by the Maneuver Planner.
@@ -314,6 +375,15 @@ bar.Normal("#MechJeb_Maneu_button2", () => CreateNodes(true));
 bar.Primary("#MechJeb_Maneu_button1", () => CreateNodes(false));
 ```
 
+`bar.Model` is a `Headless.ToolbarModel` (no Unity, tested in MechJebLibTest `ToolbarModelTests`): the bar as a group, and
+its buttons in the slots `danger`, `normal` and `primary` (`danger.0`, `primary.0`). Each button's label, enabled state
+and visibility are read from the button itself, so whatever enables, hides or relabels it stays the truth; a hidden button
+is not a part and a disabled one is Disabled. `Press` clicks a button through its own click path. The bar takes no key.
+The buttons change outside the model, so `bar.Model.Sync()` reads them and moves `PartsVersion` (raising `PartsChanged`) when
+one was added, shown, hidden, enabled, disabled or relabelled. `ActionBar(parent, window)` adds that `Sync` to the window's
+syncs (one a frame: three delegate reads and a label hash per button, no allocation); with `ActionBar(parent)` the owner calls
+it. A press syncs too. Reading `PartsVersion` reads nothing.
+
 ## Widgets
 
 ### Segmented (one choice out of several)
@@ -322,9 +392,9 @@ Each window shows the three styles, top to bottom: joined bar, underline tabs, w
 
 | Classic | Flat | Glass |
 |---|---|---|
-| ![](doc/Classic_Segmented.png) | ![](doc/Flat_Segmented.png) | ![](doc/Glass_Segmented.png) |
+| ![](doc/Classic_Segmented.jpg) | ![](doc/Flat_Segmented.jpg) | ![](doc/Glass_Segmented.jpg) |
 
-One control for "exactly one of these". It replaces SelectionGrid rows and sets of checkboxes that act as one choice.
+One control for "exactly one of these", where a row of buttons or a set of check boxes would act as one choice.
 
 **Which style:**
 
@@ -342,19 +412,27 @@ In the windows (Flat):
 
 | SmartASS: mode as tabs | Waypoint Help: topics as tabs | Translatron: mode as a joined bar |
 |---|---|---|
-| ![](doc/Flat_window_SmartASS.png) | ![](doc/Flat_window_WaypointHelp.png) | ![](doc/Flat_window_Translatron.png) |
+| ![](doc/Flat_window_SmartASS.jpg) | ![](doc/Flat_window_WaypointHelp.jpg) | ![](doc/Flat_window_Translatron.jpg) |
 
 | Tabs (navigation) | Joined |
 |---|---|
 | SmartASS mode (OBT, SURF, TGT, ADV: it only switches which targets are shown), Waypoint Help topics, `Tabs()` pages | Translatron modes, attitude controller, Node Editor conics mode and step, Flight Recorder Downrange / Time, Maneuver Planner create / change, PSG coast location, Landing N/S and E/W, Delta-V display set (a saved column preset) |
 
 The behaviour is `Headless.ChoiceModel` (tested in MechJebLibTest): what is selected, what a click or a key does, and
-`ShownChanged`, which fires whenever the shown entry changes, by a pick or by the once-a-frame `Sync`. The bar repaints
+`ValueChanged`, which fires whenever the shown entry changes, by a pick or by the once-a-frame `Sync`, with the pick's source and reason. The bar repaints
 on that event, so a click shows at once; a pick syncs the model itself, so `Sync` alone would never see it.
+
+`SelectionGrid` (a row of buttons, the picked one tinted green) and `ArrowSelector` (`[<] entry [>]`, over a list whose count may
+change) are `ChoiceModel`s too. The arrow selector's two buttons are `ChoiceModel.Step(-1 or 1, wrap, source)`: the held value is
+clamped into the entries first, the step wraps past either end, and the setter runs even when the target is the entry already
+picked. Built with a count function (`new ChoiceModel(() => count, get, set)`), its `Count` and parts follow the list. Its entries
+are not drawn one by one, so `ItemLabel` names them by their number (`#2`). The names are asked once and kept while the count
+stays; a sync that sees the count change asks them all again. The arrow selector's model syncs every frame, so its count and
+value functions are read every frame (and at the build), not only on a click. A host still sees both as `grid` and `cycle` with no items (select by `#n`).
 
 ### Switch and SwitchRow
 
-![](doc/Flat_Buttons_by_role.png)
+![](doc/Flat_Buttons_by_role.jpg)
 
 An on/off switch: a pill track in the accent colour, with a knob that moves. `SwitchRow` puts the switch on the **left**
 of its label, and a click on the label flips it too.
@@ -369,26 +447,25 @@ Its behaviour is a `Headless.ToggleModel` (see "Input widgets on models" below),
 
 A switch with a knob at the left, middle or right, for a setting that can follow something else: off, follow, on. The position's
 name sits beside it, and a click on a third of the track moves the knob there. The right position takes the accent colour.
+No MechJeb window uses it (the custom window's Compact choice is a `Segmented`); it stays as API.
 
 ```csharp
-w.Switch3(row, names, () => (int)edited.Compact, v => edited.Compact = (MechJebModuleCustomInfoWindow.CompactMode)v);
+w.Switch3(row, new[] { "Off", "Follow", "On" }, () => mode, v => mode = v);
 ```
 
 Its behaviour is a `Headless.Switch3Model`: a click on the knob's own third calls nothing.
 
 ### Stepper
 
-![](doc/Flat_Stepper.png)
+![](doc/Flat_Stepper.jpg)
 
 A value and its nudges as one control: `[−][value][+]`. − and + add ∓step(), ×10 with Right Shift or Left Alt held. With `repeat`, they
 repeat while held. The step is a separate choice, made once (a "Step" segmented row) instead of a step field on every
-axis. The buttons are at least a row high and wide: IMGUI's 15 px buttons are too small to hit.
+axis. The buttons are at least a row high and wide.
 
-Left Shift gives no ×10 on − and +: it is KSP's throttle up, and a pointer over a window leaves flight keys live
-(`HoverLock` keeps the keyboard), so holding it for a ×10 would raise the throttle too. In the focused field,
-Up/Down are ×10 with either Shift or Alt, since the field's lock keeps the keyboard from KSP; PageUp/PageDown are ×10
-always. Either Alt gives ×10, but the texts name Left Alt: on Windows, AltGr (the right Alt of AZERTY and QWERTZ layouts)
-also sends Left Ctrl, KSP's throttle down, so it lowers the throttle over a window. `Headless.StepperModel` holds that rule (`BigOnButton`, `BigOnKey`, `Press`, `Key` with `StepperModifiers`): the
+Left Shift gives no ×10 on − and +. In the focused field, Up/Down are ×10 with either Shift or Alt, since the field's lock
+keeps the keyboard from KSP; PageUp/PageDown are ×10 always. Either Alt gives ×10, but the texts name Left Alt (Design
+notes). `Headless.StepperModel` holds that rule (`BigOnButton`, `BigOnKey`, `PressButton`, `Key` with `StepperModifiers`): the
 widget reports the modifiers held and the model decides.
 
 ```csharp
@@ -396,8 +473,62 @@ w.Stepper(row, () => ed.prograde.Text, s => ed.prograde.Text = s, d => { ed.prog
     () => ed.progradeDelta, 70, () => ed.prograde.IsParsed, repeat: true);
 ```
 
-Where: Node Editor axes and time shift, Rover heading and speed, Translatron speed, planner lead time. Its field is
+Where: Node Editor axes and time shift, Rover heading and speed, Translatron speed, planner lead time, the Custom Window
+Editor. Its field is
 `FieldKind.Centred`: the value sits in the middle, between - and +, and in the middle of the box's height.
+
+### Numbers: log sliders, range sliders and a stepper's scrub, wheel and percent (ValueScale, RangeSliderModel)
+
+Item 39's group `numbers`. Every extension is opt-in: a slider or stepper that asks for none of them behaves as before, and no
+MechJeb window uses them yet (Spike 199 draws them in a gallery).
+
+![](doc/Flat_Numbers.jpg)
+
+A linear and a log slider, a range slider (20 to 60, the gap 5) and a stepper with `.Scrub().Wheel().Percent()` (0.125 shown as 12.5%).
+
+- **`ValueScale`** (`Headless/ValueScale.cs`): a value type that maps a value to a position 0..1 on a track and back
+  (`ToUnit`, `FromUnit`), `Linear` or `Log` (equal ratio per distance; a log scale needs min above 0 and throws otherwise).
+  It clamps, maps the ends exactly (a scale with equal ends gives 0 at or below them and 1 above), and allocates nothing.
+  `Snap(v, step)` puts a value on a grid, `Move(v, amount)` moves it
+  by an amount in the scale's own space: on a log scale a `Step`, a key amount and a `MinGap` are fractions of the track, so a
+  key moves by an equal ratio (a log `Step` or `MinGap` above 1 throws at construction).
+- **`SliderModel`** gains `Scale` (made with `ScaleKind.Log`), `LargeStep` (what PageUp/PageDown move by; 0 is ten keys' worth,
+  as it was) and `Vertical` (its keys are Up/Down only). `w.Slider(p, get, set, min, max, label, ScaleKind.Log)` draws a log
+  scale (the uGUI slider runs 0 to 1 along the track and the model maps it; the overload without a scale keeps its signature);
+  another overload gives the model (`out SliderModel`).
+- **`RangeSliderModel`** (`ValueModel<FloatRange>`, `FloatRange` is a `Low` and a `High`): the thumbs never cross and stay
+  `MinGap` apart, a thumb that is moved stops at the other and never pushes it. `SetThumb(i, v, source)` moves one thumb,
+  `Set(range, source)` both. `PickThumb(v)` names the thumb a press on the track moves (the nearer by position on the track;
+  equal thumbs: the low one if the press is left of them, else the high one, except at `Max` (the low one) and at `Min` (the
+  high one), where only that thumb has room to move; midway: the low one), `PressTrack` moves it. A thumb the gap stops lands on
+  the step grid, rounded inward. A drag is `BeginDrag(thumb)` (refused while disabled or read-only), `SetThumb` (reason Drag), `EndDrag`: one commit. `ActiveThumb` is the thumb last dragged or keyed: `Key`
+  (model only, as the slider's) moves it by a step (arrows; Up/Down when `Vertical`), `LargeStep` (PageUp/PageDown), to its limit
+  (Home/End), and Tab hands the keys to the other thumb.
+  `w.RangeSlider(p, get, set, min, max, step, minGap, label, scale)` returns a `RangeSliderView` (its `Model`): one track, an
+  indicator between two round thumbs. A press on the track picks the nearer thumb, a press on a thumb takes it (the pointer's
+  offset from its centre is kept; when the two overlap on screen, the first move of the drag picks: left the low one, right the
+  high one), one drag is one commit. The thumbs' `Highlighted` (the active one) and the pointer's press
+  and hover come from the `range-thumb` style part (rules in every skin); the whole slider's `Disabled` dimming (alpha 0.5) from
+  the root's `range-slider` part.
+- **`StepperModel`** gains four opt-in extras and `w.Stepper(..., out StepperModel)` gives the model:
+  `Scrub` (`BeginScrub`, `ScrubBy(pixels, modifiers, source)`, `EndScrub`: a step per `PixelsPerStep` (8) dragged, the leftover
+  carried, one commit, reason Drag; ×10 with the big modifier of a button, Right Shift or Left Alt), `WheelSteps` (`WheelBy`: a
+  step per whole tick (a touchpad's fractions add up; the leftover is dropped on a change of direction or of focus), only while `FocusedWhen` says the field has the keyboard, reason Step; off by default since the wheel over a
+  window belongs to its scroll area), `SmallStep` (a tenth of a step with **Right Ctrl** held during a scrub or a wheel; Left Ctrl
+  is KSP's throttle down and Left Alt is already the ×10 key) and `Percent` (the field shows and parses `value × 100` with a "%",
+  typed text read by MechJebLib's comma rule ("12,5" is 12.5%); the model's value and step stay fractions). The view's `StepperViews` extensions turn them on: `.Scrub()` makes the label
+  before the stepper a drag area (underlined under the pointer: KSP has no horizontal resize cursor), `.Wheel()` and `.Percent()`.
+  The scrub area is the stepper's `scrub` part (Slider role, present only while `Scrub` is on, Grabbed while scrubbing).
+
+```csharp
+w.Slider(row, () => s.freq, v => s.freq = v, 1, 1000000, "Frequency", ScaleKind.Log);
+RangeSliderView band = w.RangeSlider(row, () => new FloatRange(s.lo, s.hi), r => { s.lo = r.Low; s.hi = r.High; }, 0, 100, step: 1, minGap: 5, label: "Band");
+w.Label(row, "Gain");
+w.Stepper(row, () => s.gain.Text, t => s.gain.Text = t, d => s.gain.Add(d), () => 0.01, 70, null, false, null, out StepperModel gain).Scrub().Wheel().Percent();
+```
+
+The keys of both sliders are the models' only (a slider has no field or popup to give it a keyboard scope), as `SliderModel`'s are.
+Later use: a log scale for MechJeb's thrust or distance sliders.
 
 ### Filter and type-to-jump (FuzzyFilter, TypeaheadModel)
 
@@ -412,7 +543,8 @@ Two Unity-free models in `KodeKit/Headless/` for long lists, tested in MechJebLi
   Mono): a filter runs on a keystroke, never per frame. `Highlight` gives the matched ranges of a label.
 - **`TypeaheadModel`**: `Type(char, now, count, label, current, key)` returns the index to focus: the first entry starting with
   what was typed, a repeated letter stepping through those with that letter, a pause longer than `Timeout` starting over. The time
-  is the caller's. The drop-down draws it (`ComboModel`, below).
+  is the caller's. The drop-down draws it (`ComboModel`, below), through `ListTypeahead` ("Composition: the shared
+  primitives"), which joins it and a `FuzzyFilter` to a list's highlight.
 
 The first use is the Custom Window Editor's item list: a filter field above it, over a virtual list (below) whose rows are the
 filter's results by rank. A keystroke calls `FuzzyFilter.Apply`, sets the list's count to the results', scrolls it to the top and
@@ -457,7 +589,7 @@ when a scroll brings index `i` into that row (row `i` lives in slot `i % PoolSiz
 - A host with live rows (the waypoints' distances) writes only `RenderFirst..RenderLast`, through `list.RowAt(i)`.
 - `VirtualList.ListRows(w, parent, height, count, text, click)` is the common case: `KodeWindow.ListRow`s whose text wraps as
   in a `ScrollList`, each row as high as its text at the list's width (`TextMeasure` once per text, cached until a restyle or a
-  width change): a long label takes two lines, a label with a fallback-font glyph (Δ) its taller line, as before.
+  width change): a long label takes two lines, a label with a fallback-font glyph (Δ) its taller line.
   `EmptyLabel("#key")` shows a note while the list is empty.
 - `SetCount`, `Rebind` (same count, other data), `ScrollTo`, `SetOffset` and `SetExpanded` are public, for the program, keys
   and the agent bridge.
@@ -473,12 +605,13 @@ wpList = new VirtualList<WpRow>(w, page, 300, 0, CreateRow, row => row.Item.rect
 
 ### Toasts
 
-Short notices in a corner of the windows' canvas (bottom right): `Toasts.Show("#key or text", ToastSeverity.Success)`, from any
+Short notices in a corner of the windows' canvas (`Toasts.Corner`, bottom right by default): `Toasts.Show("#key or text", ToastSeverity.Success)`, from any
 UI code on the main thread. For feedback that a click leaves nowhere else to show: a copy done, a window deleted, defaults
 restored. Their behaviour is in `Headless/ToastQueue.cs` (tested in `ToastQueueTests`); `KodeKit/Toasts.cs` draws it:
-- at most four are visible, the rest wait in order; the same text and severity shown again is counted (a "×3" badge), not
+- at most four are visible, the rest wait in order (at most 32: past that the oldest waiting one is dropped); the same text and severity shown again is counted (a "×3" badge), not
   stacked, and gets its full time again;
-- each severity has its own duration (`Toasts.Queue.SetDuration`; 0 keeps the toast until a click), and the time starts when
+- each severity has its own duration (Info 4 s, Success 3 s, Warning 6 s, Error 8 s; `Toasts.Queue.SetDuration`, 0 keeps
+  the toast until a click), and the time starts when
   the toast becomes visible;
 - the pointer over any toast stops all timers; a click dismisses the toast, and the host counts the pointer over a toast as
   over a window (`Toasts.PointerOver`), so MechJeb's click-through lock keeps that click from the part or map under it;
@@ -515,15 +648,15 @@ source (rows made later get one too, `RowCreated`), an accent line in the target
 row by the pointer, and auto-scroll while the pointer is over the target's column near or past (40 units) its ends.
 
 - A row is the nearest `IDragHandler` under the pointer (a drag goes to the nearest handler up from the hit), so a drag
-  from a row moves neither the window nor the list (the source list included: a drag on it no longer scrolls it); the wheel
+  from a row moves neither the window nor the list (the source list included: a drag on it doesn't scroll it); the wheel
   and the scrollbar still scroll it. Only the left button drags, and a drag isn't a click (`eligibleForClick` is cleared when
   it starts).
 - Once it starts, the drag's `pointerDrag` is an empty object of the list (`ListDragCatcher`), so a row recycled out of the
   pool mid-drag doesn't lose its events. Only the end event drops; a drag uGUI lets go of without one, the game losing the
   focus, or the list changing under the drag (the host calls `Cancel`) ends it without a drop.
 - The pointer is read every frame (uGUI sends `OnDrag` only on movement), so the indicator follows an auto-scroll.
-- No keys: Alt is KSP's `MODIFIER_KEY`, the arrows turn the camera, and a list row has no keyboard lock, so keyboard
-  moves are left to the bridge's calls on the models. Escape is KSP's pause key: a release outside the list cancels.
+- No keys (Design notes): keyboard moves are left to the bridge's calls on the models, and a release outside the list
+  cancels.
 - A host applies a drop in one call (its `move`/`insert`), then tells the list: `list.Removed(from, 1); list.Inserted(to, 1)` or
   `list.Inserted(at, 1)`, which keep the view where it was and bind the rows again.
 
@@ -553,7 +686,21 @@ the same keys and state (a view rebuilt) keeps it.
 - `Check(key, on)` sets a node and its descendants; `StateOf(key)` is `All`, `Some` or `None` for a branch from its leaves.
 - `MoveChild(parent, from, to)` reorders siblings (a branch with its subtree). `TreeReorder<T>` wraps a `ReorderModel` over the
   visible rows that moves a row among its siblings only (the rows of other parents are fixed rows; no reorder during a search):
-  hand its `Model` to `ListDrag.ForReorder`. Nothing in MechJeb uses it yet.
+  hand its `Model` to `ListDrag.ForReorder`. No MechJeb window uses the check API or the reorder. `TreeList` draws neither
+  unless asked: `.Checks()` and `.Reorder()` (see "Trees: checks, drag, breadcrumb, file picker and node canvas").
+- The common shape. `TreeCollection` is `IPartProps`: a `tree` and a `node.<key>` tree item per visible row (Expanded while open,
+  On or Mixed by its check); `Press` on a row that can fold folds it (`ItemPress`). Folds and checks have overloads taking a
+  source (and a reason): `Open`, `Close`, `Toggle`, `Check`, `ToggleCheck`; the ones without are the program's. `OpenChanged`
+  (key, `OpenChange`), `CheckChanged` (key, `ValueChange<CheckState>` of the node asked), `LastSource`, `LastReason`,
+  `PartsChanged`/`PartsVersion` (= `Version`). It has no `Value` or `Enabled`, so it is not in `ValueModels`. `TreeReorder`
+  has `ValueChanged` (node, `ValueChange<int>` of its sibling index), `LastSource`, `LastReason` beside `Moved`, and
+  `Move(row, to, source, reason)`; a drop's reason is `Drag`, a direct `Model.Move` or `MoveBy` has `ChangeReasons.Of(source)`
+  (`ReorderModel.LastReason`). It describes no part (a gesture).
+- Order of a tree change: the state first (open set, `Version`, row list, `LastSource`, `LastReason`), then `OpenChanged` (one per
+  branch) or `CheckChanged`, then `PartsChanged`: a handler of any of them reads the final tree. `OpenChanged` reports every
+  branch whose open state changed, through `CloseAll` and a search's folding too (the program's: a search opens the branches with
+  a match and closes the others, and its end opens again those open before it), so a mirror of the open branches stays exact. `CloseAll` sets `LastSource` and
+  `LastReason` (the program's); a search does not, it is neither a fold nor a check. `TreeList.Fold` reports `Pointer`.
 
 `new TreeList<T>(w, parent, height, tree, row => text, (node, row) => leafClick)` (`KodeKit/TreeList.cs`) draws the visible rows
 on a `VirtualList<UIButton>` of ListRows (`List`): each indented by its depth, a branch with a fold chevron (down: open, right:
@@ -561,17 +708,14 @@ closed) and its label in the header colour, a leaf lined up with its parent's te
 the rows under it inserted or removed below it, the rows in view stay put); a click on a leaf calls `leafClick`. `Find(query)`
 or the model's `Find` then `Refresh(true)` shows a search from the top; while a search matches nothing the list has no row
 (its `EmptyLabel` shows). The list follows the model's `Version` once a frame, so an agent's `Toggle` shows. No keys fold or
-move rows (Left, Right, Up, Down and `*` are KSP's flight and camera keys). Rows are measured at the width their
-indent leaves.
-
-KodeUI's `TreeView` (in `MechJeb2.UI/KodeUI/`, a copy of KodeUI's sources) stays unused: it builds a row per item, takes its
-look from KodeUI skin styles KodeKit's themes don't set, and KodeUI compiles alone (it can't use `KodeKit.Headless`).
+move rows (Design notes). Rows are measured at the width their indent leaves. KodeUI's own `TreeView` is not used (Design
+notes).
 
 Where: the Custom Window Editor's registry. Its category drop-down has "All" first: every info item as a tree by category
 (`MechJebModuleCustomWindowEditor.itemCategoryAll`, saved; the open branches in `itemTreeState`, kept across the view's
 rebuilds); a branch's label holds its item count (its matches during a search). The filter field searches the tree. A click on
 an item adds it at the end and a drag transfers it into the window's list (`TransferModel.Allow` refuses branch rows). The
-other categories are the flat filtered list as before.
+other categories are the flat filtered list.
 
 ```csharp
 var tree = new TreeCollection<InfoItem>(state);
@@ -583,27 +727,35 @@ filterChanged = q => view.Find(q);
 
 ### Chip
 
-An on/off pill with an optional colour dot: filled when on, outlined and dim when off. Used by the Flight Recorder legend
-and the Delta-V stats options. Shown in the Flow wrap screenshot.
+An on/off pill with an optional colour dot: filled when on, outlined and dim when off. Used by the Flight Recorder's and
+the PSG Solution graph's legends. Shown in the Flow wrap screenshot. Its behaviour is a `Headless.ToggleModel` of kind `Chip` (one part, a button that is On while on): a click flips the value as it is now, the pill's On look and the dot follow the model the same frame.
 
 ### Badge and StatusBar
 
-![](doc/Flat_Status_bars_and_badges.png)
+![](doc/Flat_Status_bars_and_badges.jpg)
 
-A badge is a small upper-case pill of text in a tone's colour. A status bar is a strip across the window, with a coloured
-edge, a tint of the same colour, and any rows inside it. The tone is read every frame.
+A badge (`w.Badge(parent, text, tone)`) is a small upper-case pill of text in a fixed tone's colour, as tall as its text and a
+pixel above and below, the text centred: a layout element of a higher priority sets its height over the pill image's (a sliced
+sprite asks for its two ends, 20 px), and the pill's ends are drawn at half that height (`pixelsPerUnitMultiplier`), so a row of
+badges is no taller than a line of text. A status bar is a strip
+across the window, with a coloured edge, a tint of the same colour, and any rows inside it; it reads its tone every frame.
 
 - **At the bottom**, it says who is in control. SmartASS, SmartRcs and Translatron keep their body in view, greyed and
   inert, with an "AUTO" badge and the controlling module's name (`GuidanceUi.AutoBar`). Also used for the landing,
   docking, ascent and autostage status.
-- **At the top**, it lists what is wrong. The Docking Autopilot's three setup problems go in one bar at the top, where
-  IMGUI showed them.
+- **At the top**, it lists what is wrong. The Docking Autopilot's three setup problems go in one bar at the top.
 - Warnings: PSG Qα limit, planner operation errors, differential throttle, "CONTROL DISABLED".
 
 ```csharp
 Layout bar = w.StatusBar(parent, () => KodeWindow.Tone.Warn);
 w.Visible(GuidanceUi.Wrapped(bar, "#MechJeb_Docking_label2").gameObject, () => noDockingPortControl);
 ```
+
+The tone and its change rule are in a Unity-free `Headless.StatusModel` (tests: `StatusModelTests`), also used by `ToneText`.
+The bar's `KodeWindow.StatusBarView` component holds it (`.Model`, for tests; the agent bridge does not read it). The window's sync calls
+`Sync(tone)` every frame with the tone it reads, and only when it differs does the model keep it, raise `Changed` (the view draws the edge and tint again) and move
+`PartsVersion`; otherwise it does nothing and allocates nothing. Its one part is a `Status` (labelled with `Label`, null for a
+bar made by `StatusBar`; Invalid while the tone is `Bad`). `KodeWindow.Tone`'s members are defined from `StatusTone`'s, so the two cannot drift.
 
 ### Meter (a value on a scale: GaugeModel)
 
@@ -628,8 +780,8 @@ A value against a scale and optional low, high and optimum points, drawn as a fi
 - **The bridge** lists a shown meter as kind `meter` (ref `w3.m<n>`): its label, its sentence as the value ("Throttle: 95 % on
   0 % to 100 %, low under 40 %, high over 80 %: high, fair"), the scale as `range`, `invalid` with no value, and no action.
 - **In MechJeb:** Utilities' throttle and acceleration, under the throttle limits, only with Settings > Windows > "Show throttle
-  and acceleration meters" on (off by default: no window changes for a player who doesn't turn it on). They only draw: nothing
-  feeds back into the limiter.
+  and acceleration meters" on (off by default). They only draw: nothing feeds back into the limiter. Utilities puts them in a
+  property grid, `PropertyGrid.Meter(label, model, template)`, so the bars of several meters line up.
 
 ```csharp
 var throttle = new Headless.GaugeModel(() => vessel.ctrlState.mainThrottle, null, null, MinThrottle, MaxThrottle, Optimum,
@@ -667,8 +819,8 @@ w.Toggle(parent, "#key", get, set, () => tone());                   // a toggle 
 never moves the layout. `w.Visible(label, ...)` and `w.Visible(toggle, ...)` show or hide a live label's cell or a toggle's
 whole row (`KodeWindow.CellOf`, `KodeWindow.RowOf`).
 
-A live text with no fixed length (an autopilot's status) ends in an ellipsis when it is wider than its cell. IMGUI wraps
-it: `w.Wrap(w.BoundLabel(parent, () => status, true))` wraps it too, and the cell grows to the lines it needs. The text
+A live text with no fixed length (an autopilot's status) ends in an ellipsis when it is wider than its cell.
+`w.Wrap(w.BoundLabel(parent, () => status, true))` wraps it instead, and the cell grows to the lines it needs. The text
 is measured only when it or the cell's width changes, and the layout moves only when the line count does.
 
 ### Header and Rule
@@ -677,9 +829,42 @@ is measured only when it or the cell's width changes, and the layout moves only 
 dropped ("Mode:" becomes "MODE"). Headers are hidden when the **Section headers** setting is off, unless `always`.
 `KodeWindow.Rule(parent)` is a hairline in the theme's rule colour.
 
+### Buttons (Button, IconButton, HeaderButton, RepeatButton, ListRow: ButtonModel, PressFlash, HoldRepeat)
+
+Every `Button`, `IconButton`, `HeaderButton`, `RepeatButton` and `ListRow` has a `Headless.ButtonModel` (the overloads with an
+`out` model give it; a `ListRow`'s is also on its `ButtonPart`). The button's `onClick` calls `ButtonModel.Activate(Pointer)`,
+which raises `Pressed` (the view reports the press to the window's action observers, with the source) and then runs the action;
+`ClickFlash` is a second `onClick` listener, so the order is report, action, flash. `Press` (the part's intent) does the
+same under its source (`CommitPath.As`, so what the action commits reports that source) but refuses while the button is
+disabled and starts no flash; on a repeat button it is one press and release of the hold (the hold's action once, in its
+group, the hold ended even when the action throws), refused while a player holds the button. The flash's timing is `PressFlash` (0.35 s, a re-trigger restarts it and keeps
+the captured colour; `ClickFlash` keeps the colours). A repeat button's `RepeatTrigger` runs a `HoldRepeat`: the press runs the
+action at once, repeats come every 0.2 s measured from the frame that ran the last one, under the press's source, and the hold
+is one commit when it has a `Group`; its part is `Pressed` while held. `ListRow`'s selected state is `ButtonModel.SetSelected`
+(the bar and the row's `On` follow it; the part is `On`); the command palette draws its own rows' bars. A button's `Disabled`
+part flag is read from its Selectable when the parts are read, not every frame.
+
+### Folding sections (Section, Group, LazyPanel: FoldModel, LazyBuild)
+
+`w.Section(parent, title, open, key)` and `w.Group(parent, title, open)` draw a chevron header over a panel they show or hide
+(a `Group` with the Section headers setting off is a plain panel, with no header).
+The open state is a `Headless.FoldModel` per section, over the session's `Disclosure<string>` (`remembersClosed`: a section
+folded or opened once keeps that in a window made again, whatever its default; the key is the title, or the window and title
+for `Group`). A click on the header, the bridge's `Disclosure.Flip` and an agent's press all call `FoldModel.Toggle`; the view
+follows the model's `Changed` (it shows or hides the panel and turns the chevron) and never reads its own objects to learn the
+state; every change through the model is reported to the window's action observers as a "fold" with the change's source.
+`KodeWindow.Disclosure.Model` is the model (its `Open` reads it).
+
+The parts (`IPartProps`): the header (a button, Expanded while open; its press toggles) and the panel (a `Region`, there only
+while open). `Describe` is derived from them.
+
+A section made with a build callback (`w.Section(parent, title, open, build)`) and a `w.LazyPanel(parent, visible, build)` make
+their contents the first time they are shown, once: `Headless.LazyBuild.Take(shown)` is that rule (the view asks it in the
+window's first sync, and at once when the panel is already on screen).
+
 ### Title bar icons
 
-![](doc/Flat_Title_bar_icons.png)
+![](doc/Flat_Title_bar_icons.jpg)
 
 The title sits on the left and the close button is an X icon. `w.TitleIcon(sprite, tooltip, onClick)`
 adds a flat icon before it. The custom info windows use `Sprites.Edit` and `Sprites.Copy` instead of their "E" and "C"
@@ -696,18 +881,17 @@ of their series has its own Y range and unit.
   `View.SetDefaultSpan(span)` (the Flight Recorder: the plot's width times its scale per pixel; the PSG Solution window:
   the plan over 2^Zoom). Until the user zooms, the span follows that default.
 - Over the plot, the wheel zooms about the pointer (1.25 a notch), a left drag pans (the value grabbed stays under the
-  pointer, and the drag no longer moves the window), a double-click resets to the default span. `ViewportInput`, an
+  pointer, and the drag doesn't move the window), a double-click resets to the default span. `ViewportInput`, an
   invisible raycast area under the series, takes these events.
 - The scrollbar and the follow toggle under the plot are views of the same model (`ScrollValue`, `ScrollSize`, `Follow`).
 - Refresh the graph when `graph.ViewMoved` (a pan, zoom or reset: `View.MoveVersion`): after such a move every series mesh
-  is rebuilt in the next frame; when only the data grew (`View.Version`), one a frame as before. `Follow` alone bumps neither.
+  is rebuilt in the next frame; when only the data grew (`View.Version`), one series a frame. `Follow` alone bumps neither.
 - Series added with `AddSeries` are read through a `WindowedSource`, which adds a point interpolated on each edge of the
   window, so a zoomed line reaches the plot's edges.
 - A view that is rebuilt (a new plot height, a skin, a language) keeps the zoom by passing the same model to the new
   `LineGraph` (`new LineGraph(..., view)`; the two windows keep theirs per module).
-- Keys: the model has `Key(ViewportKey)` (pan, zoom, Home/End, reset) for the agent bridge and tests, but no key is routed
-  from the game: a window has no keyboard focus in flight, and every key a graph would use is a flight or camera key
-  (arrows, keypad +/-, Home/End are bound).
+- Keys: the model has `Key(ViewportKey)` (pan, zoom, Home/End, reset) for the agent bridge and tests; no key is routed
+  from the game (Design notes).
 - `ToFraction`/`FromFraction` map data to the plot's 0..1, and `Show(from, to)` zooms to a range (a burn): the range picker
   and the timeline below use them.
 
@@ -721,12 +905,10 @@ nearest point within a pick distance. A host keeps the model across rebuilds as 
 
 - Over the plot (`ViewportInput`): a **right drag** draws a range, or moves it when it starts inside it, or moves an end
   when it starts on one; a **left drag** on an end or a point moves it, and pans anywhere else (the viewport's drag);
-  a **right click** marks a point, or removes the one under it; the double-click still resets the view. The ends and points
+  a **right click** marks a point, or removes the one under it; the double-click resets the view. The ends and points
   are grabbed within `RangeOverlay.PickPixels` (6 px).
-- Why the right button: the left drag pans and the double-click resets (the viewport), and Shift, Ctrl and Alt are flight keys
-  (throttle, the modifier); a mode toggle would be a state to remember and a control to place. KSP orbits its camera on a
-  right drag even over a window (the hover lock leaves the cameras alone), so `ViewportInput` locks `CAMERACONTROLS` while
-  the right button is held on the plot. The lock and a right-button drag also end in the first frame the button is found up, or when the
+- The right button draws ranges (Design notes). KSP orbits its camera on a right drag even over a window (the hover lock
+  leaves the cameras alone), so `ViewportInput` locks `CAMERACONTROLS` while the right button is held on the plot. The lock and a right-button drag also end in the first frame the button is found up, or when the
   game loses focus: a release outside the game (Alt-Tab mid-drag) sends uGUI no pointer-up.
 - `RangeOverlay` draws the band (under the series), its two ends and a line per point (the active one brighter), placed by
   anchors from the view each frame they change (no allocation otherwise); a pan or zoom moves them with the data.
@@ -737,7 +919,7 @@ nearest point within a pick distance. A host keeps the model across rebuilds as 
   (Clear points), and a table of the displayed graphs: the value at the point, and the change, minimum and maximum over the
   range, in each graph's unit. A hint replaces them while nothing is picked. A Mark or a switch between Time and Downrange
   clears them. The table is recomputed when something changes; during a drag, when one readout costs more than 0.5 ms (a long
-  history, many graphs), ten times a second. The PSG Solution window doesn't enable ranges yet.
+  history, many graphs), ten times a second. The PSG Solution window doesn't enable ranges.
 
 ### Graphs: the values under the pointer (`LineGraph.Readout`)
 
@@ -759,7 +941,7 @@ a MET) and each shown series' value there, with its name, its unit and a swatch 
   steps back).
 - **Pointer:** `ViewportInput` reports enter, exit, down and up. Unity 2019's uGUI sends no pointer move, so while the pointer
   is over the plot a small component reads it each frame (enabled only then: a graph not hovered runs nothing). A press hides the
-  read-out until the release, so a pan, a range drag, a point and a double-click keep the pointer as before; leaving the plot
+  read-out until the release, so a pan, a range drag, a point and a double-click work under it; leaving the plot
   hides it. With a still pointer the model reads again when the view moves under it (the wheel, the scrollbar, the view
   following new data) and four times a second for new samples.
 - **Drawing:** the card is the hover card's panel shown by `Tooltips.FollowCard(owner, scaleOf, build, screen)`: placed by
@@ -810,12 +992,11 @@ a MET) and each shown series' value there, with its name, its unit and a swatch 
 - **Uses:** the Flight Recorder's events strip under its plot (`FlightRecorderGraphView.Timeline.cs`: the mark and the stage
   changes, the graph's range and points; a click on an event moves the point marker there), and the "Maneuver timeline" info
   item (`ManeuverTimelinePanel`: the nodes ahead with their Δv, their burns as spans from the node executor's
-  `BurnDuration`, "now" moving). A PSG plan would be one more host: its phases as spans on a burns lane, coasts on another,
-  stage events as instants, `Picked` selecting the plan row to edit.
+  `BurnDuration`, "now" moving).
 
 ### Grouped dropdown
 
-![](doc/Flat_Grouped_dropdown_open.png)
+![](doc/Flat_Grouped_dropdown_open.jpg)
 
 `ComboBox.Group = i => groupName` lists consecutive entries of a group under its header. The Maneuver Planner's 18
 operations are sorted into Orbit shape, Target, and Planets and moons. The Node Editor's node and snap selectors, the
@@ -828,7 +1009,7 @@ the filter text, the typeahead and the pick; the selected value stays the host's
 
 - **Opt in:** `new ComboBox(...) { Filter = true, Keys = () => englishNames }`. With at least `ComboBox.FilterMinEntries` (12)
   entries the popup gets a filter field at its top and its rows are a `VirtualList`: only the rows in view are built (a planet
-  pack's bodies, MuMech/MechJeb2#1583). A shorter list, or a drop-down without `Filter`, is built as before.
+  pack's bodies). A shorter list, or a drop-down without `Filter`, builds every row and has no filter field.
 - **Typing** goes into the filter field (a TMP field: caret, Backspace, IME) while the popup's keyboard scope holds KSP's lock;
   the field has no scope of its own, so Up/Down/PageUp/PageDown/Enter/Escape stay the list's: Up/Down move the highlight, Enter
   picks it, Escape closes without a pick (and without a pause), Home/End are the field's caret. The entries are ranked by
@@ -846,6 +1027,246 @@ the filter text, the typeahead and the pick; the selected value stays the host's
 A virtual list outside a window (the popup) passes its sync host: `new VirtualList<TRow>(addSync, parent, ...)`; a window's
 `AddSync` keeps syncs for the window's life, so a popup runs its list's sync from a component destroyed with it.
 
+### Choices: toggle group, grid, chips, free text, list states (ToggleGroupModel, GridNav, ComboModel, ListStatus)
+
+Opt-in widgets and extras (ui-sdk roadmap item 39, group `choices`). No MechJeb window uses them; the defaults of `Segmented`,
+`SelectionGrid`, `ComboBox` and `VirtualList` are as they were. Tests: `ToggleGroupModelTests`, `GridNavTests`, `ChoiceExtrasTests`.
+
+- **Toggle group** (`w.ToggleGroup(p, items, out ToggleGroupModel model, multiple, deselectable, style, columns, loop, label)`): a
+  group of toggle buttons over a `SelectionSet<int>` of item numbers (`model.Selection`). Single (default): a press turns the item
+  on and the one that was on off, as one change; with `deselectable` a press on the item that is on turns it off. `multiple`: a press
+  turns that item over. `style`: `ToggleGroupStyle.Joined` (the cells of a bar, a grid with `columns`: the `Segment` look) or
+  `Chips` (the `Chip` look in a `FlowWrap`). The state is the model's: a host mirrors it by listening to `model.ValueChanged` (once per
+  press, inside the press's `CommitPath.Because` scope); `model.Set(items, source)` replaces the selection in one change. Pointer
+  only in game. The model's keys (Left/Right, Up/Down with `Columns`, Home/End move the highlight, Space/Enter toggle it; `Loop`
+  wraps a row) are for the agent bridge and the tests, and no view routes a key to them: the arrows stay KSP's camera keys, and the
+  group opens no keyboard scope. Agent: kind `toggles`, `select item` (a press), `set "a, #2"` (the items that are on).
+
+  ![](doc/Flat_Toggle_group.jpg)
+
+  A single group, `Joined` (Mid on), and a multiple one, `Chips` (Alpha, Gamma and Delta on).
+- **Selection grid** (`w.SelectionGrid(p, items, get, set, columns, out ChoiceModel model, ...)`): the existing grid in
+  `columns` columns (a `UniformGrid`); `ChoiceModel.Columns` makes the model's Left/Right/Up/Down move to the neighbouring cell
+  with no wrap and pick it (Home/End: the row's ends). Model only, as above.
+
+  ![](doc/Flat_Selection_grid.jpg)
+- **`GridNav`** (`GridNav.cs`): the 2-D sibling of `ListNav`: a highlight over `count` cells in `columns` columns, the four arrows
+  and Home/End per row, no wrap, a skip delegate, a short last row (Down into a column it lacks goes to its last cell).
+  `ChoiceModel` and `ToggleGroupModel` use it on a grid.
+- **Chips** (`new ComboBox(...).MultiSelect()`; `ComboModel.MultiSelect`): the value is `Model.Selection` (a set of the entries'
+  keys, `SetItems`' keys else the labels, in the order they were chosen: a list given again in another order keeps the same entries
+  chosen, `ChipItem` gives a chip's item now, and a key no entry has is dropped by an array given while the list is `Loaded`. An
+  array given while it is Loading, Failed or Empty keeps them, and so does the change of state: such a chip shows its key
+  (`ChipText`; `ChipItem` is -1, its x still removes it) until an array comes while loaded, so a host that sets `State = Loaded`
+  before its entries reach the model loses no choice. Localized labels need `ComboBox.Keys`, or a language switch drops every
+  choice; the view logs a warning once when that happens) and the host listens to `Model.SelectionChanged`; the constructor's `get`/`set` are not used. The button
+  shows a chip per entry chosen (each with an x: a press removes it; `ComboModel.ChipSlot`), or "None chosen". The typeable list
+  keeps a check mark per chosen row (`combo-check`), and stays open while entries are picked (Enter or a click turns an entry over).
+  Backspace in the empty filter removes the last chip: the drop-down's scope routes it (`ScopeKeys.Backspace`, `PartKey.Backspace`,
+  in no other scope), so it holds the lock; the view ignores a Backspace that emptied the field that very frame.
+
+  ![](doc/Flat_Chips_open.jpg)
+
+  Three entries chosen: a chip each in the button, a check mark each in the open list.
+- **Free text** (`new ComboBox(...).FreeText(getText, setText, match)` (`setText` takes the text); `ComboModel.FreeText`, `UseText`): the typed text is the value
+  whether it matches an entry or not. The button shows the host's text; a press opens the typeable list with the field holding that
+  text selected and every entry as a suggestion. Typing filters the suggestions (`ComboModel.Match`: `Contains` here, `StartsWith`,
+  or `Fuzzy` as before; `FuzzyFilter.Mode`), none highlighted until an arrow moves to one. Enter commits the typed text, or the
+  suggestion the arrows moved to; a click on a suggestion commits its label; a press outside commits what was typed; Escape drops
+  it. Text that matches nothing is valid (no "no match" state, and no "No item matches." line). Agent: `set text`. The model's `FreeText` and `MultiSelect` exclude
+  each other.
+
+  ![](doc/Flat_Free_text_open.jpg)
+
+  "al" typed over the host's text: the suggestions that contain it (`FilterMatch.Contains`).
+- **List states** (`ComboModel.State`, `VirtualListModel.State`, `ListStatus`): `Loaded` (default), `Loading`, `Failed`, `Empty`.
+  Any other state replaces the rows by one status row with `StatusText` (the host's; else the view's text: `#MechJeb_NewUI_ListLoading`,
+  `ListFailed`, `ListEmpty`), muted, red for Failed (a plain "Loading…" for now: group 6's busy look will add the spinner). The drop-down
+  needs `.ListStates()` (its typeable list is the one that shows the row); `VirtualList.StatusLabel()` makes the virtual list's. A
+  pick does nothing while a status row shows; the offset and anchor of a virtual list are kept, so it comes back where it was.
+  **Handing the rows over:** the host's entries function returns the new array and the host sets `State = Loaded`, in either
+  order (the same frame or not). An open drop-down that showed its status row since it opened (`ComboModel.FillsInPlace`) takes the
+  new array in place: it stays open, filtered again by what was typed (a free text keeps its draft), with the selected entry
+  highlighted once the rows show. Any other new array closes an open list, as before.
+
+  ![](doc/Flat_List_states_open.jpg)
+
+  A virtual list `Loading` and an open drop-down whose list `Failed`.
+- **Commits:** a free text's text goes through `ComboBox.TextTarget` (a `CommitTarget<string>`: one commit, undo, the bridge's feed);
+  a toggle group's and a multi-select's chosen set are the model's `SelectionSet` (the host mirrors it into its module from
+  `ValueChanged` / `SelectionChanged`, as it would from a view's state), so a player's press makes no commit of its own.
+- **Parts:** `ToggleGroupModel`: `group`, `item.i` (a toggle button: a button that is On or Highlighted; a single group may have none on). `ComboModel` adds
+  `chip.i` (a button each, none without MultiSelect) and `status` (none while loaded; Invalid when Failed); a multi-select's rows
+  are check boxes. `VirtualListModel` stays `[NotAWidget]` (no parts yet): its status row is named by the model that owns the list.
+- **Looks:** `combo-chip` (a light pill), `combo-check` (the accent tick) and `list-status` (the status line: muted, the bad tone
+  while Invalid) in `Skins.Common`; the toggle group uses `segmented`
+  and `chip`.
+
+### Panels: resizable splits, sorting and column resize (SplitModel, TableModel)
+
+Opt-in widgets and extras (ui-sdk roadmap item 39, group `panels`). No MechJeb window uses them; a table with no option and a
+`MasterDetail` called as before are as they were. Tests: `SplitModelTests`, `TableSortTests`.
+
+- **Split** (`w.Split(p, panels, horizontal, height, out SplitModel model, label, id, load, save)`, a `SplitView`): two or more
+  panels side by side or one above the other with a handle between each pair, `view.PanelOf(i)` the panels' content roots.
+  The model holds the sizes as fractions of `Available` (the split's length less its handles, which the view reads each sync and
+  hands in with `SetExtent`), so a window resize scales the panels with no work. Each panel gets its fraction as a layout weight
+  (no preferred size) and a `RectMask2D`: a drag changes a number on a `LayoutElement`, nothing is built again (FINDINGS rule 1).
+  `model.Limit(panel, least, most, collapsible)` gives a panel its limits in canvas units, `model.Initial(panel, units)` the size
+  it starts at when nothing was saved. The clamp is `ResizeModel`'s, on the pair a handle sits between; a pair whose limits can't
+  both hold takes the middle of them. Nothing is clamped, collapsed or saved before the first extent is known.
+- **A drag** is measured from the press (`BeginDrag(handle)`, `DragBy(offset since the press)`, `EndDrag()`), so the same offset
+  always gives the same sizes and a collapse in the middle of a drag undoes itself when the pointer goes back. A collapsible
+  panel dragged strictly below half its least collapses (exactly half does not); dragged back past half it opens at its least or more. A double-click on the handle
+  (`ToggleCollapse`) collapses the first collapsible neighbour, or restores the collapsed one to the size it had (never below
+  its least).
+- **Saving:** the host gives an id, `load(id)` (a `float[]` of fractions; one of the wrong count, a negative or non-number
+  entry or a zero sum is ignored, and a panel loaded at 0 is collapsed) and `save(id, fractions, source, reason)`. One drag is
+  one save, at the release and only when the sizes differ from those at the press (reason Drag; a drag out and back saves nothing); a double-click, a key and `SetSize` are one save each.
+  A split is view state, so nothing goes through a commit target; the save runs inside `CommitPath.Because(reason)`, so a setting
+  it writes carries the reason. A window resize or a new limit clamps again and saves nothing.
+- **Keys** are the model's (`Key(PartKey, source)`: the arrows of its axis by `KeyStep`, Home and End to the first panel's least
+  and most, Enter collapses or restores, Tab hands the keys to the next handle): the handle has no scope, so in game a split is
+  pointer-only (design notes, "Keys"); the bridge and the tests use them. The agent bridge lists a split as kind `split` with
+  `size <panel> <units>` and `collapse <handle>`.
+
+  ![](doc/Flat_Splits.jpg)
+
+  A horizontal split whose list was dragged narrower, and a vertical one with a table in its lower panel, clipped at the bottom.
+- **Parts:** `split` (a group), `panel.i` (regions), `handle.i` (separators, focusable for the bridge: Grabbed while dragged,
+  Expanded while neither neighbour is collapsed). The handle is drawn by the `split-handle` style part (faint, stronger under the
+  pointer, the accent while pressed).
+- **MasterDetail with a split** (`w.MasterDetail(p, listWidth, height, count, name, group, get, set, out ChoiceModel model, out
+  SplitModel split, minList, minDetail, id, load, save)`): the list and the details in a two-panel split, the list starting
+  `listWidth` wide and collapsible. The overload without `out SplitModel` builds what it always built.
+- **Sorting** (`TableColumn.SortWith(Comparison<int>)` or `SortWithKey(Func<int, double>)`, on the owner's row numbers; a
+  NaN sorts last): a press on a sortable header calls `model.SortBy(column, source)`, which cycles that column ascending,
+  descending, none (another column starts ascending); `SetSort`, `ClearSort`, `SortColumn`, `SortKey`, `SortDescending`,
+  `IsSorted`. A sortable header sorts instead of hiding (`Hide` stays on the model). The rows then show in a permutation the
+  model keeps: **everything the table hands out is in the shown order** (`Cell`, `Highlight`, the selection, the copies, the
+  description, `RowCards`' row) and **everything the owner gives or is given as a row is its own** (the formatter's row, the
+  row keys, the highlight source, the comparison); `SourceRow(shown)` and `DisplayRow(owner's)` convert, and a selection follows its
+  row through a sort because its key is the owner's. Ties keep the owner's order, descending too (a merge sort with ties to the
+  left, not the ascending order reversed). The order is made again with the cells, so a table without a source version sorts at
+  every sync, and a sort change forces a reformat. The sort allocates nothing once its arrays are big enough (a table that
+  grows allocates when it does). `TableChange.Order` and `OrderVersion` tell a host the order moved.
+- **Column resize** (`table.WithResizableColumns(minWidth)`; `TableColumn.Resizable = false` for a column of buttons): a drag zone
+  on each header's right edge (6 units, invisible) sets `TableColumn.UserWidth`, never below `MinColumnWidth`; it overrides the
+  width rule until `ResetWidths()` (`ResetWidths(false)` keeps the user's). `BeginColumnDrag(column, currentWidth)`,
+  `DragColumnBy(offset since the press)`, `EndColumnDrag()` (one `ColumnResized` per drag, none when the edge never moved) or
+  `ResizeColumn(column, width, source)`. A double-click on the edge is `FitColumn(column, measuredWidth, source)`: a content column
+  drops its user width and follows its widest cell again, a fixed one takes the width the view measured. A resized column's cells
+  end in an ellipsis. A resizable table's columns are not flexible: each is drawn at exactly its own width (the grid can be
+  narrower or wider than its parent), so a resize never moves the columns before it. `UserWidthVersion` and `TableChange.Widths` tell a host the widths moved.
+
+  ![](doc/Flat_Table_sort_and_resize.jpg)
+
+  Sorted by Mass, descending (the ▼ at the header's left end), the Name column resized below its content (its texts end in an
+  ellipsis), the highlighted row in the accent.
+- **TableGrid:** a sortable header shows a ▲ or ▼ sprite (KSP's fonts have none) at its left end while it is the sorted column,
+  and keeps room for it; the edge is a child of the header button that takes the press itself (so a resize never sorts or hides).
+  Sorting and resizing are read when the grid is made: set them on the model first. The grid's per-frame path is unchanged
+  (a version compare and an int compare per sortable column). The grid has no scroll: its least height is its rows' (a
+  `KeepPreferredHeight` on its root), so in a shorter parent, such as a split's panel, it keeps its header and rows at their height
+  and the parent clips it, rather than squashing the rows.
+- **Parts of a table:** `column.<key>` keeps its name and gains `SortedAscending` or `SortedDescending` while it is the sorted
+  column; `resize.<key>` (a separator, Grabbed while its edge is dragged) is there only for a table that is resizable.
+
+### Trees: checks, drag, breadcrumb, file picker and node canvas (TreeList, BreadcrumbModel, FilePickerModel, CanvasModel)
+
+Opt-in widgets (ui-sdk roadmap item 39, group `trees`). No MechJeb window uses them; a `TreeList` without `.Checks()` or `.Reorder()`
+is the tree of "Trees" above, as it was (the Custom Window Editor's). Tests: `TreeChecksTests`, `BreadcrumbModelTests`,
+`FilePickerModelTests`, `CanvasModelTests`, the facts of `DialogModelTests` on `ConfirmWhen`.
+
+- **Checks** (`new TreeList<T>(...).Checks()`): a check box before each row, painted from the tree's own part flags through a
+  `PartBinder` whose look is `StyleStates.FromCheck` (On: all the leaves checked; Mixed becomes the Highlighted look: some). The skin
+  draws it from three style parts: `tree-check` (the box), `tree-check-tick` and `tree-check-dash` (followers: shown for On and for
+  Highlighted). A press is `tree.ToggleCheck(key, Pointer)`: a node all checked unchecks, any other checks, with everything under it
+  (the model's cascade). The checks are the tree's state by key (`TreeState.Checked`), kept across a rebuilt view; `CheckChanged`
+  tells the host. The boxes are made when a row first shows them; the binder repaints once per change of the tree and stops listening
+  when the view is destroyed (`DestroyHook`, a component on the list: `PartBinder.Detach`; the breadcrumb's and the canvas's
+  binders do the same). A box's bridge id is `check.<row key>`, renamed as its pooled row shows another node.
+
+  ![](doc/Flat_Tree_checks.jpg)
+
+  Duna and Jool checked, then Laythe unchecked and Farside Crater checked: Jool, Mun, Kerbin and Bodies show the dash (some).
+- **Row looks:** a tree row's label colour is the row's `StyledPart`, never painted by hand: `list-row` (the text colour, On the
+  selection look a binder gives it, as in the file picker) and `list-row.branch` (`StyleParts.TreeBranch`, the theme's header colour
+  on a branch, whatever its flags; `SkinPalette.Header`). The tree switches the part's name as a pooled row changes from a leaf to a
+  branch.
+- **Reorder** (`.Reorder()`): a drag on a row moves it, with its subtree, among its siblings only (`TreeReorder` through
+  `ListDrag.ForReorder`: the rows of other parents are walls; no reorder during a search); a fold cancels a drag in progress.
+  `list.Reorderer.Moved` and `ValueChanged` report a drop (reason Drag), `list.Drag` is the drag's view.
+- **Breadcrumb** (`w.Breadcrumb(p, out BreadcrumbModel model, maxShown, label)`, or `w.Breadcrumb(p, model)` for a model the host
+  made): a row of links to the places of a path, the last one the place now. `model.SetPath(keys, labels)` or
+  `model.SetPath(tree, key)` (a node's ancestors, then itself); a press is `Go(index, source)`: the path is cut after that crumb and
+  `ValueChanged` (reason ItemPress) reports the place before and after. A path longer than `MaxShown` (4) keeps its first crumb and
+  its last two and folds the middle into a "…" entry: it raises `MoreRequested`, and the view opens the shared context menu with
+  `FoldedEntries` (each is a `Go`) and tells the model while it is open (`SetMoreOpen`: the entry is Expanded). The crumbs, the
+  separators and the fold are pooled (shown and hidden, never rebuilt); a crumb is the `crumb` style part (the accent as a link, the
+  place now plain and bold). Pointer-only: `Key` (Left goes up one place) is for the bridge and the tests. The "…" entry's menu opens
+  above its owner's canvas when the breadcrumb is in a dialog (`ContextMenus.OrderFor`: `MenuPopup.Order`, one above the owner's
+  canvas when that is over the menus' own `Overlay.MenuOrder`, so a file picker's folded path is not under its dialog); its bridge id is
+  `#MechJeb_NewUI_BreadcrumbMore`.
+
+  ![](doc/Flat_Breadcrumb_folded_open.jpg)
+
+  Bodies › Kerbin › Mun › Munar Arch with `MaxShown` 3: the middle folded into "…", whose menu is open.
+- **File picker** (`FilePicker.Open(w, root, filter, onPick)`, which returns the `DialogModel` or null when the same question is
+  open; the overload with `out FilePickerModel`, a host's `list` and a title; `FilePicker.Build` puts the content in a window of the
+  host's own): a dialog with the breadcrumb of the folder in use, the tree of folders and files, OK (Disabled until a file is
+  selected) and Cancel. `FilePickerModel(root, list, filter)`: `list(folderKey)` is the host's, the disk read is nothing of the model's
+  (the view's default, `FilePicker.Disk`, reads names with `System.IO` and writes nothing). A folder is listed when it first
+  opens (`Listings` counts the host's calls), holding a stand-in entry until then so it shows a chevron; an empty folder has none.
+  A folder the tree's state already has open (a saved `TreeState`, `Tree.OpenAll()`) is listed when the tree is built, so it never
+  shows its stand-in as a row.
+  Folders first, then files by name without case; `Filter` (`".craft"`, several with `;`, empty for all) hides other files, never
+  folders. `Select` (a press) on a file selects it and makes its folder current, on a folder opens or closes it, and refuses a row
+  that isn't shown (`IsShown`: under a closed folder; the agent's `select` says to open it). `SelectFile` (the host's) opens the
+  folders above the file and makes its folder current, so the row it selects shows; closing a folder that
+  holds the selected file clears it. `Current` and the breadcrumb (`Path`) follow the last folder opened; going up by a crumb makes
+  that folder current and closes the one below it. `Confirm(source)` works only with a file selected and raises `Picked`. It is a
+  `DialogModel` with three opt-in additions: `Content` (what the view draws between the message and the buttons), `Width` and
+  `ConfirmWhen` (the owner's say on whether Confirm works, with `Refresh()` when its answer changes).
+
+  ![](doc/Flat_File_picker.jpg)
+
+  The Ships folder of a save, VAB opened and a craft selected (OK enabled).
+- **Node canvas** (`w.NodeCanvas(p, height, nodes, links, move, canConnect, connect, remove, out CanvasModel model)`, or
+  `w.NodeCanvas(p, height, model)`): a clipped area with the nodes as panels (`canvas-node`), their ports as dots (`canvas-port`),
+  the links as curves (`canvas-link`, a `LineSeriesGraphic` on a graphic larger than the area so a curve leaving the view keeps its
+  shape; a hidden Image beside it takes the part's fill, which the line copies) and a × (the `title-icon.close` part) on the selected
+  node or link. The nodes, ports and links are the host's data (`CanvasNode`, `CanvasPort`, `CanvasLink`), read live; the host calls
+  `model.DataChanged()` after it changes them (which moves `PartsVersion` too: names and flags per index may change with the same
+  counts), and writes them when the model asks (`move`, `connect`, `remove`). The pending link's port and the dragged node are kept as
+  the host's objects (or their ids), not by index: a node removed or reordered moves neither to another node, and one that is gone
+  ends the link or the drag with no commit. The bridge's control lists the ids its verbs take as its items (`node <id> "<label>" x,y`,
+  `port <id> out|in`, `link <id> <from> -> <to>`). The canvas has a
+  world (`SetWorld`) and a view (`SetView`, set by the view each sync: both axes take the new size as their default span, so a reset
+  after a resize while zoomed is right); two `ViewportModel` hold the window on each axis, zoomed by
+  one factor held to what the tighter allows (the scale stays alike), `MaxZoom` times the starting scale at most. The pointer: a press
+  on a node selects it and a drag moves it (shown moved, kept inside the world, **one commit** at the release through `move`, none
+  when it came back); a drag from a port makes a link and a click on a port starts or ends one; a drag on the empty canvas pans; the
+  wheel zooms about the pointer; a click on a link (hit within `LinkSlop` of its curve) selects it, on the empty canvas clears
+  the selection. A link goes from an output to an input, whichever is pressed first, never from a port to itself, never twice, and
+  only when `canConnect` agrees (`LastRefusal` names the rule); a failed attempt ends the pending link. `RemoveSelected(source)` asks
+  `remove` to delete the selected node or link (the host deletes a node's links too). **No key removes anything**: Delete is KSP's
+  docking-mode key and the canvas has no keyboard scope, so removal is the × on the selected item (a pointer press). `Key` (arrows
+  pan, Page Up and Page Down zoom, Home resets, Escape ends a pending link or clears the selection) is for the bridge and the tests.
+  Hit tests (`NodeAt`, `PortAt`, `LinkAt`) are in view units and allocate nothing, as the drag does. While only the pending link's
+  pointer moved (`LooseEndMoves` grew as much as `Version` did) the view draws just the loose end. A link without a label is named
+  "from → to" in the model's own cache (rebuilt on `DataChanged`), never written to the host's `CanvasLink`. The × has the bridge id
+  `#MechJeb_NewUI_CanvasRemove`.
+
+  ![](doc/Flat_Node_canvas.jpg)
+
+  Four nodes and three links, the Filter node selected (its × removes it).
+- **Parts:** `BreadcrumbModel`: `breadcrumb` (a navigation), `crumb.<path index>` (a link: the last one On and Current), `more` (a
+  button, Expanded while its menu is open, there only while folded). `FilePickerModel`: `tree`, `node.<key>` (tree items: Expanded
+  while open, the selected file On), `path` (a navigation), `confirm` (Disabled until a file). `CanvasModel`: `canvas` (a region:
+  Disabled), `node.<id>` (On selected, Grabbed while dragged), `link.<id>` (On selected), `port.<id>` (On while it starts the pending
+  link), all buttons; a press on a port starts or ends a link as a click does. `PartRole` gains `Link` and `Navigation`.
+
 ## Edits and commits
 
 Every widget that takes a setter (`Segmented`, `Stepper` and its field, `Field`, `Switch`, `Switch3`, `CheckBox`, `Chip`,
@@ -853,8 +1274,8 @@ Every widget that takes a setter (`Segmented`, `Stepper` and its field, `Field`,
 path, `w.Commits` (`Headless.CommitPath`, tested in MechJebLibTest). A user's edit runs the setter, then the window's
 `Edited` (the owner saves its settings), then reports a `Commit`: the target (kind, key `Kind#n`, label, control), the value
 before and after (read back from the getter: a field's normalised text), what was asked (a value, a typed text, a stepper's
-delta), the source (`Pointer`, `Keyboard`, `Agent`, `Program`) and its actor (`ChangeActor`: a click and a key are the same
-`User`; `Agent`; `Program`).
+delta), the source (`Pointer`, `Keyboard`, `Agent`, `Program`, `Undo`) and its actor (`ChangeActor`: a click and a key are the
+same `User`; `Agent`; `Program` for the rest).
 
 - **Keys belong to one window instance:** a lazily built panel (`LazyPanel`, `Section`) numbers its widgets in the order it is
   first shown, so a rebuilt window can give the same widget another `Kind#n` (focus recovery names fields by their place in
@@ -883,7 +1304,7 @@ delta), the source (`Pointer`, `Keyboard`, `Agent`, `Program`) and its actor (`C
   target's setter is `Nested` and comes first. An observer that throws is logged and the others still run: the setter has run,
   so the widget goes on. An observer that keeps commits copies their fields (an open commit changes, and a kept one holds its
   window's controls) and unsubscribes from the static `AnyCommit` when it goes. `w.Commits.Log` keeps the last 32.
-  `MasterDetail` and `ColorPicker` commit without calling `Edited`, as before the path.
+  `MasterDetail` and `ColorPicker` commit without calling `Edited`.
 - **Costs:** each edit reads the getter before and after the setter (a getter that throws stops the edit before the setter
   runs), and boxes the old, new and asked values: about 100 B per setter call, also for each frame of a drag.
 - `ChoiceModel` and `StepperModel` take setters with a source, so their `LastSource` and the commit agree.
@@ -901,6 +1322,12 @@ pattern checks (`Patterns.Check`) and an accessibility tree read them from the c
   (`PropertyGrid`, `w.Named(control, label)`); else the label right before it in its row (`KodeWindow.LabelBefore`: the last
   child of the parent when it is a label, as the `'#key'` it was set from where it had one). A control after a switch, a
   button, a cell or another field has no label before it: pass one.
+- **Read-only models are named by what they show,** read when the label is asked for: a button or a list row by its text
+  (`ButtonModel.Label`: the text when there is one, else the label set; a list row with no text yet, a virtual list's row not
+  bound to an entry, is "Empty row", `#MechJeb_NewUI_Label_EmptyRow`); a `ToneText` by the text it colours and a `StatusBar`
+  by the first text its rows show (`StatusModel`'s label function; "Status", `#MechJeb_NewUI_Label_Status`, while there is
+  none: a hidden row never names it).
+  A `ScrollList` has no label of its own: the view sets `ScrollAreaView.ModelOf(view).Label`, as `MasterDetail` does.
 - **Keys follow the language:** a model named from a `'#key'` is named again on a language switch (the window's relocalize);
   so are `Segmented`'s items and a stepper's field. A name built from a shown text ("Latitude °") stays in the language the
   window was built in until it is rebuilt.
@@ -915,79 +1342,12 @@ pattern checks (`Patterns.Check`) and an accessibility tree read them from the c
   inside it, else on its row and up to two levels more while that row holds no other control and the tooltip is on no other
   button).
 - **`Headless.ControlInfo.Of(target)`** reads a control as an agent sees it: kind (`switch`, `checkbox`, `choice`, `tabs`,
-  `list`, `switch3`, `stepper`, `text`, `inline`, `combo`, `slider`, `cycle`, `grid`, `chip`, `items`, `colour`), label,
-  description, value, entries and actions (the model's verbs). It allocates: never per frame.
+  `list`, `switch3`, `stepper`, `text`, `inline`, `combo`, `slider`, `cycle`, `grid`, `chip`, `items`, `toggles`, `colour`, `form`), label,
+  description, value, entries and actions (the model's verbs; a colour's are `set <#rrggbb[aa]>` and `channel <r|g|b|a|h|s|v>
+  <0..1>`; a form's are `apply`, `revert` and `defaults`; a toggle group's (`toggles`) are `select item` (a press) and
+  `set "a, #2"`; a multi-select drop-down's `select item` turns that entry over; a free-text drop-down's are `select item`
+  (the entry's text becomes the text) and `set text`). It allocates: never per frame.
 - New `'#key'` names for controls with no text on screen are `#MechJeb_NewUI_Label_*` in `en-us.cfg` and `zh-cn.cfg`.
-
-### The agent bridge (KodeKit/Agent)
-
-For tests and full control of MechJeb from an agent (an MCP client, a test, curl): `UiAgent` lists and drives the windows on
-screen, `AgentServer` serves it over HTTP on 127.0.0.1. **Off unless KSP is launched with `-mechjeb-ui-agent <port>`** (or `-mechjeb-ui-agent=<port>`; the environment variable `MECHJEB_UI_AGENT_PORT` still works without the argument): `KodeHost` starts the
-server from it, and while it is off the bridge costs one `Running` check a frame. No confirmation step (`UiAgent.Allow` stays
-an optional hook).
-
-- **What it lists** (`UiAgent.Collect(window)`, made fresh for each request, nothing registered at build): every commit target
-  whose control is shown (ref `w<serial>.<Kind#n>`, kind, label, description, value, entries and actions from
-  `ControlInfo`); the window's other buttons (`w3.b<n>`, pressed through uGUI's event system), folding headers
-  (`KodeWindow.Disclosure`, `w3.d<n>`), live read-outs (`w3.r<n>`), meters (`KodeWindow.MeterHandle`, `w3.m<n>`: kind
-  `meter`, the model's sentence as the value, the scale as `range`, read-only), tables (`TableGridHandle`, `w3.t<n>`), the
-  open dialog (`dialog`) and the open command palette (`palette`: its query as the value, its results as the items; `type`,
-  `enter`, `pick <n>`, `up`, `down`, `close`; a flight command runs on the second `enter`, as for a person; while it is open the
-  windows' controls refuse, as behind a dialog). A hidden control is absent; a disabled one (its model, its Selectable or a CanvasGroup above it) has no actions.
-  **Where it acts as a person can, and where not:** while a dialog is open only the dialog takes a step (a window's step is an
-  error naming the dialog, `/undo` too, and the snapshot marks the windows `blocked`), as its blocker takes a person's clicks.
-  It differs on purpose, for tests and full control: it acts on a control covered by another window or scrolled out of its
-  list, runs up to 100 steps in one frame (Engage and Disengage with no frame between), undoes over every window's history
-  (closed windows included), and acts with no confirmation.
-  **Refs don't move:** a commit target's ref is its key (never reused); a button's, header's, read-out's or table's number is
-  given the first time the bridge lists it and kept for the window's life (`Headless.StableRefs`), so a ref kept across a fold or
-  an autopilot's button swap names its control or nothing ("no control"), never the control that took its place. A step names
-  its control by `ref`, by `id` (only an id matches it), or by a label (`Headless.ControlMatch`: a text two controls share, as
-  label or id, is ambiguous).
-- **Names that are the same in every language** (for a mod that drives the UI in-process, `UiAgent.Resolve(null, id, within,
-  "press", out err)` then `UiAgent.Run`, or a step `{"id": …, "within": …}`):
-  - **A button's id** is the `'#key'` its text was built with (`KodeWindow.Button`, the role overload, `ListRow`,
-    `HeaderButton`, `TitleButton`, `RepeatButton`) or its tooltip's (`TitleIcon`: Undo, Redo, the custom windows' icons), after
-    the lazy panel's or section's build scope as for targets (`p3/#MechJeb_Maneu_button1`); the close button's is `Close`. A
-    view names any other button with `KodeWindow.NameButton(b, name)` (an icon button). The factory stores the name once, in a
-    `ButtonName` component; the bridge numbers the window's buttons of one name in hierarchy order, hidden ones included
-    (`Headless.ControlMatch.ButtonIds`: the second is `name/2`, and an id a commit target of the window has takes `/button`), so
-    an id is unique in its window and the same after a fold, a rebuild and a language switch. A button whose text is a plain
-    string, or only an icon, has no id (its ref, its label or its place still name it). A text set by key after the build
-    (`SetText` on its label) is used too, without a scope.
-  - **A step's id without the scope:** when no control has the id exactly, the one shown control whose id is it after its build
-    scope (`ControlMatch.Unscoped`: `#MechJeb_Maneu_button1` names `p0/#MechJeb_Maneu_button1`, the planner's creation bar being
-    in a lazy section); two shown are ambiguous. Only the shown panel's controls are listed, so a key repeated across the
-    planner's operations names the shown operation's control. Targets' ids take the same rule.
-  - **A window's module** (`KodeWindow.ModuleName`, set by `KodeView`): its display module's type name
-    (`MechJebModuleManeuverPlanner`), or `CustomInfoWindow:` and the custom window's saved id (`CustomInfoWindow:Delta_V_Stats`;
-    the id stays when the window is renamed). `within` matches it whole and case-insensitive (`ControlMatch.InWindow`:
-    `MechJebModuleAscent` doesn't name `MechJebModuleAscentSettingsMenu`), as well as the window's ref (exactly) and a part of
-    its shown title (case-insensitive, in the language now). The snapshot gives each window `module` and `id` (the same name),
-    a query's match and an act's values `window` and `module`, the change feed's records `module` (and a press its button's `id`).
-  - All of it is added to protocol **version 2** (new fields and matches only; nothing an old client sends changes meaning,
-    except that a `within` equal to a module name now also names that window).
-- **What an action does:** a value control's action calls its model (`ControlActions.Run`) inside
-  `CommitPath.As(ChangeSource.Agent)`: one commit with the source Agent, on the path a click takes. A field's or a stepper's
-  `set` types into its `TMP_InputField` as one edit (select, the text, Enter, focus off), so the view's own end-of-edit
-  listeners run as for a person. A table's selection and a header's fold are view state (no commit); a dialog's answer is no
-  commit (its action is).
-- **The change feed** subscribes, while the server runs, to `KodeWindow.AnyCommit` and `AnySettled` (a record per commit,
-  again as a gesture goes on, and one when it settles: `type` "commit"), `KodeWindow.AnyAction` (a button pressed, "press",
-  before its action runs; a header folded, "fold"), `TableModel.AnyHidden` ("hide", a column hidden), the dialog queue
-  ("dialog": shown, then its answer with its source) and `WindowBehaviour.AnyShown` ("window": shown or hidden, with its scene
-  too). Each record has its source and actor. A change made by code outside the controls is not in it. Nothing is polled per
-  frame. The answer carries the launch's `session`, the `oldest` record kept, `dropped` when records after `since` were
-  overwritten (500 kept) and `reset` when `since` is past this launch's last record.
-- **Undo by source:** `/undo {"source": "agent"}` is `KodeWindow.History.Undo(ChangeSource.Agent)`: only windows whose view
-  opted into undo (`w.UndoButtons()`, or a test setting `w.Undo.Recording`) record changes; the bridge doesn't opt any in.
-- **The wire** (protocol `version` 2 in every answer, `GET /` gives it with the launch's `session`): `GET /snapshot`, `/query`, `/changes?since=n`, `POST /act {"steps": [...]}`, `POST /undo`; the token in
-  `X-Agent-Token` (`MECHJEB_UI_AGENT_TOKEN` or the file `PluginData/agent-token`); a request with an `Origin` header is
-  refused.
-- **Load:** the server reads and waits on 4 threads of its own (not the ThreadPool MechJeb computes on), with 8 more requests
-  queued; one past that is answered 503 at once. A body must arrive within 5 s (else 408, nothing run). With no host pumping (the main menu, the space
-  centre, a scene loading, the game in the background) a request is answered 503 at once, and those waiting when the scene ended
-  are dropped (503), never run in the next scene. The server stops when the game quits.
 
 ### What goes through the commit path, and how models tell their host
 
@@ -995,8 +1355,7 @@ an optional hook).
   in place: the custom window editor's item list is one target (`ItemList`, the editor's `ItemsTarget`) whose moves (drag,
   Move up/down), adds (a registry drop or click) and removals (Remove) are commits with the source of the gesture, so
   `AnyCommit`, the bridge's change feed and `Settled` see them. Its `State` (the item list and the selection, restored only
-  while the same window is edited) is what an undo stack would take back once the editor opts into undo (`UndoButtons()`; it
-  doesn't yet).
+  while the same window is edited) is what an undo stack would take back; the editor doesn't opt into undo (`UndoButtons()`).
 - **Out: view state,** which no module stores and no undo should take back: a graph's pan and zoom (`ViewportModel`), the range
   and points picked on it (`RangeModel`: a selection over recorded data, kept by the view across rebuilds), a timeline's
   selected item (`TimelineModel`), a drop-down's open list and highlight, a tree's folds, a list's scroll. These models keep a
@@ -1006,13 +1365,14 @@ an optional hook).
   defaults run from a dialog's confirm action and post a toast. A dialog's answer is not a commit; the action it runs is the
   edit.
 - **Notifications are events.** A model tells its host and any other observer (a test, the agent bridge) with C# events:
-  `ChoiceModel.ShownChanged`; `ComboModel.RowsChanged`, `HighlightChanged`, `Closed`; `DialogModel.Closed`, `ActionFailed`;
+  `ValueChanged` on the value models ("The common shape" below); `ComboModel.RowsChanged`, `HighlightChanged`, `Closed`; `DialogModel.Closed`, `ActionFailed`;
   `DialogQueue.Opened`, `Hidden`; `KeyboardScopes.Changed`; `KeyScope.Key`, `Typed`, `Dismissed`, `LockChanged`;
   `TimelineModel.Picked`; `TreeReorder.Moved`; `ToastQueue.Posted`, `Closed`; `InputHistory.Changed`; `CommitPath.Committed`,
   `Settled`, `TargetRemoved`, `ObserverFailed`; `UndoStack.Failed`. A second subscriber never silences the view.
 - **Owner callbacks stay single:** a delegate that decides or performs what the widget does belongs to its owner and is set once:
   `Allow` (Choice, Stepper, Transfer), `ReorderModel.IsFixed`, `UndoStack.Guard`, `DialogModel.OwnerAlive`, `OnConfirm`,
-  `OnCancel`, `OnOther`, `ComboModel.Group`, `CommitPath.Edited` (the window's save).
+  `OnCancel`, `OnOther`, `ComboModel.Group`, `CommitPath.Edited` (the window's save), and the host's state of a control:
+  `EnabledWhen` (Choice, Stepper, Combo) and `ValueModel.ReadOnlyWhen`.
 
 ## Undo and redo
 
@@ -1033,7 +1393,7 @@ window's stack is in one history, `KodeWindow.History` (`Headless.UndoHistory`).
 - **Stale and guarded:** before writing, the stack checks the control still shows the entry's value, or for a state target
   that the state is still what the change (or the last redo) left: a gizmo drag since makes the entry stale. A state's
   `Restore` can refuse too (the node was executed). A stale entry writes nothing and is dropped. `w.Undo.Guard = target => …`
-  holds an undo while the owner forbids it (the node executor flying a node): the entry waits.
+  holds an undo while the owner forbids it (the node executor flying a node): the entry waits (`Blocked`).
 - **By actor:** `w.Undo.Undo(ChangeSource.Agent)` and `KodeWindow.History.Undo(ChangeSource.Agent)` revert an agent's (or a
   test's) own latest change; the filter goes by actor, so `Pointer` and `Keyboard` are both the player. An entry whose control
   someone else changed since is refused (`Conflict`). An undo's commit has the source `Undo` and, as its actor, who undid (the
@@ -1046,8 +1406,7 @@ window's stack is in one history, `KodeWindow.History` (`Headless.UndoHistory`).
   across the rebuild becomes the new stack's first entry, from the value before the edit, once it changes the value again
   in the rebuilt window (focus recovery, below); an edit ended there with nothing more typed makes no commit in the new window.
 - **The UI:** `w.UndoButtons()` adds undo and redo icons to the title bar, greyed when there is nothing to do or the guard
-  holds it. There are no undo keys: with no field focused Ctrl and Z are KSP's throttle keys, and an edit ends (Enter) before
-  its mistake is seen, so a chord would reach the vessel. The Maneuver Planner and the Node Editor have the icons.
+  holds it. There are no undo keys (Design notes). The Maneuver Planner and the Node Editor have the icons.
 
 ## A field across a rebuild (focus recovery)
 
@@ -1085,8 +1444,7 @@ setting (`Headless.FocusRecovery`, tested in MechJebLibTest; KodeKit's side is `
   the new field's run once, at Enter, Escape or focus loss. Its group carries on the old commit (`ContinueGroup`: `Old` from
   before the edit, `Replaces` the old commit), so the rebuilt window's undo stack has one entry for the whole edit.
 - **Gone:** no field of that name, two of them, or one hidden (the planner showing another operation): no field gets the
-  keyboard, and the old field's held actions run as at a focus loss. Focus never moves to a neighbour: a focused field holds
-  KSP's keyboard lock, and the flight keys would be gone without the player having clicked a field.
+  keyboard, and the old field's held actions run as at a focus loss. Focus never moves to a neighbour (Design notes).
 - **The lock:** the new field takes its own lock when it is selected, the old one's goes with its field: the lock is held across
   an immediate rebuild (`RebuildRequested`, a language switch: the window is built again in the frame it is destroyed). A rebuild
   the settings ask for (the section headers) destroys the windows in that frame and builds them in the next: the lock is
@@ -1102,7 +1460,7 @@ newer one (`Headless.InputHistory` and `InputHistoryBrowser`, tested in MechJebL
 `KodeWindow.InputHistory`).
 
 - **Opt in per field:** `EditFields.Field(...).History("planner.apoapsis")` (also `EditUi.Row`, `OpUi.LabeledField` and
-  `AscentUi.SimpleBox` take a `history` key). Today: Ascent Guidance's target altitude (PSG periapsis and classic orbit
+  `AscentUi.SimpleBox` take a `history` key). Opted in: Ascent Guidance's target altitude (PSG periapsis and classic orbit
   altitude share `ascent.altitude`), apoapsis and inclination; the planner's New periapsis/apoapsis/semi-major axis/inclination
   and its burn time ("X from now", the altitude); the Warp Helper's time and lead time.
 - **The key** names what the field holds and is chosen by the view: the same in every language, rebuild and MechJeb version,
@@ -1119,15 +1477,13 @@ newer one (`Headless.InputHistory` and `InputHistoryBrowser`, tested in MechJebL
   recorded into least recently goes), values up to 40 characters.
 - **Keys:** plain Up and Down only while the field has the keyboard, so KSP's keyboard lock is held and the arrows never reach
   the camera; with no focused field they are KSP's. Shift+Up/Down keep TMP's selection; with Ctrl or Alt nothing happens. Not
-  on a stepper's field, whose Up and Down nudge (`History` leaves it unchanged); a drop-down of recent values, which a stepper
-  could use, would be a section in the typeable drop-down (`ComboModel`; not done). `FieldHistory.Step(older)` does what the keys do, for a host with no keys (the
+  on a stepper's field, whose Up and Down nudge, a time field's, whose Up and Down step its segment, or a multi-line field's, whose
+  Up and Down move the caret (`History` leaves each unchanged; a field made multi-line after its `History` ignores the keys). A
+  field's scope with several owners gives each only the keys it routed (`KeyScope.Route`). `FieldHistory.Step(older)` does what the keys do, for a host with no keys (the
   agent bridge, a test); it types as the player unless the host wraps it in its source scope (`CommitPath.As(Agent)`), so the
   bridge must, or the edit it commits is recorded as the player's.
-- **What it replaces:** in these single-line fields Up moved the caret to the start and Down to the end (TMP). When the key has
-  a value to show, Up/Down now show it with the caret at the end; with nothing to show (no list, or Down when not walking), TMP's
-  caret jump still happens.
-- **Not shown to the player:** nothing on screen says Up/Down recall values; a tooltip line on the opted-in fields or a
-  recent-values section in the typeable drop-down would.
+- **The caret:** with a value to show, Up/Down show it with the caret at the end; with nothing to show (no list, or Down when not
+  walking), TMP's own caret jump happens (Up to the start, Down to the end). Nothing on screen says Up/Down recall values.
 - **Lifetime:** one history for the game (`KodeWindow.InputHistory`): a rebuilt window, another window and another scene offer
   the same lists. `KodeHost` saves it with MechJeb's global settings (`MechJebModuleSettings.InputHistory`, an `InputHistory`
   node in `mechjeb_settings_global.cfg`, one `FIELD` per key) and reads it from the first global settings loaded in a game
@@ -1140,16 +1496,17 @@ newer one (`Headless.InputHistory` and `InputHistoryBrowser`, tested in MechJebL
 Each input widget draws a headless model, tested in MechJebLibTest: the model is the control's commit target's `Model` (and a
 field's `FieldText.Model`), and a click, a key and an agent's call run the same model code. The value side is shared: a
 `ValueModel<T>` holds the getter, the setter (the commit target's `Set`, which takes the source), the `enabled` check, an
-`Allow` owner callback, what is shown (`Shown`, `Version`, the `ShownChanged` event the widget repaints on) and `LastSource`.
+`Allow` owner callback, what is shown (`Shown`, `Version`, the `ValueChanged` event the widget repaints on), `LastSource` and `LastReason`.
 Each widget's model adds thin rules:
 
 | Widget | Model | Rules |
 |---|---|---|
 | `EditFields.Field`, the stepper's field, a dialog's prompt | `TextFieldModel` (`TextCommit.AsTyped`) | the edit opens when the field is selected and is one commit (the session, focus to the end); each typed text is written at once and the field shows what the value kept; Enter and a focus loss end it; Escape writes the text the edit began with back (the model reverts: TMP's own restore is off); validity is the value's own check, read once a frame |
 | `EditFields.InlineEdit` | `InlineEditModel` (`TextCommit.AtEnd`, a `TextFieldModel`) | typing changes a draft; Enter or a focus loss writes it once; Escape drops it; an invalid draft is refused at Enter (see below) |
-| `Switch`, `SwitchRow`, `Toggle`, the property grid's switch rows; `CheckBox` | `ToggleModel` (`ToggleKind.Switch`, `CheckBox`) | one setter call and one commit per change; `Flip` turns the value as it is now; a refused change puts the toggle uGUI moved back |
+| `Switch`, `SwitchRow`, `Toggle`, the property grid's switch rows; `CheckBox`; `Chip` | `ToggleModel` (`ToggleKind.Switch`, `CheckBox`, `Chip`) | one setter call and one commit per change; `Flip` turns the value as it is now; a refused change puts the toggle uGUI moved back |
 | `Switch3` | `Switch3Model` | a click on another third sets it; the knob's own third calls nothing; a position outside is refused |
 | `Slider` | `SliderModel` | clamped to its range (and a step grid when it has one); a press and its drag are one gesture and one commit (`BeginDrag`, `EndDrag`); its keys only through a keyboard scope |
+| `RangeSlider` | `RangeSliderModel` | two thumbs that never cross and stay `MinGap` apart; a press on the track moves the nearer thumb; one drag is one gesture and one commit (`BeginDrag(thumb)`, `EndDrag`); its keys only through a keyboard scope (see "Numbers") |
 
 - **For a host without a pointer or keys** (the agent bridge, a test): `ToggleModel.Flip(source)`, `Switch3Model.Pick(i, source)`,
   `SliderModel.BeginDrag()`, `Set(v, source)`, `EndDrag()`, and a field's `TextFieldModel.Begin()`, `Type(text, source)`,
@@ -1159,10 +1516,123 @@ Each widget's model adds thin rules:
 - **Keys:** the models handle Space and Enter (toggles), Left/Right/Home/End (Switch3) and the arrows, PageUp/PageDown,
   Home/End (slider), for a host that routes them through a keyboard scope. KodeKit routes none of them: a clicked toggle or
   slider doesn't take KSP's keyboard, and the slider's uGUI navigation is off, so the arrows (KSP's camera keys) never move it.
-- **What is left of TMP's privates:** `m_ShouldActivateNextUpdate`, cleared when an edit ends in the frame it opened (TMP
-  would select the field again in its next `LateUpdate`; no public member clears it). The text at focus (`m_OriginalText`) is
-  no longer read or written: the model keeps it (`Original`, `Resume` for focus recovery).
+- **TMP's privates:** only `m_ShouldActivateNextUpdate` is touched, cleared when an edit ends in the frame it opened (TMP
+  would select the field again in its next `LateUpdate`; no public member clears it). The text at focus is the model's
+  (`Original`, `Resume` for focus recovery), not TMP's.
 - **Cost:** each widget's sync is the model's getter call and a compare: nothing allocates.
+
+### Time field (KspCalendar, TimeFieldModel, `EditFields.TimeField`)
+
+A time in seconds, a duration or a date (UT), edited as segments in one text: `1y 23d 04:05:06`. The calendar is the host's
+(`KspCalendar`: seconds per day and per year, `KspCalendar.FromLengths(day, year)` for a year that is not a whole number of days;
+`EditFields.CurrentCalendar` calls the host's `EditFields.Calendar`, which MechJeb's `KodeHost` sets to KSP's date formatter's
+`Day` and `Year`, so a calendar mod's lengths hold as in MechJeb's other times; Kerbin's without a host. The model never reads KSP). A date counts years and days from 1, a duration from 0. Not used by a MechJeb window yet (later: the maneuver planner's
+"at time", the node editor's UT).
+
+```csharp
+EditFields.TimeField(w, row, "#MechJeb_Planner_Lead", () => ed.leadTime, v => ed.leadTime = v, TimeFieldMode.Duration);
+EditFields.TimeField(w, row, "UT", () => ut, v => ut = v, KspCalendar.Earth, TimeFieldMode.Date, out TimeFieldModel model);
+```
+
+![](doc/Flat_Time_field.jpg)
+
+A duration, and a date (Kerbin's calendar) with the keyboard in it: its day segment selected, the one Up and Down step.
+
+`Headless.TimeFieldModel` (on a `ValueModel<double>`) holds the rules: the five segments (the focused one a `ListNav`: Left and
+Right, no wrap, an edit starts on the year); Up/Down step the focused segment and write at once (reason `Step`: 59 s + 1 is 1 m 0 s,
+a day past the year's last is the next year's first, nothing goes below 0); a digit fills the segment (the first replaces what it
+showed) and moves on once it is full (3 digits for the day, 2 for hours, minutes and seconds, the year never); a unit letter or a
+separator (space, `:`, `.`, `,`, `y d h m s`) ends the segment; Backspace empties it (0 at the commit); digits that arrive in one frame are typed one by one; a text typed or pasted over several characters parses as a whole
+through the one `Parse` (`1y 23d 4:05:06`, `4:05:06`, `5:06`, `1h 30m`, `3600`, `-` for none with `AllowNone`), and a text that
+doesn't parse stays as typed, `Invalid` (a total over a billion years doesn't parse; a date's year or day of 0 is the first, as an emptied segment is). Enter or leaving the field commits (`Enter`, `FocusOut`), Escape reverts (`Escape`), writing the original back only when a step of the edit changed the value. Enter on a text that doesn't parse keeps the edit open (`TextFieldModel.KeepInvalidOpen`).
+`Format` writes into a `CharBuffer` and allocates nothing.
+
+The view is one `TMP_InputField` on a `TextFieldModel` (written as typed) over the time model's text: the model's focused segment is
+the field's selection, a click or a moved caret focuses the segment under it, and Up/Down/Left/Right come through the field's
+`FieldKeyboardLock.Route` (the field's lock keeps them from KSP's camera). Typing and pasting go through `TimeFieldModel.Type`, which
+reads the whole text TMP reports. The commit target's model is the `TimeFieldModel`: the bridge lists a `time` control (`set` with a
+text, `nudge [+n|-n] [year|day|hour|minute|second]`).
+
+### Multi-line text (`EditFields.Field(...).MultiLine(lines)`)
+
+`TextFieldModel.MultiLine` (opt-in, off by default: a field is one line unless asked) makes Enter insert a line and **Ctrl+Enter** (Cmd+Enter on
+the Mac) commit; leaving the field commits, Escape reverts, as for one line. `MaxLines` (0: no limit) refuses a line past it. In a
+focused field the field's lock keeps the keyboard, so any modifier is safe (Design notes); the field's `Route` for Enter reads Ctrl when
+the key comes. Only the line break of Ctrl+Enter is dropped (Ctrl held and Enter down that frame): a paste (Ctrl+V, which TMP types a
+character at a time with Ctrl held) keeps its line breaks. The agent's `set` with more lines than `MaxLines` is an error and writes
+nothing.
+
+```csharp
+EditFields.Field(w, row, () => note.Text, s => note.Text = s, 300, kind: FieldKind.Text).MultiLine(4);
+```
+
+![](doc/Flat_Multi_line_text.jpg)
+
+The view is the same field with `LineType.MultiLineNewline`, word wrap and its text from the top left, **`lines` rows high whatever its
+text** (a field's text growing never resizes the window's layout, FINDINGS rule 1), the text scrolling inside it with TMP's own caret
+scrolling. A stepper's field and an inline edit are returned unchanged.
+
+### Forms (FormModel, `w.Form`)
+
+A settings window that should write its values together, and only once they are valid: the fields edit **drafts**, and a footer's Apply
+writes them all as one change. Opt-in: a value never given a form behaves exactly as before.
+
+```csharp
+KodeWindow.FormView form = w.Form(p, out FormModel model, "#MechJeb_Settings");
+form.Field("#MechJeb_Name", () => s.Name, v => s.Name = v, 160, validate: t => t.Length == 0 ? "a name is required" : null);
+form.Stepper("#MechJeb_Min", () => s.Min.ToString(), t => s.Min = int.Parse(t), () => 1, 60);
+form.Switch("#MechJeb_On", () => s.On, v => s.On = v);
+form.Slider("#MechJeb_Gain", () => s.Gain, v => s.Gain = v, 0, 1);
+model.AddRule(() => model.ValueOf<int>("min") < model.ValueOf<int>("max") ? null : "min must be below max");   // reads the drafts
+form.Footer();                                                         // the form-wide error, Defaults, Revert, Apply
+// an existing widget joins with .InForm(w, model, "name"), or .InForm<TC, V>(w, model, "name", validate, defaults)
+w.Switch(row, get, set, "#MechJeb_On").InForm(w, model, "on", errorParent: column);   // errorParent: where the error line goes
+```
+
+![](doc/Flat_Form.jpg)
+
+The name emptied and min raised over max, then Apply pressed: the form is submitted, so every error shows (the field's under it,
+the rule's above the footer), and Apply stays disabled.
+
+- **The draft** is on `ValueModel<T>`: `Draft(form, name, validate, defaults)` makes it a field. Its `Set` checks the same refusals
+  (disabled, read-only, `Allow`) and keeps the value in the form's buffer instead of calling the setter. `Value` and `Shown` are the draft
+  while `Dirty`, else the getter's value, so a live change shows until the player edits that field (the next `Sync`). A set of the live value
+  drops the draft; so does a live value that comes to equal it (`Sync`, the form's `Sync`, Apply), so a field is never dirty with nothing to
+  write. `Revert()` drops it, `ApplyDraft()` writes this one. A draft makes no commit: the field's commit target records nothing until
+  Apply.
+- **`FormModel`:** `Dirty` (any draft), `Valid` (each field's validator on the value it shows, and each `AddRule`), `Apply(source)`,
+  `Revert(source)`, `Defaults(source)` (each field's default as a draft; Apply is still needed; a field with none keeps its value),
+  `Submitted`. Apply is refused with nothing written while invalid, clean or when a dirty field can't be written (read-only now), and its
+  first attempt submits the form: every field is touched, so every error shows. Revert drops the drafts, the touches and the submit.
+  `ValueOf<T>(name)` is the value a field shows (its draft while dirty), which a rule reads: a rule that read the module's value would
+  not see a draft. A field whose commit target is removed (its control destroyed: `ForgetTargets`) leaves the form with its draft and error;
+  a window rebuilt makes a new `FormModel`, and the old one's drafts go with it.
+- **One commit, one undo step:** the form is a commit target of kind `Form` (`new FormModel(path)`; `w.Form` does it). Its value is a
+  `FormSnapshot` of the fields' live values (value equality), so an Apply is **one** commit whose setter writes every changed field; the fields'
+  own commits inside it are `Nested`, which the undo stack leaves out, and an undo writes the old snapshot back: one step puts every field
+  back, a redo applies again. `FormModel()` with no path writes the fields at Apply and records nothing. An Apply writes only the
+  fields that held a draft when it began, so a clean field that another field's setter changed (a preset that sets a gain) keeps
+  that change whatever the fields' order; an undo or a redo writes every field that differs from its snapshot.
+- **Errors:** `FieldError` per field: `Error` (the validator's text for the value shown), `Touched` and `Shown` (`Error` once touched).
+  A text field is touched when the player leaves it (`onDeselect`; typing is no visit), a switch, a slider and the other no-focus
+  widgets by their first change. `FormErrorShown` is the failing rule's text once any field is touched or the form submitted.
+- **View:** `w.Form(parent, out model, label)` returns a `FormView`: `Field`, `Stepper`, `Switch`, `Slider` build the existing widget in a
+  labelled row and give it an error line under it (a bad-toned text, there only while the error shows); `Footer()` adds the form-wide
+  error line and an `ActionBar` (Defaults, Revert, Apply: Apply is disabled while clean or invalid, Revert while clean, Defaults while
+  no field has a default). `.InForm` covers the widgets on a `ValueModel`: `Switch`, `Toggle`, `CheckBox`, `Switch3`, `Slider`,
+  `EditFields.Field`, `RangeSlider`, `EditFields.TimeField`. `.InForm` draws no error line unless given `errorParent` (the layout the line goes
+  in, as `FormView`'s rows have one); the field's `FieldError` is `model.ErrorOf(name)`. **A stepper has no value model** (its model is text and nudges that call the
+  module's own add), so `FormView.Stepper` keeps the draft text itself and a nudge adds the step to the number in the draft
+  (`parse`/`format`, invariant by default, 15 significant digits so `0.1 + 0.2` shows `0.3`); a draft makes no commit, so Apply is the
+  one undo step. A nudge touches the field and reports the source of the button or key (Pointer, Keyboard); typing is reason Typing and
+  touches nothing: the error shows when the field loses focus.
+- **Parts and the bridge:** `form` (a group, Invalid while not valid), `error` (the form-wide error) and `error.<field>` (a status each,
+  there only while shown), `apply`, `revert`, `defaults` (buttons). `ControlInfo.Error` is a field's shown error (`error` in the bridge's
+  JSON, an optional property: protocol 2 holds) and, for the form (kind `form`, value `clean` or `dirty`), the form-wide or first field
+  error; its actions are `apply` (says why when refused), `revert` and `defaults`. A refused `apply` says why: not valid (with the shown error), nothing to apply, or the dirty field that can't
+  be written now (disabled or read-only; `FormModel.BlockedField`), which also keeps Apply's part Disabled.
+- **Cost:** a draft set and a sync allocate nothing; the form's `Sync` (once a frame, from `Footer()`) runs the validators and rules:
+  they must not allocate either. Apply, Revert, Defaults and an undo box the values (once per gesture).
 
 ## Where a field's text lines up (FieldKind)
 
@@ -1172,7 +1642,7 @@ plain field, middle in the stepper's box):
 | Kind | Alignment | Fields |
 |---|---|---|
 | `FieldKind.Number` (the default) | right, like the read-outs of a value column, so the digits of fields under one another line up | every field on a MechJeb editable (`EditUi.Field`, `EditUi.Row`, `EditUi.Grid`, `EditUi.Inline`: an `IEditable` always holds a number, or `EditableIntList`'s numbers), `OptionRows`' limiter fields, and the views' own number fields on a `.Text` (refresh rates, inclination, Max AoA, UI scale, phasing altitude, docking distances, waypoint radius, speeds and coordinates, the flight recorder's history size) |
-| `FieldKind.Text` | left | names and titles (Custom Window Editor title and header, waypoint route name), filters (the editor's item filter, the combo box's filter, the command palette's query), a dialog's prompt |
+| `FieldKind.Text` | left | names and titles (Custom Window Editor title and header, waypoint route name), the editor's item filter, a dialog's prompt (the drop-down's filter and the command palette's query are TMP fields of their own, left-aligned, not `EditFields.Field`s) |
 | `FieldKind.Centred` | centre | the stepper's field, between its - and + buttons |
 
 - **Where it is decided:** at the factory. `EditFields.Field`, `EditFields.InlineEdit` and the property grid's `Field`,
@@ -1352,7 +1822,7 @@ the button that opens it. The behaviour is `Headless.DialogModel` and its `Headl
 - **One at a time:** a second, different question waits in a queue (at most 8) and shows when the first ends; the same question
   again (same owner and title: a second click) is refused.
 - **For a host without a pointer or keys** (the agent bridge, a test): `Dialogs.Queue.Current` is the model shown
-  (`Confirm(source)`, `Cancel(source)`, `Press(stop, source)`, `Input`, `Result`, `ResultSource`); `Dialogs.View` is what is
+  (`Confirm(source)`, `Cancel(source)`, `Press(stop, source)`, `Input`, `Result`, `LastSource`); `Dialogs.View` is what is
   drawn (`Window`, `Blocker`, `Button(stop)`, `Field`).
 - **Uses:** Delete window (the custom window editor) and Restore factory default settings (the Settings window).
 - **Cost:** nothing runs per frame while no dialog is shown or waiting (the dialogs' driver is off). A dialog is built when it
@@ -1373,8 +1843,7 @@ share an order (two canvases of the same order draw in the order they were made 
 | +100 `PopupOrder` | an open drop-down's list | over every window |
 | 0 | the windows | |
 
-Toasts are dimmed under a dialog rather than hidden while it is open: hiding would need the toasts to follow the dialogs, and a
-toast whose timer ran while hidden would be lost unseen. A new overlay takes a free order in that table.
+Toasts are dimmed under a dialog, not hidden (Design notes). A new overlay takes a free order in that table.
 
 ### Where a popup goes and what closes it (PopupPlacer, PopupLayers)
 
@@ -1392,8 +1861,7 @@ conversions (a RectTransform's box in a space, a rect's own box).
 - **Who uses it:** a drop-down's list (`ComboBox.PlaceUnderButton`: below its button, left edges lined up, at the button's
   scale; `ComboBox.Placement` is the last result), a dialog (`DialogView`, centred at its owner's scale; `Placement`), the
   toast stack (in its corner each time it is drawn or rescaled; `Toasts.Placement`). The tooltip keeps its pointer placement
-  (below-right of the pointer, not anchored, not scaled) and shares only the clamp: moving it to an anchored, scaled placement
-  would change its place and size in every window.
+  (below-right of the pointer, not anchored, not scaled) and shares only the clamp.
 - **Dismissal** (`PopupLayers`): each open popup is a layer (`Popups.Push(owner, modal)`) and tears itself down in the layer's
   `Dismissed(reason)`. A press outside every popup (a drop-down's blocker, `Popups.OutsidePressCatcher`) closes the top layer
   only; a press inside a lower layer closes the layers above it; a modal layer (a dialog) takes the press and nothing closes, and
@@ -1412,7 +1880,7 @@ A hover card is a tooltip with content: a small vertical panel on the tooltip's 
 (`HoverModelTests`); `Tooltips` (`Tooltip.cs`) drives it from the triggers' enter and exit events, any pointer press and the time.
 
 - **Timing** (`HoverModel`): the pointer resting on a target waits the open delay (`Tooltips.Delay`, 1 s, as GuiUtils); leaving
-  counts after the close delay (a tooltip: none, so it hides at once as before; a card: `Tooltips.CardCloseDelay`, 0.15 s), and
+  counts after the close delay (a tooltip: none, so it hides at once; a card: `Tooltips.CardCloseDelay`, 0.15 s), and
   coming back to the same target before then is as if the pointer never left (a gap between two cells of a row); entering another
   target while the card closes switches to its card at once, with no second wait (down Delta-V Stats' rows). A press of any
   button closes the card and drops the wait until the pointer leaves and enters again. A target that goes away (disabled,
@@ -1437,6 +1905,16 @@ A hover card is a tooltip with content: a small vertical panel on the tooltip's 
   or a running module computes it, else "not computed", its description, tooltip and category; showing a card never calls a
   getter nothing else calls, nor adds a module user) and Delta-V Stats' stage rows (`StageStatsTable.StageCard`: the stage, its
   engines by part, its Isp in the atmosphere and in vacuum and its burn time, live).
+- **The model** (`Headless/TooltipModel.cs`, MechJebLibTest `TooltipModelTests`): `Tooltips` holds one `TooltipModel`
+  (`Tooltips.Model`), which owns the `HoverModel` (`Timing`, also `Tooltips.Hover`) and passes the pointer's enters, leaves,
+  presses, cancels and ticks to it, raising `Changed(HoverChange)` for the view to draw. It also holds what the view reported
+  showing (`ShownText`, `CardOwner`, `CardLabel`), the text that follows the pointer (`Follow`, `FollowText`; `Tooltips.FollowPointer`
+  calls it), and the card's live-value timer (`LiveDue`, `StartLive`). A trigger's text, key and anchor are a `TooltipTarget`
+  (`TooltipTrigger.Target`; the trigger's `Text`, `Card`, `Key` and `Anchor` read and write it). Its parts (`IPartProps`): the
+  trigger (always there, Expanded while a tooltip or card shows) and the tip (`PartRole.Tooltip`, labelled with its text, or a
+  card's first title; there only while shown). The card that follows the pointer (`FollowCard`) is not a hover, but the view
+  reports it (`FollowCardOpened`): `CardOwner` is a target for its owner, `CardFollows` is true and the tip is there until it
+  closes (`CardClosed`). Where the tooltip stands (below-right of the pointer, a card beside its anchor) stays in the view (`Place`, `PlaceCard`).
 - **For tests and the agent bridge:** `Tooltips.Hover` (the model: `Hovered`, `Shown`, `Waiting`), `ShownCard`
   (`HoverCard.AllText`, `Values`, `Updates`), `CardPanel`, `CardTrigger`, `CardPlacement`, `CanvasRect`, and `Tooltips.Press()`
   (a press as `Update` reads one).
@@ -1500,8 +1978,7 @@ list previews its effect, without Unity; the host computes and draws the preview
   above or left when there is no room, clamped on screen). Entries are list rows with navigation off, so no entry is ever the
   EventSystem's selected object. The panel has a `WindowBehaviour` for the usual click-through lock while hovered
   (`ContextMenus.Hovered` for a host that owns the lock: `KodeHost.MouseOverWindow`), which keeps the keyboard.
-- **Every action has a second path:** the menu gathers what exists elsewhere, so it is never the only way to do something (a Mac
-  trackpad's Ctrl+click is no right-click in KSP: Left Ctrl is throttle down).
+- **Every action has a second path:** the menu gathers what exists elsewhere, so it is never the only way to do something (Design notes).
 - **Uses:** a window's title bar (`KodeWindow.TitleMenu`): each title icon (named by its tooltip, greyed while the icon is) and
   Close while the close button is shown (a window without one, the MechJeb menu, gets no Close, and with no entry no menu opens);
   a dialog turns it off. A window adds entries of its own with `AddTitleMenuItem(entry)` (after the icons, before Close): a custom
@@ -1518,25 +1995,232 @@ list previews its effect, without Unity; the host computes and draws the preview
   `Layer`, `Placement`, `Rows`, `Buttons`, `CanvasRect`, `OpenCount`, `Open(trigger, screen)`, `Pick(index)`, `Close()`;
   `PointerOverride` puts the pointer for the leave and press rules where a test drives the menu by events.
 
+### Menus: submenus, menu bar, split button, popover, shortcut hints, hold to confirm (MenuModel, MenubarModel, SplitButtonModel, PopoverModel, ButtonModel)
+
+Opt-in widgets and extras (ui-sdk roadmap item 39, group `menus`). No MechJeb window uses them; a context menu with no submenu,
+hint or radio entry, a button with no hold, a palette with no bound shortcut and a tooltip with no hint are as they were. Tests:
+`MenuSubmenuTests`, `MenubarModelTests`, `SplitButtonModelTests`, `PopoverModelTests`, `ShortcutHintTests`, `ButtonHoldToConfirmTests`.
+Every one of them is **pointer only**, as the context menu: no key moves between entries, triggers or into a submenu (the arrows
+would be KSP's camera keys while a window is only hovered), no shortcut is bound by default, and no widget here opens a keyboard scope.
+
+- **Submenus** (`MenuEntry.Sub(label, entries, enabled)`, `MenuModel.Submenu`, `OpenSub`, `HoverEntry`, `GraceDelay`): a submenu entry
+  opens a child `MenuModel` (its own `OpenState`; `Parent`, `Root`) beside the entry, and the parent stays open. A pick opens it, and so
+  does the pointer resting on the entry (`HoverEntry(index, x, y, now, source)`, which the view calls each frame with the entry under
+  the pointer). One child at a time (opening another closes the first with `Replaced`); closing a menu closes its child first with
+  `OwnerClosed`, and a pick in a child closes the whole chain with `Picked`, innermost first, then runs the action; each menu above
+  the child also gets `LastPicked` and `EntryPicked` with the index of its own entry that holds the chain (the submenu's entry), before
+  the action runs. A press outside the chain closes the root with `OutsidePress` and its submenus first with `OwnerClosed` (a child's
+  own layer dismissal by that press closes the root, not itself). A submenu with nothing to pick is Disabled. Parts: the entry is
+  `Expanded` while its menu is open, and a `submenu` slot (a menu part) is there while one is.
+- **Escape closes a menu through the popup layer:** a menu owns no keyboard scope, so while one is open its host (the context menu's
+  driver, a bar's or split button's `MenuHost`) reads `KeyboardScope.EscapeWentDown` and dismisses the root's layer with
+  `PopupDismiss.Escape` (the submenus' layers go with it as `ParentClosed`): the menu closes with `CloseReason.Escape` and the source
+  `Keyboard` (`MenuClose.KeyPress` in `LastClose`, which has no name of its own for it). Any other key still closes it as `KeyPress`.
+  The key is not taken (KSP pauses on Escape as before).
+- **A menu entry's states are the model's part flags, painted by a `PartBinder`** (no state is painted by hand): Disabled (the
+  button's `interactable` and the skin's dimmed alpha), On (a checked or radio entry that is on: the text and the left bar) and
+  Expanded (an entry whose submenu is open, a bar's open trigger), which the binder (`expandedAs: StyleFlags.Highlighted`) paints as
+  `Highlighted`. An entry's enabled and checked functions are the host's, so the open menu repaints once a frame (no allocation).
+- **The grace path:** a pointer that leaves the open submenu's entry for another entry of the parent keeps the submenu while it stays
+  inside the triangle from where it left to the submenu's near edge, for `GraceDelay` (0.4 s): a diagonal move toward the child
+  crosses the entries between. Outside the triangle, or after the delay (`Tick`), the entry under the pointer takes over (its own
+  submenu opens, or the child closes with `PointerLeft`). The pointer on the child, or on any menu of the chain, is not "outside": the
+  leave delay, a press and a key work on the root. Allocation-free.
+- **Radio entries** (`MenuEntry.Radio(label, group, run, isOn, enabled)`): an action checked by the host's `isOn` (so one of a `group` is on);
+  the menu keeps no state of the group. A pick runs the action and closes the menu, as any action.
+- **Menu bar** (`w.Menubar(p, out MenubarModel model)`, then `bar.Add(label, () => entries, enabled)`): triggers in a row, each owning
+  a `MenuModel` (`MenubarModel.MenuAt(i)`); a press opens its menu under it (the entries are asked at each open), a press on the open
+  one closes it, and while one is open the pointer resting on another trigger moves the menu there (`HoverTrigger`; the first is told
+  `Replaced`). The menu's leave delay is off: it stays until a press, a key or the owner closes it. A press on a trigger is the
+  trigger's own click, not an outside press. Parts: `menubar` (a group), `trigger.i` (a button: `Expanded` while its menu is open,
+  `Disabled` while its enabled function says so); one binder over the trigger slot paints each trigger (a `list-row.menu` part, the
+  menu entry's look), once a frame since a trigger's enabled function is the host's. Escape closes the open menu as above.
+
+  ![](doc/Flat_Menu_bar_submenu.jpg)
+
+  File open, and its Recent submenu opened by the pointer resting on the entry (Expanded: the selected text).
+- **Split button** (`w.SplitButton(p, entries, out SplitButtonModel model, remembersLast, defaultIndex, label)`): two joined cells, the
+  main action (`model.Button`, a `ButtonModel` labelled with the default entry's label, Disabled while that entry is) and an arrow that
+  opens `model.Menu` over every entry under the two; like a menu bar's, that menu has no leave delay (`LeaveDelay` infinite: a
+  press outside, a key or a pick closes it, not the pointer resting on the arrow). `RemembersLast` makes the entry picked from the menu the default
+  (`DefaultChanged`); the main part's own press never changes it. The default is always an action entry (a pick in a submenu raises the
+  root's `EntryPicked` with the submenu entry's index, which never becomes the default). Parts: `button` (Disabled), `arrow`
+  (`Expanded` while the menu is open: the pressed tint, painted as `Highlighted`), each a role part painted by one binder, which also
+  repaints every frame because the default entry's enabled function is the host's. The label is set directly when the default changes
+  and by one relocalize registered at build. The arrow's tooltip and name are `#MechJeb_NewUI_SplitButtonMore`.
+
+  ![](doc/Flat_Split_button_open.jpg)
+- **Popover** (`w.Popover(trigger, build, closeOnOutside, modal, minWidth, label)` returns a `PopoverModel`): a press on `trigger` (a button)
+  opens a panel under it that `build(parent)` fills with the window's own widgets, built once at the first open and shown and hidden
+  after that (the widgets register their commit targets and relocalizing with the window once; their syncs run only while the panel
+  is open). A press outside closes it (`OutsidePress`, through the popup stack's blocker, which takes the press), as does the
+  trigger's own press (the blocker is under the panel only: a press on the trigger is an outside press, so it closes, never reopens),
+  its window hiding (`OwnerClosed`) and a scene change. `modal: true` keeps the blocker and takes the press with nothing closing, so
+  the panel's own content closes it (`model.Close`); `closeOnOutside: false` (not modal) has no blocker: the press goes on to what is
+  under it and the trigger's press closes it. It opens **no keyboard scope**: held open it would keep KSP's keyboard from the player,
+  and its fields take theirs while edited; `model.Key(Escape, source)` closes it for the bridge and the tests only. The host that
+  owns the click-through lock reads `KodeWindow.MenusHovered` (an open popover's panel, a menu bar's or split button's open menu).
+  Parts: `trigger` (`Expanded` while open: the trigger's part, a role part when it has none, in the pressed tint through a binder),
+  `panel` (a dialog, there only while open). The panel's background is a `Styled` look (a skin switch repaints it though the panel
+  is kept), and an open panel is drawn again at its window's scale when that changes, as the menus are.
+
+  ![](doc/Flat_Popover_open.jpg)
+
+  The panel open under its trigger (Expanded: the pressed tint), with a label, a field and a switch of the window's own.
+- **Shortcut hints** (`ShortcutMap.HintOf(actionId, keyName)`, `Shortcuts.HintOf(actionId)`): the keys bound to an action as short
+  text, `RCtrl+F8` (every key, the modifiers too, by the name function: `ShortcutKeys.ShortName` when none is given, the host's
+  localized names otherwise; `Shortcuts` gives the modifiers `#MechJeb_NewUI_KeyRShift`... and the main key KSP's settings name), empty
+  while the action has no chord (none is bound by default) or its chord collides with a KSP key now (it doesn't fire). Right Shift
+  can't be in a chord (KSP's `Editor_zoomScrollModifier` has it as its secondary key), so the example chord is `RCtrl+F8`. Made once
+  per binding version and name function, one table per function (callers with different functions don't clear each other's; at most
+  8 functions are kept), then kept: asking again allocates nothing. `MenuEntry.Hinted(map, id)` / `Hinted(() => text)` and
+  `PaletteCommand.Hinted(...)` carry it; a menu draws it as key chips at the row's right, the palette after the row's tag, and
+  `TooltipTrigger.Hint` / `TooltipTarget.Hint` as a second line under a tooltip's text.
+- **Key chip** (`KodeWindow.KbdChip(p, "RCtrl+F8")`): one framed chip per key (a `kbd` styled part: a thin frame and dim text).
+
+  ![](doc/Flat_Menu_entries.jpg)
+
+  A menu bar's Edit menu: a hinted entry (its key chips at the right), a disabled one, a checked one, a caption and three radio
+  entries (one on).
+- **Hold to confirm** (`ButtonModel.HoldToConfirm`, `HoldSeconds`; `KodeWindow.HoldToConfirm(button, model, seconds)`): off by default. A press
+  (`BeginHold(now, source)`) starts the hold, `Tick(now)` moves `Progress` (0 to 1) and runs the action once at 1 (under the press's
+  source, reason `ItemPress`, `Pressed` raised), `CancelHold()` (the release, the pointer leaving, the button disabled or hidden, and
+  in the view KSP losing the focus: an alt-tab sends no pointer-up)
+  ends it with no action. `MaxTickStep` (infinite by default; `KodeWindow.HoldToConfirm` sets a quarter of the hold, at most 0.25 s)
+  caps the held time one tick counts, so a long frame that also holds the release can't complete the hold. A click (`Activate`), the part's `Press` intent and every key do nothing, so no key, not even Enter inside a
+  scope, skips the hold. **The agent bridge's press runs the action at once** (a press or `Activate` from `ChangeSource.Agent`: the
+  bridge has no confirmation gates; its click is resolved to Agent by `CommitPath.As(Agent)`), so a test or an agent can drive a
+  hold-to-confirm button. The view fills the button from the left under its label and ticks only while a hold runs: a ticker component
+  is off otherwise, so nothing runs per frame. The fill is the `hold` part's `On` (the model reports it while a hold runs), painted
+  onto the `hold-fill` part by a binder; only its width, an amount rather than a state, is set by hand each tick.
+  Parts: `button` (`Pressed` while held), `hold` (a meter, `On` while held, there only with the option on).
+
+  ![](doc/Flat_Hold_to_confirm.jpg)
+
+  Half of a 3 s hold.
+- **Looks:** `kbd`, `hold-fill`, `list-row.menu` (a list row, dimmed while Disabled, the selected look while On or Highlighted) and
+  `menu-bar` (a checked entry's bar, shown while On) in `Skins.Common`; `button` also has a `Highlighted` rule (the pressed tint) for a
+  split button's open arrow and a popover's open trigger. A menu's rows are list rows, a submenu's arrow is `Sprites.Arrow(Right)`
+  (KSP's fonts have no ▸).
+- **Agent bridge:** the open menus are `menu` controls in the snapshot's `menus` array (and in `/query` with `kind=menu`), one per level:
+  `menu` (the root: the context menu's, a menu bar's, a split button's), `menu.1` for the submenu it has open, `menu.2` for that one's,
+  `menu#2`... for a second menu open at the same time. Its items are the entries by index with their state ("(checked)", "(disabled)",
+  "(submenu)", "(submenu, open)", the hint in brackets); it takes `pick <label|#n>` (`MenuModel.Pick(i, Agent)`: an action closes the
+  chain and runs, a submenu entry opens its child) and `close` (the root closes with Escape). The widgets of an open popover's panel are
+  controls of the window that owns the popover (buttons, headers, tables, scroll lists, read-outs and meters as well as the value
+  controls, which always were). Protocol version 2: additive.
+
+### Feedback: busy, pips, stick to the end, colour swatches, presence (GaugeModel, ButtonModel, PipsModel, ScrollAreaModel, ColorModel, PresenceModel)
+
+Opt-in widgets and extras (ui-sdk roadmap item 39, group `feedback`). No MechJeb window uses them; a meter, a button, a scroll
+list and a colour picker with none of the options are as they were. Tests: `FeedbackBusyTests`, `PipsModelTests`,
+`ScrollStickToBottomTests`, `ColorSwatchesTests`, `PresenceModelTests`. Every one is pointer only or read-only: no key, no shortcut.
+- **Busy** (`PartFlags.Busy`, `StyleFlags.Busy`; the skin's `busy-bar` and `spinner` parts show only while Busy): an at-work state with no
+  end in sight. `StyleStates.Count` is 256 now (a table of looks per part has twice the entries, built at first use).
+  - `GaugeModel.NanIsBusy` (off by default): a value that is NaN (not an infinite one) is unknown, so the gauge is `Busy`: no fill, the
+    part reads Busy and not Invalid, the sentence says "working" (`#MechJeb_NewUI_Meter_Busy`). `w.Meter` then draws a segment sliding
+    along the track (`BusyBarDriver`: its `Update` runs only while busy and is off otherwise; no garbage) and "..." as the value
+    (`#MechJeb_NewUI_Meter_BusyText`). `Sync` reports the change both ways. The segment is built the first time the meter is busy: a
+    meter that never is has no overlay for it. Its Busy flag is set by the driver, not by a `PartBinder`: `GaugeModel` only
+    describes its parts (`IDescribeParts`, no `IPartProps`), and the meter's fill, marks and colours are painted by the view as they
+    were before this group.
+  - `ButtonModel.Pending` (a `Func<bool>` the host sets; null by default): while it says true `Activate`, `Press` and `BeginHold` are
+    refused (a hold that runs ends with no action), and the part reads Busy beside its other flags. It composes with
+    `HoldToConfirm` and a repeat `Hold`; like Disabled it is read live (a change of it moves no `PartsVersion`). `w.Pending(button,
+    model, () => busy)` sets it and shows a spinner (`KodeWindow.Spinner(parent)`: a ring with a quarter cut away, turning) before the
+    label. The spinner's look is a `PartBinder` on the model's button part (mask Busy, bound to `SpinnerView.Part`); since Pending
+    moves no `PartsVersion`, the window reads it once a frame while the button is shown and, when it flips, calls `binder.Repaint()`
+    and `SpinnerView.SetBusy` (which only turns its `Update` on or off and takes or gives back its place in the row, so a label stays
+    centred while it rests). A repeat button's trigger is gated too: `RepeatButton` sets `RepeatTrigger.Refuse` to `model.IsPending`, so
+    a pointer press starts no hold and a hold that runs ends at its next repeat. The agent bridge lists a pending button as `busy`
+    (no actions) and an act on it says "the action is under way".
+
+  ![](doc/Flat_Busy.jpg)
+
+  A meter whose value is NaN (its segment sliding, "..." as the value) and a pending Save button with its spinner.
+- **Pips** (`PipsModel`, `w.Pips(parent, model)` or `w.Pips(parent, () => value, count, out model, halves, label)`): a read-only count of
+  N icons. `Value` is brought into 0 to `Count` and rounded to the nearest whole pip, or half with `Halves`; `Filled(i)` is `Full`,
+  `Half` or `Empty`; `Sync()` reads the delegates (count and value) and says when something drawn changed. Parts: `pips` (a
+  meter), labelled with the sentence ("3.5 of 5", or with a label "Crew: 3.5 of 5": `OfTemplate` and `LabelledTemplate`, whose
+  `<<3>>` is the label, both localized), and the repeated slot `pip` (a figure per icon, `Count` of them, On while Full or Half and
+  Mixed while Half). No key, no press, no commit. A pip is a dim circle (`pip`) with the accent over it while On (`pip-fill`, half its
+  width for a half). The view paints that flag with a `PartBinder` (`BindRows` over the pooled icons) and sets only the geometry, the
+  half's fill amount; the icons are pooled (made when the count first needs them, hidden past it, never destroyed).
+
+  ![](doc/Flat_Pips.jpg)
+
+  1, 2.5 and 5 of 5, with halves.
+- **Stick to the end** (`ScrollAreaModel.StickToBottom`, off by default; `scrollList.StickToBottom()` for the list): for a log or chat that
+  grows at its end. `Following` is true while the last move left the area within `Threshold` (24) of the end, and starts true; a move
+  further away (a player's scroll, a program's) stops it. The view calls `ContentGrew()` after the layout has the new size: when the
+  content grew and the area is following it scrolls to the end (Program, Programmatic), once per growth. Content that grew while not
+  following is `HasNewContent`, which the part `jump` (a button, there only then) and the list's "New lines" button show; its press is
+  `ScrollToBottom(source)`. Reaching the end by hand clears the mark and follows again, and so does content that shrinks until its
+  end is in view (a log cleared while scrolled to the top: `SetExtents` follows again with no move). The view reads in the order the model expects:
+  `SetExtents` (the layout's size), then the ScrollRect's position when it differs (a Program read), then `ContentGrew()`; a read of
+  the unchanged position between the growth and the follow moves nothing and keeps following.
+
+  ![](doc/Flat_Stick_to_the_end.jpg)
+
+  Scrolled up by the wheel, then four lines added: the view stays, and the "New lines" button shows.
+- **Colour swatches** (`ColorModel.SetPresets`, `SetRecent`; `colourPicker.Presets(colours, names)` and `.Recent(history, key, max)`
+  add the rows): `PickPreset(i, source)` sets the whole colour as one commit with the reason `ItemPress`; the host's `InputHistory`,
+  kept per key and shared by pickers that use the key, holds the recent colours as `#RRGGBBAA` (a drag that changed the colour when it
+  ends, a pick of a swatch, typed text; only for a player's source, not a key step, an agent's, a program's or an undo's; a plain click
+  on the square, the hue bar or a channel bar counts: uGUI hears the area's press (the pick) before the drag handle's, so `BeginDrag`
+  takes in a pointer's pick made since the last `Sync`). The picker lets go of the host's history when its swatch box is destroyed
+  (`SetRecent(null, null)` unsubscribes from `InputHistory.Changed`). Parts `preset.i` and `recent.i` (buttons
+  labelled by name or hex; the model has the two slots only once the host handed something in: `SetPresets(null)` hands in nothing). The rows' swatches are `swatch`
+  styled parts (a thin frame washed by the pointer) around the colour.
+
+  ![](doc/Flat_Colour_swatches.jpg)
+
+  Six presets, and the recent row after three presets were picked (the last one first).
+- **Presence** (`PresenceModel`, a `[NotAWidget]` timing helper; `Presence.Fade(go, model)`, `Presence.Slide(rect, model, offset)`): the
+  phase (Hidden, Entering, Shown, Exiting), `Progress` (0 to 1, a smooth step) from `Tick(now)`, `Present` until the exit ends so the
+  view keeps the object. A `Show` or `Hide` half way turns round from the current progress. `Animations` is off by default: the phases
+  jump and nothing ticks. The view (`PresenceView`) sets a CanvasGroup's alpha (and a slide's offset), activates the object while
+  `Present`, and ticks only while a phase runs. The model's clock is the host's: its `Show`, `Hide` and `Tick` must read the same one, and
+  the view's is `Time.unscaledTime`, so a caller uses `PresenceView.Show()` and `Hide()`, which pass it.
+- **Looks:** `busy-bar`, `spinner`, `pip`, `pip-fill` and `swatch` in `Skins.Common`. **Text:** `#MechJeb_NewUI_Meter_Busy`,
+  `#MechJeb_NewUI_Meter_BusyText`, `#MechJeb_NewUI_ScrollNewLines`, `#MechJeb_NewUI_ColorPresets`, `#MechJeb_NewUI_ColorRecent`, `#MechJeb_NewUI_PipsOf` and
+  `#MechJeb_NewUI_PipsLabelledOf` (the pips' sentence without and with a label, raw with its `<<1>>`, `<<2>>` and `<<3>>`). The list states' status rows (`ComboBox.ListStates`, `VirtualList.StatusLabel`)
+  do not use the spinner yet.
+  **Agent:** a shown pips row is kind `pips` (ref `w3.i<n>`, its sentence as the value, no action: an act says "pips have no action");
+  a busy meter is not `invalid`; a pending button is `busy` (no actions, an act is refused).
+
 ## Windows
 
-| Window | What differs from IMGUI |
+Every MechJeb window is a view in `MechJeb2.UI/src/` (`[KodeViewFor(typeof(<module>))]`). What each one is built from:
+
+| Window (view) | What it uses |
 |---|---|
-| Smart A.S.S. | Target tiles with navball markers, the navball cross for orbital targets, the modes as tabs, an AUTO status bar |
-| SmartRcs, Translatron | Target tiles or a mode choice, switches, a speed stepper, PANIC as a destructive button, an AUTO status bar |
-| Maneuver Node Editor | A node dropdown, steppers in a property grid with one step choice, a snap dropdown, Burn / Time / Display / Execute headers |
-| Maneuver Planner | Create / change as one choice, a grouped operation dropdown, an action bar, execute buttons by role, a lead time stepper |
-| Utilities, Ascent Settings, PSG Settings | Property grids with switches on the left, titled groups, status bars for warnings |
-| Landing Guidance | D-M-S fields with N/S and E/W choices, a nudge pad, the options in a property grid, a status bar while landing |
-| Docking Autopilot | The setup problems in one status bar at the top, a property grid, the running state in a status bar |
-| Attitude Adjustment | The controller as one choice, switches, the read-outs as an X / Y / Z grid (`VectorGrid`) |
-| Flight Recorder | Downrange / Time as one choice, switches, a chip legend in the series colours |
-| Delta-V stats | Option chips, the display set as one choice, the current stage highlighted, dim units |
-| Menu | The windows grouped by task under six headers |
-| Custom info windows | Edit and copy as title-bar icons |
-| Custom Window Editor | Window and preset dropdowns |
-| Ascent Guidance | Buttons by role, buttons that open the settings windows (selected while open), status bars |
-| Rover, Waypoint Help, Rendezvous, Warp Helper | Steppers, switches, the topic choice, buttons by role |
+| Smart A.S.S. (`SmartASSView`) | the modes as `Segmented` tabs, target tiles with navball markers in a `UniformGrid` and a `Compass`, a lazy panel per mode, an AUTO `StatusBar` |
+| Smart RCS (`SmartRcsView`) | target tiles in a `UniformGrid` with roles (`BindRole`), switches, tone texts, an AUTO `StatusBar` |
+| Translatron (`TranslatronView`) | the mode as a joined `Segmented`, a `SwitchRow`, a speed `Stepper`, Execute and PANIC buttons by role, an AUTO `StatusBar` |
+| Maneuver Node Editor (`NodeEditorView`) | node and snap `ComboBox`es, `Stepper`s in a `PropertyGrid` with one step `Segmented`, headers, undo icons (`UndoButtons`) |
+| Maneuver Planner (`ManeuverPlannerView`) | create / change as a `Segmented`, a grouped `ComboBox` of operations with the hover preview, a lazy panel per operation, an `ActionBar`, a lead time `Stepper`, a `StatusBar` for errors, undo icons |
+| Utilities (`UtilitiesView`) | `Group`s of `PropertyGrid`s (the shared `OptionRows` limiter blocks), switches, the meters, `StatusBar`s |
+| Ascent Guidance (`AscentView`) | a `ComboBox` of ascent types, `Section`s, fields with input history, buttons by role that open the settings windows (Selected while open), `StatusBar`s and badges |
+| Ascent Settings (`AscentSettingsView`) | `Group`s of `PropertyGrid`s (thrust limits, steering, autostage, PSG's settings), `StatusBar`s, wrapped notes |
+| Ascent Classic path (`AscentClassicPathView`) | `Slider`s, a `Segmented`, the path's graph |
+| PSG Stages (`PSGStagesTableView`) | a `TableModel` with its own rows of `CheckBox`es and icon buttons, a `PropertyGrid`, the copy buttons (`StageStatsTable.CopyButtons`) |
+| PSG Solution (`PSGSolutionGraphView`) | a `LineGraph` with its read-out, a `Chip` legend and option rows in `FlowWrap`s, switches, a `ComboBox` |
+| Landing Guidance (`LandingGuidanceView`) | D-M-S coordinate fields with N/S and E/W `Segmented`s, a `Compass` nudge pad, a `ComboBox` of sites, a `PropertyGrid` of options, a `StatusBar` while landing |
+| Docking Autopilot (`DockingGuidanceView`) | the setup problems in one `StatusBar` at the top, a `PropertyGrid`, a `ComboBox`, the running state in a `StatusBar` |
+| Rendezvous Guidance (`RendezvousGuidanceView`) | buttons, headers, a field (the phasing orbit's altitude) |
+| Rendezvous Autopilot (`RendezvousAutopilotView`) | a `PropertyGrid`, buttons by role, tone texts |
+| Attitude Adjustment (`AttitudeAdjustmentView`, `AttitudeControllerPanels`) | the controller as a `Segmented`, switches, `PropertyGrid`s, the read-outs as an X / Y / Z grid (`VectorGrid`), lazy panels |
+| Flight Recorder (`FlightRecorderGraphView`) | a `LineGraph` with ranges, points and read-out, the events `Timeline`, Downrange / Time as a `Segmented`, a `Chip` legend in the series colours (`FlowWrap`), switches |
+| Rover (`RoverView`) | `Stepper`s, switches, live labels, buttons by role |
+| Waypoints (`WaypointView`) | a `VirtualList` of waypoint rows with the selected one's editor as the expanded row, a `ScrollList` of routes with a text field for the route name, title buttons, tone texts |
+| Waypoint Help (`WaypointHelpView`) | the topics as `Segmented` tabs over a list of help entries and paragraphs |
+| Warp Helper (`WarpHelperView`) | the warp target as a drop-down, fields with input history, a switch, buttons, tone texts |
+| RCS Balancer (`RCSBalancerView`) | switches, a `Slider`, paragraphs |
+| Settings (`SettingsView`) | `Group`s (Appearance, Windows, Menu, Flight, Keyboard shortcuts), scale buttons with roles and a typed field, `Slider`s, switches, the shortcut capture, `Dialogs.Confirm` and a toast for Restore factory defaults |
+| Menu (`MenuView`) | the windows as `CheckBox` rows grouped by task under six headers, each window's bound chord, a Command palette button |
+| Custom info windows (`CustomInfoWindowView`) | the items' builders (`src/InfoItems/`: label and value rows, inline edits, Delta-V Stats' `TableModel` with its hover cards and copy buttons), Edit and Copy title icons, the title menu's Copy values as Markdown, a context menu per value row |
+| Custom Window Editor (`CustomWindowEditorView`) | window and preset `ComboBox`es, the item list as a `VirtualList` with a `SelectionColumn` and drag to reorder, the registry as a filtered `VirtualList` or a `TreeList`, hover cards, a `ColorPicker`, a `Segmented` Compact choice, `Dialogs` and toasts |
 
 ### Moving and resizing windows
 
@@ -1544,19 +2228,39 @@ list previews its effect, without Unity; the host computes and draws the preview
 
 - **`WindowFrameModel`** (one per `WindowBehaviour`, its `Frame`): the window's top-left corner in the canvas's units,
   its size and MechJeb's UI scale. The clamp keeps 20 units (`MinVisible`) on screen on the left, right and bottom, and
-  the title bar below the top. The IMGUI position MechJeb saves is screen pixels / UI scale (`ToImgui`, `FromImgui`).
-- **Snapping:** during a drag, an edge within `WindowBehaviour.SnapDistance` canvas units (8) of a screen edge or of
+  the title bar below the top. The position MechJeb saves (`WindowVector`) is screen pixels / UI scale (`ToImgui`,
+  `FromImgui`). Its API: `Load`, `Clamp`, `Place`, `MoveBy`, `BeginDrag(pressX, pressY)`, `DragTo`, `DragBy`, `EndDrag`,
+  `NeedsClamp`, and the other windows' frames for snapping (`AddOther`, `ClearOthers`).
+- **Snapping:** during a drag, an edge within `WindowBehaviour.SnapDistance` canvas units (8; `KodeHost` sets 0 when the
+  setting is off) of a screen edge or of
   another shown window's edge goes onto it (beside it, or aligned with it); a window counts only while the two face
   each other. The window follows the pointer's unsnapped place, so moving on lets go. Only drags snap; placing a window
   from its saved position doesn't. MechJeb's Settings window turns it off (Snap windows to edges, `UiSnapWindows`).
-- **`ResizeModel`**: the resize grip's drag (MechJeb's `ResizeGrip`): measured from the press point, the grab offset
-  kept, never below `MinWidth`/`MinHeight`. The window clamps the size further.
+- **`ResizeModel`**: the resize grip's drag (MechJeb's `ResizeGrip`, `Begin`, `DragTo`, `End`): measured from the press
+  point, the grab offset kept, never below `MinWidth`/`MinHeight`. The window clamps the size further.
+- **Part props:** both models are `IPartProps` (one part each: the frame's `window`, the grip's `grip`, a separator labelled
+  "resize <window>"), and `Describe` is `PartProps.Describe`. The part is Grabbed while a drag goes, and the parts version
+  moves when a drag begins and when it ends. Neither takes a press, a hover or a key. Both have `LastSource` and
+  `LastReason` (Pointer and Drag during a drag; the frame's placements, moves by a distance and clamps are Program and
+  Programmatic). They have no `Value`, `ValueChanged` or `Enabled`, and no
+  `Key(PartKey, source)` of the common shape (only `IPartProps.Key`, which returns false), and are not in
+  `ModelShapeTests.ValueModels`. `WindowFrameModel.NeedsClamp` is the rule the window follows each frame: the canvas or the
+  window has another size than at the last `Load`.
+- **`InputLockModel`** (one per `WindowBehaviour`, its `InputLock`): the click-through lock policy, without KSP. The
+  window takes the lock while the pointer is over it (`SetHovered`, from `OnPointerEnter` and `OnPointerExit`) and gives it
+  back when the pointer leaves; it takes none while the right button is held (a right-drag over a window is the camera's),
+  and keeps one it already holds when the button goes down; when the host owns the lock (`WindowBehaviour.ManageLocks` off)
+  it takes none and gives one back; a hidden window gives it back (`Release`). `SetHovered`, `Step` and `Release` are
+  internal (the window drives them); `Step(manage, rightButton)` is the per-frame call: it answers `InputLockAction` (None, Lock, Unlock), sets `Locked` and `LastReason`, and allocates nothing.
+  `NeedsRightButton(manage)` tells the view whether to read the button at all. The view (`WindowBehaviour.Update`) calls
+  `InputLockManager` (or the editor's lock) as the answer says. `IPartProps`: one `input-lock` status, On while the window
+  holds the lock; `PartsChanged` fires when it takes or gives it back. It has `LastReason` only (no `Value`, `Enabled` or
+  `LastSource`) and is not in `ModelShapeTests.ValueModels`.
 
-`DragHandle` (the title bar, and the body unless Titlebar dragging is on) calls `BeginMove(pressPosition)`,
-`MoveToScreen(position)` and `EndMove`: the window keeps its place relative to the press point, so the pixels uGUI takes
-before it starts a drag count and the grab point stays under the pointer. The host only converts screen points to canvas
-units. The model's public API is what an agent can call to
-move a window.
+`DragHandle` (the title bar, and the body unless Titlebar dragging is on) calls `WindowBehaviour.BeginMove`, `MoveToScreen`
+and `EndMove`, which convert screen points to canvas units and drive the frame's `BeginDrag`, `DragTo` and `EndDrag`: the
+window keeps its place relative to the press point, so the pixels uGUI takes before it starts a drag count and the grab
+point stays under the pointer. The frame's public API is what a program or a test calls to move a window.
 
 ## Conventions
 
@@ -1569,6 +2273,96 @@ move a window.
 - **Headers.** A header over two controls or more; one control needs none.
 - **Buttons.** One Primary per window, the main action. A disabled button is grey whatever its role: give it the Primary role
   only while it can be pressed, and say why it is off on a dim line under it.
+
+## The agent bridge (KodeKit/Agent)
+
+For tests and full control of MechJeb from an agent (an MCP client, a test, curl): `UiAgent` lists and drives the windows on
+screen, `AgentServer` serves it over HTTP on 127.0.0.1. **Off unless KSP is launched with `-mechjeb-ui-agent <port>`** (or `-mechjeb-ui-agent=<port>`, or the environment variable `MECHJEB_UI_AGENT_PORT`): `KodeHost` starts the
+server from it, and while it is off the bridge costs one `Running` check a frame. No confirmation step (`UiAgent.Allow` is an
+optional hook).
+
+- **What it lists** (`UiAgent.Collect(window)`, made fresh for each request; nothing is registered at build but the scroll lists a view names): every commit target
+  whose control is shown (ref `w<serial>.<Kind#n>`, kind, label, description, value, entries and actions from
+  `ControlInfo`); the window's other buttons (`w3.b<n>`, pressed through uGUI's event system; a button whose action is pending is `busy`
+  with no actions, and a step on it is refused), folding headers
+  (`KodeWindow.Disclosure`, `w3.d<n>`: `expand`, `collapse`, `toggle`), live read-outs (`w3.r<n>`), meters (`KodeWindow.MeterHandle`, `w3.m<n>`: kind
+  `meter`, the model's sentence as the value, the scale as `range`, read-only; a busy meter, one whose value is unknown with
+  `NanIsBusy`, is not `invalid`), pips (`PipsHandle`, `w3.i<n>`: kind `pips`, the sentence "3.5 of 5" as the value, `range` `0..<count>`,
+  read-only), tables (`TableGridHandle`, `w3.t<n>`: `select <row>`, `hide <header>`, and
+  `sort <header> [asc|desc|none]` and `resize <header> <width|fit>` when a column opted in; `resize fit` goes through the grid, which measures a
+  fixed column's content), splits (`w3.p<n>`, kind `split`: its panels' shares as the value, their sizes as the items; `size <panel> <units>`, the
+  panel and its neighbour share what they held, and `collapse <handle>`, a double-click's toggle), the
+  scroll lists a view named for it (`ScrollAreaView.Expose(scrollView, label)`, `w3.s<n>`: kind `scroll`, the offset and the
+  most it scrolls as the value, `"25 of 300"`, `range` `0..300`, a `'#key'` label as its id; `scroll <pixels>` signed and
+  positive down, `scroll top`, `scroll bottom`, `scroll to <offset>`, `scroll fraction <0..1>`, `scroll notches <n>` (the
+  wheel's, positive up), clamped, as the agent through the list's `ScrollAreaModel`, no commit; a list that fits refuses; the
+  lists not named are not listed, so a window's snapshot is what it was), the
+  open dialog (`dialog`: when it holds a file picker (`DialogModel.Subject` is the `FilePickerModel`), also `select <file key|name|#n>`,
+  `open <folder key|name|#n>` and `go <crumb label|key|#n>` (`ControlActions.Picker`: the picker's `Select`, `Go` and the breadcrumb's
+  `Go`, as the agent), its value the selected file and its description the folder in use, the path and the rows shown), node
+  canvases (`NodeCanvasView.CanvasAreaHandler` on the area, `w3.c<n>`: kind `canvas`, the selection (`node <id>`, `link <id>`, or empty) as
+  the value, `select node|link <id>|none`, `link <port id> <port id>`, `move <node id> <x> <y>` (world units, one `move` call),
+  `remove`, `zoom <factor> [x y]`, `pan <dx> <dy>`, `reset`: `ControlActions.Canvas`, protocol 2, additive) and the open command palette (`palette`: its query as the value, its results as the items; `type`,
+  `enter`, `pick <n>`, `up`, `down`, `close`; a flight command runs on the second `enter`, as for a person; while it is open the
+  windows' controls refuse, as behind a dialog), the open menus (`menu`, `menu.1` for its open submenu, in the snapshot's `menus`:
+  the entries as items with their state; `pick <label|#n>` as a click on the entry, `close`; it blocks nothing, as a person's menu
+  doesn't) and the widgets of an open popover's panel (controls of the window that owns the popover). A hidden control is absent; a disabled one (its model, its Selectable or a CanvasGroup above it) has no actions.
+  **Where it acts as a person can, and where not:** while a dialog is open only the dialog takes a step (a window's step is an
+  error naming the dialog, `/undo` too, and the snapshot marks the windows `blocked`), as its blocker takes a person's clicks.
+  It differs on purpose, for tests and full control: it acts on a control covered by another window or scrolled out of its
+  list, runs up to 100 steps in one frame (Engage and Disengage with no frame between), undoes over every window's history
+  (closed windows included), and acts with no confirmation.
+  **Refs don't move:** a commit target's ref is its key (never reused); a button's, header's, read-out's, meter's, table's or scroll list's number is
+  given the first time the bridge lists it and kept for the window's life (`Headless.StableRefs`), so a ref kept across a fold or
+  an autopilot's button swap names its control or nothing ("no control"), never the control that took its place. A step names
+  its control by `ref`, by `id` (only an id matches it), or by a label (`Headless.ControlMatch`: a text two controls share, as
+  label or id, is ambiguous).
+- **Names that are the same in every language** (for a mod that drives the UI in-process, `UiAgent.Resolve(null, id, within,
+  "press", out err)` then `UiAgent.Run`, or a step `{"id": …, "within": …}`):
+  - **A button's id** is the `'#key'` its text was built with (`KodeWindow.Button`, the role overload, `ListRow`,
+    `HeaderButton`, `TitleButton`, `RepeatButton`) or its tooltip's (`TitleIcon`: Undo, Redo, the custom windows' icons), after
+    the lazy panel's or section's build scope as for targets (`p3/#MechJeb_Maneu_button1`); the close button's is `Close`. A
+    view names any other button with `KodeWindow.NameButton(b, name)` (an icon button). The factory stores the name once, in a
+    `ButtonName` component; the bridge numbers the window's buttons of one name in hierarchy order, hidden ones included
+    (`Headless.ControlMatch.ButtonIds`: the second is `name/2`, and an id a commit target of the window has takes `/button`), so
+    an id is unique in its window and the same after a fold, a rebuild and a language switch. A button whose text is a plain
+    string, or only an icon, has no id (its ref, its label or its place still name it). A text set by key after the build
+    (`SetText` on its label) is used too, without a scope.
+  - **A step's id without the scope:** when no control has the id exactly, the one shown control whose id is it after its build
+    scope (`ControlMatch.Unscoped`: `#MechJeb_Maneu_button1` names `p0/#MechJeb_Maneu_button1`, the planner's creation bar being
+    in a lazy section); two shown are ambiguous. Only the shown panel's controls are listed, so a key repeated across the
+    planner's operations names the shown operation's control. Targets' ids take the same rule.
+  - **A window's module** (`KodeWindow.ModuleName`, set by `KodeView`): its display module's type name
+    (`MechJebModuleManeuverPlanner`), or `CustomInfoWindow:` and the custom window's saved id (`CustomInfoWindow:Delta_V_Stats`;
+    the id stays when the window is renamed). `within` matches it whole and case-insensitive (`ControlMatch.InWindow`:
+    `MechJebModuleAscent` doesn't name `MechJebModuleAscentSettingsMenu`), as well as the window's ref (exactly) and a part of
+    its shown title (case-insensitive, in the language now). The snapshot gives each window `module` and `id` (the same name),
+    a query's match and an act's values `window` and `module`, the change feed's records `module` (and a press its button's `id`).
+- **What an action does:** a value control's action calls its model (`ControlActions.Run`) inside
+  `CommitPath.As(ChangeSource.Agent)`: one commit with the source Agent, on the path a click takes. A field's or a stepper's
+  `set` types into its `TMP_InputField` as one edit (select, the text, Enter, focus off), so the view's own end-of-edit
+  listeners run as for a person. A table's selection and a header's fold are view state (no commit); a dialog's answer is no
+  commit (its action is).
+- **The change feed** subscribes, while the server runs, to `KodeWindow.AnyCommit` and `AnySettled` (a record per commit,
+  again as a gesture goes on, and one when it settles: `type` "commit"), `KodeWindow.AnyAction` (a button pressed, "press",
+  before its action runs; a header folded, "fold"), `TableModel.AnyHidden` ("hide", a column hidden), the dialog queue
+  ("dialog": shown, then its answer with its source) and `WindowBehaviour.AnyShown` ("window": shown or hidden, with its scene
+  too). Each record has its source and actor, and a commit its `reason` too (`ChangeReasons.Name`: `itemPress`,
+  `listNavigation`, `enter`, `step`, `drag`, `typing`, `programmatic`, `undo`, `unspecified`…, from `Commit.Reason`; the other
+  records have none). A change made by code outside the controls is not in it. Nothing is polled per
+  frame. The answer carries the launch's `session`, the `oldest` record kept, `dropped` when records after `since` were
+  overwritten (500 kept) and `reset` when `since` is past this launch's last record.
+- **Undo by source:** `/undo {"source": "agent"}` is `KodeWindow.History.Undo(ChangeSource.Agent)`: only windows whose view
+  opted into undo (`w.UndoButtons()`, or a test setting `w.Undo.Recording`) record changes; the bridge doesn't opt any in.
+- **The wire** (protocol `version` 2 in every answer, `GET /` gives it with the launch's `session`): `GET /snapshot`, `/query`, `/changes?since=n`, `POST /act {"steps": [...]}`, `POST /undo`; the token in
+  `X-Agent-Token` (`MECHJEB_UI_AGENT_TOKEN`, at least 16 characters, or the file `PluginData/agent-token`); a request with an `Origin` header is
+  refused.
+- **Load:** the server reads and waits on 4 threads of its own (not the ThreadPool MechJeb computes on), with 8 more requests
+  queued; one past that is answered 503 at once. A body must arrive within 5 s (else 408, nothing run). With no host pumping (the main menu, the space
+  centre, a scene loading, the game in the background) a request is answered 503 at once, and those waiting when the scene ended
+  are dropped (503), never run in the next scene. A request the game doesn't answer within 15 s is answered 503 and dropped. A
+  body is at most 64 KiB, an `/act` at most 100 steps (`UiAgent.MaxSteps`). The server stops when the game quits.
+
 
 ## The headless pattern (KodeKit/Headless)
 
@@ -1584,7 +2378,7 @@ widget uses it, and PORTING.md says how a view uses the widgets.
   `ComboModel` ↔ `ComboBox`, `TableModel` ↔ `TableGrid`, `VirtualListModel` ↔ `VirtualList`).
 - **No Unity, TMPro or KSP type,** and no `MuMech` type: MechJebLibTest compiles `KodeKit/Headless/*.cs` by itself (a
   wildcard in its csproj), so such a type fails the test build. Positions are plain floats or `FrameBox` (canvas units, y up);
-  keys are the model's own enums (`ChoiceKey`, `StepperKey`, `ScopeKeys`, `ShortcutKeys` as ints), mapped from `KeyCode` by
+  keys are `PartKey` (`Key(PartKey, source)`), a scope's `ScopeKeys` and `ShortcutKeys` (as ints), mapped from `KeyCode` by
   the widget.
 - **C# 7.3:** KodeUI's language. `Tools/HeadlessCSharp73` compiles the folder alone at 7.3, and MechJebLibTest references it, so
   every test build checks it: no switch expressions, `using var`, default interface members, ranges or `??=`. Each file opens
@@ -1599,8 +2393,11 @@ widget uses it, and PORTING.md says how a view uses the widgets.
   model's `LastSource` and the commit agree.
 - **Input widgets** share `ValueModel<T>` (get, set, allow, source) and add their rules in a thin model each (`ToggleModel`,
   `Switch3Model`, `SliderModel`, `TextFieldModel`, `InlineEditModel`). A new widget that edits one value starts there.
-- **View state models** (`ViewportModel`, `RangeModel`, `TimelineModel`, `TreeCollection`, `VirtualListModel`) keep a
-  `Version` the view polls, and change no module: they are not commits (below).
+- **View state models** (`ViewportModel`, `RangeModel`, `TimelineModel`, `TreeCollection`, and `VirtualListModel` with its
+  `GeometryVersion`) keep a version the view polls, and change no module: they are not commits (below).
+- **Models of a view-owned control** (`ToolbarModel`, `ScrollAreaModel`, `StatusModel`, `InputLockModel`): the uGUI object
+  keeps the value (a button's label and state, a ScrollRect's offset, the tone a view reads), and the model reads it through
+  delegates or is told it, and holds the rules and the parts.
 - **Read-only models** (`GaugeModel`) read through delegates and never write. **Registries and maps** (`ActionRegistry`,
   `ShortcutMap`) hold what can be run and the keys bound to it; a host polls them.
 - **Notifications are events** (`+=`): a second subscriber (a test, the agent bridge) never silences the view
@@ -1614,16 +2411,183 @@ widget uses it, and PORTING.md says how a view uses the widgets.
   (`TableModel`, `GaugeModel`), lists are reused. Allocating calls (`ControlInfo.Of`,
   `Patterns.Check`, the copies) are named as such in their summary and never run per frame.
 
+### The common shape (ui-sdk's option shape)
+
+Every model that has the concept uses the same names (`Headless/ModelShape.cs`). `ModelShapeTests` checks them: a model
+with a changeable value goes in its `ValueModels` list, a model that reads keys in its `keyed` list.
+
+- **Value:** `Value` is the value now (a getter call, or the model's own), `Shown` what was drawn after the last `Sync`.
+  `ChoiceModel.Value`, `ComboModel.Value`, `StepperModel.Value`, `TimelineModel.Value` (the selected id).
+- **Change:** `event Action<ValueChange<T>> ValueChanged`, raised after the change with `Old`, `New`, `Source` and `Reason`
+  (a struct: no allocation, no boxing). A change seen by a sync is `Program` and `Programmatic`; a set whose setter keeps the
+  value raises nothing. A handler that sets the value again raises the second change inside the first, so the subscribers after
+  it hear the second one first, with `LastSource` and `LastReason` already the second's: a handler reads `Shown`, not only the
+  change (`TreeCollection` queues its events; the value models don't). On `ValueModel<T>` and the input models on it (`TextFieldModel` too), `ChoiceModel`, `StepperModel`,
+  `ComboModel`, `TimelineModel`, `ColorModel`, `ScrollAreaModel` (its offset), `TabPanelModel` (its choice's) and
+  `TreeReorder` (a node's sibling index); a tree's check is `TreeCollection<T>.CheckChanged(key, ValueChange<CheckState>)`.
+  `SelectionSet` reports by `Version` and `Changed` (a change of a key set as a struct would allocate).
+- **Who and why:** `LastSource` and `LastReason` (`ChangeReason`) on the value models and on `ScrollAreaModel`,
+  `ReorderModel`, `TreeCollection`, `WindowFrameModel` and `ResizeModel`; `LastSource` only on `ButtonModel`, `FoldModel`,
+  `PaletteModel`, `ViewportModel`, `DialogModel` and `TransferModel`; `LastReason` only on `InputLockModel`.
+- **Reasons:** a click on an entry is `ItemPress`, a key that moves `ListNavigation`, Enter or Space `Enter`, a nudge `Step`,
+  a drag `Drag`, typed text `Typing`, a field left `FocusOut`, Escape `Escape`, a host's change `Programmatic`. An undo stack's write is `Undo` on its commit; the model sees it on its next sync, as
+  `Programmatic`.
+  A model opens `CommitPath.Because(reason)` around its setter call, so the commit (`Commit.Reason`) and the bridge's change
+  feed carry it: the innermost scope wins, a setter's own writes (a nested commit) don't inherit it, an undo stack's write is
+  always `Undo`, and a commit made with no scope has its source's (`ChangeReasons.Of`: `Programmatic`, `Undo` or
+  `Unspecified`).
+- **Flags:** `Enabled` (positive; `EnabledWhen` on Choice, Stepper and Combo, the constructor's `enabled` on the `ValueModel`
+  family; also on `ButtonModel` and `ColorModel`, which has `ReadOnly` too): while false the verbs that change the value refuse (a drop-down doesn't open or pick; an open one still moves its
+  highlight and closes), and the bridge's `enabled` reads it. `ReadOnly` (`ValueModel.ReadOnlyWhen`): shown,
+  every set refused, a field opens no edit. `Invalid`, the negation of `Valid` (fields, steppers, dialogs).
+- **Highlight:** `Highlight` is the row or item the keys act on (`ChoiceModel.Highlight`, `TableModel.Highlight`,
+  `DialogModel.Highlight`, `ComboModel.Highlight`, `PaletteModel.Highlight`).
+- **Keys:** `Key(PartKey, ChangeSource)` on every model that reads keys (Choice, Stepper, Timeline, Viewport, Combo, Palette,
+  Dialog, Toggle, Switch3, Slider; the stepper's takes the modifiers held, the dialog's whether Shift is), the source always
+  the caller's. `TimelineKey` and `ViewportKey` stay the models' commands;
+  `ScopeKeys` stays a scope's routing set (`PartKeys.ToScopeKeys`).
+- **Open state:** `CloseReason` and `OpenChange` are the common close vocabulary; `CloseReasons` maps `PopupDismiss`,
+  `MenuClose` and `PaletteClose` to and from it. `event Action<OpenChange> OpenChanged` on `ComboModel`, `PaletteModel` and
+  `MenuModel` (from their `OpenState`, below; `TreeCollection`'s is per branch, `(key, OpenChange)`), raised once the model is tidy and before its `Opened`/`Closed`;
+  `ComboModel.LastClose` and `Close(CloseReason, source)` on all three (a popup layer passes its reason: an outside press, an
+  Escape, the owner, a scene change; the view passes its gesture's source, or the one a host imposes). An opening takes its
+  gesture's source too (`Open(…, source)`): the views pass Pointer for a click, Keyboard for a shortcut, through
+  `KodeWindow.Source`. The menu and palette keep their own `LastClose` enums, one to one with the shared one.
+
+### Composition: the shared primitives (ui-sdk's behaviours)
+
+A list-shaped or popup-shaped model is built from small sealed helpers it holds as fields, as ui-sdk's combobox is a listbox
+plus a popover plus typeahead. They decide the rules once; each model sets their options and keeps its public API and events.
+
+- **`ListNav`** (`ListNav.cs`): the highlight over `n` rows (a count delegate, and a skip delegate for rows that can't be
+  highlighted: group headers). Options: `Wrap` (a radio group, a dialog's buttons) or clamp (lists), `FromNoneToFirst`,
+  `PageStep` (8), `HomeEnd`. `Move`, `Page`, `First`, `Last`, `Set(row, reason)` raise `HighlightChanged(reason)`; `Reset`
+  sets the row silently (the model raises its own events in its own order); `Target(from, by)` answers where a move goes for a
+  model whose highlight is stored elsewhere (the timeline's selected id, the dialog's focused stop). Allocation-free.
+- **`OpenState`** (`OpenState.cs`): `IsOpen`, `Owner`, `LastClose`, `LastSource`; `Open(owner, source)` and
+  `Close(reason, source)` change the state and return whether they did (each opening closes once), raising nothing; the model
+  reads the change (`LastChange`), tidies its own state, then passes it to `Announce(change)`, which raises `OpenChanged`
+  unless a handler undid it in between. `FromDismiss` (a popup layer's reason) and `SourceOf(reason)` (a press is the
+  pointer's, a key the keyboard's). The view attaches the `PopupLayer`. An `OpenChanged` handler that throws stops the
+  model's `Closed` after it, as a throwing `Closed` handler stops the next one.
+- **`ListTypeahead`** (`ListTypeahead.cs`): a `TypeaheadModel` and a `FuzzyFilter` moving a `ListNav`: a typed letter jumps
+  (one that finds nothing, or a header, is dropped with the buffer); a new filter text rebuilds the owner's rows (its delegate)
+  and highlights the best match, or the selected row when the text is blank.
+- **`Disclosure<TKey>`** (in `OpenState.cs`): which of many things are open, by key, over the owner's own set (a
+  `TreeState.Open`); with `remembersClosed`, a key never touched takes the caller's default (`KodeWindow`'s folding sections).
+
+| Model | Built from |
+|---|---|
+| `ComboModel` | `ListNav` (headers skipped, clamped, Home/End only when not filterable) + `OpenState` + `ListTypeahead` |
+| `PaletteModel` | `ListNav` (clamped, no Home/End, from none to the first) + `OpenState`; its filter and arming stay its own |
+| `MenuModel` | `OpenState` (pointer-only: no `ListNav`); a submenu is a second `MenuModel` on its own `OpenState` |
+| `ChoiceModel` | `ListNav` (wraps; each key move selects, through its own `Allow` and commit path) |
+| `TimelineModel`, `DialogModel` | `ListNav.Target` over the items in time order, over the focus stops (wraps, the input skipped by Left/Right) |
+| `TreeCollection<T>`, `FoldModel` | `Disclosure<string>` over `TreeState.Open`, over the window's section keys |
+
+A new list or popup widget starts from these instead of copying a model's arithmetic.
+
+### Part props: one declaration per part (IPartProps, PartBinder)
+
+ui-sdk's slots (`root`, `item`, `trigger`): a model declares its parts once, and the pixels, the pattern checks and the agent
+bridge all read that declaration. `IPartProps` (`PartProps.cs`, beside `IDescribeParts`):
+
+- **Slots:** `SlotCount` and `Slot(s)`, a `PartSlot` each (name, role, focusable, keys; repeated for items, rows, entries),
+  made once per model. Slot 0 is the root, the control itself. A part's name is the slot's, or the slot's + "." + its index
+  (`item.2`), or the slot's namer (`option.<item>`, a palette's command id, `entry0`), so the names are those the bridge and
+  the tests always read.
+- **State:** `ItemCount(s)` (0: the part isn't shown now, as a closed list's rows) and `Flags(s, i)`, which allocate
+  nothing; `LabelOf(s, i)`, a string the model holds (a stepper's "decrease …" is made when its label is set).
+- **Intents:** `Press(s, i, source)` (a click: an item picked, a toggle flipped, a stop pressed; false on a part that has no
+  click or can't take it now), `Hover` (no model moves a highlight under the pointer: each returns false) and `Key`.
+- **`PartsVersion` and `PartsChanged`** move when a part's flags or a slot's count may have changed: at an intent, at a
+  highlight move, and at the model's `Sync` when what its flags are made of changed (a `PartsClock` stamp: the value shown,
+  the highlight, an `EnabledWhen` that flipped). Never every frame. Two models read a flag live with no version move, as their
+  summaries say: `ButtonModel`'s Disabled (it has no sync) and `MenuModel`'s entries' Disabled and On (bumped at open and close
+  only); a binder that paints those reads them itself.
+- **`PartProps.Describe(m, into)`** is the model's `Describe`; `PartProps.RootFlags(m)` and `PartProps.Enabled(m)` are the
+  control's own state, the bridge's `enabled`.
+
+| Model | Slots |
+|---|---|
+| `ToggleModel` | the switch, check box or chip (a button) (On, Disabled, ReadOnly) |
+| `Switch3Model` | the group (Disabled, ReadOnly); a radio per position (On) |
+| `ChoiceModel` | the group (Disabled); an item per entry (On, Highlighted: the roving one the keys act on) |
+| `SliderModel` | the slider (Grabbed, Disabled, ReadOnly) |
+| `RangeSliderModel` | the slider (a group: Disabled, ReadOnly); two thumbs (Grabbed while dragged, Highlighted while active); the track |
+| `SplitModel` | `split` (a group: Disabled); `panel.i` (regions); `handle.i` (a separator: Grabbed while dragged, Expanded while neither neighbour is collapsed, Disabled with the split) |
+| `BreadcrumbModel` | `breadcrumb` (a navigation: Disabled); `crumb.<path index>` (a link: the last On and Current); `more` (a button, Expanded while its menu is open; only while the path is folded) |
+| `FilePickerModel` | `tree`; `node.<key>` (tree items: Expanded while open, the selected file On); `path` (a navigation); `confirm` (a button, Disabled until a file is selected) |
+| `CanvasModel` | `canvas` (a region: Disabled); `node.<id>` (a button: On selected, Grabbed while dragged); `link.<id>` (On selected); `port.<id>` (On while it starts the pending link) |
+| `TextFieldModel`, `InlineEditModel` | the field (Focus while edited, Invalid, Disabled, ReadOnly); an inline edit's read-out while not edited |
+| `StepperModel` | −, the field (Invalid), + (each Disabled while the stepper is); the scrub area while `Scrub` is on (Grabbed while scrubbed) |
+| `TimeFieldModel` | `field` (Focus while edited, Invalid, Disabled, ReadOnly); `segment.y`, `segment.d`, `segment.h`, `segment.m`, `segment.s` (a spin button each, Highlighted while focused; there only while edited) |
+| `FormModel` | `form` (a group, Invalid while not valid); `error` (the form-wide error) and `error.<field>` (a status each, there only while shown); `apply` (Disabled while clean or invalid), `revert` (Disabled while clean), `defaults` (Disabled while no field has one) |
+| `ComboModel` | the button (Expanded, Disabled), the filter (Invalid), the list, its rows (a header, or an option: On, Highlighted; a check box in a multi-select); `chip.i` (a button each, none unless multi-select); `status` (none while loaded; Invalid when Failed) |
+| `ToggleGroupModel` | `group` (Disabled); `item.i` (a toggle button: On, Highlighted, Disabled with the group) |
+| `PaletteModel` | the palette (Expanded), the query, the result list, the results (Highlighted, Disabled), the status (Invalid) |
+| `MenuModel` | the menu (Expanded); its entries (an action Disabled or On; a submenu entry Disabled, Expanded while its menu is open; a caption; a separator); `submenu` (a menu, there only while one is open) |
+| `MenubarModel` | `menubar` (a group); `trigger.i` (a button each: Expanded while its menu is open, Disabled) |
+| `SplitButtonModel` | `button` (the main part: Disabled while the default can't be picked); `arrow` (Expanded while its menu is open) |
+| `PopoverModel` | `trigger` (a button: Expanded while open); `panel` (a dialog, there only while open) |
+| `DialogModel` | the dialog; its focus stops in order (Focus; the input Invalid; Confirm Disabled) |
+| `ButtonModel` | `button` (Pressed while a repeat button or a hold to confirm is held, On while a list row is selected, Disabled, Busy while `Pending` says so); `hold` (a meter, On while a hold runs, there only with `HoldToConfirm`) |
+| `FoldModel` | `header` (a button, Expanded while open), `panel` (a region, there only while open) |
+| `TabPanelModel` | the tab list and its tabs (its `ChoiceModel`'s), the shown page's `panel` (a region labelled by its tab) |
+| `ScrollAreaModel` | `viewport` (a region), `scrollbar` (a slider, there only while the content overflows), `jump` (a button, there only while `StickToBottom` has new content) |
+| `PipsModel` | `pips` (a meter labelled "3.5 of 5"); `pip.i` (a figure per icon: On while full or half, Mixed while half) |
+| `GaugeModel` | `meter` (Invalid while not available, Busy while its value is unknown with `NanIsBusy`) |
+| `ToolbarModel` | `toolbar` (a group); its buttons in `danger`, `normal` and `primary` (Disabled; a hidden one isn't a part) |
+| `StatusModel` | `status` (Invalid while the tone is Bad) |
+| `ColorModel` | `picker` (a group), `area` and `hue` (sliders, Grabbed while dragged), `swatch`, a `bar` per channel; `preset.i` and `recent.i` (a button each, the slots there only once the host handed in swatches) |
+| `TooltipModel` | `trigger` (Expanded while its tooltip or card shows), `tip` (a tooltip, there only while shown) |
+| `TreeCollection<T>` | `tree`; a `node.<key>` per visible row (Expanded while open, On or Mixed by its check) |
+| `WindowFrameModel`, `ResizeModel`, `InputLockModel` | `window`, `grip`, `input-lock` ("Moving and resizing windows") |
+
+`PartBinder` (`PartBinder.cs`, no Unity: it paints through `IPartPaint`, which `StyledPart` implements, and `IPartEnable`,
+`KodeKit.SelectableEnable` for a Selectable) keeps a view's parts on the model:
+
+- `Bind(slot, item, part, selectable)` paints a part at once, then again on every `PartsChanged`; `BindRows(slot, rowAt)`
+  paints pooled rows through a delegate made once, and `PaintItem` a row just bound to another item; `Clear()` when a popup
+  whose model lives on is torn down.
+- It sets only the style flags of its mask (`StyleStates.FromModel` unless the view gives one: the dialog's frames take Focus
+  alone), so the pointer's and the selection's flags stay theirs.
+- It writes `interactable` only when Disabled changes (and at the bind when disabled): a Selectable something else also
+  turns off keeps that. A part whose disabled look comes from a CanvasGroup on a parent is bound without its Selectable.
+- A repaint allocates nothing.
+
+What is bound: the switch's track (and Switch3's, by the right position's part), the chip's pill, the segmented choice's and
+tabs' cells, a list row's On state (its `ButtonModel`), the drop-down's rows (built and virtual), the palette's results, the
+dialog's focus frames and Confirm, and the context menu's disabled entries. The other `IPartProps` models are read by the
+pattern checks and the bridge, and their views draw their state directly. `TableModel`, `TimelineModel`, `ViewportModel`,
+`RangeModel`, `GaugeModel` and `ToastQueue` are `IDescribeParts` only: they describe their parts in a `Describe` of their
+own.
+
 ### Describing the parts (IDescribeParts, [NotAWidget], Patterns.Check)
 
 - Every widget model implements `IDescribeParts`: `Label` (as shown: localized, no trailing colon) and `Describe(into)`, a
-  `PartDescription` per part (role, label, flags such as on, focused, disabled, invalid, expanded, and the keys it handles).
+  `PartDescription` per part (role, label, flags such as on, focused, highlighted, disabled, read-only, invalid, expanded, and
+  the keys it handles). A model with part props describes through them (`PartProps.Describe`).
 - Every other class in the folder carries `[NotAWidget("why")]` (a queue, a placer, a maths helper, an event payload).
   `PatternChecksTests` fails on a class with neither, on one with both, and on a mark without a reason.
 - `Patterns.Check(model)` runs ui-sdk's checks on a description: every focusable part has a label and
-  handles a key, a radio group has exactly one item on, no two items focused, an option list highlights at most one, names are
-  unique. `PatternChecksTests` holds a sample of every describing model (`EveryDescribingModelHasASampleHere`) and checks
+  handles a key, a radio group has exactly one item on, no two items focused and no two highlighted, an option list has at
+  most one on, one focused and one highlighted (Highlighted is the active option, Focus the keyboard's), names are unique. `PatternChecksTests` holds a sample of every describing model (`EveryDescribingModelHasASampleHere`) and checks
   them all; add the new model's sample there. The agent bridge's `ControlInfo.Of(target)` reads the same description.
+
+### A new model's registrations
+
+The shared tests in `MechJebLibTest/KodeKitTests/` look for every model; each names what it misses:
+
+- `PatternChecksTests.Samples`: a sample of every `IDescribeParts` class (a generic one by its generic definition); a sample
+  must describe at least its root part, and a Tab or Radio group needs exactly one item on.
+- `PartPropsTests.HandWritten`: the golden description of each sample, a `[Type n]` block sorted by type name;
+  `PartPropsTests.Fixes` only where part props change a flag on purpose; `PartPropsTests.Declared` for a model a
+  `PartBinder` view draws.
+- `ModelShapeTests.ValueModels` for a model with a changeable value, and the `keyed` list of
+  `EveryModelThatReadsKeysTakesAPartKeyAndASource` for one that reads keys.
+- `HeadlessConventionsTests.OwnerCallbacks` for each single delegate an owner sets (any other public delegate field fails).
+- `[NotAWidget("why")]` on every other public class of the file.
 
 ### The commit path, undo, and what a model tells its host
 
@@ -1654,7 +2618,8 @@ widget uses it, and PORTING.md says how a view uses the widgets.
 models and acts through the models (`ControlActions.Run` inside `CommitPath.As(ChangeSource.Agent)`): "The agent bridge"
 above. A model needs nothing for it beyond its description and a public verb a host can call (`ToggleModel.Flip`,
 `SliderModel.Set`, `TextFieldModel.Begin`/`Type`/`Submit`, `PaletteModel`'s query and Enter); name every control ("Names and
-descriptions" above).
+descriptions" above). For a model with part props, the bridge's `enabled` is its root part's Disabled (the flag its view
+paints), and a flip or a select runs the part's `Press`, as a click does.
 
 ### How to test a model
 
@@ -1667,7 +2632,7 @@ descriptions" above).
   path that calls `List.Sort` skips the check on Mono (`AssertionExtensions.OnMono`), with the reason beside it.
 - **Sequences of enums:** compare them with `AssertionExtensions.EqualSequence`: `Assert.Equal` of an enum array against a
   list fails on CI's Mono.
-- **Pattern checks:** a sample in `PatternChecksTests` (above).
+- **Pattern checks and registrations:** "A new model's registrations" above (its own heading).
 - **In game:** a test mod on a Debug build with its PDBs: clicks through uGUI's event system, real input where keys matter
   (Windows), a run on a second OS, looks at UI scale 1 and 1.5 in the Flat and Classic skins and in zh-cn when it shows
   text, and frame time and garbage against dev when it touches a per-frame path.
@@ -1678,17 +2643,25 @@ Tests: `MechJebLibTest/KodeKitTests/`.
 
 | File | Types | What | Drawn by |
 |---|---|---|---|
-| `ChoiceModel.cs` | `ChoiceModel`, `ChangeSource`, `ChoiceKey` | one choice out of several, with the source of each change | `Segmented`, `Tabs`, `MasterDetail` |
-| `StepperModel.cs` | `StepperModel` | a nudge's step and ×10, Up/Down in the field | `Stepper` |
-| `CommitPath.cs` | `CommitPath`, `CommitTarget<T>`, `Commit`, `IUndoState` | every edit through one path with its source | every value widget |
+| `ChoiceModel.cs` | `ChoiceModel`, `ChangeSource` | one choice out of several, with the source of each change | `Segmented`, `Tabs`, `MasterDetail` |
+| `ModelShape.cs` | `ChangeReason`, `CloseReason`, `ValueChange<T>`, `OpenChange`, `ChangeReasons`, `CloseReasons`, `PartKeys` | the shape every model shares: why a value changed or something closed | every model |
+| `ListNav.cs`, `OpenState.cs`, `ListTypeahead.cs` | `ListNav`, `OpenState`, `Disclosure<TKey>`, `ListTypeahead` | the shared primitives: a list's highlight, an open state with its close reason, which keys are open, typing over a list | the list and popup models |
+| `ButtonModel.cs` | `ButtonModel`, `PressFlash`, `HoldRepeat` | a button's press, its flash's timing, a held repeat button; opt-in hold to confirm (`HoldToConfirm`: pointer only, runs once at full; the agent's press runs at once); opt-in `Pending` (presses refused from every source, the agent's too: the action is already running; the part Busy) | `Button`, `IconButton`, `HeaderButton`, `RepeatButton`, `ListRow`, `KodeWindow.HoldToConfirm`, `KodeWindow.Pending` |
+| `TooltipModel.cs` | `TooltipModel`, `TooltipTarget` | the shown tooltip or card, the text that follows the pointer, the card's live timer, parts | `Tooltips` |
+| `StepperModel.cs` | `StepperModel` | a nudge's step and ×10, Up/Down in the field; opt-in scrub, wheel, small step and percent | `Stepper`, `StepperViews` |
+| `ValueScale.cs`, `RangeSliderModel.cs` | `ValueScale`, `ScaleKind`, `RangeSliderModel`, `FloatRange` | a value on a linear or log track; a slider with two thumbs | `Slider` (log), `RangeSlider` |
+| `CommitPath.cs` | `CommitPath`, `CommitTarget<T>`, `Commit`, `IUndoState`, `ChangeActor`, `ChangeSources` | every edit through one path with its source and actor | every value widget |
 | `UndoStack.cs` | `UndoStack`, `UndoHistory` | undo and redo of a window's commits, by actor | `w.UndoButtons()` |
 | `InputHistory.cs` | `InputHistory`, `InputHistoryBrowser` | recent values of a field, Up/Down | `EditFields.Field(...).History(key)` |
 | `FocusRecovery.cs` | `FocusRecovery`, `FocusSnapshot` | a field keeps its edit across a rebuild | `KodeWindow` rebuilds |
-| `TextFieldModel.cs` | `TextFieldModel`, `InlineEditModel` | a field's edit session; a read-out edited in place | `EditFields.Field`, `EditUi.Inline` |
+| `TextFieldModel.cs` | `TextFieldModel`, `InlineEditModel` | a field's edit session (opt-in `MultiLine`: Enter inserts a line, Ctrl+Enter commits, `MaxLines`); a read-out edited in place | `EditFields.Field` (`.MultiLine(lines)`), `EditUi.Inline` |
+| `TimeFieldModel.cs` | `TimeFieldModel`, `KspCalendar`, `TimeFieldMode`, `TimeSegment` | a time in seconds as y/d/h/m/s segments: step with carry, typing fills segments, one `Parse`, `Format` into a `CharBuffer` | `EditFields.TimeField` |
+| `FormModel.cs` | `FormModel`, `IFormField`, `FieldError`, `FormSnapshot` (drafts on `ValueModel<T>`) | fields edited as drafts and written together: Dirty, Valid with rules, one Apply (one commit, one undo step), Revert, Defaults, errors shown once touched | `KodeWindow.Form` (`FormView`, `.InForm`) |
 | `FuzzyMatcher.cs` | `FuzzyMatcher`, `FuzzyFilter` | type letters to filter and rank | the editor's filter, `ComboBox`, the palette |
 | `TypeaheadModel.cs` | `TypeaheadModel` | type to jump in a focused list | lists |
-| `ComboModel.cs` | `ComboModel` | a drop-down you type into | `ComboBox` |
-| `VirtualListModel.cs` | `VirtualListModel` | only the rows in view are built | `VirtualList` |
+| `ComboModel.cs` | `ComboModel` | a drop-down you type into; opt-in chips (`MultiSelect`), a typed text (`FreeText`, `Match`), a status row (`State`) | `ComboBox` (`.MultiSelect()`, `.FreeText(..)`, `.ListStates()`) |
+| `VirtualListModel.cs` | `VirtualListModel` | only the rows in view are built; opt-in `State` (a status row in place of the rows) | `VirtualList` (`StatusLabel()`) |
+| `ToggleGroupModel.cs`, `GridNav.cs`, `ListStatus.cs` | `ToggleGroupModel`, `GridNav`, `ListStatus`, `ListState` | a group of toggle buttons (single, multiple, deselectable); a 2-D highlight over a grid (model only); a list's Loaded, Loading, Failed or Empty state | `ToggleGroup`, `SelectionGrid` (columns), `ComboBox`, `VirtualList` |
 | `ReorderModel.cs`, `TransferModel.cs`, `AutoScrollModel.cs` | `ReorderModel`, `TransferModel`, `AutoScrollModel` | drag to reorder, move between lists, scroll near the ends | `ListDrag` |
 | `ToastQueue.cs` | `ToastQueue` | short notices, timed, queued, counted | `Toasts` |
 | `DialogModel.cs` | `DialogModel`, `DialogQueue` | modal confirmations and prompts | `Dialogs` |
@@ -1697,22 +2670,72 @@ Tests: `MechJebLibTest/KodeKitTests/`.
 | `TimelineModel.cs` | `TimelineModel` | items on lanes along time | `Timeline` |
 | `GraphReadoutModel.cs` | `GraphReadoutModel` | a graph's values under the pointer | `LineGraph.EnableReadout` |
 | `PreviewModel.cs` | `PreviewModel<T>` | a hovered entry previews its effect | the planner's ghost orbit |
-| `ShortcutMap.cs`, `ActionRegistry.cs` | `ShortcutMap`, `ActionRegistry`, `UiAction` | opt-in keys for windows and actions | `Shortcuts` |
-| `PaletteModel.cs` | `PaletteModel`, `PaletteCommand` | type to find and run a window or a command | `CommandPalette` |
-| `MenuModel.cs` | `MenuModel`, `MenuEntry` | a pointer-only context menu | `ContextMenus` |
-| `HoverModel.cs` | `HoverModel` | a hover card's open and close delays | `Tooltips.Add` with a builder |
+| `ShortcutMap.cs`, `ActionRegistry.cs` | `ShortcutMap`, `ActionRegistry`, `UiAction` | opt-in keys for windows and actions; `HintOf` the keys bound to an action as text | `Shortcuts` (`HintOf`), the menus' and the palette's hints, tooltips' hint line |
+| `PaletteModel.cs` | `PaletteModel`, `PaletteCommand` | type to find and run a window or a command (a command's `Hint`) | `CommandPalette` |
+| `MenuModel.cs` | `MenuModel`, `MenuEntry` | a pointer-only menu: opt-in submenus with a grace path, radio entries, hints | `ContextMenus`, `Menubar`, `SplitButton` (`MenuPopup`) |
+| `MenubarModel.cs`, `SplitButtonModel.cs`, `PopoverModel.cs` | `MenubarModel`, `SplitButtonModel`, `PopoverModel` | triggers that open a menu each and move it on hover; a main action and an arrow menu; a panel under a trigger | `Menubar`, `SplitButton`, `Popover` |
+| `HoverModel.cs` | `HoverModel` | a tooltip's and a hover card's open and close delays | `TooltipModel` (`Tooltips`) |
 | `SelectionSet.cs`, `MarkdownTable.cs` | `SelectionSet`, `MarkdownTable` | several rows checked; a copy as a Markdown table | `SelectionColumn`, `StageStatsTable.CopyButtons` |
-| `GaugeModel.cs` | `GaugeModel` | a value on a scale with low, high and optimum | `KodeWindow.Meter` |
+| `GaugeModel.cs` | `GaugeModel`, `GaugeZone`, `GaugeRating`, `GaugeWords` | a value on a scale with low, high and optimum; opt-in busy (`NanIsBusy`) | `KodeWindow.Meter` |
+| `PipsModel.cs` | `PipsModel`, `PipFill` | a read-only count of icons, full, half or empty | `KodeWindow.Pips` |
+| `PresenceModel.cs` | `PresenceModel`, `PresencePhase` | the timing of an object that fades or slides in and out (helper) | `Presence.Fade`, `Presence.Slide` |
 | `PopupPlacer.cs`, `PopupLayers.cs` | `PopupPlacer`, `PopupLayers` | where a popup goes and what closes it | `Popups`, `ComboBox`, dialogs, toasts |
 | `TreeCollection.cs` | `TreeCollection<T>`, `TreeState`, `TreeReorder<T>` | trees: folds, search, checks | `TreeList` |
-| `StyleSheet.cs`, `Skins.cs` | `StyleSheet`, `StyleTable`, `Skins` | state looks from per-skin rule tables | `StyledPart` |
-| `ValueModel.cs`, `ToggleModel.cs`, `SliderModel.cs` | `ValueModel<T>`, `ToggleModel`, `Switch3Model`, `SliderModel` | switch, check box, Switch3, slider | `Switch`, `CheckBox`, `Switch3`, `Slider` |
-| `WindowFrameModel.cs` | `WindowFrameModel`, `ResizeModel` | move, clamp, snap and resize windows | `WindowBehaviour`, `ResizeGrip` |
+| `StyleSheet.cs`, `Skins.cs` | `StyleSheet`, `StyleTable`, `StyleRule`, `StyleStates`, `StyleParts`, `SpriteIds`, `Skins`, `SkinPalette` | state looks from per-skin rule tables | `StyledPart` |
+| `ValueModel.cs`, `ToggleModel.cs`, `SliderModel.cs` | `ValueModel<T>`, `ToggleModel`, `Switch3Model`, `SliderModel` | switch, check box, chip, Switch3, slider | `Switch`, `CheckBox`, `Chip`, `Switch3`, `Slider` |
+| `WindowFrameModel.cs` | `WindowFrameModel`, `ResizeModel`, `FrameBox` | move, clamp, snap and resize windows | `WindowBehaviour`, `ResizeGrip` |
+| `InputLockModel.cs` | `InputLockModel`, `InputLockAction`, `InputLockReason` | a window's click-through lock policy: hover, right button, host-owned lock, hidden window; one status part | `WindowBehaviour` |
 | `KeyboardScopes.cs` | `KeyboardScopes`, `KeyScope` | who has the keyboard | `KeyboardScope`, `FieldKeyboardLock` |
-| `TableModel.cs`, `CharBuffer.cs` | `TableModel`, `TableSelection`, `CharBuffer` | a table of live cells, its selection and copies | `TableGrid` |
+| `TableModel.cs`, `CharBuffer.cs` | `TableModel`, `TableSelection`, `CharBuffer` | a table of live cells, its selection and copies; opt-in sorting and column resize | `TableGrid` |
+| `SplitModel.cs` | `SplitModel` | two or more panels with a handle between each pair: fractions, limits, collapse, one save per drag | `Split`, `MasterDetail` (with a split) |
+| `BreadcrumbModel.cs` | `BreadcrumbModel` | a path of places, a press cuts it after the crumb; a long path folds its middle into a menu | `Breadcrumb` |
+| `FilePickerModel.cs` | `FilePickerModel`, `FileEntry` | a tree of folders and files the host lists (lazy per folder), an extension filter, one file selected, the breadcrumb of the folder in use | `FilePicker.Open` (in a `DialogModel`) |
+| `CanvasModel.cs` | `CanvasModel`, `CanvasNode`, `CanvasPort`, `CanvasLink` | a 2-D view (pan, zoom about the pointer), nodes with ports and links as the host's data, hit tests, a node dragged, a link made, the selection removed through the host | `NodeCanvas` |
 | `PartDescription.cs` | `IDescribeParts`, `PartDescription`, `Patterns`, `NotAWidgetAttribute` | parts and the pattern checks | (tests, the bridge) |
+| `PartProps.cs`, `PartBinder.cs` | `IPartProps`, `PartSlot`, `PartProps`, `PartsClock`, `PartBinder`, `IPartPaint`, `IPartEnable` | each part declared once: flags, labels, intents; painted onto a view | `StyledPart`, `PartBinding`, the views above |
+| `FoldModel.cs` | `FoldModel`, `LazyBuild` | a folding section's open state and parts; build a panel on its first show | `Section`, `Group`, `LazyPanel` |
+| `TabPanelModel.cs` | `TabPanelModel`, `TabIndex` | the tab list, the page it shows and the window's own selected tab | `Tabs` |
+| `ScrollAreaModel.cs` | `ScrollAreaModel` | a scroll area's offset, extents, overflow rule, wheel step, scroll-into-view and parts; opt-in `StickToBottom` (following, new content, a jump part) | `ScrollAreaView` (`ScrollList`, `.StickToBottom()`) |
+| `ToolbarModel.cs` | `ToolbarModel`, `ToolbarEmphasis` | an action bar's buttons by emphasis, with the label, enabled state and visibility each button has now, as parts | `ActionBar` |
+| `StatusModel.cs` | `StatusModel`, `StatusTone` | a state shown by a colour: the tone read each frame, when it is drawn again, one status part | `StatusBar`, `ToneText` |
+| `ColorModel.cs` | `ColorModel`, `ColorPart`, `ColorChannel` | a colour with its hue, saturation and brightness (hue kept on grey), picks of the square, hue bar and bars, one drag as one commit, hex and channel text, parts; the bridge's `set` and `channel`; opt-in presets and recent colours (`SetPresets`, `SetRecent`, `PickPreset`, `PickRecent`) | `ColorPicker` (`.Presets`, `.Recent`) |
 | `ControlInfo.cs` | `ControlInfo` | a control as an agent reads it | the agent bridge |
 | `ControlActions.cs`, `ControlMatch.cs` | `ControlActions`, `ListEdits`, `ControlMatch`, `StableRefs` | an agent's acts, names and stable refs | the agent bridge |
+
+## Design notes
+
+Why some rules of the reference are what they are. Most come from one fact: a pointer over a window leaves the keyboard to
+KSP (the hover lock keeps it), so a key or a modifier held over a widget also flies the vessel.
+
+- **Stepper ×10:** Left Shift is KSP's throttle up, so holding it over − or + for a ×10 would raise the throttle too. Either
+  Alt gives ×10, but the texts name Left Alt: on Windows, AltGr (the right Alt of AZERTY and QWERTZ layouts) also sends Left
+  Ctrl, KSP's throttle down. In a focused field the field's lock keeps the keyboard, so any modifier is safe there.
+- **Selection column:** no Shift range or Ctrl toggle, since Left Shift and Left Ctrl are KSP's throttle keys, live over a
+  window: held over a click they would move the throttle.
+- **Split handles and table column edges:** pointer-only in game (no scope, and the arrows, Home, End and Enter are flight and
+  camera keys over a window); `SplitModel.Key` serves the bridge and the tests.
+- **Node canvas, breadcrumb, file picker:** pointer-only in game. The canvas has no keyboard scope and no Delete key (Delete is
+  KSP's `UIMODE_DOCKING`): a node or link is removed by the × on the selected item, which is a pointer press. `CanvasModel.Key`
+  and `BreadcrumbModel.Key` serve the bridge and the tests; the picker's keys are its dialog's (Enter, Escape, Tab).
+- **List drags, trees, graphs, the timeline:** no keys. Alt is KSP's `MODIFIER_KEY`, the arrows, keypad +/- and Home/End
+  are flight or camera keys, `*` too, and a list row or a plot has no keyboard lock; Escape is KSP's pause key. Their models
+  take keys for the bridge and tests.
+- **Graph ranges on the right button:** the left drag pans and the double-click resets the view, Shift, Ctrl and Alt are
+  flight keys, and a mode toggle would be a state to remember and a control to place.
+- **No undo keys:** with no field focused, Ctrl and Z are KSP's throttle keys, and an edit ends (Enter) before its mistake is
+  seen, so a chord would reach the vessel. Undo is the title bar's icons.
+- **Focus never moves to a neighbour** after a rebuild: a focused field holds KSP's keyboard lock, and the flight keys would
+  be gone without the player having clicked a field.
+- **The context menu is never the only way:** a Mac trackpad's Ctrl+click is no right-click in KSP (Left Ctrl is throttle
+  down), so every entry also exists as a button or icon.
+- **Toasts under a dialog are dimmed, not hidden:** hiding would need the toasts to follow the dialogs, and a toast whose timer
+  ran while hidden would be lost unseen.
+- **Copy and Copy table as Markdown are two buttons**, not a format choice: each is one click, and neither hides a state that
+  changes the other.
+- **KodeUI's `TreeView` is not used:** it builds a row per item, takes its look from KodeUI skin styles KodeKit's themes don't
+  set, and KodeUI compiles alone (it can't use `KodeKit.Headless`). `TreeList` draws a `TreeCollection` on a `VirtualList`.
+- **Off by default:** a new bar, meter or preview in a flight window ships behind a setting, so no window changes for a
+  player who doesn't turn it on (the meters, the planner preview).
 
 ## Rules learned
 

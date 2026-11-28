@@ -270,5 +270,126 @@ namespace MechJebLibTest.KodeKitTests
             Assert.False(m.Shows("200"));
             Assert.Equal("5", m.Draft);
         }
+
+        // ---- several lines (opt-in) ----
+
+        private static (List<string> sets, TextFieldModel m) Notes(string text = "a", int maxLines = 0, bool multi = true)
+        {
+            var    sets  = new List<string>();
+            string value = text;
+            var m = new TextFieldModel(() => value, (s, src) =>
+            {
+                value = s;
+                sets.Add(s);
+            }, TextCommit.AsTyped) { MultiLine = multi, MaxLines = maxLines };
+            return (sets, m);
+        }
+
+        [Fact]
+        public void ATextFieldTakesOneLineUnlessItIsMadeMultiLine()
+        {
+            string text = "a";
+            var m = new TextFieldModel(() => text, (s, src) => text = s, TextCommit.AsTyped);
+            Assert.False(m.MultiLine);
+            Assert.Equal(0, m.MaxLines);
+            m.Begin();
+            Assert.True(m.Key(PartKey.Enter, false, ChangeSource.Keyboard));
+            Assert.False(m.Editing);
+            m.Begin();
+            Assert.False(m.InsertLine(ChangeSource.Keyboard));
+        }
+
+        [Fact]
+        public void EnterInAMultiLineFieldInsertsALineAndKeepsTheEditOpen()
+        {
+            (List<string> sets, TextFieldModel m) = Notes();
+            m.Begin();
+            Assert.True(m.Key(PartKey.Enter, false, ChangeSource.Keyboard));
+            Assert.True(m.Editing);
+            Assert.Equal("a\n", m.Shown);
+            Assert.Equal("a\n", sets[sets.Count - 1]);
+        }
+
+        [Fact]
+        public void ControlEnterSubmitsAMultiLineField()
+        {
+            (_, TextFieldModel m) = Notes();
+            m.Begin();
+            m.Type("a\nb", ChangeSource.Keyboard);
+            Assert.True(m.Key(PartKey.Enter, true, ChangeSource.Keyboard));
+            Assert.False(m.Editing);
+            Assert.Equal(TextEditEnd.Committed, m.LastEnd);
+            Assert.Equal("a\nb", m.Value);
+        }
+
+        [Fact]
+        public void EscapeInAMultiLineFieldWritesTheOriginalBack()
+        {
+            (_, TextFieldModel m) = Notes();
+            m.Begin();
+            m.Type("a\nb\nc", ChangeSource.Keyboard);
+            m.Cancel(ChangeSource.Keyboard);
+            Assert.Equal("a", m.Value);
+            Assert.Equal(ChangeReason.Escape, m.LastReason);
+        }
+
+        [Fact]
+        public void LeavingAMultiLineFieldEndsTheEditWithTheTextKept()
+        {
+            (_, TextFieldModel m) = Notes();
+            m.Begin();
+            m.Type("a\nb", ChangeSource.Keyboard);
+            Assert.Equal(TextEditEnd.Committed, m.Leave(ChangeSource.Pointer));
+            Assert.Equal("a\nb", m.Value);
+        }
+
+        [Fact]
+        public void MaxLinesRefusesALinePastIt()
+        {
+            (List<string> sets, TextFieldModel m) = Notes("a", 2);
+            m.Begin();
+            Assert.True(m.Type("a\nb", ChangeSource.Keyboard));
+            int written = sets.Count;
+            Assert.False(m.Type("a\nb\nc", ChangeSource.Keyboard));
+            Assert.Equal(written, sets.Count);
+            Assert.Equal("a\nb", m.Shown);
+            Assert.False(m.InsertLine(ChangeSource.Keyboard));
+            Assert.Equal("a\nb", m.Shown);
+        }
+
+        [Fact]
+        public void NoMaxLinesMeansNoLimit()
+        {
+            (_, TextFieldModel m) = Notes();
+            m.Begin();
+            Assert.True(m.Type("1\n2\n3\n4\n5\n6", ChangeSource.Keyboard));
+        }
+
+        [Fact]
+        public void MaxLinesMeansNothingToASingleLineField()
+        {
+            (_, TextFieldModel m) = Notes("a", 1, false);
+            m.Begin();
+            Assert.True(m.Type("a\nb", ChangeSource.Keyboard));
+        }
+
+        [Fact]
+        public void LineCountIsTheBreaksPlusOne()
+        {
+            Assert.Equal(1, TextFieldModel.LineCount(""));
+            Assert.Equal(3, TextFieldModel.LineCount("a\nb\nc"));
+            Assert.Equal(2, TextFieldModel.LineCount("a\n"));
+            Assert.Equal(0, TextFieldModel.LineCount(null));
+        }
+
+        [Fact]
+        public void InsertingALineNeedsAMultiLineFieldWithAnEditOpen()
+        {
+            (_, TextFieldModel m) = Notes();
+            Assert.False(m.InsertLine(ChangeSource.Keyboard));
+            (_, TextFieldModel single) = Notes(multi: false);
+            single.Begin();
+            Assert.False(single.InsertLine(ChangeSource.Keyboard));
+        }
     }
 }

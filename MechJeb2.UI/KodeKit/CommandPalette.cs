@@ -65,7 +65,9 @@ namespace KodeKit
         static readonly List<UIButton> rows = new List<UIButton>();
         static readonly List<TMP_Text> labels = new List<TMP_Text>();
         static readonly List<TMP_Text> tags = new List<TMP_Text>();
-        static readonly List<CanvasGroup> dims = new List<CanvasGroup>();
+        // each row's painted part: the model's part props paint it (Highlighted, Disabled) through the skin's palette-row rules
+        static readonly List<StyledPart> rowParts = new List<StyledPart>();
+        static PartBinder binder;
         static GameObject overlay;
         static GameObject host;
         static Driver driver;
@@ -74,8 +76,14 @@ namespace KodeKit
         static float shownScale;
         static float placedWidth = -1;
 
-        /// <summary>Opens the palette on <paramref name="commands"/> (closing one already open), its field focused.</summary>
-        public static void Open(IEnumerable<PaletteCommand> commands)
+        /// <summary>Opens the palette on <paramref name="commands"/> (closing one already open), its field focused, for the program.</summary>
+        public static void Open(IEnumerable<PaletteCommand> commands) => Open(commands, KodeWindow.Source(ChangeSource.Program));
+
+        /// <summary>
+        /// Opens the palette on <paramref name="commands"/> (closing one already open), its field focused; <paramref name="source"/> is
+        /// the gesture that opened it (the model's <see cref="PaletteModel.OpenChanged"/>).
+        /// </summary>
+        public static void Open(IEnumerable<PaletteCommand> commands, ChangeSource source)
         {
             Hook();
             if (Model.IsOpen) Model.Close(PaletteClose.Program);
@@ -85,12 +93,12 @@ namespace KodeKit
             PopupLayer layer = Layer;
             Layer.Dismissed += d =>
             {
-                if (Layer == layer) Model.Close(PaletteModel.FromDismiss(d));
+                if (Layer == layer) CloseFor(OpenState.FromDismiss(d));
             };
             Model.Label = Localizer.Format("#MechJeb_NewUI_Palette");
             Model.QueryLabel = Localizer.Format("#MechJeb_NewUI_PaletteSearch");
             Model.ResultsLabel = Localizer.Format("#MechJeb_NewUI_PaletteCommands");
-            Model.Open(commands);
+            Model.Open(commands, source);
             OpenCount++;
             driver.enabled = true;
             nextRefresh = Time.unscaledTime + RefreshEvery;
@@ -103,6 +111,9 @@ namespace KodeKit
 
         /// <summary>Closes the open palette, running nothing (its host's close).</summary>
         public static void Close() => Model.Close(PaletteClose.Program);
+
+        // a dismissal's reason, with its gesture's source or the one a host imposes (an agent's Escape reports Agent)
+        static void CloseFor(CloseReason reason) => Model.Close(reason, KodeWindow.Source(OpenState.SourceOf(reason)));
 
         /// <summary>Types <paramref name="text"/> as the query, as the field does (for tests and the agent bridge).</summary>
         public static void Type(string text)
@@ -128,9 +139,10 @@ namespace KodeKit
             scope.Dismissed += () =>
             {
                 if (Layer != null && Layer.IsOpen) Layer.Dismiss(PopupDismiss.Escape);
-                else Model.Close(PaletteClose.Escape);
+                else CloseFor(CloseReason.Escape);
             };
             Model.Clock = () => Time.unscaledTime;
+            binder = new PartBinder(Model).BindRows(PaletteModel.ResultSlot, ResultPart);
             Model.ResultsChanged += BindRows;
             Model.HighlightChanged += BindRows;
             Model.StatusChanged += BindStatus;
@@ -180,7 +192,7 @@ namespace KodeKit
             rows.Clear();
             labels.Clear();
             tags.Clear();
-            dims.Clear();
+            rowParts.Clear();
             for (int i = 0; i < MaxRows; i++)
             {
                 int k = i;
@@ -200,7 +212,14 @@ namespace KodeKit
                 rows.Add(b);
                 labels.Add(label);
                 tags.Add(tag.tmpText);
-                dims.Add(b.gameObject.AddComponent<CanvasGroup>());
+                // the highlighted result as a selected row with its bar, an unavailable one dimmed with all it holds (the skin's rules);
+                // the row stays clickable: a click on an unavailable command says why
+                StyledPart part = b.GetComponent<StyledPart>();
+                part.Part = StyleParts.PaletteRow;
+                GameObject bar = b.transform.Find("SelectBar").gameObject;
+                bar.SetActive(true);
+                part.Follower(bar, StyleParts.PaletteBar, bar.GetComponent<Image>());
+                rowParts.Add(part);
                 b.gameObject.SetActive(false);
             }
 
@@ -291,10 +310,19 @@ namespace KodeKit
                 PaletteCommand c = Model.ResultAt(r);
                 labels[i].text = Model.ResultLabel(r); // read once per list: a command's own Label asks its owner (and allocates) each time
                 string tag = c.Tag ?? "";
-                tags[i].text = tag;
-                dims[i].alpha = Model.ResultAvailable(r) ? 1 : 0.45f;
-                KodeWindow.SetSelected(row, r == h);
+                // the keys bound to the command, after its tag (none are bound by default: the text is the tag alone)
+                string hint = c.Hint;
+                tags[i].text = hint.Length == 0 ? tag : tag.Length == 0 ? hint : tag + "  " + hint;
             }
+            // the rows show other results now: their flags again
+            binder.Repaint();
+        }
+
+        // the painted part of the row showing result r (null: not in view)
+        static StyledPart ResultPart(int r)
+        {
+            int i = r - FirstRow;
+            return i >= 0 && i < rowParts.Count && rows[i].gameObject.activeSelf ? rowParts[i] : null;
         }
 
         static void BindStatus()
@@ -386,7 +414,7 @@ namespace KodeKit
             rows.Clear();
             labels.Clear();
             tags.Clear();
-            dims.Clear();
+            rowParts.Clear();
             if (driver != null) driver.enabled = false;
         }
 

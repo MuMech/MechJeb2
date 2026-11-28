@@ -53,14 +53,58 @@ namespace KodeKit.Headless
     /// scale (<see cref="ToImgui"/>, <see cref="FromImgui"/>), so <c>DisplayModule.WindowVector</c> keeps its meaning.</item>
     /// </list>
     /// </summary>
-    public sealed class WindowFrameModel : IDescribeParts
+    public sealed class WindowFrameModel : IPartProps
     {
         /// <summary>What the window is called, for <see cref="IDescribeParts"/> (null: the factory gave none).</summary>
         public string Label { get; set; }
 
-        /// <summary>The window (grabbed while its title bar is dragged).</summary>
-        public void Describe(List<PartDescription> into) =>
-            into.Add(new PartDescription { Name = "window", Role = PartRole.Window, Label = Label, Flags = Dragging ? PartFlags.Grabbed : PartFlags.None });
+        /// <summary>The source of the last move: <see cref="ChangeSource.Pointer"/> during a drag, <see cref="ChangeSource.Program"/> for a placement, a clamp or a move by a distance.</summary>
+        public ChangeSource LastSource { get; private set; } = ChangeSource.Program;
+
+        /// <summary>Why the window last moved: <see cref="ChangeReason.Drag"/> during a drag, else <see cref="ChangeReason.Programmatic"/>.</summary>
+        public ChangeReason LastReason { get; private set; } = ChangeReason.Programmatic;
+
+        /// <summary>The window (grabbed while its title bar is dragged): <see cref="PartProps.Describe"/>.</summary>
+        public void Describe(List<PartDescription> into) => PartProps.Describe(this, into);
+
+        // ---- part props: the window (slot 0) ----
+
+        static readonly PartSlot[] Slots = { new PartSlot("window", PartRole.Window) };
+        readonly PartsClock clock = new PartsClock();
+
+        /// <summary>Moves when a drag begins or ends (the window is Grabbed in between).</summary>
+        public int PartsVersion => clock.Version;
+
+        /// <summary>Raised when <see cref="PartsVersion"/> moves.</summary>
+        public event Action PartsChanged
+        {
+            add => clock.Changed += value;
+            remove => clock.Changed -= value;
+        }
+
+        /// <summary>One: the window.</summary>
+        public int SlotCount => Slots.Length;
+
+        /// <summary>Slot 0 is the window.</summary>
+        public PartSlot Slot(int slot) => Slots[slot];
+
+        /// <summary>The window is always there.</summary>
+        public int ItemCount(int slot) => slot == 0 ? 1 : 0;
+
+        /// <summary>The window is Grabbed while its title bar is dragged.</summary>
+        public PartFlags Flags(int slot, int item) => PartProps.If(Dragging, PartFlags.Grabbed);
+
+        /// <summary>The window's name (null: the factory gave none).</summary>
+        public string LabelOf(int slot, int item) => Label;
+
+        /// <summary>The window takes no press: its title bar only drags (false).</summary>
+        public bool Press(int slot, int item, ChangeSource source) => false;
+
+        /// <summary>The window has no hover behaviour (false).</summary>
+        public bool Hover(int slot, int item, bool inside, ChangeSource source) => false;
+
+        /// <summary>The window takes no key (false): the frame has no keyboard move.</summary>
+        public bool Key(int slot, int item, PartKey key, ChangeSource source) => false;
 
         /// <summary>Canvas units of the window that stay on the canvas, like DisplayModule's clamp.</summary>
         public float MinVisible = 20;
@@ -117,6 +161,7 @@ namespace KodeKit.Headless
             if (x == X && y == Y) return false;
             X = x;
             Y = y;
+            Moved(ChangeSource.Program, ChangeReason.Programmatic);
             return true;
         }
 
@@ -125,6 +170,28 @@ namespace KodeKit.Headless
         {
             X = ClampX(x);
             Y = ClampY(y);
+            Moved(ChangeSource.Program, ChangeReason.Programmatic);
+        }
+
+        void Moved(ChangeSource source, ChangeReason reason)
+        {
+            LastSource = source;
+            LastReason = reason;
+        }
+
+        /// <summary>
+        /// Whether the canvas or the window changed size since the last <see cref="Load"/>, so the window is to be kept in the
+        /// clamp again (the resolution or the UI scale changed, or the window grew). Compares sizes only, not places. A size
+        /// is unchanged when its width and height differ by less than 1e-5 together, as Unity's <c>Vector2</c> equality
+        /// takes it (the squared difference under 1e-10).
+        /// </summary>
+        public bool NeedsClamp(FrameBox canvas, float width, float height) =>
+            SizeChanged(canvas.Width, canvas.Height, Canvas.Width, Canvas.Height) || SizeChanged(width, height, Width, Height);
+
+        static bool SizeChanged(float w, float h, float w0, float h0)
+        {
+            float dx = w - w0, dy = h - h0;
+            return !(dx * dx + dy * dy < 9.99999944E-11f); // a NaN size counts as a change, as with Vector2's ==
         }
 
         /// <summary>Moves the window by (dx, dy) canvas units, clamped and without snapping.</summary>
@@ -147,7 +214,10 @@ namespace KodeKit.Headless
             anchorY  = Y - pressY;
             pointerX = pressX;
             pointerY = pressY;
+            bool was = Dragging;
             Dragging = true;
+            Moved(ChangeSource.Pointer, ChangeReason.Drag);
+            if (!was) clock.Bump();
         }
 
         /// <summary>
@@ -166,6 +236,7 @@ namespace KodeKit.Headless
             if (SnapDistance > 0) Snap(ref cx, ref cy);
             X = ClampX(cx);
             Y = ClampY(cy);
+            Moved(ChangeSource.Pointer, ChangeReason.Drag);
         }
 
         /// <summary>The pointer moved by (dx, dy) canvas units: <see cref="DragTo"/> during a drag, else a clamped move.</summary>
@@ -176,7 +247,12 @@ namespace KodeKit.Headless
         }
 
         /// <summary>Ends a drag; the window stays where it is.</summary>
-        public void EndDrag() => Dragging = false;
+        public void EndDrag()
+        {
+            if (!Dragging) return;
+            Dragging = false;
+            clock.Bump();
+        }
 
         float ClampX(float x)
         {
@@ -282,18 +358,68 @@ namespace KodeKit.Headless
     /// RectTransform's local point).</item>
     /// </list>
     /// </summary>
-    public sealed class ResizeModel : IDescribeParts
+    public sealed class ResizeModel : IPartProps
     {
-        /// <summary>What the grip's window is called, for <see cref="IDescribeParts"/> (null: the factory gave none).</summary>
-        public string Label { get; set; }
+        string label, gripLabel;
 
-        /// <summary>The grip (a separator: it resizes the window; grabbed while dragged).</summary>
-        public void Describe(List<PartDescription> into) =>
-            into.Add(new PartDescription
+        /// <summary>What the grip's window is called, for <see cref="IDescribeParts"/> (null: the factory gave none).</summary>
+        public string Label
+        {
+            get => label;
+            set
             {
-                Name = "grip", Role = PartRole.Separator, Label = string.IsNullOrEmpty(Label) ? null : "resize " + Label,
-                Flags = Dragging ? PartFlags.Grabbed : PartFlags.None
-            });
+                label = value;
+                gripLabel = string.IsNullOrEmpty(value) ? null : "resize " + value;
+            }
+        }
+
+        /// <summary>The source of the last size: <see cref="ChangeSource.Pointer"/> (the grip only moves by a drag), <see cref="ChangeSource.Program"/> before any drag.</summary>
+        public ChangeSource LastSource { get; private set; } = ChangeSource.Program;
+
+        /// <summary>Why the size last changed: <see cref="ChangeReason.Drag"/>, or <see cref="ChangeReason.Programmatic"/> before any drag.</summary>
+        public ChangeReason LastReason { get; private set; } = ChangeReason.Programmatic;
+
+        /// <summary>The grip (a separator: it resizes the window; grabbed while dragged): <see cref="PartProps.Describe"/>.</summary>
+        public void Describe(List<PartDescription> into) => PartProps.Describe(this, into);
+
+        // ---- part props: the grip (slot 0) ----
+
+        static readonly PartSlot[] Slots = { new PartSlot("grip", PartRole.Separator) };
+        readonly PartsClock clock = new PartsClock();
+
+        /// <summary>Moves when a drag begins or ends (the grip is Grabbed in between).</summary>
+        public int PartsVersion => clock.Version;
+
+        /// <summary>Raised when <see cref="PartsVersion"/> moves.</summary>
+        public event Action PartsChanged
+        {
+            add => clock.Changed += value;
+            remove => clock.Changed -= value;
+        }
+
+        /// <summary>One: the grip.</summary>
+        public int SlotCount => Slots.Length;
+
+        /// <summary>Slot 0 is the grip.</summary>
+        public PartSlot Slot(int slot) => Slots[slot];
+
+        /// <summary>The grip is always there.</summary>
+        public int ItemCount(int slot) => slot == 0 ? 1 : 0;
+
+        /// <summary>The grip is Grabbed while it is dragged.</summary>
+        public PartFlags Flags(int slot, int item) => PartProps.If(Dragging, PartFlags.Grabbed);
+
+        /// <summary>"resize " and the window's name (null when the window has none; made when the label is set, so reading it allocates nothing).</summary>
+        public string LabelOf(int slot, int item) => gripLabel;
+
+        /// <summary>The grip takes no press: it only drags (false).</summary>
+        public bool Press(int slot, int item, ChangeSource source) => false;
+
+        /// <summary>The grip has no hover behaviour (false).</summary>
+        public bool Hover(int slot, int item, bool inside, ChangeSource source) => false;
+
+        /// <summary>The grip takes no key (false).</summary>
+        public bool Key(int slot, int item, PartKey key, ChangeSource source) => false;
 
         public float MinWidth = float.NegativeInfinity, MinHeight = float.NegativeInfinity;
 
@@ -313,8 +439,12 @@ namespace KodeKit.Headless
         {
             offsetX  = width - pressX;
             offsetY  = height - pressY;
+            bool was = Dragging;
             Dragging = true;
+            LastSource = ChangeSource.Pointer;
+            LastReason = ChangeReason.Drag;
             Set(width, height);
+            if (!was) clock.Bump();
         }
 
         /// <summary>The pointer is at (x, y): the size it gives. False outside a drag.</summary>
@@ -330,6 +460,7 @@ namespace KodeKit.Headless
         {
             if (!Dragging) return false;
             Dragging = false;
+            clock.Bump();
             return true;
         }
 

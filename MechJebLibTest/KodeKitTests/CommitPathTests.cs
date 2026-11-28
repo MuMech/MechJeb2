@@ -623,7 +623,7 @@ namespace MechJebLibTest.KodeKitTests
             choice.Select(2, ChangeSource.Agent);
             Assert.Equal(ChangeSource.Agent, choice.LastSource);
             Assert.Equal(choice.LastSource, path.Last.Source);
-            choice.Key(ChoiceKey.Left);
+            choice.Key(PartKey.Left, ChangeSource.Keyboard);
             Assert.Equal(ChangeSource.Keyboard, choice.LastSource);
             Assert.Equal(choice.LastSource, path.Last.Source);
             Assert.Equal(2, path.Last.Old);
@@ -641,7 +641,7 @@ namespace MechJebLibTest.KodeKitTests
             m.Nudge(1, false, ChangeSource.Pointer);
             Assert.Equal(m.LastSource, path.Last.Source);
             Assert.Equal("2", path.Last.New);
-            m.Key(StepperKey.Up, false);
+            m.Key(PartKey.Up, ChangeSource.Keyboard);
             Assert.Equal(ChangeSource.Keyboard, path.Last.Source);
             m.Type("7", ChangeSource.Agent);
             Assert.Equal(ChangeSource.Agent, m.LastSource);

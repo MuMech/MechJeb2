@@ -44,6 +44,12 @@ namespace KodeKit.Headless
         /// <summary>The value's text on the bar when there is none.</summary>
         public string Missing = "n/a";
 
+        /// <summary>A gauge that is busy (<see cref="GaugeModel.Busy"/>): "Acceleration: working".</summary>
+        public string BusySentence = "<<1>>: working";
+
+        /// <summary>The value's text on the bar while it is busy.</summary>
+        public string BusyText = "...";
+
         public string Low = "low", Mid = "in range", High = "high";
         public string Good = "good", Fair = "fair", Poor = "poor";
 
@@ -86,6 +92,10 @@ namespace KodeKit.Headless
     /// Plain.</item>
     /// <item><see cref="Sync"/> says whether anything drawn changed: the fraction by more than <see cref="Resolution"/>, the zone, the
     /// rating, the availability, the bounds' places, or the value's text (the value itself changing). It allocates nothing.</item>
+    /// <item>Busy (opt-in: <see cref="NanIsBusy"/>, off by default, and every rule above is unchanged without it): a value that is NaN
+    /// (and only NaN: an infinite one stays not available) means unknown and the gauge is <see cref="Busy"/>, an indeterminate bar
+    /// instead of a fill: <see cref="Available"/> is false, <see cref="Fraction"/> 0, the part reads <see cref="PartFlags.Busy"/> (and
+    /// not Invalid), the sentence says it is working. <see cref="Sync"/> reports the change when it begins or ends.</item>
     /// <item><see cref="Describe(GaugeWords)"/> is a sentence for the bridge and for players, from localized templates, with the
     /// numbers in <see cref="Format"/> (MechJeb's own formatters on a <see cref="CharBuffer"/>, not the current culture). It
     /// allocates: not for a frame.</item>
@@ -147,6 +157,17 @@ namespace KodeKit.Headless
         /// <summary>Whether a high bound was given (a number): drawn as a mark on the bar.</summary>
         public bool HasHigh { get; private set; }
 
+        /// <summary>
+        /// Whether a value that is NaN means unknown: the gauge is then <see cref="Busy"/> (an indeterminate bar). Off by default: a NaN
+        /// value is not available.
+        /// </summary>
+        public bool NanIsBusy { get; set; }
+
+        /// <summary>Whether the value is unknown and <see cref="NanIsBusy"/> says that is busy, as of the last read.</summary>
+        public bool Busy => NanIsBusy && double.IsNaN(Value);
+
+        bool shownBusy;
+
         /// <summary>Whether the scale is usable: min and max finite and max above min.</summary>
         public bool HasScale { get; private set; }
 
@@ -176,7 +197,10 @@ namespace KodeKit.Headless
             GaugeRating r = Rating;
             bool a = Available, hl = HasLow, hh = HasHigh;
             Read();
-            return Math.Abs(f - Fraction) > Resolution || z != Zone || r != Rating || a != Available || hl != HasLow || hh != HasHigh ||
+            // busy against what the last sync saw, so that turning NanIsBusy on or off over a NaN is a change too
+            bool busyChanged = shownBusy != Busy;
+            shownBusy = Busy;
+            return busyChanged || Math.Abs(f - Fraction) > Resolution || z != Zone || r != Rating || a != Available || hl != HasLow || hh != HasHigh ||
                 !Same(v, Value) || !Same(lo, Low) || !Same(hi, High) || !Same(mn, Min) || !Same(mx, Max);
         }
 
@@ -275,6 +299,7 @@ namespace KodeKit.Headless
         {
             if (words == null) words = DefaultWords;
             if (label == null) label = Label ?? "";
+            if (Busy) return GaugeWords.Fill(words.BusySentence, label);
             if (!Available) return GaugeWords.Fill(words.NotAvailable, label);
             var sb = new StringBuilder(GaugeWords.Fill(words.Reading, label, Formatted(Value)));
             sb.Append(' ').Append(GaugeWords.Fill(words.Scale, Formatted(Min), Formatted(Max)));
@@ -297,7 +322,7 @@ namespace KodeKit.Headless
         public void Describe(List<PartDescription> into) =>
             into.Add(new PartDescription
             {
-                Name = "meter", Role = PartRole.Meter, Label = Label, Flags = Available ? PartFlags.None : PartFlags.Invalid, Focusable = false,
+                Name = "meter", Role = PartRole.Meter, Label = Label, Flags = Busy ? PartFlags.Busy : Available ? PartFlags.None : PartFlags.Invalid, Focusable = false,
                 Keys = NoKeys
             });
     }

@@ -33,6 +33,12 @@ namespace KodeKit.Headless
         /// <summary>Tab (with or without Shift: the scope's owner reads Shift itself).</summary>
         Tab = 1 << 11,
 
+        /// <summary>
+        /// Backspace, only for a scope that asks for it (a multi-select drop-down's: Backspace in its empty filter removes the last
+        /// chip). It is not in <see cref="All"/>: the other scopes' fields take Backspace themselves.
+        /// </summary>
+        Backspace = 1 << 12,
+
         /// <summary>The keys that move a highlight.</summary>
         Navigation = Up | Down | PageUp | PageDown | Home | End,
 
@@ -201,7 +207,7 @@ namespace KodeKit.Headless
                 top.RaiseDismissed();
                 return;
             }
-            for (int k = (int)ScopeKeys.Up; k <= (int)ScopeKeys.Tab; k <<= 1)
+            for (int k = (int)ScopeKeys.Up; k <= (int)ScopeKeys.Backspace; k <<= 1)
             {
                 // Escape closed the scope above; typed text goes to Typed below
                 if (k == (int)ScopeKeys.Escape || k == (int)ScopeKeys.Text || (keys & (ScopeKeys)k) == 0) continue;
@@ -292,6 +298,20 @@ namespace KodeKit.Headless
 
         /// <summary>The scope's lock is to be taken (true) or let go (false).</summary>
         public event Action<bool> LockChanged;
+
+        /// <summary>
+        /// Adds <paramref name="keys"/> to <see cref="Routes"/> and calls <paramref name="handler"/> for those keys only: a scope with
+        /// several owners (a time field's arrows, the input history's Up and Down, a multi-line field's Enter) gives each owner its
+        /// own keys and never another owner's.
+        /// </summary>
+        public void Route(ScopeKeys keys, Action<ScopeKeys> handler)
+        {
+            Routes |= keys;
+            Key += k =>
+            {
+                if ((k & keys) != 0) handler(k);
+            };
+        }
 
         internal void RaiseKey(ScopeKeys k) => Key?.Invoke(k);
 

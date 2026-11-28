@@ -68,24 +68,109 @@ namespace KodeKit.Headless
     /// <item>Validity: at the end, the draft's parse, checked when the draft changes; as typed, the value's own check, read once a
     /// frame (the value parses what it was given).</item>
     /// <item><see cref="Shown"/> is what the field draws: the draft while an edit is open, else the value's text.</item>
+    /// <item><see cref="MultiLine"/> (opt-in, off by default: every rule above holds for a single line): Enter inserts a line
+    /// (<see cref="InsertLine"/>) and <see cref="Submit"/> is Ctrl+Enter (<see cref="Key(PartKey, bool, ChangeSource)"/> with the control
+    /// key held; Cmd on the Mac is the host's Ctrl). Leaving the field commits, Escape reverts, as for one line. <see cref="MaxLines"/>
+    /// (0: no limit) refuses a text with more lines: nothing is written and <see cref="Type"/> is false, so the host shows
+    /// <see cref="Shown"/> again.</item>
     /// </list>
     /// </summary>
-    public class TextFieldModel : IDescribeParts
+    public class TextFieldModel : IPartProps
     {
+        /// <summary>
+        /// Whether the field takes several lines: Enter inserts a line and Ctrl+Enter submits (see the summary). The host sets it once,
+        /// when it makes the field.
+        /// </summary>
+        public bool MultiLine { get; set; }
+
+        /// <summary>
+        /// Opt-in, off by default: an <see cref="TextCommit.AsTyped"/> field whose value says its text doesn't parse (the <c>valid</c>
+        /// check) keeps its edit open at <see cref="Submit"/> (<see cref="TextEditEnd.Refused"/>, as an at-the-end field does), so a
+        /// text that was typed or pasted is not lost. A focus loss ends the edit as before. Set by a field that draws another model's text
+        /// (the time field).
+        /// </summary>
+        public bool KeepInvalidOpen { get; set; }
+
+        /// <summary>The most lines a <see cref="MultiLine"/> field takes (0: no limit).</summary>
+        public int MaxLines { get; set; }
+
+        /// <summary>The lines of <paramref name="s"/>: the line breaks plus one (0 for a null text).</summary>
+        public static int LineCount(string s)
+        {
+            if (s == null) return 0;
+            int lines = 1;
+            for (int i = 0; i < s.Length; i++)
+                if (s[i] == '\n') lines++;
+            return lines;
+        }
+
+        /// <summary>Whether <paramref name="s"/> is a text this field refuses for its lines.</summary>
+        public bool TooManyLines(string s) => MultiLine && MaxLines > 0 && LineCount(s) > MaxLines;
+
         /// <summary>What the value is called, for <see cref="IDescribeParts"/> (null: the factory gave none).</summary>
         public string Label { get; set; }
 
         static readonly PartKey[] EditKeys = { PartKey.Enter, PartKey.Escape };
 
         /// <summary>The text box: focusable (Enter and Escape), Focus while an edit is open, Invalid, Disabled.</summary>
-        public virtual void Describe(List<PartDescription> into)
+        public void Describe(List<PartDescription> into) => PartProps.Describe(this, into);
+
+        // ---- part props: one part, the field (an inline edit adds its read-out) ----
+
+        static readonly PartSlot[] FieldSlots = { new PartSlot("field", PartRole.TextBox, false, true, EditKeys) };
+        readonly PartsClock clock = new PartsClock();
+
+        /// <summary>Takes a stamp of what the parts show; a subclass whose parts show more mixes its own state in.</summary>
+        protected void Touch() =>
+            clock.Touch(PartsClock.Mix(PartsClock.Mix(PartsClock.Mix(Editing ? 1 : 0, Valid ? 1 : 0), Enabled ? 1 : 0), ReadOnly ? 1 : 0));
+
+        public int PartsVersion => clock.Version;
+
+        public event Action PartsChanged
         {
-            into.Add(new PartDescription
+            add => clock.Changed += value;
+            remove => clock.Changed -= value;
+        }
+
+        public virtual int SlotCount => 1;
+
+        public virtual PartSlot Slot(int slot) => FieldSlots[slot];
+
+        public virtual int ItemCount(int slot) => slot == 0 ? 1 : 0;
+
+        /// <summary>Focus while edited, Invalid while its text is refused, Disabled and ReadOnly as its value.</summary>
+        public virtual PartFlags Flags(int slot, int item) =>
+            PartProps.If(Editing, PartFlags.Focus) | PartProps.If(!Valid, PartFlags.Invalid) | PartProps.If(!Enabled, PartFlags.Disabled) |
+            PartProps.If(ReadOnly, PartFlags.ReadOnly);
+
+        public string LabelOf(int slot, int item) => Label;
+
+        /// <summary>A field has no click of its own: the view gives it the keyboard.</summary>
+        public virtual bool Press(int slot, int item, ChangeSource source) => false;
+
+        public bool Hover(int slot, int item, bool inside, ChangeSource source) => false;
+
+        /// <summary>Enter submits, Escape cancels the edit.</summary>
+        public bool Key(int slot, int item, PartKey key, ChangeSource source) => Key(key, false, source);
+
+        /// <summary>
+        /// A key with whether the control key is held: Enter submits, Escape cancels; on a <see cref="MultiLine"/> field Enter alone
+        /// inserts a line and Enter with the control key submits. True when handled; false while no edit is open.
+        /// </summary>
+        public bool Key(PartKey key, bool control, ChangeSource source)
+        {
+            if (!Editing) return false;
+            switch (key)
             {
-                Name = "field", Role = PartRole.TextBox, Label = Label, Focusable = true, Keys = EditKeys,
-                Flags = (Editing ? PartFlags.Focus : PartFlags.None) | (Valid ? PartFlags.None : PartFlags.Invalid) |
-                        (Enabled ? PartFlags.None : PartFlags.Disabled)
-            });
+                case PartKey.Enter:
+                    if (MultiLine && !control) InsertLine(source);
+                    else Submit(source);
+                    return true;
+                case PartKey.Escape:
+                    Cancel(source);
+                    return true;
+                default: return false;
+            }
         }
 
         readonly Func<string, bool> parses;
@@ -114,6 +199,7 @@ namespace KodeKit.Headless
             this.beginSession = beginSession;
             this.endSession = endSession;
             if (mode == TextCommit.AsTyped) Valid = valid == null || valid();
+            Touch();
         }
 
         /// <summary>The value's text, its source and its refusals (<see cref="ValueModel{T}.Allow"/> refuses a write).</summary>
@@ -155,18 +241,44 @@ namespace KodeKit.Headless
         /// <summary>How the last edit ended.</summary>
         public TextEditEnd LastEnd { get; private set; }
 
+        /// <summary>Whether the value is read-only now (<see cref="ValueModel{T}.ReadOnly"/>): shown, not editable.</summary>
+        public bool ReadOnly => Store.ReadOnly;
+
+        /// <summary>Whether the text doesn't parse: the negation of <see cref="Valid"/>.</summary>
+        public bool Invalid => !Valid;
+
         /// <summary>The source of the last write.</summary>
         public ChangeSource LastSource => Store.LastSource;
 
-        /// <summary>Opens an edit with the value's text as the draft. False when one is open already (its draft is kept) or the value is read-only.</summary>
+        /// <summary>
+        /// The reason of the last write: Typing for text typed as typed, Enter for a submit, FocusOut for a leave, Escape for the original
+        /// written back.
+        /// </summary>
+        public ChangeReason LastReason => Store.LastReason;
+
+        /// <summary>The value's text changed (<see cref="ValueModel{T}.ValueChanged"/>: by a write, or seen by a sync).</summary>
+        public event Action<ValueChange<string>> ValueChanged
+        {
+            add => Store.ValueChanged += value;
+            remove => Store.ValueChanged -= value;
+        }
+
+        // the value can't be edited now: disabled or read-only
+        bool Locked => !Enabled || ReadOnly;
+
+        /// <summary>
+        /// Opens an edit with the value's text as the draft. False when one is open already (its draft is kept) or the value is disabled
+        /// or read-only.
+        /// </summary>
         public bool Begin()
         {
-            if (Editing || !Enabled) return false;
+            if (Editing || Locked) return false;
             Editing = true;
             Stale = Typed = false;
             Original = Draft = Value;
             if (Mode == TextCommit.AtEnd) Valid = Check(Draft);
             beginSession?.Invoke();
+            Touch();
             return true;
         }
 
@@ -189,9 +301,10 @@ namespace KodeKit.Headless
         public bool Type(string s, ChangeSource source)
         {
             s = s ?? "";
+            if (TooManyLines(s)) return false;
             if (Mode == TextCommit.AsTyped)
             {
-                bool written = Store.Set(s, source);
+                bool written = Store.Set(s, source, ChangeReason.Typing);
                 if (!Editing) return written;
                 if (written) Typed = true;
                 Draft = Value;
@@ -203,8 +316,16 @@ namespace KodeKit.Headless
             Draft = s;
             Typed = true;
             Valid = Check(s);
+            Touch();
             return true;
         }
+
+        /// <summary>
+        /// Enter on a <see cref="MultiLine"/> field: a line break at the end of the text (a host with a caret types the break itself and
+        /// reports the text with <see cref="Type"/>). False when the field is not multi-line, no edit is open, or <see cref="MaxLines"/>
+        /// refuses another line.
+        /// </summary>
+        public bool InsertLine(ChangeSource source) => MultiLine && Editing && Type((Shown ?? "") + "\n", source);
 
         /// <summary>
         /// The host shows <paramref name="s"/> in the open edit as the value's text, without typing it (a stepper's Up/Down set the value
@@ -229,7 +350,7 @@ namespace KodeKit.Headless
         public TextEditEnd Cancel(ChangeSource source)
         {
             if (!Editing) return TextEditEnd.None;
-            if (Mode == TextCommit.AsTyped && Draft != Original) Store.Set(Original, source);
+            if (Mode == TextCommit.AsTyped && Draft != Original) Store.Set(Original, source, ChangeReason.Escape);
             return End(TextEditEnd.Cancelled);
         }
 
@@ -243,6 +364,13 @@ namespace KodeKit.Headless
         /// </summary>
         public bool Sync()
         {
+            bool changed = SyncValue();
+            Touch();
+            return changed;
+        }
+
+        bool SyncValue()
+        {
             bool changed = Store.Sync();
             if (Mode == TextCommit.AsTyped)
             {
@@ -254,7 +382,7 @@ namespace KodeKit.Headless
                 }
             }
             if (!Editing) return changed;
-            if (!Enabled)
+            if (Locked)
             {
                 End(TextEditEnd.Disabled);
                 return true;
@@ -279,7 +407,15 @@ namespace KodeKit.Headless
         TextEditEnd Finish(ChangeSource source, bool stayIfInvalid)
         {
             if (!Editing) return TextEditEnd.None;
-            if (Mode == TextCommit.AsTyped) return End(Value != Original ? TextEditEnd.Committed : TextEditEnd.Unchanged);
+            if (Mode == TextCommit.AsTyped)
+            {
+                if (stayIfInvalid && KeepInvalidOpen && !ParsesNow())
+                {
+                    LastEnd = TextEditEnd.Refused;
+                    return TextEditEnd.Refused;
+                }
+                return End(Value != Original ? TextEditEnd.Committed : TextEditEnd.Unchanged);
+            }
             if (!Valid)
             {
                 if (stayIfInvalid)
@@ -295,7 +431,7 @@ namespace KodeKit.Headless
             // session closes after the write, so the write is the session's commit
             EndState(TextEditEnd.Committed);
             // refused by the value (read-only now, or its Allow): the edit is over with nothing written
-            if (!Store.Set(draft, source)) LastEnd = TextEditEnd.Refused;
+            if (!Store.Set(draft, source, stayIfInvalid ? ChangeReason.Enter : ChangeReason.FocusOut)) LastEnd = TextEditEnd.Refused;
             endSession?.Invoke();
             return LastEnd;
         }
@@ -314,6 +450,7 @@ namespace KodeKit.Headless
             Stale = Typed = false;
             if (Mode == TextCommit.AtEnd) Valid = true;
             LastEnd = how;
+            Touch();
         }
 
         bool Check(string s) => parses == null || parses(s);
@@ -355,18 +492,27 @@ namespace KodeKit.Headless
         static readonly PartKey[] ReadKeys = { PartKey.Enter, PartKey.Escape };
 
         /// <summary>The read-out (a button that opens the edit; disabled when read-only), or while editing the text box (invalid while the draft doesn't parse).</summary>
-        public override void Describe(List<PartDescription> into)
+        // ---- part props: the read-out (slot 0) while not edited, the field (slot 1) while edited ----
+
+        /// <summary>The slots of the read-out and of the field.</summary>
+        public const int ReadoutSlot = 0, FieldSlot = 1;
+
+        static readonly PartSlot[] Slots = { new PartSlot("readout", PartRole.Button), new PartSlot("field", PartRole.TextBox, false, true, ReadKeys) };
+
+        public override int SlotCount => Slots.Length;
+
+        public override PartSlot Slot(int slot) => Slots[slot];
+
+        public override int ItemCount(int slot) => slot == ReadoutSlot ? (Editing ? 0 : 1) : slot == FieldSlot ? (Editing ? 1 : 0) : 0;
+
+        /// <summary>The read-out: Disabled and ReadOnly as the value; the field: Focus, and Invalid while its text is refused.</summary>
+        public override PartFlags Flags(int slot, int item)
         {
-            if (!Editing)
-            {
-                into.Add(new PartDescription { Name = "readout", Role = PartRole.Button, Label = Label, Flags = Enabled ? PartFlags.None : PartFlags.Disabled });
-                return;
-            }
-            into.Add(new PartDescription
-            {
-                Name = "field", Role = PartRole.TextBox, Label = Label, Focusable = true, Keys = ReadKeys,
-                Flags = PartFlags.Focus | (Valid ? PartFlags.None : PartFlags.Invalid)
-            });
+            if (slot == FieldSlot) return PartFlags.Focus | PartProps.If(!Valid, PartFlags.Invalid);
+            return PartProps.If(!Enabled, PartFlags.Disabled) | PartProps.If(ReadOnly, PartFlags.ReadOnly);
         }
+
+        /// <summary>A click on the read-out starts the edit (<see cref="TextFieldModel.Begin"/>).</summary>
+        public override bool Press(int slot, int item, ChangeSource source) => slot == ReadoutSlot && Begin();
     }
 }

@@ -160,6 +160,21 @@ namespace KodeKit
         /// <summary>A chord as shown (<c>RightControl+Y</c>), empty for none.</summary>
         public static string Show(Chord c) => c.Format(KeyName);
 
+        // a hint's key: a modifier by its localized short name (#MechJeb_NewUI_KeyRShift...), any other key as KSP's settings name it
+        static string HintKeyName(int key) =>
+            ShortcutKeys.ModOf(key) != ShortcutMods.None ? Localizer.Format("#MechJeb_NewUI_Key" + ShortcutKeys.ShortName(key)) : KeyName(key);
+
+        // one delegate, so the map's table of hints for it (per binding version) is kept between asks
+        static readonly Func<int, string> keyNames = HintKeyName;
+
+        /// <summary>
+        /// The keys bound to an action as hint text (<c>RCtrl+F8</c>: modifiers by their localized short names, the main key as KSP's
+        /// settings name it on the player's layout), empty while none is bound
+        /// (<see cref="ShortcutMap.HintOf(string, Func{int, string})"/>). A menu entry, a palette command or a tooltip reads it live:
+        /// <c>entry.Hinted(() =&gt; Shortcuts.HintOf(id))</c>.
+        /// </summary>
+        public static string HintOf(string actionId) => Map.HintOf(actionId, keyNames);
+
         /// <summary>A key's KeyCode name, as the bindings are saved (the same on every layout).</summary>
         public static string CodeName(int key) => ((KeyCode)key).ToString();
 

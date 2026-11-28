@@ -86,10 +86,10 @@ namespace MechJebLibTest.KodeKitTests
         public void KeysNudgeAndPageKeysAreTenSteps()
         {
             (Model m, StepperModel s) = Make();
-            Assert.True(s.Key(StepperKey.Up, false));
-            Assert.True(s.Key(StepperKey.Down, true));
-            Assert.True(s.Key(StepperKey.PageUp, false));
-            Assert.True(s.Key(StepperKey.PageDown, false));
+            Assert.True(s.Key(PartKey.Up, ChangeSource.Keyboard));
+            Assert.True(s.Key(PartKey.Down, StepperModifiers.LeftShift, ChangeSource.Keyboard));
+            Assert.True(s.Key(PartKey.PageUp, ChangeSource.Keyboard));
+            Assert.True(s.Key(PartKey.PageDown, ChangeSource.Keyboard));
             Assert.Equal(new[] { 10.0, -100.0, 100.0, -100.0 }, m.Adds);
             Assert.Equal(ChangeSource.Keyboard, s.LastSource);
         }
@@ -136,7 +136,7 @@ namespace MechJebLibTest.KodeKitTests
         {
             Assert.False(StepperModel.BigOnButton(StepperModifiers.LeftShift));
             (Model m, StepperModel s) = Make();
-            s.Press(1, StepperModifiers.LeftShift, ChangeSource.Pointer);
+            s.PressButton(1, StepperModifiers.LeftShift, ChangeSource.Pointer);
             Assert.Equal(new[] { 10.0 }, m.Adds);
         }
 
@@ -144,8 +144,8 @@ namespace MechJebLibTest.KodeKitTests
         public void RightShiftIsABigStepOnAButton()
         {
             (Model m, StepperModel s) = Make();
-            s.Press(1, StepperModifiers.RightShift, ChangeSource.Pointer);
-            s.Press(-1, StepperModifiers.RightShift | StepperModifiers.LeftShift, ChangeSource.Pointer);
+            s.PressButton(1, StepperModifiers.RightShift, ChangeSource.Pointer);
+            s.PressButton(-1, StepperModifiers.RightShift | StepperModifiers.LeftShift, ChangeSource.Pointer);
             Assert.Equal(new[] { 100.0, -100.0 }, m.Adds);
         }
 
@@ -153,7 +153,7 @@ namespace MechJebLibTest.KodeKitTests
         public void AltIsABigStepOnAButton()
         {
             (Model m, StepperModel s) = Make();
-            s.Press(-1, StepperModifiers.Alt, ChangeSource.Pointer);
+            s.PressButton(-1, StepperModifiers.Alt, ChangeSource.Pointer);
             Assert.Equal(new[] { -100.0 }, m.Adds);
         }
 
@@ -161,7 +161,7 @@ namespace MechJebLibTest.KodeKitTests
         public void NoModifierIsOneStepOnAButton()
         {
             (Model m, StepperModel s) = Make();
-            s.Press(1, StepperModifiers.None, ChangeSource.Pointer);
+            s.PressButton(1, StepperModifiers.None, ChangeSource.Pointer);
             Assert.Equal(new[] { 10.0 }, m.Adds);
         }
 
@@ -169,10 +169,10 @@ namespace MechJebLibTest.KodeKitTests
         public void EitherShiftOrAltIsABigStepOnAFieldKey()
         {
             (Model m, StepperModel s) = Make();
-            s.Key(StepperKey.Up, StepperModifiers.LeftShift);
-            s.Key(StepperKey.Up, StepperModifiers.RightShift);
-            s.Key(StepperKey.Down, StepperModifiers.Alt);
-            s.Key(StepperKey.Down, StepperModifiers.None);
+            s.Key(PartKey.Up, StepperModifiers.LeftShift, ChangeSource.Keyboard);
+            s.Key(PartKey.Up, StepperModifiers.RightShift, ChangeSource.Keyboard);
+            s.Key(PartKey.Down, StepperModifiers.Alt, ChangeSource.Keyboard);
+            s.Key(PartKey.Down, StepperModifiers.None, ChangeSource.Keyboard);
             Assert.Equal(new[] { 100.0, 100.0, -100.0, -10.0 }, m.Adds);
             Assert.Equal(ChangeSource.Keyboard, s.LastSource);
         }
@@ -181,8 +181,8 @@ namespace MechJebLibTest.KodeKitTests
         public void PageKeysAreTenStepsWhateverIsHeld()
         {
             (Model m, StepperModel s) = Make();
-            s.Key(StepperKey.PageUp, StepperModifiers.None);
-            s.Key(StepperKey.PageDown, StepperModifiers.Alt);
+            s.Key(PartKey.PageUp, StepperModifiers.None, ChangeSource.Keyboard);
+            s.Key(PartKey.PageDown, StepperModifiers.Alt, ChangeSource.Keyboard);
             Assert.Equal(new[] { 100.0, -100.0 }, m.Adds);
         }
     }

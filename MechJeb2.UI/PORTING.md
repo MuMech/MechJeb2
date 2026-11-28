@@ -44,12 +44,20 @@ views can reach it too. Make private fields/methods `internal` when the view nee
 | `GUILayout.Toggle` | `w.Toggle(p, text, () => get, v => set)` (a switch); `w.CheckBox` for a checkbox; coloured: the `Func<KodeWindow.Tone>` overload |
 | `GuiUtils.SimpleTextBox(label, editable, unit, width)` | `EditUi.Row(w, p, label, () => ed, unit, width)`, or Row + Label + `EditUi.Field(w, row, ed, width)` + Label(unit); a field is a number by default (on the right); a text field (a name, a title, a filter) passes `kind: FieldKind.Text` (on the left: LAYOUTS.md, "Where a field's text lines up") |
 | `GuiUtils.ToggledTextBox` | Row + `w.Toggle` + `EditFields.Field` + unit label |
+| a time in seconds (a date or a duration: "1y 23d 04:05:06") | `EditFields.TimeField(w, row, label, get, set, mode)` (`Headless.TimeFieldModel`; the calendar is `EditFields.CurrentCalendar`'s): segments stepped with Up/Down, typed, or pasted whole (LAYOUTS.md, "Time field") |
+| a text of several lines (a note, a description) | `EditFields.Field(...).MultiLine(lines)`: a fixed height, Enter inserts a line, Ctrl+Enter commits (LAYOUTS.md, "Multi-line text") |
 | a field whose recent values are worth offering again (a target altitude, a node time) | `EditFields.Field(...).History("window.quantity")`: Up/Down in the focused field walk the values the player committed (LAYOUTS.md, "Recent values in a field") |
 | an editable shown as a value, edited now and then (a custom window's editable items) | `EditUi.Inline(grid, label, editable, unit, width)`: a read-out that turns into a field when clicked; written once at Enter or focus loss, Escape writes nothing (LAYOUTS.md, "A read-out edited in place") |
-| `GuiUtils.ArrowSelector` | `w.ArrowSelector(p, get, set, count or () => count, () => label)`; the views use `new ComboBox(w, p, get, set, () => names)`, a dropdown drawn as `[<] entry [>]` when MechJeb's "no drop-down menus" setting is on |
+| `GuiUtils.ArrowSelector` | `w.ArrowSelector(p, get, set, count or () => count, () => label)`; the views use `new ComboBox(w, p, get, set, () => names)`, a dropdown drawn as `[<] entry [>]` when MechJeb's "no drop-down menus" setting is on. The combo's own arrows are drawn inline by `ComboBox`, not by `ArrowSelector`. `ArrowSelector`'s buttons are `ChoiceModel.Step` (wraps, clamps the held value first) |
 | `GuiUtils.ComboBox.Box` / `GuiUtils.DropDownMenu` | `new ComboBox(w, p, get, set, () => entries)`; a list that can be long (bodies, sites, a pack's anything) adds `{ Filter = true, Keys = () => englishNames }`: from 12 entries its popup has a filter field and builds only the rows in view (`Headless.ComboModel`, LAYOUTS.md "Typeable drop-down") |
-| `GUILayout.SelectionGrid` / `Toolbar` | `w.SelectionGrid(p, items, get, set)`; the views use `w.Segmented(p, items, get, set)` (`ChoiceStyle.Tabs` for navigation) |
-| `GUILayout.HorizontalSlider` | `w.Slider(p, get, set, min, max)` |
+| `GUILayout.SelectionGrid` / `Toolbar` | `w.SelectionGrid(p, items, get, set)` (a `ChoiceModel`; a `Chip` is a `ToggleModel` of kind `Chip`); the views use `w.Segmented(p, items, get, set)` (`ChoiceStyle.Tabs` for navigation) |
+| several toggles that act as one group, a grid of choices, chips in a drop-down, a typed value with suggestions, a list that loads (no MechJeb window yet) | `w.ToggleGroup(p, items, out model, multiple, deselectable, style, columns)`; `w.SelectionGrid(p, items, get, set, columns, out model)`; `new ComboBox(...).MultiSelect()` / `.FreeText(get, set)` / `.ListStates()`; `VirtualList.StatusLabel()` (LAYOUTS.md "Choices") |
+| `GUILayout.HorizontalSlider` | `w.Slider(p, get, set, min, max)`; a log scale with `scale: ScaleKind.Log` (`Headless.ValueScale`) |
+| a slider for a low and a high value | `w.RangeSlider(p, () => new FloatRange(lo, hi), r => { lo = r.Low; hi = r.High; }, min, max, step, minGap)` (`Headless.RangeSliderModel`: the thumbs never cross; KodeKit/LAYOUTS.md, Numbers) |
+| settings that are written together, only once valid (Apply, Revert, Defaults) | `FormView f = w.Form(p, out FormModel m)`, `f.Field/Stepper/Switch/Slider(...)`, `m.AddRule(...)`, `f.Footer()`; an existing widget joins with `.InForm(w, m, "name")` (`Headless.FormModel`, drafts on `ValueModel<T>`; one commit, one undo step; KodeKit/LAYOUTS.md, Forms) |
+| resizable panels (a list beside its details, a graph above a table), a table sorted or resized by its headers (no MechJeb window yet) | `w.Split(p, 2, horizontal: true, height, out SplitModel m, ...)` and `m.Limit(...)`, or `w.MasterDetail(..., out ChoiceModel c, out SplitModel s)`; `column.SortWith(...)` and `table.WithResizableColumns()` before `new TableGrid` (`Headless.SplitModel`, `TableModel`; KodeKit/LAYOUTS.md, Panels) |
+| a tree with check boxes or rows that drag among their siblings, a path of places, a file picker, a node-and-link canvas (no MechJeb window yet) | `new TreeList<T>(...).Checks().Reorder()`; `w.Breadcrumb(p, out BreadcrumbModel m)`; `FilePicker.Open(w, root, ".craft", path => ...)`; `w.NodeCanvas(p, height, nodes, links, move, canConnect, connect, remove, out CanvasModel m)` (`Headless.BreadcrumbModel`, `FilePickerModel`, `CanvasModel`; KodeKit/LAYOUTS.md, "Trees: checks, drag, breadcrumb, file picker and node canvas") |
+| a stepper that scrubs, wheels or shows a percentage | `w.Stepper(..., out StepperModel m).Scrub().Wheel().Percent()` (opt-in: `StepperViews`, KodeKit/LAYOUTS.md, Numbers) |
 | a graph (series against time or distance) | `new LineGraph(w, p, width, height, labels, scrollbarParent, view)`; X pans and zooms through `graph.View` (`ViewportModel`): give it `SetData` and `SetDefaultSpan`, refresh when `graph.ViewMoved` (KodeKit/LAYOUTS.md, Graphs); a range and marked points with `graph.EnableRanges(model)` (`RangeModel`), their values with `SampleStats`; the values under the pointer with `graph.EnableReadout()` and `Readout.AddRow(samples, name, format, shown, colour)` (`GraphReadoutModel`) |
 | events or burns along time (a timeline) | `new Timeline(w, p, new TimelineModel(view), width)` (`TimelineModel`: spans and instants on lanes, laid out in rows without overlap, grouped when too close, one selection kept by id, a "now" line); on a graph's `View` it pans and zooms with the graph (KodeKit/LAYOUTS.md, Timeline) |
 | `GUILayout.TextArea` / long help text | `KodeWindow.Paragraph(p, text)` (wraps) |
@@ -62,9 +70,16 @@ views can reach it too. Make private fields/methods `internal` when the view nee
 | an effect shown while a choice is hovered, before it is picked (the planner's ghost orbit) | `var m = new PreviewModel<int>(() => committed, k => hasPreview(k))`; `combo.EntryHovered += (k, s) => m.Hover(k, s, Time.unscaledTime)`, `combo.EntryLeft += m.Leave`, `combo.Model.Closed += m.Revert`, `combo.Picked += (k, s) => m.Commit(s)`; draw on `m.Previewed`, remove on `m.Reverted`, `m.Tick(now)` in a sync. Never call the setter or place a node for a preview; off by default behind a setting; a drawing that outlives its window, vessel or scene is wrong information (LAYOUTS.md, "Previews") |
 | a tooltip with live values or several lines (a rich tooltip) | `Tooltips.Add(gameObject, card => { card.Title(...); card.Value("#label", ct => ct.Append(...)); card.Text(...); }, key, Tooltips.BesideWindow(row))`: a hover card, its values written 4 times a second without garbage, beside the window at its scale (LAYOUTS.md, "Hover cards"); a value a card shows must be computed anyway: never enable a module or call a getter only for a card (`InfoItemCard.Computed`) |
 | a notice after a click (a copy, a delete) that has nowhere to show | `Toasts.Show("#key", ToastSeverity.Success)` (KSP's `ScreenMessages` stay for in-flight notices); after a confirmed destructive action, post it from the dialog's confirm action, once the action ran (Delete window, Restore factory defaults) |
-| title-bar extra button | `w.TitleButton("E", action)` |
+| title-bar extra button | `w.TitleIcon(Sprites.Edit, "#tooltip key", action)` (an icon, also an entry of the title's context menu); `w.TitleButton("E", action)` for a text |
+| a section that folds, or a group of rows under a title | `w.Section(p, "#title", open)` (or with a build callback: built the first time it opens) and `w.Group(p, "#title")`: a `Headless.FoldModel` keeps the open state for the session (LAYOUTS.md, "Folding sections") |
+| pages of one window | `Layout[] pages = w.Tabs(p, new[] { "#a", "#b" })`, or `w.Segmented(..., ChoiceStyle.Tabs)` over panels with `w.Visible` (LAYOUTS.md, "Tabs") |
+| the buttons at the bottom of a window | `KodeWindow.ActionBar(p)`: `bar.Danger`, `bar.Normal`, `bar.Primary` (LAYOUTS.md, "ActionBar") |
+| a warning or who is in control | `w.StatusBar(p, () => tone)` with labels inside it, `w.Badge(row, "AUTO", tone)` (LAYOUTS.md, "Badge and StatusBar") |
+| a colour | `new ColorPicker(w, p, () => colour, c => colour = c)` (`Headless.ColorModel`) |
 | a right-click on a value (copy it, act on it) | `KodeWindow.ContextMenu(row.gameObject, () => name, () => new List<MenuEntry> { MenuEntry.Caption(name), MenuEntry.Item("#key", source => action, () => enabled) })`: a pointer-only menu (no keyboard lock, no key read; a press outside, the pointer leaving or any key closes it, and the key still does its job); every entry must also exist elsewhere (a button, an icon): the menu is never the only way. Only where a menu is wanted: the row becomes a raycast target. None on a window that lets the pointer through. A title icon (`w.TitleIcon`) is in the title's menu by itself (LAYOUTS.md, "Context menus") |
-| scrolling list | KodeUI `ScrollView` (`KodeUI/ScrollView.cs`) |
+| a menu bar, a split button, a panel that opens under a button, key chips for a shortcut, a button that needs a hold, submenus in a menu (no MechJeb window yet) | `w.Menubar(p, out model).Add(label, () => entries)`; `w.SplitButton(p, entries, out model, remembersLast)`; `w.Popover(button, parent => { ... })`; `KodeWindow.KbdChip(p, "RCtrl+F8")`; `KodeWindow.HoldToConfirm(button, model, seconds)` on a `Button(..., out ButtonModel)`; `MenuEntry.Sub(...)`, `MenuEntry.Radio(...)`, `.Hinted(...)` (all pointer only, LAYOUTS.md "Menus") |
+| an indeterminate meter, a button whose action is pending, N read-only icons, a log that sticks to its end, colour presets and recent colours, an object that fades or slides in (no MechJeb window yet) | `new GaugeModel(...) { NanIsBusy = true }` under `w.Meter`; `w.Pending(button, model, () => busy)` on a `Button(..., out ButtonModel)`; `w.Pips(p, () => value, count, out model, halves)`; `KodeWindow.ScrollList(...).StickToBottom()`; `new ColorPicker(...).Presets(colours, names).Recent(history, key)`; `Presence.Fade(go, model)` / `Presence.Slide(rect, model, offset)` over a `PresenceModel` (all opt-in, LAYOUTS.md "Feedback") |
+| scrolling list | `KodeWindow.ScrollList(p, height, out Layout content)`: a `ScrollView` whose behaviour is a `Headless.ScrollAreaModel` (`ScrollAreaView.ModelOf(scrollView)`, LAYOUTS.md "Scroll lists") |
 | a long list the user filters by typing | a field (`EditFields.Field`) over a `VirtualList`, `Headless.FuzzyFilter` ranking the items (label and English name); a keystroke sets the list's count and binds the rows in view again (`CustomWindowEditorView`); type-to-jump on a focused list: `Headless.TypeaheadModel` |
 | a long list (`GUILayout.BeginScrollView` over a loop of rows) | `VirtualList.ListRows(w, p, height, count, i => text, i => click)` for one-line clickable rows, or `new VirtualList<TRow>(w, p, height, count, create, rowRoot, bind, spacing)` for rows of widgets: only the rows in view are built (`Headless.VirtualListModel`), rows of one height or measured ones (`SetRowHeights`), one row may be taller (`SetExpanded`) (`WaypointView`) |
 | a list reordered with Up/Down buttons, items added from a second list | keep the buttons through `Headless.ReorderModel.MoveBy`, and add drag on the rows: `ListDrag.ForReorder(w, list, reorder, label)` and `ListDrag.ForTransfer(w, source, target, transfer, label)` (drop indicator, auto-scroll near the ends; a release outside cancels) (`CustomWindowEditorView`) |
@@ -94,7 +109,9 @@ A table of live numbers (stages, bodies, a list of values per row) is a `Headles
 visibility and headers from MechJeb's state; it calls `model.Sync()` then `grid.Draw()` in its refresh. Don't build a grid of
 labels by hand: the model keeps the widths growing only, the cells' buffers, the highlighted row and the selection. To let
 players copy it, add `StageStatsTable.CopyButtons(parent, () => model)` (Copy and Copy table as Markdown: every row, the shown
-columns); a column of buttons gets `Copied = false`.
+columns); a column of buttons gets `Copied = false`. A column gets `SortWith(...)` to sort on a press of its header, and the table
+`WithResizableColumns()` to let a header's edge resize it (LAYOUTS.md, "Panels"); rows are then in the shown order, so a card or
+a click that needs the owner's row asks `model.SourceRow(row)`.
 
 Several rows of a list picked at once (remove or move them together) are a `Headless.SelectionSet` drawn by
 `SelectionColumn.Add` (LAYOUTS.md, "Several rows selected"): a check box per row, never a Shift or Ctrl click (Left Shift and
@@ -112,7 +129,7 @@ Each input widget (field, switch, check box, Switch3, slider) draws a headless m
 (LAYOUTS.md, "Input widgets on models"). A view that needs to change a widget's value as the player would (a test, the agent
 bridge) calls the model (`ToggleModel.Flip`, `SliderModel.Set`, a field's `TextFieldModel.Begin`/`Type`/`Submit`) rather than
 setting the uGUI control. A field's Escape is the model's: it writes back the text the edit began with through the setter,
-so a view's `onEndEdit` listener sees the value as it was (as before); read the module, not the listener's text argument.
+so a view's `onEndEdit` listener sees the value as it was; read the module, not the listener's text argument.
 
 A view that edits a module's list in place (moves, adds, removes: the custom window editor's items) makes each change a commit
 of one target for the list, `target.Apply(asked, act, source)` with the source of the gesture, and gives the target an
@@ -130,7 +147,7 @@ node executor settings, tagged with `w.Commits.Tagging("executor")`, while it fl
 engages one: a setter that does (the Translatron's mode, SmartASS's, an autopilot's on/off) is marked `Undoable = false` on
 its target, or the window doesn't opt in. A window that never opts in has no entries, so `KodeWindow.History` (the agent
 bridge's `undo(source)`) can't write its setters back either. Buttons (Execute, Abort, Stage) are not commits and never undone.
-Today the Maneuver Planner and the Node Editor opt in; their setters write settings and planner values only.
+The Maneuver Planner and the Node Editor opt in; their setters write settings and planner values only.
 
 When a control's value isn't what its edit changes (a field holding a shift, a button moving a node), give its target an
 `IUndoState` (`w.Commits.Find(control).State`) that takes and restores the real state, and refuses a restore that would
@@ -158,12 +175,20 @@ window editor's items).
 ## A widget's behaviour: headless models
 
 KodeKit widgets draw models in `KodeKit/Headless/` that hold their behaviour without Unity (`ChoiceModel` for `Segmented`,
-`ComboModel` for `ComboBox`, `TableModel` for `TableGrid`, and so on), tested in MechJebLibTest. A view rarely makes one
-itself: it gets one from the widget (`Segmented`'s, a commit target's `Model`) or passes one in where the widget asks
-(`TableModel`, `GaugeModel`, `PreviewModel`, `TreeCollection`, `TimelineModel`, `SelectionSet`). A new widget, or new
-behaviour on an existing one, goes in a model there first: the rules (C# 7.3, no Unity type, `IDescribeParts` or
-`[NotAWidget]`, events for notifications, its tests and pattern-check sample) and an index of every model are in
-`KodeKit/LAYOUTS.md`, "The headless pattern".
+`ComboModel` for `ComboBox`, `TableModel` for `TableGrid`, `ButtonModel` for every button, `FoldModel` for a section,
+`ToolbarModel` for an action bar, `StatusModel` for a status bar, `ScrollAreaModel` for a scroll list, `ColorModel` for the
+colour picker, and so on), tested in MechJebLibTest. A view rarely makes one itself: it gets one from the widget (an
+overload with an `out` model, a commit target's `Model`, `ScrollAreaView.ModelOf`, `bar.Model`) or passes one in where the
+widget asks (`TableModel`, `GaugeModel`, `PreviewModel`, `TreeCollection`, `TimelineModel`, `SelectionSet`). A new widget, or
+new behaviour on an existing one, goes in a model there first: the rules (C# 7.3, no Unity type, `IPartProps` or
+`[NotAWidget]`, events for notifications, its tests and the test-side registrations) and an index of every model are in
+`KodeKit/LAYOUTS.md`, "The headless pattern". The models share one shape ("The common shape" there): a view that repaints on a
+change subscribes to `ValueChanged` (old, new, source and reason), reads `Enabled`, `ReadOnly`, `Invalid` and `Highlight`, and
+passes keys as `Key(PartKey, source)` with the source from `KodeWindow.Source(...)`; a host that knows a control is off sets
+`EnabledWhen` (Choice, Stepper, Combo), so the agent bridge reports it. A list or popup model is built from shared primitives
+(`ListNav`, `OpenState`, `ListTypeahead`, `Disclosure`: "Composition: the shared primitives" there); a view that cares why a
+drop-down, palette or menu closed subscribes to its `OpenChanged`. A widget's model declares its parts once (`IPartProps`:
+"Part props" there); its view binds its parts to them with a `PartBinder` instead of setting flags in a closure.
 
 ## Rules (each was a real bug)
 
@@ -196,9 +221,9 @@ behaviour on an existing one, goes in a model there first: the rules (C# 7.3, no
 - A button that destroys what can't be brought back (a window, the settings) asks first with `Dialogs.Confirm`, its owner the
   button itself: the dialog goes when the window is rebuilt, and its action runs only on confirm. Never ask twice (a dialog
   after an inline confirmation), and never ask before an action that must be instant (Abort, Disengage).
-- A look that changes with a state (on, chosen, hovered, pressed, disabled, focused) comes from the skin's rules: a
-  `StyledPart` with a `Headless.StyleParts` name, its On flag set from the model (LAYOUTS.md, "State looks from rule
-  tables"). Never paint a state in a closure with colours of its own, nor a uGUI colour-tint transition (its tween makes
+- A look that changes with a state (on, chosen, highlighted, hovered, pressed, disabled, focused) comes from the skin's rules:
+  a `StyledPart` with a `Headless.StyleParts` name, its flags set from the model's part props by a `PartBinder` (LAYOUTS.md,
+  "State looks from rule tables" and "Part props"). Never paint a state in a closure with colours of its own, nor a uGUI colour-tint transition (its tween makes
   garbage on every pointer event); a new kind of part gets its rules in `Headless.Skins.Common`, for every skin at once.
 - Create everything in `BuildContents`, or from a pool that a sync grows and reuses (the waypoint rows, the custom
   window editor's lists, `LabelValueRows`, the stage stats cells): never create UI objects in a sync without one.

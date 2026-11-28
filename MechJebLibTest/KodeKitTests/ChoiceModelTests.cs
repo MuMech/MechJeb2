@@ -75,7 +75,7 @@ namespace MechJebLibTest.KodeKitTests
             // a pick syncs the model itself, so the host's next Sync finds nothing new: the event is its only repaint
             (_, ChoiceModel c) = Make(3);
             int repaints = 0;
-            c.ShownChanged += () => repaints++;
+            c.ValueChanged += _ => repaints++;
             c.Select(2, ChangeSource.Pointer);
             Assert.Equal(1, repaints);
             Assert.False(c.Sync());
@@ -87,7 +87,7 @@ namespace MechJebLibTest.KodeKitTests
         {
             (_, ChoiceModel c) = Make(3, 1);
             int repaints = 0;
-            c.ShownChanged += () => repaints++;
+            c.ValueChanged += _ => repaints++;
             c.Select(1, ChangeSource.Pointer);
             c.Allow = (i, s) => false;
             c.Select(2, ChangeSource.Pointer);
@@ -99,7 +99,7 @@ namespace MechJebLibTest.KodeKitTests
         {
             (Model m, ChoiceModel c) = Make(3);
             int repaints = 0;
-            c.ShownChanged += () => repaints++;
+            c.ValueChanged += _ => repaints++;
             m.Value = 2;
             Assert.True(c.Sync());
             Assert.Equal(1, repaints);
@@ -150,11 +150,11 @@ namespace MechJebLibTest.KodeKitTests
         public void ArrowsSelectAndWrap()
         {
             (Model m, ChoiceModel c) = Make(3);
-            Assert.True(c.Key(ChoiceKey.Left));
+            Assert.True(c.Key(PartKey.Left, ChangeSource.Keyboard));
             Assert.Equal(2, m.Value);
-            Assert.True(c.Key(ChoiceKey.Right));
+            Assert.True(c.Key(PartKey.Right, ChangeSource.Keyboard));
             Assert.Equal(0, m.Value);
-            Assert.True(c.Key(ChoiceKey.Right));
+            Assert.True(c.Key(PartKey.Right, ChangeSource.Keyboard));
             Assert.Equal(1, m.Value);
             Assert.Equal(ChangeSource.Keyboard, c.LastSource);
         }
@@ -163,9 +163,9 @@ namespace MechJebLibTest.KodeKitTests
         public void HomeAndEndJump()
         {
             (Model m, ChoiceModel c) = Make(5, 2);
-            c.Key(ChoiceKey.End);
+            c.Key(PartKey.End, ChangeSource.Keyboard);
             Assert.Equal(4, m.Value);
-            c.Key(ChoiceKey.Home);
+            c.Key(PartKey.Home, ChangeSource.Keyboard);
             Assert.Equal(0, m.Value);
         }
 
@@ -173,7 +173,7 @@ namespace MechJebLibTest.KodeKitTests
         public void EnterPicksTheFocusedEntry()
         {
             (Model m, ChoiceModel c) = Make(3, 1);
-            Assert.True(c.Key(ChoiceKey.Enter));
+            Assert.True(c.Key(PartKey.Enter, ChangeSource.Keyboard));
             Assert.Equal(new[] { 1 }, m.Sets);
         }
 
@@ -182,10 +182,10 @@ namespace MechJebLibTest.KodeKitTests
         {
             (Model m, ChoiceModel c) = Make(3);
             c.Allow = (i, src) => i != 1;
-            c.Key(ChoiceKey.Right); // to 1: refused
+            c.Key(PartKey.Right, ChangeSource.Keyboard); // to 1: refused
             Assert.Equal(0, m.Value);
             Assert.Equal(0, c.Shown);
-            c.Key(ChoiceKey.Right); // on from the focus, to 2
+            c.Key(PartKey.Right, ChangeSource.Keyboard); // on from the focus, to 2
             Assert.Equal(2, m.Value);
         }
 
@@ -194,7 +194,7 @@ namespace MechJebLibTest.KodeKitTests
         {
             (Model m, ChoiceModel c) = Make(0);
             Assert.Equal(-1, c.Shown);
-            Assert.False(c.Key(ChoiceKey.Right));
+            Assert.False(c.Key(PartKey.Right, ChangeSource.Keyboard));
             Assert.False(c.Select(0, ChangeSource.Pointer));
         }
     
@@ -203,9 +203,9 @@ namespace MechJebLibTest.KodeKitTests
         public void UpAndDownMoveLikeLeftAndRightAndWrap()
         {
             (Model m, ChoiceModel c) = Make(3, 0);
-            c.Key(ChoiceKey.Up);
+            c.Key(PartKey.Up, ChangeSource.Keyboard);
             Assert.Equal(2, m.Value);
-            c.Key(ChoiceKey.Down);
+            c.Key(PartKey.Down, ChangeSource.Keyboard);
             Assert.Equal(0, m.Value);
         }
 
@@ -250,12 +250,12 @@ namespace MechJebLibTest.KodeKitTests
         }
 
         [Fact]
-        public void PickingAnOptionMarksItAndRaisesShownChangedOnce()
+        public void PickingAnOptionMarksItAndRaisesValueChangedOnce()
         {
             (Model m, ChoiceModel c) = Make(3, -1);
             c.ItemRole = PartRole.Option;
             int shown = 0;
-            c.ShownChanged += () => shown++;
+            c.ValueChanged += _ => shown++;
             Assert.True(c.Select(2, ChangeSource.Pointer));
             Assert.Equal(2, m.Value);
             Assert.True(c.IsOn(2));

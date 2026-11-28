@@ -152,23 +152,67 @@ namespace MechJebLibTest.KodeKitTests
         }
 
         [Fact]
-        public void EveryCombinationOfTheSixFlagsHasALook()
+        public void EveryCombinationOfTheEightFlagsHasALook()
         {
             var s = new StyleSheet("t");
             s.Rule("cell", StyleFlags.Invalid).Fill(Red);
             StyleTable t = s.Table("cell");
-            StyleFlags all = StyleFlags.Hover | StyleFlags.Press | StyleFlags.Focus | StyleFlags.On | StyleFlags.Disabled | StyleFlags.Invalid;
+            StyleFlags all = StyleFlags.Hover | StyleFlags.Press | StyleFlags.Focus | StyleFlags.On | StyleFlags.Disabled | StyleFlags.Invalid |
+                             StyleFlags.Highlighted | StyleFlags.Busy;
             Assert.Equal(StyleStates.Count - 1, (int)all);
             Assert.Equal(Red, t[all].Fill);
             Assert.Equal(StyleColor.White, t[all & ~StyleFlags.Invalid].Fill);
         }
 
         [Fact]
-        public void AModelsOnFocusDisabledAndInvalidAreStyleFlagsTheOtherPartFlagsAreNot()
+        public void AModelsOnFocusDisabledInvalidAndHighlightedAreStyleFlagsTheOtherPartFlagsAreNot()
         {
-            Assert.Equal(StyleFlags.On | StyleFlags.Focus | StyleFlags.Disabled | StyleFlags.Invalid,
-                StyleStates.From(PartFlags.On | PartFlags.Focus | PartFlags.Disabled | PartFlags.Invalid | PartFlags.Expanded | PartFlags.Mixed | PartFlags.Grabbed));
-            Assert.Equal(StyleFlags.None, StyleStates.From(PartFlags.Expanded));
+            Assert.Equal(StyleFlags.On | StyleFlags.Focus | StyleFlags.Disabled | StyleFlags.Invalid | StyleFlags.Highlighted,
+                StyleStates.From(PartFlags.On | PartFlags.Focus | PartFlags.Disabled | PartFlags.Invalid | PartFlags.Expanded | PartFlags.Mixed |
+                                 PartFlags.Grabbed | PartFlags.Current | PartFlags.Highlighted | PartFlags.ReadOnly));
+            Assert.Equal(StyleFlags.None, StyleStates.From(PartFlags.Expanded | PartFlags.ReadOnly));
+            Assert.Equal(StyleStates.FromModel, StyleStates.From((PartFlags)(-1)));
+        }
+
+        [Fact]
+        public void AHighlightIsAStateApartFromTheHover()
+        {
+            var s = new StyleSheet("t");
+            s.Rule("row", StyleFlags.Hover).Tint(Red);
+            s.Rule("row", StyleFlags.Highlighted).Fill(Red);
+            StyleTable t = s.Table("row");
+            Assert.Equal(StyleColor.White, t[StyleFlags.Highlighted].Tint);
+            Assert.Equal(StyleColor.White, t[StyleFlags.Hover].Fill);
+            Assert.Equal(Red, t[StyleFlags.Hover | StyleFlags.Highlighted].Fill);
+            Assert.Equal(Red, t[StyleFlags.Hover | StyleFlags.Highlighted].Tint);
+        }
+
+        [Fact]
+        public void AnAlphaRuleSetsTheOpacityOfThePartAndWhatItHolds()
+        {
+            var s = new StyleSheet("t");
+            s.Rule("row").Alpha(1);
+            s.Rule("row", StyleFlags.Disabled).Alpha(0.45f);
+            StyleTable t = s.Table("row");
+            Assert.True(t[StyleFlags.None].SetsAlpha);
+            Assert.Equal(1f, t[StyleFlags.None].Alpha);
+            Assert.Equal(0.45f, t[StyleFlags.Disabled | StyleFlags.Hover].Alpha);
+            Assert.False(t[StyleFlags.None].SameAs(t[StyleFlags.Disabled]));
+            Assert.False(new StyleSheet("u").Table("row")[StyleFlags.None].SetsAlpha);
+        }
+
+        [Fact]
+        public void AColourLerpIsUnitysColorLerp()
+        {
+            var a = new StyleColor(1, 1, 1);
+            var b = new StyleColor(0.18f, 0.75f, 0.48f);
+            StyleColor m = StyleColor.Lerp(a, b, 0.6f);
+            Assert.Equal(1 + (0.18f - 1) * 0.6f, m.R);
+            Assert.Equal(1 + (0.48f - 1) * 0.6f, m.B);
+            Assert.Equal(1f, m.A);
+            // t is clamped, as Unity's (whose a + (b - a) * 1 may differ from b in the last bit, as here)
+            Assert.Equal(StyleColor.Lerp(a, b, 1), StyleColor.Lerp(a, b, 2));
+            Assert.Equal(a, StyleColor.Lerp(a, b, -1));
         }
 
         [Fact]

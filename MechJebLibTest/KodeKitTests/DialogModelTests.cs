@@ -43,7 +43,7 @@ namespace MechJebLibTest.KodeKitTests
             Assert.True(a.Dialog.Confirm(ChangeSource.Pointer));
             Assert.Equal(new[] { "confirm", "closed Confirmed" }, a.Calls);
             Assert.Equal(DialogResult.Confirmed, a.Dialog.Result);
-            Assert.Equal(ChangeSource.Pointer, a.Dialog.ResultSource);
+            Assert.Equal(ChangeSource.Pointer, a.Dialog.LastSource);
         }
 
         [Fact]
@@ -105,13 +105,13 @@ namespace MechJebLibTest.KodeKitTests
         [Fact]
         public void TheFocusStartsOnConfirm()
         {
-            Assert.Equal(DialogStop.Confirm, new Asked().Dialog.Focused);
+            Assert.Equal(DialogStop.Confirm, new Asked().Dialog.Highlight);
         }
 
         [Fact]
         public void ADestructiveDialogStartsOnCancel()
         {
-            Assert.Equal(DialogStop.Cancel, new Asked(destructive: true).Dialog.Focused);
+            Assert.Equal(DialogStop.Cancel, new Asked(destructive: true).Dialog.Highlight);
         }
 
         [Fact]
@@ -119,7 +119,7 @@ namespace MechJebLibTest.KodeKitTests
         {
             var a = new Asked(destructive: true);
             a.Dialog.Default = DialogStop.Confirm;
-            Assert.Equal(DialogStop.Confirm, a.Dialog.Focused);
+            Assert.Equal(DialogStop.Confirm, a.Dialog.Highlight);
         }
 
         [Fact]
@@ -135,7 +135,7 @@ namespace MechJebLibTest.KodeKitTests
             var a = new Asked(destructive: true);
             Assert.True(a.Dialog.Key(ScopeKeys.Enter));
             Assert.Equal(DialogResult.Cancelled, a.Dialog.Result);
-            Assert.Equal(ChangeSource.Keyboard, a.Dialog.ResultSource);
+            Assert.Equal(ChangeSource.Keyboard, a.Dialog.LastSource);
         }
 
         [Fact]
@@ -143,7 +143,7 @@ namespace MechJebLibTest.KodeKitTests
         {
             var a = new Asked(destructive: true);
             a.Dialog.Key(ScopeKeys.Tab);
-            Assert.Equal(DialogStop.Confirm, a.Dialog.Focused);
+            Assert.Equal(DialogStop.Confirm, a.Dialog.Highlight);
             a.Dialog.Key(ScopeKeys.Enter);
             Assert.Equal(DialogResult.Confirmed, a.Dialog.Result);
         }
@@ -152,7 +152,7 @@ namespace MechJebLibTest.KodeKitTests
         public void EscapeCancelsWhateverHasTheFocus()
         {
             var a = new Asked();
-            Assert.Equal(DialogStop.Confirm, a.Dialog.Focused);
+            Assert.Equal(DialogStop.Confirm, a.Dialog.Highlight);
             a.Dialog.Key(ScopeKeys.Escape);
             Assert.Equal(DialogResult.Cancelled, a.Dialog.Result);
         }
@@ -163,11 +163,11 @@ namespace MechJebLibTest.KodeKitTests
             var a = new Asked(other: "Keep");
             a.Dialog.Key(ScopeKeys.Tab);
             a.Dialog.Key(ScopeKeys.Tab);
-            Assert.Equal(DialogStop.Cancel, a.Dialog.Focused);
+            Assert.Equal(DialogStop.Cancel, a.Dialog.Highlight);
             a.Dialog.Key(ScopeKeys.Tab);
-            Assert.Equal(DialogStop.Confirm, a.Dialog.Focused);
+            Assert.Equal(DialogStop.Confirm, a.Dialog.Highlight);
             a.Dialog.Key(ScopeKeys.Tab, true);
-            Assert.Equal(DialogStop.Cancel, a.Dialog.Focused);
+            Assert.Equal(DialogStop.Cancel, a.Dialog.Highlight);
         }
 
         [Fact]
@@ -175,13 +175,13 @@ namespace MechJebLibTest.KodeKitTests
         {
             var a = new Asked();
             a.Dialog.MakePrompt("name");
-            Assert.Equal(DialogStop.Input, a.Dialog.Focused);
+            Assert.Equal(DialogStop.Input, a.Dialog.Highlight);
             a.Dialog.Key(ScopeKeys.Right);
-            Assert.Equal(DialogStop.Confirm, a.Dialog.Focused);
+            Assert.Equal(DialogStop.Confirm, a.Dialog.Highlight);
             a.Dialog.Key(ScopeKeys.Left);
-            Assert.Equal(DialogStop.Cancel, a.Dialog.Focused);
+            Assert.Equal(DialogStop.Cancel, a.Dialog.Highlight);
             a.Dialog.Key(ScopeKeys.Right);
-            Assert.Equal(DialogStop.Confirm, a.Dialog.Focused);
+            Assert.Equal(DialogStop.Confirm, a.Dialog.Highlight);
         }
 
         [Fact]
@@ -190,7 +190,7 @@ namespace MechJebLibTest.KodeKitTests
             var a = new Asked();
             Assert.False(a.Dialog.Key(ScopeKeys.Down));
             Assert.Equal(DialogResult.None, a.Dialog.Result);
-            Assert.Equal(DialogStop.Confirm, a.Dialog.Focused);
+            Assert.Equal(DialogStop.Confirm, a.Dialog.Highlight);
         }
 
         [Fact]
@@ -210,11 +210,11 @@ namespace MechJebLibTest.KodeKitTests
             var a = new Asked();
             a.Dialog.MakePrompt("Orbit info");
             AssertionExtensions.EqualSequence(new[] { DialogStop.Input, DialogStop.Confirm, DialogStop.Cancel }, a.Dialog.Stops);
-            Assert.Equal(DialogStop.Input, a.Dialog.Focused);
+            Assert.Equal(DialogStop.Input, a.Dialog.Highlight);
             a.Dialog.Key(ScopeKeys.Tab, true);
-            Assert.Equal(DialogStop.Cancel, a.Dialog.Focused);
+            Assert.Equal(DialogStop.Cancel, a.Dialog.Highlight);
             a.Dialog.Key(ScopeKeys.Tab);
-            Assert.Equal(DialogStop.Input, a.Dialog.Focused);
+            Assert.Equal(DialogStop.Input, a.Dialog.Highlight);
         }
 
         [Fact]
@@ -224,7 +224,7 @@ namespace MechJebLibTest.KodeKitTests
             a.Dialog.MakePrompt("Orbit info");
             int v = a.Dialog.Version;
             Assert.True(a.Dialog.Key(ScopeKeys.Tab));
-            Assert.Equal(DialogStop.Confirm, a.Dialog.Focused);
+            Assert.Equal(DialogStop.Confirm, a.Dialog.Highlight);
             Assert.NotEqual(v, a.Dialog.Version);
             Assert.Equal(DialogResult.None, a.Dialog.Result);
         }
@@ -501,6 +501,66 @@ namespace MechJebLibTest.KodeKitTests
             q.Show(b.Dialog);
             Assert.Throws<InvalidOperationException>(() => a.Dialog.Confirm());
             Assert.Same(b.Dialog, q.Current);
+        }
+
+        // ---- a dialog that holds more than a question ----
+
+        [Fact]
+        public void ConfirmWhenLetsTheOwnerSayWhenConfirmWorks()
+        {
+            bool ready = false;
+            var d = new DialogModel("Open", "") { ConfirmWhen = () => ready };
+            Assert.False(d.CanConfirm);
+            Assert.False(d.Confirm());
+            Assert.Equal(DialogResult.None, d.Result);
+            ready = true;
+            Assert.True(d.CanConfirm);
+            Assert.True(d.Confirm());
+            Assert.Equal(DialogResult.Confirmed, d.Result);
+        }
+
+        [Fact]
+        public void ADialogWithoutConfirmWhenConfirmsAsBefore()
+        {
+            var d = new DialogModel("Delete", "Sure?");
+            Assert.Null(d.ConfirmWhen);
+            Assert.True(d.CanConfirm);
+        }
+
+        [Fact]
+        public void RefreshMakesTheConfirmButtonFollowTheOwnersAnswerAtTheNextSync()
+        {
+            bool ready = false;
+            var d = new DialogModel("Open", "") { ConfirmWhen = () => ready };
+            d.Sync();
+            int confirm = 0;
+            for (int i = 0; i < d.Stops.Count; i++)
+                if (d.Stops[i] == DialogStop.Confirm)
+                    confirm = i;
+            Assert.True((d.Flags(DialogModel.StopSlot, confirm) & PartFlags.Disabled) != 0);
+            ready = true;
+            d.Refresh();
+            Assert.True(d.Sync());
+            Assert.False((d.Flags(DialogModel.StopSlot, confirm) & PartFlags.Disabled) != 0);
+        }
+
+        [Fact]
+        public void ConfirmWhenAlsoGatesAnEnterOnTheConfirmButton()
+        {
+            var d = new DialogModel("Open", "") { ConfirmWhen = () => false, Default = DialogStop.Confirm };
+            Assert.False(d.Key(ScopeKeys.Enter, false, ChangeSource.Keyboard));
+            Assert.Equal(DialogResult.None, d.Result);
+        }
+
+        [Fact]
+        public void ADialogsContentAndWidthAreTheViewsToReadAndNothingElse()
+        {
+            var d = new DialogModel("Open", "") { Width = 420, Content = new object() };
+            Assert.Equal(420f, d.Width);
+            Assert.NotNull(d.Content);
+            Assert.Equal(0f, new DialogModel("Plain", "x").Width);
+            Assert.Null(new DialogModel("Plain", "x").Content);
+            Assert.Null(new DialogModel("Plain", "x").Subject);
         }
     }
 }

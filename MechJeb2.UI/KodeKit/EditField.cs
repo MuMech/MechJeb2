@@ -21,12 +21,7 @@ namespace KodeKit
         protected override string LockPrefix => "KodeKitField_";
 
         /// <summary>Routes <paramref name="keys"/> to <paramref name="handler"/> while the field's scope is on top.</summary>
-        public void Route(Headless.ScopeKeys keys, Action<Headless.ScopeKeys> handler)
-        {
-            Headless.KeyScope s = Scope;
-            s.Routes |= keys;
-            s.Key += handler;
-        }
+        public void Route(Headless.ScopeKeys keys, Action<Headless.ScopeKeys> handler) => Scope.Route(keys, handler);
 
         /// <summary>Called when the field is disabled (hidden with its panel): its edit session is over.</summary>
         internal Action Disabled;
@@ -68,6 +63,9 @@ namespace KodeKit
 
         // the view's name for the field (EditFields.Named: a custom window item's id), the same in every build and language
         internal string ViewName;
+
+        // sets the lines the field shows, as many rows high (EditFields.MultiLine)
+        internal Action<int> SetRows;
 
         // the edit taken over: its commit, for the group the selection opens, then its caret and text at focus, applied once the field
         // has the keyboard (TMP takes it a frame after the selection, and selects the whole text then)
@@ -210,6 +208,27 @@ namespace KodeKit
     public static partial class EditFields
     {
         /// <summary>
+        /// The text a field's owner takes over: TMP's change events (a paste sends one per character) only record the latest text, and
+        /// the owner hands it to the model once (<see cref="Flush"/>), before anything else reads the model.
+        /// </summary>
+        [Headless.NotAWidget("a helper of the time field's text")]
+        internal sealed class PendingText
+        {
+            internal string Text;
+            internal bool Has;
+            internal Action<string> Hand;
+
+            /// <summary>Hands the recorded text to the model; false when none was pending.</summary>
+            internal bool Flush()
+            {
+                if (!Has) return false;
+                Has = false;
+                Hand(Text);
+                return true;
+            }
+        }
+
+        /// <summary>
         /// A text field bound to a MechJeb-style IEditable (get/set of the text), written as typed (<see cref="Headless.TextFieldModel"/>,
         /// <see cref="Headless.TextCommit.AsTyped"/>). The setter may normalise the text (MechJeb strips junk characters with a regex);
         /// the field then shows the normalised text. <paramref name="valid"/> colours the text red while it doesn't parse. The field's
@@ -234,8 +253,8 @@ namespace KodeKit
         /// model with the Keyboard source; Enter, Escape and a focus loss end its edit. <paramref name="ended"/> hears every end.
         /// <paramref name="kind"/> lines its text up (<see cref="Align"/>).
         /// </summary>
-        internal static TMP_InputField Field(KodeWindow w, UIObject parent, Headless.CommitTarget<string> target, float width, FieldKind kind,
-            Func<Action, Action, Headless.TextFieldModel> make, Action<Headless.TextEditEnd> ended = null)
+        internal static TMP_InputField Field(KodeWindow w, UIObject parent, Headless.CommitTarget target, float width, FieldKind kind,
+            Func<Action, Action, Headless.TextFieldModel> make, Action<Headless.TextEditEnd> ended = null, PendingText pending = null)
         {
             UIInputField f = parent.Add<UIInputField>();
             f.Finish();
@@ -265,9 +284,12 @@ namespace KodeKit
             // a number wider than its field even widened: out of an edit it shows its start (its sign and its leading digits) rather than
             // its end, so it is lined up on the left then; in an edit TMP scrolls the text to the caret, in either alignment
             bool overflowing = false;
+            // the lines the field shows (EditFields.MultiLine): its height is that many rows, and its text wraps instead of widening it
+            int rows = 1;
             void AlignShown() => Align(input, kind != FieldKind.Text && overflowing && !input.isFocused ? FieldKind.Text : kind);
             void Fit(string value)
             {
+                if (rows > 1) return;
                 float wanted = string.IsNullOrEmpty(value) ? 0 : TextMeasure.Measure(value, theme).x + 10; // the text area's 4 px margins, and 2 to spare
                 // numbers need a few pixels more at most; free text (names) scrolls inside the field instead of widening the window
                 float fitted = Mathf.Min(wanted, width * 1.6f);
@@ -288,7 +310,7 @@ namespace KodeKit
                 foreach (var t in texts) th.ApplyText(t, th.Field.TextColor);
                 if (!shownValid) input.textComponent.color = th.Bad;
                 fieldWidth = width; // a theme change measures again, in the new font size
-                f.PreferredSize(width, th.RowHeight);
+                f.PreferredSize(width, th.RowHeight * rows);
                 Fit(input.text);
             });
 
@@ -313,6 +335,11 @@ namespace KodeKit
             focus.Input = input;
             focus.Target = target;
             focus.Place = w.NextFieldPlace();
+            focus.SetRows = n =>
+            {
+                rows = n;
+                if (theme != null) f.PreferredSize(width, theme.RowHeight * n);
+            };
 
             // the behaviour: an edit session (focus to Enter, Escape or focus loss) is one commit, carrying on a taken-over edit's
             Headless.TextFieldModel model = make(() => target.ContinueGroup(focus.Carry), target.EndGroup);
@@ -377,6 +404,7 @@ namespace KodeKit
             {
                 focus.Restoring = null;
                 keyLock.UnlockAfterKeys();
+                pending?.Flush();
                 // deselected before it had the keyboard (TMP sends no end of edit then); not an edit focus recovery holds, which goes on
                 // in the rebuilt window or ends when released
                 if (model.Editing && !focus.Holding) Finished(model.Leave(KodeWindow.Source(Headless.ChangeSource.Keyboard)));
@@ -387,6 +415,8 @@ namespace KodeKit
             input.onSubmit.AddListener(_ => submitted = true);
             input.onEndEdit.AddListener(_ =>
             {
+                // the text of an Enter in the frame of the last change reaches the model before the end
+                pending?.Flush();
                 bool enter = submitted;
                 submitted = false;
                 Headless.TextEditEnd how = Headless.TextEditEnd.None;
@@ -410,12 +440,20 @@ namespace KodeKit
                 Finished(how);
             });
 
+            if (pending != null) pending.Hand = s => model.Type(s, KodeWindow.Source(Headless.ChangeSource.Keyboard));
             input.text = model.Shown;
             Fit(input.text);
             input.onValueChanged.AddListener(s =>
             {
                 Fit(s);
                 if (pushing) return;
+                if (pending != null)
+                {
+                    // a paste calls this once per character: the owner hands the text over once, with the final one, and shows the model's
+                    pending.Text = s;
+                    pending.Has = true;
+                    return;
+                }
                 model.Type(s, KodeWindow.Source(Headless.ChangeSource.Keyboard));
                 string kept = model.Shown;
                 if (kept == s) return;
@@ -439,7 +477,10 @@ namespace KodeKit
                 }
                 // focus lost with neither an end of edit nor a deselect: the edit is over
                 if (wasFocused && !focused && model.Editing && !Selected(f.gameObject))
+                {
+                    pending?.Flush();
                     Finished(model.Leave(KodeWindow.Source(Headless.ChangeSource.Keyboard)));
+                }
                 // an edit taken over gets its caret and selection back instead
                 if (focused && !wasFocused && !focus.ApplyRestore())
                 {
@@ -539,5 +580,49 @@ namespace KodeKit
         // TMP_InputField's activation waiting for its next LateUpdate; private in TMP, and no public member clears it
         static readonly FieldInfo shouldActivate =
             typeof(TMP_InputField).GetField("m_ShouldActivateNextUpdate", BindingFlags.NonPublic | BindingFlags.Instance);
+
+        /// <summary>
+        /// Makes <paramref name="field"/> (a KodeKit text field made by <see cref="Field(KodeWindow, UIObject, Func{string}, Action{string}, float, Func{bool}, float, string, FieldKind)"/>)
+        /// take several lines (<see cref="Headless.TextFieldModel.MultiLine"/>): Enter inserts a line, Ctrl+Enter (Cmd+Enter on the Mac)
+        /// commits, leaving the field commits, Escape reverts. The field is <paramref name="lines"/> rows high whatever its text, its text
+        /// wraps and scrolls inside it (TMP's own, to the caret), so growing text never resizes the window's layout. <paramref name="maxLines"/>
+        /// (0: none) refuses a line past it. Not for a stepper's field or an inline edit's: returned unchanged. Returns the field.
+        /// </summary>
+        public static TMP_InputField MultiLine(this TMP_InputField field, int lines, int maxLines = 0)
+        {
+            if (field == null || lines < 1) return field;
+            var focus = field.GetComponent<FieldFocus>();
+            Headless.TextFieldModel model = focus != null ? focus.Model : null;
+            if (model == null || model.MultiLine || focus.Target == null || focus.Target.Kind != "Field" || focus.SetRows == null) return field;
+            model.MultiLine = true;
+            model.MaxLines = maxLines;
+            field.lineType = TMP_InputField.LineType.MultiLineNewline;
+            field.textComponent.enableWordWrapping = true;
+            // from the top left, as a text is read
+            SetAlignment(field.textComponent, TextAlignmentOptions.TopLeft);
+            if (field.placeholder is TMP_Text placeholder) SetAlignment(placeholder, TextAlignmentOptions.TopLeft);
+            focus.SetRows(lines);
+
+            // a line break is typed in unless it is the Enter of Ctrl+Enter (that chord commits) or the field has its lines; a paste
+            // (Ctrl+V: TMP validates it a character at a time, with Ctrl held) keeps its line breaks
+            field.onValidateInput += (text, position, c) =>
+                c == '\n' && (ControlHeld() && EnterDown() || model.MaxLines > 0 && Headless.TextFieldModel.LineCount(text) >= model.MaxLines) ? '\0' : c;
+            // Ctrl+Enter: routed by the field's keyboard scope, so only while the field has the keyboard; a plain Enter is the field's own
+            field.GetComponent<FieldKeyboardLock>().Route(Headless.ScopeKeys.Enter, _ =>
+            {
+                if (field == null || !field.isFocused || !ControlHeld()) return;
+                model.Key(Headless.PartKey.Enter, true, KodeWindow.Source(Headless.ChangeSource.Keyboard));
+                // the model ended the edit: the field lets go of the keyboard, as at Enter in a single line
+                EndEdit(field);
+            });
+            return field;
+        }
+
+        // either Ctrl, or Cmd on the Mac: only read while a field has the keyboard, where its lock keeps these keys from KSP
+        static bool ControlHeld() =>
+            Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl) || Input.GetKey(KeyCode.LeftCommand) || Input.GetKey(KeyCode.RightCommand);
+
+        // Enter went down this frame (the key of Ctrl+Enter), read with ControlHeld while the field has the keyboard
+        static bool EnterDown() => Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter);
     }
 }

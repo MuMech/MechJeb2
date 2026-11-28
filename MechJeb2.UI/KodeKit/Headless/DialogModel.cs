@@ -19,7 +19,7 @@ namespace KodeKit.Headless
     /// <see cref="DialogQueue"/> shows one at a time.
     /// <list type="bullet">
     /// <item>A dialog ends once: the first of <see cref="Confirm"/>, <see cref="Cancel"/>, <see cref="Press"/> on the third button or
-    /// <see cref="Dismiss"/> sets <see cref="Result"/> and <see cref="ResultSource"/>, calls its action (<see cref="OnConfirm"/>,
+    /// <see cref="Dismiss"/> sets <see cref="Result"/> and <see cref="LastSource"/>, calls its action (<see cref="OnConfirm"/>,
     /// <see cref="OnCancel"/>, <see cref="OnOther"/>; a dismissed dialog calls none), then <see cref="Closed"/>, then lets its queue show
     /// the next dialog (also when the action threw); any later call does nothing and returns false. A dialog shown from its action
     /// waits for it.</item>
@@ -31,15 +31,17 @@ namespace KodeKit.Headless
     /// <item>The focus starts on the input for a prompt, else on <see cref="Default"/>: Confirm, or Cancel for a destructive dialog unless
     /// the default is set, so a stray Enter doesn't destroy anything.</item>
     /// <item>Enter presses the focused stop; Enter on the input confirms. Escape cancels, whatever has the focus. The host keeps the
-    /// input's keyboard focus with the model's: the field is focused while <see cref="Focused"/> is the input, and Tab in it moves on.</item>
+    /// input's keyboard focus with the model's: the field is focused while <see cref="Highlight"/> is the input, and Tab in it moves on.</item>
     /// <item>An exception thrown by the action goes to <see cref="ActionFailed"/> when it is set (KodeKit logs it with the title), else on
     /// to the caller; the dialog has ended either way.</item>
     /// <item>A prompt can't be confirmed while its input is not valid (<see cref="Valid"/>): Confirm then returns false and the dialog
     /// stays open.</item>
+    /// <item>A dialog can hold more than a question: <see cref="Content"/> is what the view draws between the message and the buttons, and
+    /// <see cref="ConfirmWhen"/> lets its owner say when Confirm works (a file picker's selection). Both are off by default.</item>
     /// <item><see cref="Version"/> changes whenever something drawn changes (the focus, the input, its validity, the result).</item>
     /// </list>
     /// </summary>
-    public sealed class DialogModel : IDescribeParts
+    public sealed class DialogModel : IPartProps
     {
         string label;
 
@@ -53,34 +55,91 @@ namespace KodeKit.Headless
         static readonly PartKey[] InputKeys = { PartKey.Enter, PartKey.Escape, PartKey.Tab };
         static readonly PartKey[] ButtonKeys = { PartKey.Enter, PartKey.Escape, PartKey.Tab, PartKey.Left, PartKey.Right };
 
-        /// <summary>The dialog, its prompt's text box (invalid while its text isn't), and its buttons in focus order (the focused stop focused; Confirm disabled while it can't confirm).</summary>
-        public void Describe(List<PartDescription> into)
+        /// <summary>
+        /// The dialog, its prompt's text box (invalid while its text isn't), and its buttons in focus order (the focused stop focused;
+        /// Confirm disabled while it can't confirm), through <see cref="PartProps.Describe"/>.
+        /// </summary>
+        public void Describe(List<PartDescription> into) => PartProps.Describe(this, into);
+
+        /// <summary>
+        /// Takes a stamp of what its parts show (the focused stop, the input's validity, the result). True when their flags changed. It
+        /// reads the focus as stored: the default focus is chosen at its first read, once the dialog is set up. Every change of the
+        /// input, the focus or the result moves <see cref="Version"/>, so a frame where neither it nor the stored focus moved asks
+        /// nothing (a prompt's validator runs on a change, not every frame).
+        /// </summary>
+        public bool Sync()
         {
-            into.Add(new PartDescription { Name = "dialog", Role = PartRole.Dialog, Label = Label });
-            IReadOnlyList<DialogStop> all = Stops;
-            for (int i = 0; i < all.Count; i++)
+            int focus = focused.HasValue ? (int)focused.Value : -1;
+            if (synced && Version == syncedVersion && focus == syncedFocus) return false;
+            synced = true;
+            syncedVersion = Version;
+            syncedFocus = focus;
+            return clock.Touch(PartsClock.Mix(PartsClock.Mix(Version, CanConfirm ? 1 : 0), focus));
+        }
+
+        bool synced;
+        int syncedVersion, syncedFocus;
+
+        // ---- part props: the dialog (slot 0) and its focus stops (slot 1: the input, then the buttons) ----
+
+        /// <summary>The slot of the focus stops (<see cref="Stops"/>).</summary>
+        public const int StopSlot = 1;
+
+        static readonly PartSlot DialogPart = new PartSlot("dialog", PartRole.Dialog);
+        PartSlot stopSlot;
+        readonly PartsClock clock = new PartsClock();
+
+        PartSlot StopPart =>
+            stopSlot ?? (stopSlot = new PartSlot("stop", PartRole.Button, true, true, ButtonKeys, i => NameOf(Stops[i]),
+                i => Stops[i] == DialogStop.Input ? PartRole.TextBox : PartRole.Button, i => Stops[i] == DialogStop.Input ? InputKeys : ButtonKeys));
+
+        static string NameOf(DialogStop stop) =>
+            stop == DialogStop.Input ? "input" : stop == DialogStop.Confirm ? "confirm" : stop == DialogStop.Other ? "other" : "cancel";
+
+        public int PartsVersion => clock.Version;
+
+        public event Action PartsChanged
+        {
+            add => clock.Changed += value;
+            remove => clock.Changed -= value;
+        }
+
+        public int SlotCount => 2;
+
+        public PartSlot Slot(int slot) => slot == 0 ? DialogPart : StopPart;
+
+        public int ItemCount(int slot) => slot == 0 ? 1 : slot == StopSlot ? Stops.Count : 0;
+
+        /// <summary>A stop: Focus when focused; the input Invalid while its text isn't; Confirm Disabled while it can't confirm.</summary>
+        public PartFlags Flags(int slot, int item)
+        {
+            if (slot != StopSlot || item < 0 || item >= Stops.Count) return PartFlags.None;
+            DialogStop stop = Stops[item];
+            PartFlags f = PartProps.If(stop == Highlight, PartFlags.Focus);
+            if (stop == DialogStop.Input) return f | PartProps.If(!Valid, PartFlags.Invalid);
+            return f | PartProps.If(stop == DialogStop.Confirm && !CanConfirm, PartFlags.Disabled);
+        }
+
+        public string LabelOf(int slot, int item)
+        {
+            if (slot == 0) return Label;
+            if (item < 0 || item >= Stops.Count) return null;
+            switch (Stops[item])
             {
-                DialogStop stop = all[i];
-                PartFlags f = stop == Focused ? PartFlags.Focus : PartFlags.None;
-                if (stop == DialogStop.Input)
-                {
-                    if (!Valid) f |= PartFlags.Invalid;
-                    into.Add(new PartDescription
-                    {
-                        Name = "input", Role = PartRole.TextBox, Label = string.IsNullOrEmpty(Message) ? Label : Message, Flags = f, Focusable = true,
-                        Keys = InputKeys
-                    });
-                    continue;
-                }
-                if (stop == DialogStop.Confirm && !CanConfirm) f |= PartFlags.Disabled;
-                string text = stop == DialogStop.Confirm ? ConfirmText : stop == DialogStop.Other ? OtherText : CancelText;
-                into.Add(new PartDescription
-                {
-                    Name = stop == DialogStop.Confirm ? "confirm" : stop == DialogStop.Other ? "other" : "cancel", Role = PartRole.Button, Label = text,
-                    Flags = f, Focusable = true, Keys = ButtonKeys
-                });
+                case DialogStop.Input: return string.IsNullOrEmpty(Message) ? Label : Message;
+                case DialogStop.Confirm: return ConfirmText;
+                case DialogStop.Other: return OtherText;
+                default: return CancelText;
             }
         }
+
+        /// <summary>A click on a button presses it (<see cref="Press(DialogStop, ChangeSource)"/>); the input has no click.</summary>
+        public bool Press(int slot, int item, ChangeSource source) =>
+            slot == StopSlot && item >= 0 && item < Stops.Count && Stops[item] != DialogStop.Input && Press(Stops[item], source);
+
+        public bool Hover(int slot, int item, bool inside, ChangeSource source) => false;
+
+        public bool Key(int slot, int item, PartKey key, ChangeSource source) => Key(key, source);
 
         public DialogModel(string title, string message)
         {
@@ -177,8 +236,35 @@ namespace KodeKit.Headless
         /// <summary>Whether the prompt's text is valid (true for a dialog without input).</summary>
         public bool Valid => !HasInput || valid == null || valid(input);
 
+        /// <summary>Whether the prompt's input is not valid: the negation of <see cref="Valid"/>.</summary>
+        public bool Invalid => !Valid;
+
         /// <summary>Whether <see cref="Confirm"/> would end the dialog now.</summary>
-        public bool CanConfirm => Result == DialogResult.None && Valid;
+        public bool CanConfirm => Result == DialogResult.None && Valid && (ConfirmWhen == null || ConfirmWhen());
+
+        /// <summary>
+        /// The owner's say on whether Confirm works (a file picker with a file selected); null: it always does. The owner calls
+        /// <see cref="Refresh"/> when the answer changes, so the Confirm button's Disabled flag follows.
+        /// </summary>
+        public Func<bool> ConfirmWhen;
+
+        /// <summary>The owner's state that Confirm depends on changed: the parts are read again at the next sync.</summary>
+        public void Refresh() => Version++;
+
+        /// <summary>
+        /// What the view draws between the message and the buttons, for a dialog that is more than a question: KodeKit's dialog reads an
+        /// <c>Action&lt;KodeWindow, UIObject&gt;</c> (the window and the content root). Null for a plain dialog.
+        /// </summary>
+        public object Content;
+
+        /// <summary>
+        /// The model <see cref="Content"/> shows, for whoever drives the dialog without drawing it (the agent bridge: a
+        /// <see cref="FilePickerModel"/> gets the verbs <see cref="ControlActions.PickerActions"/>). Null for a plain dialog.
+        /// </summary>
+        public object Subject;
+
+        /// <summary>The window's width in canvas units, or 0 for the usual 340.</summary>
+        public float Width;
 
         // ---- focus ----
 
@@ -200,8 +286,8 @@ namespace KodeKit.Headless
             }
         }
 
-        /// <summary>The stop with the keyboard focus.</summary>
-        public DialogStop Focused
+        /// <summary>The stop with the keyboard focus (the highlighted stop).</summary>
+        public DialogStop Highlight
         {
             get
             {
@@ -214,7 +300,7 @@ namespace KodeKit.Headless
         public bool Focus(DialogStop stop)
         {
             if (!Has(stop)) return false;
-            if (Focused != stop)
+            if (Highlight != stop)
             {
                 focused = stop;
                 Version++;
@@ -226,19 +312,17 @@ namespace KodeKit.Headless
         public void MoveFocus(int by, bool buttonsOnly = false)
         {
             IReadOnlyList<DialogStop> all = Stops;
-            int n = all.Count;
-            int i = IndexOf(all, Focused);
-            int step = by < 0 ? -1 : 1;
-            for (int moved = 0; moved < Math.Abs(by); moved++)
-            {
-                for (int k = 0; k < n; k++)
-                {
-                    i = ((i + step) % n + n) % n;
-                    if (!buttonsOnly || all[i] != DialogStop.Input) break;
-                }
-            }
+            // the focused stop is kept by name (stops come and go with the input and third button): only the target is asked
+            skipInput = buttonsOnly;
+            int i = StopNav.Target(IndexOf(all, Highlight), by);
+            skipInput = false;
             Focus(all[i]);
         }
+
+        // wraps; with skipInput, past the input
+        ListNav stopNav;
+        bool    skipInput;
+        ListNav StopNav => stopNav ?? (stopNav = new ListNav(() => Stops.Count, i => skipInput && Stops[i] == DialogStop.Input) { Wrap = true });
 
         /// <summary>Whether the dialog has the stop (a third button, an input).</summary>
         public bool Has(DialogStop stop) => IndexOf(Stops, stop, -1) >= 0;
@@ -257,7 +341,7 @@ namespace KodeKit.Headless
         public DialogResult Result { get; private set; }
 
         /// <summary>Who ended it (a click, a key, an agent, the program).</summary>
-        public ChangeSource ResultSource { get; private set; }
+        public ChangeSource LastSource { get; private set; }
 
         /// <summary>A number that changes whenever something drawn changes.</summary>
         public int Version { get; private set; }
@@ -291,6 +375,12 @@ namespace KodeKit.Headless
             }
         }
 
+        /// <summary>
+        /// A key as a part key while the dialog has the keyboard (<see cref="Key(ScopeKeys, bool, ChangeSource)"/>'s keys: Enter,
+        /// Escape, Tab with <paramref name="shift"/> for back, Left, Right). Returns whether it acted.
+        /// </summary>
+        public bool Key(PartKey key, ChangeSource source, bool shift = false) => Key(PartKeys.ToScopeKeys(key), shift, source);
+
         /// <summary>A key while the dialog has the keyboard: Enter, Escape, Tab (Shift: back), Left, Right. Returns whether it acted.</summary>
         public bool Key(ScopeKeys key, bool shift = false, ChangeSource source = ChangeSource.Keyboard)
         {
@@ -298,7 +388,7 @@ namespace KodeKit.Headless
             switch (key)
             {
                 case ScopeKeys.Enter:
-                    return Press(Focused, source);
+                    return Press(Highlight, source);
                 case ScopeKeys.Escape:
                     return Cancel(source);
                 case ScopeKeys.Tab:
@@ -322,7 +412,7 @@ namespace KodeKit.Headless
         {
             if (Result != DialogResult.None) return false;
             Result       = result;
-            ResultSource = source;
+            LastSource = source;
             Version++;
             try
             {

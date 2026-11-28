@@ -215,6 +215,19 @@ namespace KodeKit.Headless
         public int Length;
     }
 
+    /// <summary>How a filter matches a query to an item's text.</summary>
+    public enum FilterMatch
+    {
+        /// <summary>The query's characters in order, not next to each other (the default).</summary>
+        Fuzzy,
+
+        /// <summary>The query as written, anywhere in the text (ignoring case).</summary>
+        Contains,
+
+        /// <summary>The query as written, at the start of the text (ignoring case).</summary>
+        StartsWith
+    }
+
     /// <summary>
     /// Filters and ranks a list of items by a typed query, without Unity: what a filter field above a long list needs.
     /// Each item has a label (what the user sees, localized) and optionally a key (a language-independent name such as the
@@ -224,14 +237,43 @@ namespace KodeKit.Headless
     /// <item>Otherwise the matches come best first. The order is total and stable: higher score, then the shorter text, then the
     /// item's own position, so the same query always gives the same list.</item>
     /// <item>The label wins a tie with the key: a key's score is lowered by <see cref="KeyPenalty"/>.</item>
-    /// <item><see cref="Apply"/> allocates nothing: the result list is reused. A query equal to the last one does no work.</item>
+    /// <item><see cref="Apply"/> reuses the result list. On .NET it allocates nothing; on Mono (KSP's runtime) a ranked query
+    /// allocates in <see cref="List{T}.Sort(IComparer{T})"/>, which makes a delegate from the comparer on each call (about
+    /// 128 B), so a filter runs on a keystroke, never per frame. A query equal to the last one does no work.</item>
     /// <item><see cref="Highlight"/> gives the matched characters of an item's label.</item>
+    /// <item><see cref="Mode"/> (Fuzzy by default) can ask for plain text instead: <see cref="FilterMatch.Contains"/> keeps the items
+    /// whose label or key holds the query as written (ignoring case), the earlier it starts the better;
+    /// <see cref="FilterMatch.StartsWith"/> those that begin with it. Ties go to the shorter text, then the item's own place.</item>
     /// </list>
     /// </summary>
     [NotAWidget("helper: a list's entries filtered and ranked (ComboModel describes the list)")]
     public sealed class FuzzyFilter
     {
         public const int KeyPenalty = 4;
+
+        FilterMatch mode;
+        string plain = "";
+
+        /// <summary>How a query matches an item; setting another mode filters again at the next <see cref="Apply"/>.</summary>
+        public FilterMatch Mode
+        {
+            get => mode;
+            set
+            {
+                if (mode == value) return;
+                mode = value;
+                // the next Apply (even for the same query) filters again
+                applied = null;
+            }
+        }
+
+        // where the query starts in the text, ignoring case (-1: no match); StartsWith only at 0
+        int PlainAt(string text, string query)
+        {
+            if (string.IsNullOrEmpty(text)) return -1;
+            int at = text.IndexOf(query, StringComparison.OrdinalIgnoreCase);
+            return mode == FilterMatch.StartsWith && at != 0 ? -1 : at;
+        }
 
         // an IComparer, not a Comparison: List.Sort wraps a Comparison in a new object on every call
         sealed class RankOrder : IComparer<FuzzyResult>
@@ -277,6 +319,8 @@ namespace KodeKit.Headless
             if (string.Equals(query, applied, StringComparison.Ordinal)) return false;
             applied = query;
             matcher.Query = query;
+            // only a plain mode reads it, and a trailing space makes Trim allocate
+            plain = mode == FilterMatch.Fuzzy ? "" : query.Trim();
             Results.Clear();
             for (int i = 0; i < labels.Length; i++)
             {
@@ -287,12 +331,12 @@ namespace KodeKit.Headless
                     Results.Add(new FuzzyResult { Index = i, Score = 0, Length = len });
                     continue;
                 }
-                int s = matcher.Score(label);
+                int s = Rate(label);
                 bool byKey = false;
                 string key = keys?[i];
                 if (key != null)
                 {
-                    int k = matcher.Score(key);
+                    int k = Rate(key);
                     if (k != FuzzyMatcher.NoMatch && (s == FuzzyMatcher.NoMatch || k - KeyPenalty > s))
                     {
                         s = k - KeyPenalty;
@@ -307,12 +351,26 @@ namespace KodeKit.Headless
             return true;
         }
 
+        // the item text's score for the query by the mode: the fuzzy score, or minus the place a plain match starts at
+        int Rate(string text)
+        {
+            if (mode == FilterMatch.Fuzzy) return matcher.Score(text);
+            int at = PlainAt(text, plain);
+            return at < 0 ? FuzzyMatcher.NoMatch : -at;
+        }
+
         /// <summary>The matched characters of the item's label (cleared and filled). Empty when the key matched, or the query is empty.</summary>
         public void Highlight(FuzzyResult result, List<TextRange> ranges)
         {
             ranges.Clear();
             if (result.ByKey || matcher.IsEmpty) return;
-            matcher.Score(labels[result.Index], ranges);
+            if (mode == FilterMatch.Fuzzy)
+            {
+                matcher.Score(labels[result.Index], ranges);
+                return;
+            }
+            int at = PlainAt(labels[result.Index], plain);
+            if (at >= 0) ranges.Add(new TextRange(at, plain.Length));
         }
     }
 }

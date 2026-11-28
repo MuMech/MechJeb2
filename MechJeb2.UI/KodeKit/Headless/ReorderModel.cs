@@ -95,7 +95,10 @@ namespace KodeKit.Headless
         public int Gap { get; private set; } = -1;
 
         /// <summary>The source of the drag, or of the last move made.</summary>
-        public ChangeSource Source { get; private set; } = ChangeSource.Program;
+        public ChangeSource LastSource { get; private set; } = ChangeSource.Program;
+
+        /// <summary>Why the last move was made: <see cref="ChangeReason.Drag"/> for a drag (<see cref="Begin"/>), <see cref="ChangeReasons.Of"/> the source for a <see cref="Move"/>.</summary>
+        public ChangeReason LastReason { get; private set; } = ChangeReason.Unspecified;
 
         /// <summary>The index the dragged row would get if dropped now (-1: none).</summary>
         public int To => Dragging && Gap >= 0 ? (Gap > From ? Gap - 1 : Gap) : -1;
@@ -118,7 +121,8 @@ namespace KodeKit.Headless
             if (index < 0 || index >= n || Fixed(index)) return false;
             Dragging = true;
             From = index;
-            Source = source;
+            LastSource = source;
+            LastReason = ChangeReason.Drag;
             Bounds(index, n, out int lo, out int hi);
             MinGap = lo;
             MaxGap = hi;
@@ -181,7 +185,8 @@ namespace KodeKit.Headless
             // the indices the row can take: the gaps lo..hi, less the one it leaves
             to = Math.Max(lo, Math.Min(hi - 1, to));
             if (to == from) return false;
-            Source = source;
+            LastSource = source;
+            LastReason = ChangeReasons.Of(source);
             move(from, to);
             return true;
         }

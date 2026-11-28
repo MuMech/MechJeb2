@@ -19,18 +19,18 @@ namespace KodeKit.Agent
     public sealed class Control
     {
         /// <summary>
-        /// "w3.Switch#2" (a commit target: its window and key), "w3.b4" (a button), "w3.d1", "w3.r7", "w3.m2", "w3.t0", or "dialog". A ref stays
-        /// with its control for the window's life and is never given to another (<see cref="StableRefs"/>).
+        /// "w3.Switch#2" (a commit target: its window and key), "w3.b4" (a button), "w3.d1", "w3.r7", "w3.m2" (a meter), "w3.p0" (a pips
+        /// row), "w3.t0", "w3.s1" (a scroll list), or "dialog". A ref stays with its control for the window's life and is never given to another (<see cref="StableRefs"/>).
         /// </summary>
         public string Ref;
 
-        /// <summary>The ControlInfo kinds, and button, disclosure, readout, meter, table, dialog, palette.</summary>
+        /// <summary>The ControlInfo kinds, and button, disclosure, readout, meter, table, scroll, dialog, palette.</summary>
         public string Kind;
 
         /// <summary>
         /// The control's name in every language, given as a step's "id": a commit target's <see cref="CommitTarget.Id"/> (its label's
-        /// '#key'), or a button's (<see cref="KodeWindow.NameButton"/>: its text's or its tooltip's '#key', numbered "/2" when the
-        /// window has another). Null: none (a button with a plain text or only an icon).
+        /// '#key'), a button's (<see cref="KodeWindow.NameButton"/>: its text's or its tooltip's '#key', numbered "/2" when the
+        /// window has another), or a scroll list's '#key' label. Null: none (a button with a plain text or only an icon).
         /// </summary>
         public string Id;
 
@@ -41,14 +41,30 @@ namespace KodeKit.Agent
         public string[] Items, Sources;
         public string[] Actions;
         public bool Enabled = true, Invalid;
+
+        /// <summary>A button whose action is under way (<see cref="KodeWindow.Pending"/>): listed as busy, with no action, and an act on it is refused.</summary>
+        public bool Busy;
+
         public string Range;
+
+        /// <summary>The error a form shows under the control (<see cref="ControlInfo.Error"/>); null: none.</summary>
+        public string Error;
 
         public KodeWindow Window;
         public CommitTarget Target;
         public Button Button;
         public KodeWindow.Disclosure Disclosure;
         public TableGrid Table;
+        public SplitView Split;
+        public ScrollAreaView Scroll;
         public DialogModel Dialog;
+
+        /// <summary>The node canvas a "canvas" control is.</summary>
+        public NodeCanvasView Canvas;
+
+        /// <summary>The open menu a "menu" control is (one level of it: the root, or the submenu it has open).</summary>
+        public MenuModel Menu;
+
         public GameObject Anchor;
     }
 
@@ -117,10 +133,10 @@ namespace KodeKit.Agent
 
         static readonly List<Transform> owned = new List<Transform>();
 
-        // the numbers of the windows' buttons, headers, read-outs and tables: an old ref names its control or none, never another
+        // the numbers of the windows' buttons, headers, tables, scroll lists, read-outs and meters: an old ref names its control or none, never another
         static readonly StableRefs refs = new StableRefs();
 
-        /// <summary>The controls of <paramref name="w"/> on screen, in build order: its targets, then its buttons, headers, tables, read-outs and meters.</summary>
+        /// <summary>The controls of <paramref name="w"/> on screen, in build order: its targets, then its buttons, headers, tables, named scroll lists, read-outs and meters.</summary>
         public static List<Control> Collect(KodeWindow w)
         {
             var list = new List<Control>();
@@ -133,41 +149,72 @@ namespace KodeKit.Agent
                 if (!c.gameObject.activeInHierarchy) continue;
                 list.Add(FromTarget(w, wref, t, c));
             }
-            Transform root = w.Root.transform;
-            NameButtons(w);
-            foreach (Button b in root.GetComponentsInChildren<Button>(false))
+            // the window's own tree, then the panel of each of its popovers (on the overlay canvas, not under the window's root; only an
+            // open one has active widgets): its widgets are this window's controls
+            List<Transform> roots = Roots(w);
+            NameButtons(w, roots);
+            foreach (Transform root in roots)
             {
-                if (Owned(b.transform)) continue;
-                Control c = FromButton(w, refs.Of(w.Serial, 'b', b.GetInstanceID()), b);
-                c.Id = IdOf(b);
-                list.Add(c);
-            }
-            foreach (KodeWindow.Disclosure d in root.GetComponentsInChildren<KodeWindow.Disclosure>(false))
-                list.Add(new Control
+                foreach (Button b in root.GetComponentsInChildren<Button>(false))
                 {
-                    Ref = refs.Of(w.Serial, 'd', d.GetInstanceID()), Kind = "disclosure", Window = w, Disclosure = d, Anchor = d.gameObject,
-                    Label = Clean(KodeWindow.ShownLabel(d.Title)), Value = d.Open ? "open" : "closed",
-                    Actions = new[] { "expand", "collapse", "toggle" }
-                });
-            foreach (TableGridHandle h in root.GetComponentsInChildren<TableGridHandle>(false))
-                if (h.Grid != null) list.Add(FromTable(w, refs.Of(w.Serial, 't', h.GetInstanceID()), h.Grid));
-            foreach (Transform cell in root.GetComponentsInChildren<Transform>(false))
-            {
-                if (cell.name != "LiveCell" || Owned(cell)) continue;
-                TMP_Text tx = cell.GetComponentInChildren<TMP_Text>();
-                if (tx == null) continue;
-                list.Add(new Control
+                    if (Owned(b.transform)) continue;
+                    Control c = FromButton(w, refs.Of(w.Serial, 'b', b.GetInstanceID()), b);
+                    c.Id = IdOf(b);
+                    list.Add(c);
+                }
+                foreach (KodeWindow.Disclosure d in root.GetComponentsInChildren<KodeWindow.Disclosure>(false))
+                    list.Add(new Control
+                    {
+                        Ref = refs.Of(w.Serial, 'd', d.GetInstanceID()), Kind = "disclosure", Window = w, Disclosure = d, Anchor = d.gameObject,
+                        Label = Clean(KodeWindow.ShownLabel(d.Title)), Value = d.Open ? "open" : "closed",
+                        Actions = new[] { "expand", "collapse", "toggle" }
+                    });
+                foreach (TableGridHandle h in root.GetComponentsInChildren<TableGridHandle>(false))
+                    if (h.Grid != null) list.Add(FromTable(w, refs.Of(w.Serial, 't', h.GetInstanceID()), h.Grid));
+                foreach (SplitView v in root.GetComponentsInChildren<SplitView>(false))
+                    if (v.Model != null) list.Add(FromSplit(w, refs.Of(w.Serial, 'p', v.GetInstanceID()), v));
+                // a scroll list only once its view named it for the agent (ScrollAreaView.Expose): every list would flood the snapshot
+                foreach (ScrollAreaView v in root.GetComponentsInChildren<ScrollAreaView>(false))
+                    if (v.AgentLabel != null && v.Model != null) list.Add(FromScroll(w, refs.Of(w.Serial, 's', v.GetInstanceID()), v));
+                // a node canvas (KodeWindow.NodeCanvas): its selection as the value, the verbs of ControlActions.Canvas
+                foreach (NodeCanvasView.CanvasAreaHandler h in root.GetComponentsInChildren<NodeCanvasView.CanvasAreaHandler>(false))
+                    if (h.View != null) list.Add(FromCanvas(w, refs.Of(w.Serial, 'c', h.GetInstanceID()), h.View));
+                foreach (Transform cell in root.GetComponentsInChildren<Transform>(false))
                 {
-                    Ref = refs.Of(w.Serial, 'r', cell.GetInstanceID()), Kind = "readout", Window = w, Anchor = cell.gameObject, Label = LabelNear(cell),
-                    // what TMP shows: a CharText value (SetCharArray) never reaches .text
-                    Value = Clean(tx.GetParsedText()), Actions = new string[0]
-                });
+                    if (cell.name != "LiveCell" || Owned(cell)) continue;
+                    TMP_Text tx = cell.GetComponentInChildren<TMP_Text>();
+                    if (tx == null) continue;
+                    list.Add(new Control
+                    {
+                        Ref = refs.Of(w.Serial, 'r', cell.GetInstanceID()), Kind = "readout", Window = w, Anchor = cell.gameObject, Label = LabelNear(cell),
+                        // what TMP shows: a CharText value (SetCharArray) never reaches .text
+                        Value = Clean(tx.GetParsedText()), Actions = new string[0]
+                    });
+                }
+                // a meter (KodeWindow.Meter): its sentence as the value (the label, the value, the scale, the bounds, the zone), read-only
+                foreach (KodeWindow.MeterHandle m in root.GetComponentsInChildren<KodeWindow.MeterHandle>(false))
+                    if (m.Model != null) list.Add(FromMeter(w, refs.Of(w.Serial, 'm', m.GetInstanceID()), m));
+                // pips (KodeWindow.Pips): its sentence ("3.5 of 5") as the value, read-only
+                foreach (PipsHandle p in root.GetComponentsInChildren<PipsHandle>(false))
+                    if (p.Model != null)
+                        list.Add(new Control
+                        {
+                            Ref = refs.Of(w.Serial, 'i', p.GetInstanceID()), Kind = "pips", Label = Clean(p.Model.Label), Window = w, Anchor = p.gameObject,
+                            Value = Clean(p.Model.Text), Range = "0.." + p.Model.Count, Actions = new string[0]
+                        });
             }
-            // a meter (KodeWindow.Meter): its sentence as the value (the label, the value, the scale, the bounds, the zone), read-only
-            foreach (KodeWindow.MeterHandle m in root.GetComponentsInChildren<KodeWindow.MeterHandle>(false))
-                if (m.Model != null) list.Add(FromMeter(w, refs.Of(w.Serial, 'm', m.GetInstanceID()), m));
             foreach (Control c in list) c.Module = w.ModuleName;
             return list;
+        }
+
+        // the trees of a window's controls: its root, then the panel of each popover that is open (a closed panel is kept, hidden by its
+        // parent popup, so GetComponentsInChildren would still list its widgets; they come after the window's own, so no id of those shifts)
+        static List<Transform> Roots(KodeWindow w)
+        {
+            var roots = new List<Transform> { w.Root.transform };
+            for (int i = 0; i < w.popovers.Count; i++)
+                if (w.popovers[i] != null && w.popovers[i].Panel != null && w.popovers[i].IsOpen) roots.Add(w.popovers[i].Panel);
+            return roots;
         }
 
         // the ids of the last window named (NameButtons): every button of the window that isn't a commit target's, hidden ones too
@@ -180,16 +227,17 @@ namespace KodeKit.Agent
         /// (<see cref="ButtonName"/>), else their text's '#key' (a text set after the build): in hierarchy order, hidden buttons
         /// included, so a fold or a hidden row changes no id. Needs <see cref="owned"/> filled for <paramref name="w"/>.
         /// </summary>
-        static void NameButtons(KodeWindow w)
+        static void NameButtons(KodeWindow w, List<Transform> roots = null)
         {
             namedButtons.Clear();
             buttonNames.Clear();
-            foreach (Button b in w.Root.transform.GetComponentsInChildren<Button>(true))
-            {
-                if (Owned(b.transform)) continue;
-                namedButtons.Add(b);
-                buttonNames.Add(NameOf(w, b));
-            }
+            foreach (Transform root in roots ?? Roots(w))
+                foreach (Button b in root.GetComponentsInChildren<Button>(true))
+                {
+                    if (Owned(b.transform)) continue;
+                    namedButtons.Add(b);
+                    buttonNames.Add(NameOf(w, b));
+                }
             if (buttonIds.Length < buttonNames.Count) buttonIds = new string[buttonNames.Count * 2];
             CommitPath path = w.Commits;
             ControlMatch.ButtonIds(buttonNames, id => path.FindId(id) != null, buttonIds);
@@ -206,7 +254,9 @@ namespace KodeKit.Agent
             ButtonName n = b.GetComponent<ButtonName>();
             if (n != null) return n.Name;
             TMP_Text tx = b.GetComponentInChildren<TMP_Text>(true);
-            return tx != null && w.Behaviour.TextKeys.TryGetValue(tx, out string key) ? key : null;
+            // a popover's panel has a behaviour of its own, which holds its texts' keys
+            WindowBehaviour wb = tx != null ? tx.GetComponentInParent<WindowBehaviour>() ?? w.Behaviour : null;
+            return tx != null && wb.TextKeys.TryGetValue(tx, out string key) ? key : null;
         }
 
         /// <summary>The id of <paramref name="b"/> in <paramref name="w"/> (<see cref="Control.Id"/>; null: none).</summary>
@@ -244,7 +294,7 @@ namespace KodeKit.Agent
             return new Control
             {
                 Ref = r, Kind = "meter", Label = Clean(KodeWindow.ShownLabel(m.Label)) ?? g.Label, Window = w, Anchor = m.gameObject,
-                Value = Clean(m.Describe()), Range = range, Invalid = !g.Available, Actions = new string[0]
+                Value = Clean(m.Describe()), Range = range, Invalid = !g.Available && !g.Busy, Actions = new string[0]
             };
         }
 
@@ -261,7 +311,8 @@ namespace KodeKit.Agent
             var ctl = new Control
             {
                 Ref = wref + "." + t.Key, Kind = info.Kind, Label = Clean(KodeWindow.ShownLabel(info.Label)), Description = info.Description,
-                Value = info.Value, Items = info.Items, Sources = info.Sources, Id = t.Id, Window = w, Target = t, Anchor = c.gameObject, Actions = info.Actions
+                Value = info.Value, Items = info.Items, Sources = info.Sources, Id = t.Id, Window = w, Target = t, Anchor = c.gameObject, Actions = info.Actions,
+                Error = info.Error
             };
             Selectable s = c as Selectable ?? c.GetComponent<Selectable>();
             ctl.Enabled = info.Enabled && (s != null ? s.IsInteractable() : GroupsAllow(c.transform));
@@ -273,7 +324,13 @@ namespace KodeKit.Agent
                 case TextFieldModel m:
                     ctl.Invalid = !m.ParsesNow();
                     break;
+                case TimeFieldModel m:
+                    ctl.Invalid = m.Invalid;
+                    break;
                 case SliderModel m:
+                    ctl.Range = m.Min.ToString("G4", CultureInfo.InvariantCulture) + ".." + m.Max.ToString("G4", CultureInfo.InvariantCulture);
+                    break;
+                case RangeSliderModel m:
                     ctl.Range = m.Min.ToString("G4", CultureInfo.InvariantCulture) + ".." + m.Max.ToString("G4", CultureInfo.InvariantCulture);
                     break;
             }
@@ -296,7 +353,27 @@ namespace KodeKit.Agent
             return new Control
             {
                 Ref = r, Kind = "button", Label = label, Description = tip, Window = w, Button = b, Anchor = b.gameObject,
-                Enabled = b.IsInteractable(), Actions = new[] { "press" }
+                Enabled = b.IsInteractable(), Busy = b.GetComponent<PendingHandle>() is PendingHandle ph && ph.Model != null && ph.Model.IsPending,
+                Actions = new[] { "press" }
+            };
+        }
+
+        // a split: its panels' shares as the value ("0.3,0.7"), its panels' sizes in canvas units as the items; size and collapse act on it
+        static Control FromSplit(KodeWindow w, string r, SplitView v)
+        {
+            SplitModel m = v.Model;
+            var fractions = new StringBuilder();
+            var sizes = new string[m.PanelCount];
+            for (int i = 0; i < sizes.Length; i++)
+            {
+                if (i > 0) fractions.Append(',');
+                fractions.Append(m.Fraction(i).ToString("0.###", CultureInfo.InvariantCulture));
+                sizes[i] = m.Size(i).ToString("0.#", CultureInfo.InvariantCulture) + (m.IsCollapsed(i) ? " (collapsed)" : "");
+            }
+            return new Control
+            {
+                Ref = r, Kind = "split", Label = m.Label, Window = w, Split = v, Anchor = v.gameObject, Enabled = m.Enabled, Items = sizes,
+                Value = fractions.ToString(), Actions = new[] { "size", "collapse" }
             };
         }
 
@@ -325,7 +402,42 @@ namespace KodeKit.Agent
             return new Control
             {
                 Ref = r, Kind = "table", Label = m.Label, Window = w, Table = g, Anchor = g.Root.gameObject, Items = cols.ToArray(),
-                Value = rows.ToString(), Actions = new[] { "select", "hide" }
+                Value = rows.ToString(), Actions = TableActions(m)
+            };
+        }
+
+        // select and hide, and sort and resize when a column opted in
+        static string[] TableActions(TableModel m)
+        {
+            bool sort = false;
+            for (int i = 0; i < m.Columns.Count; i++) sort |= m.Columns[i].Sortable;
+            if (sort && m.ColumnsResizable) return new[] { "select", "hide", "sort", "resize" };
+            if (sort) return new[] { "select", "hide", "sort" };
+            return m.ColumnsResizable ? new[] { "select", "hide", "resize" } : new[] { "select", "hide" };
+        }
+
+        // a scroll list: its offset and the most it scrolls as the value, in pixels; scroll is view state (no commit)
+        static Control FromScroll(KodeWindow w, string r, ScrollAreaView v)
+        {
+            ScrollAreaModel m = v.Model;
+            string key = v.AgentLabel.Length > 1 && v.AgentLabel[0] == '#' ? v.AgentLabel : null;
+            return new Control
+            {
+                Ref = r, Kind = "scroll", Label = Clean(KodeWindow.ShownLabel(v.AgentLabel)), Id = key, Window = w, Scroll = v, Anchor = v.gameObject,
+                Value = ControlActions.ScrollValue(m), Range = ControlActions.ScrollRange(m), Actions = new[] { "scroll" }
+            };
+        }
+
+        // a node canvas: the selection ("node id", "link id", or empty) as the value, its nodes and links counted in the description,
+        // and listed with their ports as the items, so the ids its verbs take are in the snapshot
+        static Control FromCanvas(KodeWindow w, string r, NodeCanvasView v)
+        {
+            CanvasModel m = v.Model;
+            return new Control
+            {
+                Ref = r, Kind = "canvas", Label = Clean(m.Label ?? ""), Window = w, Canvas = v, Anchor = v.Area.gameObject, Enabled = m.Enabled,
+                Description = m.Nodes.Count + " nodes, " + m.Links.Count + " links", Value = ControlActions.CanvasValue(m),
+                Items = ControlActions.CanvasItems(m), Actions = ControlActions.CanvasActions
             };
         }
 
@@ -339,9 +451,14 @@ namespace KodeKit.Agent
             var actions = new List<string> { "confirm", "cancel" };
             if (d.OtherText != null) actions.Add("other");
             if (d.HasInput) actions.Add("type");
+            // a file picker's dialog: its folder, selection and rows are the description, its verbs the actions
+            FilePickerModel picker = d.Subject as FilePickerModel;
+            if (picker != null) actions.AddRange(ControlActions.PickerActions);
+            string description = Shown(d.Message);
+            if (picker != null) description = (string.IsNullOrEmpty(description) ? "" : description + " ") + ControlActions.PickerSummary(picker);
             return new Control
             {
-                Ref = "dialog", Kind = "dialog", Label = Shown(d.Title), Description = Shown(d.Message), Value = d.HasInput ? d.Input : null, Dialog = d,
+                Ref = "dialog", Kind = "dialog", Label = Shown(d.Title), Description = description, Value = d.HasInput ? d.Input : picker?.Selected, Dialog = d,
                 Items = d.OtherText != null ? new[] { Shown(d.ConfirmText), Shown(d.OtherText), Shown(d.CancelText) } : new[] { Shown(d.ConfirmText), Shown(d.CancelText) },
                 Actions = actions.ToArray(), Enabled = true
             };
@@ -392,7 +509,7 @@ namespace KodeKit.Agent
                     m.Move(action == "up" ? -1 : 1);
                     return null;
                 case "close":
-                    m.Close(PaletteClose.Escape);
+                    m.Close(CloseReason.Escape, KodeWindow.Source(ChangeSource.Keyboard)); // Agent, inside Run's scope
                     return null;
                 default:
                     return "the palette takes type, enter, pick, up, down or close";
@@ -407,6 +524,100 @@ namespace KodeKit.Agent
                 case PaletteEnter.Unavailable: return "\"" + Clean(m.StatusCommand?.Label) + "\" can't run now: " + Clean(m.StatusCommand?.Reason ?? "");
                 default: return null; // ran, or armed (it waits for a second enter)
             }
+        }
+
+        // ---- open menus ----
+
+        /// <summary>
+        /// The open menus as controls, a level each: the context menu's, a menu bar's and a split button's, then the submenu each has
+        /// open ("menu", "menu.1" for its submenu, "menu.2" for that one's, and "menu#2", "menu#2.1" for a second menu open at the
+        /// same time). Items are the entries by index, each with its label and its state: "(checked)", "(disabled)", "(submenu)",
+        /// "(submenu, open)", the hint in brackets; a separator is "-" and a caption "(caption) text". They take pick and close.
+        /// </summary>
+        public static List<Control> MenuControls()
+        {
+            var roots = new List<MenuModel>();
+            if (ContextMenus.Model.IsOpen) roots.Add(ContextMenus.Model);
+            MenuHost.OpenMenus(roots);
+            var list = new List<Control>();
+            for (int r = 0; r < roots.Count; r++)
+            {
+                int level = 0;
+                for (MenuModel m = roots[r]; m != null && m.IsOpen; m = m.Submenu, level++)
+                {
+                    IReadOnlyList<MenuEntry> entries = m.Entries;
+                    var items = new string[entries.Count];
+                    for (int i = 0; i < items.Length; i++) items[i] = MenuItem(entries[i], m, i);
+                    list.Add(new Control
+                    {
+                        Ref = "menu" + (r > 0 ? "#" + (r + 1) : "") + (level > 0 ? "." + level : ""), Kind = "menu", Menu = m,
+                        Label = Clean(KodeWindow.ShownLabel(m.Label)) is string s && s.Length > 0 ? s : "menu",
+                        Items = items, Actions = new[] { "pick", "close" }, Enabled = true
+                    });
+                }
+            }
+            return list;
+        }
+
+        static string MenuItem(MenuEntry e, MenuModel m, int i)
+        {
+            switch (e.Kind)
+            {
+                case MenuEntryKind.Separator: return "-";
+                case MenuEntryKind.Caption: return "(caption) " + Shown(e.Label);
+                default:
+                    string s = Shown(e.Label);
+                    if (e.Kind == MenuEntryKind.Submenu) s += m.OpenSubIndex == i ? " (submenu, open)" : " (submenu)";
+                    else if (e.Checkable) s += e.IsChecked() ? " (checked)" : " (unchecked)";
+                    if (!e.IsEnabled()) s += " (disabled)";
+                    if (!string.IsNullOrEmpty(e.Hint)) s += " [" + e.Hint + "]";
+                    return s;
+            }
+        }
+
+        // the menu's steps: the same calls a click on an entry and the popup layer's close make, with the source Agent
+        static string Menu(Control c, string action, string[] args)
+        {
+            MenuModel m = c.Menu;
+            if (m == null || !m.IsOpen) return "the menu has closed";
+            switch (action)
+            {
+                case "pick":
+                    if (args.Length < 1) return "pick takes an entry: its label, or #n for its number (0 to " + (m.Entries.Count - 1) + ")";
+                    int index = MenuEntryIndex(m, args[0], out string error);
+                    if (index < 0) return error;
+                    MenuEntry e = m.Entries[index];
+                    if (e.Kind != MenuEntryKind.Action && e.Kind != MenuEntryKind.Submenu) return "\"" + Shown(e.Label) + "\" is not an entry that can be picked";
+                    if (!e.IsEnabled()) return "\"" + Shown(e.Label) + "\" is disabled";
+                    // a submenu entry opens its menu (the menu stays); an action closes the chain, then runs
+                    return m.Pick(index, Agent) ? null : "\"" + Shown(e.Label) + "\" could not be picked";
+                case "close":
+                    m.Root.Close(CloseReason.Escape, KodeWindow.Source(ChangeSource.Keyboard)); // Agent, inside Run's scope
+                    return null;
+                default:
+                    return "a menu takes pick or close";
+            }
+        }
+
+        // an entry of an open menu by "#n" (its index) or its label (as shown, or its '#key'; case-insensitive; the first action or submenu of that name)
+        static int MenuEntryIndex(MenuModel m, string text, out string error)
+        {
+            error = null;
+            IReadOnlyList<MenuEntry> entries = m.Entries;
+            if (text.Length > 1 && text[0] == '#' && int.TryParse(text.Substring(1), NumberStyles.Integer, CultureInfo.InvariantCulture, out int n))
+            {
+                if (n >= 0 && n < entries.Count) return n;
+                error = "no entry #" + n + ": the menu has " + entries.Count + " entries";
+                return -1;
+            }
+            for (int i = 0; i < entries.Count; i++)
+            {
+                MenuEntry e = entries[i];
+                if (e.Kind != MenuEntryKind.Action && e.Kind != MenuEntryKind.Submenu) continue;
+                if (string.Equals(Shown(e.Label), text, StringComparison.OrdinalIgnoreCase) || e.Label == text) return i;
+            }
+            error = "no entry \"" + text + "\" in the menu";
+            return -1;
         }
 
         static readonly List<CanvasGroup> groups = new List<CanvasGroup>();
@@ -494,6 +705,9 @@ namespace KodeKit.Agent
             if (dialog != null && (kind == null || kind == "dialog")) all.Add(new KeyValuePair<KodeWindow, Control>(null, dialog));
             Control palette = PaletteControl();
             if (palette != null && (kind == null || kind == "palette")) all.Add(new KeyValuePair<KodeWindow, Control>(null, palette));
+            if (kind == null || kind == "menu")
+                foreach (Control menu in MenuControls())
+                    all.Add(new KeyValuePair<KodeWindow, Control>(null, menu));
             foreach (KodeWindow w in OpenWindows())
             {
                 if (!InWindow(w, within)) continue;
@@ -523,6 +737,19 @@ namespace KodeKit.Agent
                 j.Open("palette");
                 Fields(j, palette, null);
                 j.Close();
+            }
+            // the open menus, a level each (the root first, then the submenu it has open): there only while one is open
+            List<Control> menus = MenuControls();
+            if (menus.Count > 0)
+            {
+                j.OpenArray("menus");
+                foreach (Control m in menus)
+                {
+                    j.Open();
+                    Fields(j, m, null);
+                    j.Close();
+                }
+                j.CloseArray();
             }
             j.OpenArray("windows");
             foreach (KodeWindow w in OpenWindows())
@@ -577,9 +804,11 @@ namespace KodeKit.Agent
             if (c.Sources != null) j.Strings("sources", c.Sources);
             if (c.Range != null) j.Prop("range", c.Range);
             if (c.Invalid) j.Prop("invalid", true);
+            if (!string.IsNullOrEmpty(c.Error)) j.Prop("error", c.Error);
+            if (c.Busy) j.Prop("busy", true);
             if (!c.Enabled) j.Prop("disabled", true);
-            // a disabled control has no action a person could take
-            else if (c.Actions != null && c.Actions.Length > 0) j.Strings("actions", c.Actions);
+            // a disabled control, or a button whose action is under way, has no action a person could take
+            else if (!c.Busy && c.Actions != null && c.Actions.Length > 0) j.Strings("actions", c.Actions);
         }
 
         // ---- act ----
@@ -671,6 +900,7 @@ namespace KodeKit.Agent
                     break;
                 }
                 if (!c.Enabled) error = c.Ref + " (" + c.Label + ") is disabled";
+                else if (c.Busy) error = c.Ref + " (" + c.Label + ") is busy: the action is under way";
                 else if (c.Kind != "dialog" && Dialogs.Queue.Current is DialogModel open)
                     error = "the dialog \"" + Shown(open.Title) + "\" is open: answer it first (ref \"dialog\": confirm, cancel" + (open.OtherText != null ? ", other" : "") + ")";
                 // the palette's blocker covers the windows, as a dialog's does
@@ -729,12 +959,24 @@ namespace KodeKit.Agent
                         return "a read-out has no action";
                     case "meter":
                         return "a meter has no action";
+                    case "pips":
+                        return "pips have no action";
                     case "table":
-                        return Table(c.Table.Model, action, args);
+                        return Table(c.Table, action, args);
+                    case "split":
+                        return Split(c.Split.Model, action, args);
+                    case "scroll":
+                        if (action != "scroll") return "a scroll list takes scroll";
+                        if (c.Scroll == null) return "the list is gone";
+                        return ControlActions.Scroll(c.Scroll.Model, args);
                     case "dialog":
                         return Dialog(c.Dialog, action, args);
+                    case "canvas":
+                        return ControlActions.Canvas(c.Canvas.Model, action, args);
                     case "palette":
                         return Palette(action, args);
+                    case "menu":
+                        return Menu(c, action, args);
                     case "cycle" when action == "next" || action == "previous":
                         return Cycle(c, action == "next");
                     case "stepper" when action == "set":
@@ -802,9 +1044,15 @@ namespace KodeKit.Agent
             return null;
         }
 
-        static string Table(TableModel m, string action, string[] args)
+        static string Table(TableGrid grid, string action, string[] args)
         {
-            if (args.Length < 1) return action + " takes a " + (action == "hide" ? "column's header" : "row number");
+            TableModel m = grid.Model;
+            if (args.Length < 1)
+            {
+                if (action == "sort") return "sort takes a column's header, then asc, desc or none (omitted: the next in the press's cycle)";
+                if (action == "resize") return "resize takes a column's header, then a width in layout units or fit";
+                return action + " takes a " + (action == "hide" ? "column's header" : "row number");
+            }
             if (action == "select")
             {
                 if (!int.TryParse(args[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int row) || row < 0 || row >= m.RowCount)
@@ -820,7 +1068,55 @@ namespace KodeKit.Agent
                         return m.Hide(i, Agent) ? null : "the column can't be hidden";
                 return "no visible column \"" + args[0] + "\"";
             }
-            return "a table takes select or hide";
+            if (action == "sort")
+            {
+                // a header's text, then asc, desc or none (omitted: the next in the press's cycle)
+                int col = VisibleColumn(m, args[0]);
+                if (col < 0) return "no visible column \"" + args[0] + "\"";
+                string how = args.Length > 1 ? args[1].ToLowerInvariant() : null;
+                if (how == null) return m.SortBy(col, Agent) ? null : "the column is not sortable";
+                if (how == "none") return m.ClearSort(Agent) || !m.IsSorted ? null : "the sort stays";
+                if (how != "asc" && how != "desc") return "sort takes a header and asc, desc or none";
+                return m.SetSort(col, how == "desc", Agent) ? null : "the column is not sortable";
+            }
+            if (action == "resize")
+            {
+                // a header's text, then a width in layout units, or "fit"
+                int col = VisibleColumn(m, args[0]);
+                if (col < 0) return "no visible column \"" + args[0] + "\"";
+                // fit by the grid, which measures the header and cells as drawn (a fixed column takes that width)
+                if (args.Length > 1 && args[1] == "fit") return grid.FitColumn(col, Agent) ? null : "the column can't be fitted (it already fits, or is not resizable)";
+                if (args.Length < 2 || !float.TryParse(args[1], NumberStyles.Float, CultureInfo.InvariantCulture, out float width)) return "resize takes a header and a width or fit";
+                return m.ResizeColumn(col, width, Agent) ? null : "the column can't be resized to " + args[1];
+            }
+            return "a table takes select, hide, sort or resize";
+        }
+
+        static int VisibleColumn(TableModel m, string header)
+        {
+            for (int i = 0; i < m.Columns.Count; i++)
+                if (m.Columns[i].Visible && string.Equals(m.Columns[i].Header ?? m.Columns[i].Name, header, StringComparison.OrdinalIgnoreCase)) return i;
+            return -1;
+        }
+
+        // a split: size <panel> <units> (the panel and its neighbour share what they held, clamped), collapse <handle> (a double-click's toggle)
+        static string Split(SplitModel m, string action, string[] args)
+        {
+            if (action == "size")
+            {
+                if (args.Length < 2 || !int.TryParse(args[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int panel) ||
+                    !float.TryParse(args[1], NumberStyles.Float, CultureInfo.InvariantCulture, out float units))
+                    return "size takes a panel number and a size in canvas units";
+                if (panel < 0 || panel >= m.PanelCount) return "no panel " + args[0] + " (" + m.PanelCount + " panels)";
+                return m.SetSize(panel, units, Agent) ? null : "refused (disabled, no change, or its extent is not known yet)";
+            }
+            if (action == "collapse")
+            {
+                if (args.Length < 1 || !int.TryParse(args[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int handle) || handle < 0 || handle >= m.HandleCount)
+                    return "collapse takes a handle number (0 to " + (m.HandleCount - 1) + ")";
+                return m.ToggleCollapse(handle, Agent) ? null : "nothing collapses or restores next to that handle";
+            }
+            return "a split takes size or collapse";
         }
 
         static string Dialog(DialogModel d, string action, string[] args)
@@ -837,8 +1133,12 @@ namespace KodeKit.Agent
                     if (!d.HasInput) return "the dialog has no input";
                     d.Input = args.Length > 0 ? args[0] ?? "" : "";
                     return null;
+                case "select":
+                case "open":
+                case "go":
+                    return d.Subject is FilePickerModel picker ? ControlActions.Picker(picker, action, args) : "this dialog has no file picker";
                 default:
-                    return "a dialog takes confirm, cancel, other or type";
+                    return "a dialog takes confirm, cancel, other or type" + (d.Subject is FilePickerModel ? ", or select, open or go in its file picker" : "");
             }
         }
 
@@ -878,7 +1178,7 @@ namespace KodeKit.Agent
         struct Change
         {
             public long Seq, Commit;
-            public string Type, Window, Module, Ref, Id, Label, Kind, Previous, Value, Source, Actor;
+            public string Type, Window, Module, Ref, Id, Label, Kind, Previous, Value, Source, Reason, Actor;
             public int Count;
             public bool Settled, Changed;
         }
@@ -945,7 +1245,7 @@ namespace KodeKit.Agent
                 Seq = seq, Commit = c.Seq, Type = "commit", Window = TitleOf(w), Module = w.ModuleName, Ref = RefOf(w) + "." + t?.Key, Id = t?.Id,
                 Label = t?.Model is IDescribeParts m && !string.IsNullOrEmpty(m.Label) ? m.Label : KodeWindow.ShownLabel(t?.Label),
                 Kind = ControlInfo.KindOf(t), Previous = Text(c.Old), Value = Text(c.New),
-                Source = Lower(c.Source), Actor = c.Actor.ToString().ToLowerInvariant(), Count = c.Count,
+                Source = Lower(c.Source), Reason = ChangeReasons.Name(c.Reason), Actor = c.Actor.ToString().ToLowerInvariant(), Count = c.Count,
                 Settled = settled, Changed = c.Changed
             };
         }
@@ -1016,7 +1316,7 @@ namespace KodeKit.Agent
         static void OnDialogClosed(DialogModel d)
         {
             d.Closed -= OnDialogClosed;
-            if (listening) Record("dialog", null, "dialog", "dialog", Shown(d.Title), d.Result.ToString().ToLowerInvariant(), d.ResultSource);
+            if (listening) Record("dialog", null, "dialog", "dialog", Shown(d.Title), d.Result.ToString().ToLowerInvariant(), d.LastSource);
         }
 
         static string Text(object v)
@@ -1031,7 +1331,8 @@ namespace KodeKit.Agent
         /// The records after <paramref name="since"/> (the "seq" of an earlier answer; 0 the first time), each with its "type": a commit
         /// (one per commit, again for each change a gesture adds to it, the same "commit" number, its count up, and one when it
         /// settles), a press (a button), a fold (a header), a hide (a table's column), a dialog (shown, then its answer) or a window (shown
-        /// or hidden). The answer's "session" names the launch; "oldest" is the first record kept, and "dropped" says records after
+        /// or hidden). A commit also has its "reason" (<see cref="ChangeReasons.Name"/>: itemPress, listNavigation, step, drag, typing,
+        /// programmatic, undo, unspecified…); the other records have none. The answer's "session" names the launch; "oldest" is the first record kept, and "dropped" says records after
         /// <paramref name="since"/> were overwritten before this call (more than 500 since); "reset" says <paramref name="since"/> is past
         /// this launch's last record (a "since" kept from another launch).
         /// </summary>
@@ -1051,7 +1352,9 @@ namespace KodeKit.Agent
                 if (c.Module != null) j.Prop("module", c.Module);
                 if (c.Id != null) j.Prop("id", c.Id);
                 j.Prop("label", c.Label ?? "").Prop("kind", c.Kind).Prop("previous", c.Previous).Prop("value", c.Value)
-                    .Prop("source", c.Source).Prop("actor", c.Actor).Prop("count", c.Count).Prop("settled", c.Settled).Prop("changed", c.Changed).Close();
+                    .Prop("source", c.Source);
+                if (c.Reason != null) j.Prop("reason", c.Reason);
+                j.Prop("actor", c.Actor).Prop("count", c.Count).Prop("settled", c.Settled).Prop("changed", c.Changed).Close();
             }
             j.CloseArray();
             return j.Close().ToString();

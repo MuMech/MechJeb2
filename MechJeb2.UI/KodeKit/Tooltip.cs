@@ -16,23 +16,60 @@ namespace KodeKit
     /// </summary>
     public class TooltipTrigger : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
     {
+        TooltipTarget target;
+        Action<HoverCard> card;
+
+        /// <summary>What the trigger stands for (its text, key and anchor), which the tooltip's model reads.</summary>
+        public TooltipTarget Target => target ?? (target = new TooltipTarget { Owner = this });
+
         /// <summary>A plain tooltip's text (a '#key' is localized when shown); null or empty shows nothing.</summary>
-        public Func<string> Text;
+        public Func<string> Text
+        {
+            get => Target.Text;
+            set => Target.Text = value;
+        }
+
+        /// <summary>
+        /// The keys bound to what the control does (<see cref="ShortcutMap.HintOf(string, Func{int, string})"/>, with
+        /// <see cref="Shortcuts.KeyName"/>'s names: <see cref="Shortcuts.HintOf"/>), shown as a second line under the text; none while
+        /// the action has no key. Null: no hint line.
+        /// </summary>
+        public Func<string> Hint
+        {
+            get => Target.Hint;
+            set => Target.Hint = value;
+        }
 
         /// <summary>A hover card's builder (set: this trigger shows a card, not <see cref="Text"/>).</summary>
-        public Action<HoverCard> Card;
+        public Action<HoverCard> Card
+        {
+            get => card;
+            set
+            {
+                card = value;
+                Target.HasCard = value != null;
+            }
+        }
 
         /// <summary>
         /// What the hover is on, when several objects share one card (a table's row over its cells): moving between them keeps the
         /// card. Null: this trigger.
         /// </summary>
-        public object Key;
+        public object Key
+        {
+            get => Target.Key;
+            set => Target.Key = value;
+        }
 
         /// <summary>The card's anchor, in the given space's units (y up): the card opens beside it. Null: this object's own rect.</summary>
-        public Func<RectTransform, FrameBox> Anchor;
+        public Func<RectTransform, FrameBox> Anchor
+        {
+            get => Target.Anchor as Func<RectTransform, FrameBox>;
+            set => Target.Anchor = value;
+        }
 
         /// <summary>What <see cref="Tooltips.Hover"/> knows this trigger by: its <see cref="Key"/>, or itself.</summary>
-        public object HoverKey => Key ?? this;
+        public object HoverKey => Target.HoverKey;
 
         public void OnPointerEnter(PointerEventData e) => Tooltips.Enter(this, e.position);
         public void OnPointerExit(PointerEventData e) => Tooltips.Leave(this);
@@ -61,21 +98,26 @@ namespace KodeKit
         public static float LiveInterval = 0.25f;
 
         static Tooltips instance;
-        readonly HoverModel hover = new HoverModel();
-        TooltipTrigger entered; // the trigger the pointer entered last (the one whose card or tooltip opens)
+        // when tooltips and cards open and close, what is shown, the text that follows the pointer and the live-value timer
+        readonly TooltipModel model = new TooltipModel();
+        HoverModel hover => model.Timing;
         Vector2 pointer;
         RectTransform root, panel;
         LayoutElement width;
         TextMeshProUGUI label;
         Image background;
-        string follow; // the text that follows the pointer, or null
 
         // the card shown, if any
         HoverCard card;
         RectTransform cardPanel;
         TooltipTrigger cardTrigger;
         Vector2 cardPlacedSize;
-        float nextLive;
+
+        void Awake()
+        {
+            model.Clock = () => Now;
+            model.Changed += Apply;
+        }
 
         /// <summary>
         /// Shows <paramref name="text"/> next to the pointer at once, and keeps it there every frame until this is called with
@@ -83,9 +125,8 @@ namespace KodeKit
         /// </summary>
         public static void FollowPointer(string text)
         {
-            if (text == null && (instance == null || instance.follow == null)) return;
-            Instance.follow = text;
-            if (text == null) instance.Hide();
+            if (text == null && (instance == null || instance.model.FollowText == null)) return;
+            if (Instance.model.Follow(text)) instance.Hide();
         }
 
         public static TooltipTrigger Add(GameObject target, string textOrKey) => string.IsNullOrEmpty(textOrKey) ? null : Add(target, () => textOrKey);
@@ -155,28 +196,29 @@ namespace KodeKit
         /// <summary>When tooltips and cards open and close (for tests and the agent bridge: a hover's state).</summary>
         public static HoverModel Hover => Instance.hover;
 
+        /// <summary>The tooltip's model: what is shown, the follow text, the live timer, its parts (for tests and the agent bridge).</summary>
+        public static TooltipModel Model => Instance.model;
+
         static double Now => Time.unscaledTime;
 
         internal static void Enter(TooltipTrigger t, Vector2 screenPos)
         {
             Tooltips i = Instance;
-            i.entered = t;
             i.pointer = screenPos;
-            i.Apply(i.hover.Enter(t.HoverKey, Now, Delay, t.Card != null ? CardCloseDelay : 0));
+            i.model.Enter(t.Target, Now, Delay, CardCloseDelay);
         }
 
         internal static void Leave(TooltipTrigger t)
         {
             if (instance == null) return;
-            instance.Apply(instance.hover.Leave(t.HoverKey, Now));
+            instance.model.Leave(t.Target, Now);
         }
 
         internal static void Cancel(TooltipTrigger t)
         {
             if (instance == null) return;
-            // another object of the same key may still be under the pointer: only the one entered last, or the card's, cancels
-            if (instance.entered != t && instance.cardTrigger != t) return;
-            instance.Apply(instance.hover.Cancel(t.HoverKey));
+            // another object of the same key may still be under the pointer: the model counts only the one entered last, or the card's
+            instance.model.Cancel(t.Target);
         }
 
         /// <summary>
@@ -189,7 +231,7 @@ namespace KodeKit
         public static void Press()
         {
             if (instance == null) return;
-            instance.Apply(instance.hover.Press(Now));
+            instance.model.Press(Now);
         }
 
         static Tooltips Instance
@@ -239,6 +281,7 @@ namespace KodeKit
         void Hide()
         {
             if (panel != null) panel.gameObject.SetActive(false);
+            model.TipHidden();
             // a card that follows the pointer is its owner's to end
             if (followOwner == null) CloseCard();
         }
@@ -261,10 +304,10 @@ namespace KodeKit
         // the card or tooltip of the trigger the pointer entered last opens
         void Open()
         {
-            TooltipTrigger t = entered;
+            TooltipTrigger t = model.Entered?.Owner as TooltipTrigger;
             if (t == null || !ReferenceEquals(t.HoverKey, hover.Shown) || !t.isActiveAndEnabled || followOwner != null)
             {
-                hover.Cancel(hover.Shown);
+                model.Withdraw();
                 return;
             }
             if (t.Card != null)
@@ -272,10 +315,10 @@ namespace KodeKit
                 ShowCard(t);
                 return;
             }
-            string text = KodeWindow.Loc(t.Text?.Invoke());
+            string text = TooltipTarget.WithHint(KodeWindow.Loc(t.Text?.Invoke()), t.Hint?.Invoke());
             if (string.IsNullOrEmpty(text))
             {
-                hover.Decline(); // tried again at the next frame, while the pointer stays (a value that is cut off only later)
+                model.Decline(); // tried again at the next frame, while the pointer stays (a value that is cut off only later)
                 return;
             }
             Show(text);
@@ -283,9 +326,10 @@ namespace KodeKit
 
         void Update()
         {
+            string follow = model.FollowText;
             if (follow != null)
             {
-                if (hover.Hovered != null) Apply(hover.Reset());
+                if (hover.Hovered != null) model.Reset();
                 pointer = Input.mousePosition;
                 if (Visible && label.text == follow) Place();
                 else Show(follow);
@@ -295,7 +339,7 @@ namespace KodeKit
             if (followOwner != null)
             {
                 // the card follows its owner's pointer: no hover card or tooltip meanwhile
-                if (hover.Hovered != null) Apply(hover.Reset());
+                if (hover.Hovered != null) model.Reset();
                 if (followScale == null || !followScale.gameObject.activeInHierarchy) EndFollowCard(followOwner);
                 return;
             }
@@ -307,18 +351,14 @@ namespace KodeKit
                 Press();
                 return;
             }
-            Apply(hover.Tick(Now));
+            model.Tick(Now);
             if (card == null) return;
             if (cardTrigger == null || !cardTrigger.isActiveAndEnabled)
             {
-                Apply(hover.Reset());
+                model.Reset();
                 return;
             }
-            if (Time.unscaledTime >= nextLive)
-            {
-                nextLive = Time.unscaledTime + LiveInterval;
-                card.Tick();
-            }
+            if (model.LiveDue(Now, LiveInterval)) card.Tick();
             // its window was rescaled (MechJeb's UI scale), or a live value changed its size (at the last layout): place it again,
             // clear of its anchor and on screen
             float scale = CardScale(cardTrigger);
@@ -337,6 +377,7 @@ namespace KodeKit
             th.Tooltip.ApplyImage(background);
             th.ApplyText(label);
             label.text = text;
+            model.TipOpened(text);
             // the panel's width: the text's and the panel's own padding (the LayoutElement replaces the group's width, padding included)
             int padding = panel.GetComponent<LayoutGroup>().padding.horizontal;
             width.preferredWidth = Mathf.Min(MaxWidth, TextMeasure.Measure(text, th).x + padding + 1);
@@ -385,19 +426,20 @@ namespace KodeKit
             {
                 Debug.LogException(e);
                 CloseCard();
-                hover.Cancel(hover.Shown);
+                model.Withdraw();
                 return;
             }
             if (card.IsEmpty)
             {
                 // nothing to show for this target (a tree's branch row): no card until the pointer enters again
                 CloseCard();
-                hover.Cancel(hover.Shown);
+                model.Withdraw();
                 return;
             }
             card.Seal();
             card.Tick();
-            nextLive = Time.unscaledTime + LiveInterval;
+            model.StartLive(Now, LiveInterval);
+            model.CardOpened(t.Target, card.FirstTitle);
 
             float scale = CardScale(t);
             cardPanel.localScale = new Vector3(scale, scale, 1);
@@ -448,6 +490,7 @@ namespace KodeKit
             cardPanel = null;
             card = null;
             cardTrigger = null;
+            model.CardClosed();
             followOwner = null;
             followScale = null;
         }
@@ -475,7 +518,7 @@ namespace KodeKit
             bool same = ReferenceEquals(i.followOwner, owner);
             // a hover card or tooltip shown or waiting goes: the following card takes the panel
             i.followOwner = null;
-            i.Apply(i.hover.Reset());
+            i.model.Reset();
             i.CloseCard();
             if (!same) i.followWidth = 0;
             i.ShowFollowCard(owner, scaleOf, build, screen);
@@ -529,6 +572,7 @@ namespace KodeKit
                 return;
             }
             card.Seal();
+            model.FollowCardOpened(owner, card.FirstTitle);
             float scale = scaleOf.lossyScale.x / root.lossyScale.x;
             cardPanel.localScale = scale > 0 ? new Vector3(scale, scale, 1) : Vector3.one;
             MoveFollow(screen, true);

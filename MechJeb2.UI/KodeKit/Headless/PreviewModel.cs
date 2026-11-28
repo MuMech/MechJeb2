@@ -78,6 +78,9 @@ namespace KodeKit.Headless
         /// <summary>Who hovered it: the pointer or the keyboard's highlight.</summary>
         public ChangeSource HoveredSource { get; private set; } = ChangeSource.Program;
 
+        /// <summary>Who made the last hover or pick: the latest of <see cref="HoveredSource"/> and <see cref="CommittedSource"/>.</summary>
+        public ChangeSource LastSource { get; private set; } = ChangeSource.Program;
+
         /// <summary>Whether a preview is shown.</summary>
         public bool IsPreviewing => isPreviewing;
 
@@ -107,13 +110,13 @@ namespace KodeKit.Headless
             if (!enabled) return;
             if (hasHovered && same.Equals(hovered, item))
             {
-                HoveredSource = source;
+                HoveredSource = LastSource = source;
                 return;
             }
             EndPreview();
             hovered = item;
             hasHovered = true;
-            HoveredSource = source;
+            HoveredSource = LastSource = source;
             previewAt = now + Debounce;
         }
 
@@ -143,7 +146,7 @@ namespace KodeKit.Headless
         /// <summary>The list picked an entry (it sets the value itself): the preview ends.</summary>
         public void Commit(ChangeSource source)
         {
-            CommittedSource = source;
+            CommittedSource = LastSource = source;
             Revert();
         }
 

@@ -224,13 +224,13 @@ namespace MechJebLibTest.KodeKitTests
             var s = new Stats();
             TableModel t = s.Make();
             t.Sync();
-            Assert.Equal(-1, t.Highlighted);
+            Assert.Equal(-1, t.Highlight);
             s.Current = 1;
             Assert.True(t.Sync().HasFlag(TableChange.Highlight));
-            Assert.Equal(1, t.Highlighted);
+            Assert.Equal(1, t.Highlight);
             s.Current = 7;
             t.Sync();
-            Assert.Equal(-1, t.Highlighted);
+            Assert.Equal(-1, t.Highlight);
         }
 
         [Fact]
