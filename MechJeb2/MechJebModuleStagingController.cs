@@ -43,7 +43,7 @@ namespace MuMech
         // fraction of available thrust required before launch clamps are released.  Stored as a fraction (0.99 == 99%);
         // the UI text box edits it as a percentage.
         [Persistent(pass = (int)Pass.TYPE)]
-        public readonly EditableDoubleMult ClampAutoStageThrustPct = new EditableDoubleMult(0.99, 0.01);
+        public readonly EditableDoubleMult ClampAutoStageThrustPct = EditableRanges.Of(new EditableDoubleMult(0.99, 0.01), 0, 1);
 
         [Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
         public bool FairingMaxAerothermalFluxEnabled = true;

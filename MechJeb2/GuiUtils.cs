@@ -46,6 +46,9 @@ namespace MuMech
 
         private readonly double _multiplier;
 
+        /// <summary>The stored value is the typed number times this (0.01 for a percent stored as 0..1).</summary>
+        public double Multiplier => _multiplier;
+
         protected bool Parsed = true; // text generated from the value is valid until the user types something that isn't
 
         /// <summary>False while the text does not parse (the value keeps its last good value).</summary>

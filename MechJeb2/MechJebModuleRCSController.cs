@@ -31,7 +31,7 @@ namespace MuMech
 
         [Persistent(pass = (int)(Pass.LOCAL | Pass.TYPE | Pass.GLOBAL)), EditableInfoItem("#MechJeb_RCSTf", InfoItem.Category.Thrust)]
         //RCS Tf
-        public readonly EditableDouble Tf = 1;
+        public readonly EditableDouble Tf = EditableRanges.Min(new EditableDouble(1), 0.02);
 
         [Persistent(pass = (int)(Pass.LOCAL | Pass.TYPE | Pass.GLOBAL))]
         public readonly EditableDouble Kp = 0.125;

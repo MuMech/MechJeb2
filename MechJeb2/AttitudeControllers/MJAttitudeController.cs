@@ -47,7 +47,7 @@ namespace MuMech.AttitudeControllers
 
         //Lower value of "kWlimit" reduces maximum angular velocity
         [UsedImplicitly, Persistent(pass = (int)Pass.GLOBAL)]
-        public EditableDouble KWlimit = 0.15;
+        public EditableDouble KWlimit = EditableRanges.Min(new EditableDouble(0.15), 0); // under a square root: set its Val, or the range is lost
 
         private readonly Vector3d _defaultTfV = new Vector3d(0.3, 0.3, 0.3);
 
@@ -180,7 +180,7 @@ namespace MuMech.AttitudeControllers
             KiFactor = 6;
             KdFactor = 0.5;
             Deadband = 0.0001;
-            KWlimit = 0.15;
+            KWlimit.Val = 0.15;
             CopyToUi();
         }
 

@@ -96,7 +96,7 @@ namespace MuMech
         public readonly EditableDoubleMult FairingMinAltitude = new EditableDoubleMult(50000, 1000);
 
         [UsedImplicitly, Persistent]
-        public readonly EditableDoubleMult ClampAutoStageThrustPct = new EditableDoubleMult(0.99, 0.01);
+        public readonly EditableDoubleMult ClampAutoStageThrustPct = EditableRanges.Of(new EditableDoubleMult(0.99, 0.01), 0, 1);
 
         [UsedImplicitly, Persistent]
         public bool FairingMaxAerothermalFluxEnabled = true;

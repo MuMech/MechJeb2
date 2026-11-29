@@ -42,10 +42,10 @@ namespace MuMech
         public readonly EditableDoubleMult TurnEndAltitude = new EditableDoubleMult(60000, 1000);
 
         [Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
-        public readonly EditableDouble TurnEndAngle = 0;
+        public readonly EditableDouble TurnEndAngle = EditableRanges.Of(new EditableDouble(0), 0, 90);
 
         [Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
-        public readonly EditableDoubleMult TurnShapeExponent = new EditableDoubleMult(0.4, 0.01);
+        public readonly EditableDoubleMult TurnShapeExponent = EditableRanges.Min(new EditableDoubleMult(0.4, 0.01), MIN_TURN_SHAPE_EXPONENT);
 
         public double AutoTurnStartAltitude =>
             MainBody.atmosphere ? MainBody.RealMaxAtmosphereAltitude() * AutoTurnPerc : Vessel.terrainAltitude + 25;
@@ -73,7 +73,7 @@ namespace MuMech
         public bool LimitAoA = true;
 
         [Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
-        public readonly EditableDouble MaxAoA = 5;
+        public readonly EditableDouble MaxAoA = EditableRanges.Of(new EditableDouble(5), 0, 180);
 
         [Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
         public readonly EditableDoubleMult AOALimitFadeoutPressure = new EditableDoubleMult(2500);

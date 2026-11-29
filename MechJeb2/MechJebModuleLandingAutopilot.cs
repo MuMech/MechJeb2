@@ -216,7 +216,7 @@ namespace MuMech
         public bool LimiterMinThrottle;
 
         [Persistent(pass = (int)(Pass.LOCAL | Pass.TYPE | Pass.GLOBAL))]
-        public readonly EditableDoubleMult MinThrottle = new EditableDoubleMult(0.05, 0.01);
+        public readonly EditableDoubleMult MinThrottle = EditableRanges.Of(new EditableDoubleMult(0.05, 0.01), 0, 1);
 
         // false until the landing's own values were first copied from the general ones (InitOwnValuesIfNeeded)
         [JetBrainsAnnotations::JetBrains.Annotations.UsedImplicitly]

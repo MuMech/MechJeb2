@@ -402,5 +402,20 @@ namespace MechJebLibTest.KodeKitTests
             Assert.Equal("the field does not accept \"200\": above its maximum 180", ControlActions.NumberRefusal(m, "200"));
             Assert.Equal("the field does not accept \"x\"", ControlActions.NumberRefusal(m, "x"));
         }
+
+        [Fact]
+        public void BoundsReadInTheUnitTyped()
+        {
+            // a percent field: typed 0..100, stored 0..1
+            var m = new NumberModel(() => "50", (s, src) => { }, (string s, out double v) =>
+            {
+                bool ok = NumberModel.ParseInvariant(s, out v);
+                v *= 0.01;
+                return ok;
+            }, v => NumberModel.FormatInvariant(System.Math.Round(v / 0.01, 10))) { Min = 0, Max = 1 };
+            Assert.Equal("100", m.TextOf(m.Max));
+            Assert.Equal("the field does not accept \"150\": above its maximum 100", ControlActions.NumberRefusal(m, "150"));
+            Assert.Equal("Infinity", new NumberModel(() => "0", (s, src) => { }).TextOf(double.PositiveInfinity));
+        }
     }
 }

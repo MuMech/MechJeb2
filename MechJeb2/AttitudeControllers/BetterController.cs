@@ -47,7 +47,7 @@ namespace MuMech.AttitudeControllers
         public readonly EditableDouble MaxStoppingTime = new EditableDouble(MAX_STOPPING_TIME_DEFAULT);
 
         [UsedImplicitly, Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
-        public readonly EditableDouble MinFlipTime = new EditableDouble(MIN_FLIP_TIME_DEFAULT);
+        public readonly EditableDouble MinFlipTime = EditableRanges.Min(new EditableDouble(MIN_FLIP_TIME_DEFAULT), 0.1); // divides PI
 
         [UsedImplicitly, Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
         public readonly EditableDouble PosDeadband = new EditableDouble(POS_DEADBAND_DEFAULT);
@@ -62,7 +62,7 @@ namespace MuMech.AttitudeControllers
         public readonly EditableDouble PosTd = new EditableDouble(POS_TD_DEFAULT);
 
         [UsedImplicitly, Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
-        public readonly EditableDouble PosN = new EditableDouble(POS_N_DEFAULT);
+        public readonly EditableDouble PosN = EditableRanges.Min(new EditableDouble(POS_N_DEFAULT), 0.01); // the derivative filter needs N > 0
 
         [UsedImplicitly, Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
         public readonly EditableDouble PosB = new EditableDouble(POS_B_DEFAULT);
@@ -74,10 +74,10 @@ namespace MuMech.AttitudeControllers
         public bool PosClegg = POS_CLEGG_DEFAULT;
 
         [UsedImplicitly, Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
-        public readonly EditableDouble PosSmoothIn = new EditableDouble(POS_SMOOTH_IN_DEFAULT);
+        public readonly EditableDouble PosSmoothIn = EditableRanges.Of(new EditableDouble(POS_SMOOTH_IN_DEFAULT), 0, 1);
 
         [UsedImplicitly, Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
-        public readonly EditableDouble PosSmoothOut = new EditableDouble(POS_SMOOTH_OUT_DEFAULT);
+        public readonly EditableDouble PosSmoothOut = EditableRanges.Of(new EditableDouble(POS_SMOOTH_OUT_DEFAULT), 0, 1);
 
         [UsedImplicitly, Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
         public readonly EditableDouble RollControlRange = new EditableDouble(ROLL_CONTROL_RANGE_DEFAULT);
@@ -95,13 +95,13 @@ namespace MuMech.AttitudeControllers
         public readonly EditableDouble VelKp = new EditableDouble(VEL_KP_DEFAULT);
 
         [UsedImplicitly, Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
-        public readonly EditableDouble VelN = new EditableDouble(VEL_N_DEFAULT);
+        public readonly EditableDouble VelN = EditableRanges.Min(new EditableDouble(VEL_N_DEFAULT), 0.01);
 
         [UsedImplicitly, Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
-        public readonly EditableDouble VelSmoothIn = new EditableDouble(VEL_SMOOTH_IN_DEFAULT);
+        public readonly EditableDouble VelSmoothIn = EditableRanges.Of(new EditableDouble(VEL_SMOOTH_IN_DEFAULT), 0, 1);
 
         [UsedImplicitly, Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
-        public readonly EditableDouble VelSmoothOut = new EditableDouble(VEL_SMOOTH_OUT_DEFAULT);
+        public readonly EditableDouble VelSmoothOut = EditableRanges.Of(new EditableDouble(VEL_SMOOTH_OUT_DEFAULT), 0, 1);
 
         [UsedImplicitly, Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
         public readonly EditableDouble VelTd = new EditableDouble(VEL_TD_DEFAULT);
@@ -111,7 +111,7 @@ namespace MuMech.AttitudeControllers
 
         // Soften should run between (0,1] to reduce overshoot on large angle maneuvers
         [UsedImplicitly, Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
-        public readonly EditableDouble Soften = new EditableDouble(SOFTEN_DEFAULT);
+        public readonly EditableDouble Soften = EditableRanges.Of(new EditableDouble(SOFTEN_DEFAULT), 0, 1);
 
         internal Vector3d _actuation = Vector3d.zero;
 
@@ -130,7 +130,7 @@ namespace MuMech.AttitudeControllers
         internal Vector3d _controlTorque = Vector3d.zero;
 
         [UsedImplicitly, Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
-        public readonly EditableDouble SmoothTorque = new EditableDouble(SMOOTH_TORQUE_DEFAULT);
+        public readonly EditableDouble SmoothTorque = EditableRanges.Of(new EditableDouble(SMOOTH_TORQUE_DEFAULT), 0, 1);
 
         [UsedImplicitly, Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
         public bool UseControlRange = true;

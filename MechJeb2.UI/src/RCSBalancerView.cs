@@ -36,8 +36,7 @@ namespace MuMech.UI
                 const int sliderPrecision = 3;
                 if (Math.Round(Math.Abs(sliderVal - Balancer.overdrive), sliderPrecision) > 0)
                 {
-                    double rounded = Math.Round(sliderVal, sliderPrecision);
-                    Balancer.overdrive = new EditableDoubleMult(rounded, 0.01);
+                    Balancer.overdrive.Val = Math.Round(sliderVal, sliderPrecision);
                 }
             }, 0f, 1f, "#MechJeb_RCSBalancer_label1"); //"Overdrive"
 

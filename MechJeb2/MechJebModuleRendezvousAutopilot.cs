@@ -17,7 +17,7 @@ namespace MuMech
         public readonly EditableDouble desiredDistance = 100;
 
         [Persistent(pass = (int)Pass.GLOBAL)]
-        public readonly EditableDouble maxPhasingOrbits = 5;
+        public readonly EditableDouble maxPhasingOrbits = EditableRanges.Min(new EditableDouble(5), 5);
 
         [Persistent(pass = (int)Pass.GLOBAL)]
         public readonly EditableDouble maxClosingSpeed = 100;

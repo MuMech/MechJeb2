@@ -141,7 +141,7 @@ namespace MuMech.UI
             Layout row = KodeWindow.Row(parent);
             KodeWindow.Label(row, CachedLocalizer.Instance.MechJebAscentLabel44, true); //"Clamp AutoStage Thrust "
             EditFields.Field(w, row, () => s.ClampAutoStageThrustPct.Text, x => OptionRows.SetClamp(s, x), 50, () => s.ClampAutoStageThrustPct.IsParsed,
-                kind: FieldKind.Number);
+                kind: FieldKind.Number, range: EditUi.Range(s.ClampAutoStageThrustPct));
             KodeWindow.Label(row, "%");
         }
 
