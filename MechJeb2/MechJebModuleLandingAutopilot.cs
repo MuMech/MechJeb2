@@ -410,8 +410,7 @@ namespace MuMech
             Users.Clear();
             Core.Thrust.ThrustOff();
             Core.Thrust.Users.Remove(this);
-            if (Core.Landing.RCSAdjustment)
-                Core.RCS.Enabled = false;
+            Core.RCS.Users.Remove(this);
             SetStep(null);
         }
 
@@ -483,8 +482,7 @@ namespace MuMech
             Core.Thrust.ClearLimitsOverride(this);
             Core.Node.ClearAutowarpOverride(this);
             Core.Thrust.TransKillH = _transKillHBeforeLanding;
-            if (Core.Landing.RCSAdjustment)
-                Core.RCS.Enabled = false;
+            Core.RCS.Users.Remove(this);
             // a warp the landing started does not run on without it
             if (Core.Warp.MechJebWarping)
                 Core.Warp.MinimumWarp();

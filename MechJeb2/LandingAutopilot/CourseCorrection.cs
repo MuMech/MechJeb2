@@ -48,7 +48,7 @@ namespace MuMech
                 {
                     Core.Thrust.ThrustOff();
                     if (Core.Landing.RCSAdjustment)
-                        Core.RCS.Enabled = true;
+                        Core.RCS.Users.Add(Core.Landing);
                     return new CoastToDeceleration(Core);
                 }
 

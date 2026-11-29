@@ -26,14 +26,19 @@ namespace MuMech
                 // it can stop the landing
                 if (!Core.Landing.Enabled) return null;
 
-                if (!Core.Landing.RCSAdjustment) return this;
+                // the landing is one of the RCS controller's users while it corrects with RCS, and leaves it on for the others
+                if (!Core.Landing.RCSAdjustment)
+                {
+                    Core.RCS.Users.Remove(Core.Landing);
+                    return this;
+                }
 
                 if (deltaV.magnitude > 3)
-                    Core.RCS.Enabled = true;
+                    Core.RCS.Users.Add(Core.Landing);
                 else if (deltaV.magnitude < 0.01)
-                    Core.RCS.Enabled = false;
+                    Core.RCS.Users.Remove(Core.Landing);
 
-                if (Core.RCS.Enabled)
+                if (Core.RCS.Users.Contains(Core.Landing))
                     Core.RCS.SetWorldVelocityError(deltaV);
 
                 return this;
@@ -58,8 +63,7 @@ namespace MuMech
                 if (VesselState.SpeedSurface > 0.9 * maxAllowedSpeed)
                 {
                     Core.Warp.MinimumWarp();
-                    if (Core.Landing.RCSAdjustment)
-                        Core.RCS.Enabled = false;
+                    Core.RCS.Users.Remove(Core.Landing);
                     return new DecelerationBurn(Core);
                 }
 
@@ -76,8 +80,7 @@ namespace MuMech
                             0.1) // However if there is already a parachute deployed or drag is high, then do not bother trying to correct the course as we will not have any attitude control anyway.
                         {
                             Core.Warp.MinimumWarp();
-                            if (Core.Landing.RCSAdjustment)
-                                Core.RCS.Enabled = false;
+                            Core.RCS.Users.Remove(Core.Landing);
                             return new CourseCorrection(Core);
                         }
                     }
@@ -92,8 +95,7 @@ namespace MuMech
                 if (VesselState.AltitudeASL < Core.Landing.DecelerationEndAltitude() + 5)
                 {
                     Core.Warp.MinimumWarp();
-                    if (Core.Landing.RCSAdjustment)
-                        Core.RCS.Enabled = false;
+                    Core.RCS.Users.Remove(Core.Landing);
                     return new DecelerationBurn(Core);
                 }
 
