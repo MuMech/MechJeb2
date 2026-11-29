@@ -51,8 +51,6 @@ defaults:
     shell: bash
 
 env:
-  DOTNET_NOLOGO: 1
-  DOTNET_CLI_TELEMETRY_OPTOUT: 1
   KEEP: 100 # dev pre-releases to keep
   # The number of a dev build is DEV_BUILD_BASE plus the commits on dev's first-parent line (one per merged PR) since
   # DEV_BUILD_BASE_SHA. It only depends on the commit, so merges building side by side can not get the same number and a
@@ -71,7 +69,7 @@ jobs:
     container:
       # pinned by digest: the 26.04 tag is pushed again on each change of the image, so a release builds with the image
       # this file names. To update: docker buildx imagetools inspect ghcr.io/sarbian/ksp-ci:26.04 (the index Digest)
-      image: ghcr.io/sarbian/ksp-ci:26.04@sha256:801391cca13ab54384b296b2dbab9222430bcffe1b1b1b71b103437d6224461a
+      image: ghcr.io/sarbian/ksp-ci:26.04@sha256:8d6ab6ddd9c79f029b51a9edb57bc0f081492fe426581630dc0253f405f2a590
       options: --user 1001:1001 # the image's unprivileged runner user, as on GitHub's hosted runners
     permissions:
       contents: read
@@ -92,15 +90,13 @@ jobs:
           for f in $bom; do echo "::error file=$f::UTF-8 BOM (strip it: perl -pi -e 's/^\xEF\xBB\xBF// if \$. == 1' $f)"; done
           test -z "$bom"
 
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v6
-        with:
-          dotnet-version: 8.x
-
       # The tests are a net48 assembly: Mono runs them (it is also the runtime KSP uses), the .NET SDK only drives the build.
-      # Mono comes with the job container (ghcr.io/sarbian/ksp-ci), so no packages are installed here.
-      - name: Mono version
-        run: mono --version | head -1
+      # Both come with the job container (ghcr.io/sarbian/ksp-ci), which also sets DOTNET_NOLOGO and
+      # DOTNET_CLI_TELEMETRY_OPTOUT, so nothing is installed here.
+      - name: Tool versions
+        run: |
+          mono --version | head -1
+          dotnet --version
 
       - name: Download KSP Libs
         run: |
