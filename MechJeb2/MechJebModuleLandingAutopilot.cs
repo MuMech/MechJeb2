@@ -18,7 +18,7 @@ namespace MuMech
         public bool LandAtTarget;
 
         [Persistent(pass = (int)(Pass.LOCAL | Pass.TYPE | Pass.GLOBAL))]
-        public readonly EditableDouble TouchdownSpeed = 0.5;
+        public readonly EditableDouble TouchdownSpeed = EditableRanges.Min(new EditableDouble(0.5), 0);
 
         [Persistent(pass = (int)(Pass.LOCAL | Pass.TYPE | Pass.GLOBAL))]
         public bool DeployGears = true;

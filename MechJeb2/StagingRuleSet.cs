@@ -75,10 +75,10 @@ namespace MuMech
     public class StagingRuleSet : IStagingRules
     {
         [UsedImplicitly, Persistent]
-        public readonly EditableDouble AutostagePreDelay = 0.0;
+        public readonly EditableDouble AutostagePreDelay = EditableRanges.Min(new EditableDouble(0.0), 0);
 
         [UsedImplicitly, Persistent]
-        public readonly EditableDouble AutostagePostDelay = PhysicsGlobals.StagingCooldownTimer;
+        public readonly EditableDouble AutostagePostDelay = EditableRanges.Min(new EditableDouble(PhysicsGlobals.StagingCooldownTimer), 0);
 
         [UsedImplicitly, Persistent]
         public readonly EditableInt AutostageLimit = 0;
@@ -87,7 +87,7 @@ namespace MuMech
         public bool FairingMaxDynamicPressureEnabled = true;
 
         [UsedImplicitly, Persistent]
-        public readonly EditableDoubleMult FairingMaxDynamicPressure = new EditableDoubleMult(5000, 1000);
+        public readonly EditableDoubleMult FairingMaxDynamicPressure = EditableRanges.Min(new EditableDoubleMult(5000, 1000), 0);
 
         [UsedImplicitly, Persistent]
         public bool FairingMinAltitudeEnabled = true;
@@ -102,13 +102,13 @@ namespace MuMech
         public bool FairingMaxAerothermalFluxEnabled = true;
 
         [UsedImplicitly, Persistent]
-        public readonly EditableDoubleMult FairingMaxAerothermalFlux = new EditableDoubleMult(1135);
+        public readonly EditableDoubleMult FairingMaxAerothermalFlux = EditableRanges.Min(new EditableDoubleMult(1135), 0);
 
         [UsedImplicitly, Persistent]
         public bool HotStaging;
 
         [UsedImplicitly, Persistent]
-        public readonly EditableDouble HotStagingLeadTime = 2.0;
+        public readonly EditableDouble HotStagingLeadTime = EditableRanges.Min(new EditableDouble(2.0), 0);
 
         [UsedImplicitly, Persistent]
         public bool DropSolids;

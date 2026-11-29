@@ -118,7 +118,7 @@ namespace MuMech
 
         // with all fixed burn times this is the burnout altitude and is always used (AttachAltFlag is ignored)
         [Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
-        public readonly EditableDoubleMult BurnoutAltitude = new EditableDoubleMult(145000, 1000);
+        public readonly EditableDoubleMult BurnoutAltitude = EditableRanges.Min(new EditableDoubleMult(145000, 1000), 0);
 
         [Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
         public readonly EditableDoubleMult FPA = new EditableDoubleMult(0, Math.PI / 180);
@@ -130,10 +130,10 @@ namespace MuMech
         public bool ArgPFlag = false;
 
         [Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
-        public readonly EditableDouble Cd = new EditableDouble(0.5);
+        public readonly EditableDouble Cd = EditableRanges.Min(new EditableDouble(0.5), 0);
 
         [Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
-        public readonly EditableDouble Aref = new EditableDouble(0.0);
+        public readonly EditableDouble Aref = EditableRanges.Min(new EditableDouble(0.0), 0);
 
         /// <summary>
         ///     Cd and Aref are worked out from the vessel (AeroEstimate) and written into their fields before each solve, instead of

@@ -11,7 +11,7 @@ namespace MuMech
     {
         public MechJebModuleRendezvousGuidance(MechJebCore core) : base(core) { }
 
-        internal readonly EditableDoubleMult phasingOrbitAltitude = new EditableDoubleMult(200000, 1000);
+        internal readonly EditableDoubleMult phasingOrbitAltitude = EditableRanges.Min(new EditableDoubleMult(200000, 1000), 0);
 
         private MechJebModuleRendezvousAutopilot Autopilot => Core.GetComputerModule<MechJebModuleRendezvousAutopilot>();
 

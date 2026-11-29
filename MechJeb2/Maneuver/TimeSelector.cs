@@ -45,7 +45,7 @@ namespace MuMech
         public readonly EditableTime LeadTime = 0;
 
         [UsedImplicitly, Persistent(pass = (int)Pass.GLOBAL)]
-        public readonly EditableDoubleMult CircularizeAltitude = new EditableDoubleMult(150000, 1000);
+        public readonly EditableDoubleMult CircularizeAltitude = EditableRanges.Min(new EditableDoubleMult(150000, 1000), 0);
 
         //"Warning: orbit is hyperbolic, so apoapsis doesn't exist."
         private static readonly string _maneuverException1 = Localizer.Format("#MechJeb_Maneu_Exception1");

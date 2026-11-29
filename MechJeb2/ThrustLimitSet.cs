@@ -71,13 +71,13 @@ namespace MuMech
         public bool LimitDynamicPressure;
 
         [UsedImplicitly, Persistent]
-        public readonly EditableDouble MaxDynamicPressure = new EditableDouble(20000);
+        public readonly EditableDouble MaxDynamicPressure = EditableRanges.Min(new EditableDouble(20000), 0);
 
         [UsedImplicitly, Persistent]
         public bool LimitAcceleration;
 
         [UsedImplicitly, Persistent]
-        public readonly EditableDouble MaxAcceleration = 40;
+        public readonly EditableDouble MaxAcceleration = EditableRanges.Min(new EditableDouble(40), 0);
 
         [UsedImplicitly, Persistent]
         public bool LimitThrottle;

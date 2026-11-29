@@ -18,7 +18,7 @@ namespace MuMech
         public WarpTarget warpTarget = WarpTarget.Periapsis;
 
         [Persistent(pass = (int)Pass.GLOBAL)]
-        public readonly EditableTime leadTime = 0;
+        public readonly EditableTime leadTime = EditableRanges.Min(new EditableTime(0), 0);
 
         public bool warping;
         public readonly EditableTime timeOffset = 0;

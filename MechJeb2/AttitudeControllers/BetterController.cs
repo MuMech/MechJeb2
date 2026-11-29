@@ -50,16 +50,16 @@ namespace MuMech.AttitudeControllers
         public readonly EditableDouble MinFlipTime = EditableRanges.Min(new EditableDouble(MIN_FLIP_TIME_DEFAULT), 0.1); // divides PI
 
         [UsedImplicitly, Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
-        public readonly EditableDouble PosDeadband = new EditableDouble(POS_DEADBAND_DEFAULT);
+        public readonly EditableDouble PosDeadband = EditableRanges.Min(new EditableDouble(POS_DEADBAND_DEFAULT), 0);
 
         [UsedImplicitly, Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
-        public readonly EditableDouble PosKp = new EditableDouble(POS_KP_DEFAULT);
+        public readonly EditableDouble PosKp = EditableRanges.Min(new EditableDouble(POS_KP_DEFAULT), 0);
 
         [UsedImplicitly, Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
-        public readonly EditableDouble PosTi = new EditableDouble(POS_TI_DEFAULT);
+        public readonly EditableDouble PosTi = EditableRanges.Min(new EditableDouble(POS_TI_DEFAULT), 0); // 0: no integral
 
         [UsedImplicitly, Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
-        public readonly EditableDouble PosTd = new EditableDouble(POS_TD_DEFAULT);
+        public readonly EditableDouble PosTd = EditableRanges.Min(new EditableDouble(POS_TD_DEFAULT), 0);
 
         [UsedImplicitly, Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
         public readonly EditableDouble PosN = EditableRanges.Min(new EditableDouble(POS_N_DEFAULT), 0.01); // the derivative filter needs N > 0
@@ -89,10 +89,10 @@ namespace MuMech.AttitudeControllers
         public readonly EditableDouble VelC = new EditableDouble(VEL_C_DEFAULT);
 
         [UsedImplicitly, Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
-        public readonly EditableDouble VelDeadband = new EditableDouble(VEL_DEADBAND_DEFAULT);
+        public readonly EditableDouble VelDeadband = EditableRanges.Min(new EditableDouble(VEL_DEADBAND_DEFAULT), 0);
 
         [UsedImplicitly, Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
-        public readonly EditableDouble VelKp = new EditableDouble(VEL_KP_DEFAULT);
+        public readonly EditableDouble VelKp = EditableRanges.Min(new EditableDouble(VEL_KP_DEFAULT), 0);
 
         [UsedImplicitly, Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
         public readonly EditableDouble VelN = EditableRanges.Min(new EditableDouble(VEL_N_DEFAULT), 0.01);
@@ -104,10 +104,10 @@ namespace MuMech.AttitudeControllers
         public readonly EditableDouble VelSmoothOut = EditableRanges.Of(new EditableDouble(VEL_SMOOTH_OUT_DEFAULT), 0, 1);
 
         [UsedImplicitly, Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
-        public readonly EditableDouble VelTd = new EditableDouble(VEL_TD_DEFAULT);
+        public readonly EditableDouble VelTd = EditableRanges.Min(new EditableDouble(VEL_TD_DEFAULT), 0);
 
         [UsedImplicitly, Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
-        public readonly EditableDouble VelTi = new EditableDouble(VEL_TI_DEFAULT);
+        public readonly EditableDouble VelTi = EditableRanges.Min(new EditableDouble(VEL_TI_DEFAULT), 0); // 0: no integral
 
         // Soften should run between (0,1] to reduce overshoot on large angle maneuvers
         [UsedImplicitly, Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]

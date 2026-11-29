@@ -45,11 +45,11 @@ namespace MuMech
 
         // how many seconds before a burn to end warp (and start ullaging in RO)
         [Persistent(pass = (int)Pass.GLOBAL)]
-        public readonly EditableDouble LeadTime = new EditableDouble(3);
+        public readonly EditableDouble LeadTime = EditableRanges.Min(new EditableDouble(3), 0);
 
         // how many seconds before a burn to land the initial coarse warp (and the threshold above which we coarse warp)
         [Persistent(pass = (int)Pass.GLOBAL)]
-        public readonly EditableDouble InitialWarpLeadTime = new EditableDouble(600);
+        public readonly EditableDouble InitialWarpLeadTime = EditableRanges.Min(new EditableDouble(600), 0);
 
         // tolerance (degrees) within which the vessel is considered aligned for starting the burn
         [Persistent(pass = (int)Pass.GLOBAL)]
