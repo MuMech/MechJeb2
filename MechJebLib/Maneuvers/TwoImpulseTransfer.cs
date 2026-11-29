@@ -31,13 +31,14 @@ namespace MechJebLib.Maneuvers
 
         // How far the search for a window steps: the synodic period, which can be infinite for orbits of the same size, so limited
         // to the far end of what anyone would wait for.  With a hyperbola there is no synodic period, this is only a scale for the search.
-        private static double SearchPeriod(double mu, V3 r1, V3 v1, V3 r2, V3 v2)
+        // coplanar: the target is turned into the chaser's plane, so it moves the same way round whatever its own direction
+        private static double SearchPeriod(double mu, V3 r1, V3 v1, V3 r2, V3 v2, bool coplanar = false)
         {
             const double MAX_ORBITS = 1e4;
 
             double t1 = Period(mu, r1, v1);
             double t2 = Period(mu, r2, v2);
-            int sign = Sign(V3.Dot(V3.Cross(r1, v1), V3.Cross(r2, v2)));
+            int sign = coplanar ? 1 : Sign(V3.Dot(V3.Cross(r1, v1), V3.Cross(r2, v2)));
             return Min(Abs(1.0 / (1.0 / t1 - sign / t2)), MAX_ORBITS * Min(t1, t2));
         }
 
@@ -244,7 +245,7 @@ namespace MechJebLib.Maneuvers
         {
             Print($"[MechJebLib] Maneuvers.NextManeuver.TwoImpulseTransfer({mu}, {r1}, {r2}, {v1}, {v2}, maxiter: {maxiter}, lagTime: {lagTime}, coplanar: {coplanar}, rendezvous: {rendezvous}, capture: {capture}, fixedTime: {fixedTime}, optguard: {optguard})");
 
-            double synodicPeriod = SearchPeriod(mu, r1, v1, r2, v2);
+            double synodicPeriod = SearchPeriod(mu, r1, v1, r2, v2, coplanar);
 
             if (fixedTime)
                 return ManeuverInternal(mu, r1, v1, r2, v2, 0, coplanar: coplanar, rendezvous: rendezvous, capture: capture, optguard: optguard,
