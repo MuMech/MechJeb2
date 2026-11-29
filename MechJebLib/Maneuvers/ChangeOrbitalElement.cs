@@ -4,6 +4,7 @@
  */
 
 using System;
+using MechJebLib.Functions;
 using MechJebLib.Minimization;
 using MechJebLib.Primitives;
 using MechJebLib.Utils;
@@ -220,14 +221,17 @@ namespace MechJebLib.Maneuvers
                     speeds = (0, Math.Min(y0, vCirc));
                     break;
                 // An apsis Q of the orbit through r: h = Q vQ and the energy give vr^2 + k vt^2 = c, with k = 1 - r^2/Q^2 and
-                // c = 2 (1/r - 1/Q), both written with the factor Q - r to keep their precision and sign near Q = r. An apsis below
-                // r is the periapsis, and above r the apoapsis of an ellipse; below 0 it is the a (1 + e) of a hyperbola, as
-                // ApoapsisFromStateVectors reports it. The conic is an ellipse for |Q| > r, a hyperbola for |Q| < r and the line
-                // vr^2 = c for Q = -r.
+                // c = 2 (1/r - 1/Q), both written with the factor Q - r to keep their precision and sign near Q = r, and divided
+                // before they are multiplied, so a huge |Q| does not overflow. An apsis below r is the periapsis, and above r the
+                // apoapsis of an ellipse; below 0 it is the a (1 + e) of a hyperbola, as ApoapsisFromStateVectors reports it. The
+                // conic is an ellipse for |Q| > r, a hyperbola for |Q| < r and the line vr^2 = c for Q = -r.
                 case Type.PERIAPSIS:
                 case Type.APOAPSIS:
-                    speeds = ClosestOnConic((value - rm) * (value + rm) / (value * value), 2 * (value - rm) / (rm * value), x0, y0);
+                {
+                    double q = (value - rm) / value;
+                    speeds = ClosestOnConic(q * ((value + rm) / value), 2 * q / rm, x0, y0);
                     break;
+                }
                 // the one circular orbit through r
                 case Type.ECC when value == 0:
                     speeds = (0, vCirc);
@@ -249,7 +253,54 @@ namespace MechJebLib.Maneuvers
             if (!(Statics.IsFinite(speeds.vr) && Statics.IsFinite(speeds.vt)))
                 return null;
 
-            return (vr0 < 0 ? -speeds.vr : speeds.vr, speeds.vt);
+            // At an apsis the burn and its mirror image are equally cheap, and the sign of vr0 at a computed apsis is rounding
+            // noise of about 1e-12, so take the one that reaches the new apsis next: falling to a lower periapsis, and climbing to
+            // a higher apoapsis or out on a hyperbola. The other mirror costs less than about 2 APSIS_VR more.
+            bool falling = Math.Abs(vr0) <= APSIS_VR ? type == Type.PERIAPSIS : vr0 < 0;
+
+            return (falling ? -speeds.vr : speeds.vr, speeds.vt);
+        }
+
+        // in circular speeds: a start this close to an apsis is taken as at it
+        private const double APSIS_VR = 1e-9;
+
+        // Throws unless the final state (in scaled units, mu = 1) has the element asked for, as dev's check did after its solve.
+        // Both apsides go through 1 + e, never the a (1 - e) of PeriapsisFromStateVectors, whose 1 - e cancels near e = 1, and the
+        // apoapsis is compared as 1/Q, which is finite and precise for a huge or hyperbolic one. The floor is the rounding of
+        // forming v + dv on a fast start.
+        private static void CheckReached(double mu, V3 r, V3 v, double value, Type type, V3 rs, V3 v0, V3 vf, double target)
+        {
+            const double MAX_ERROR = 1e-6;
+
+            double e = Astro.EccFromStateVectors(1.0, rs, vf);
+            double floor = 1e-12 * (1 + v0.sqrMagnitude);
+
+            double reached, wanted, tolerance;
+            switch (type)
+            {
+                case Type.PERIAPSIS:
+                    reached = V3.Cross(rs, vf).sqrMagnitude / (1 + e);
+                    wanted = Math.Max(target, 0);
+                    tolerance = MAX_ERROR * wanted + floor;
+                    break;
+                case Type.APOAPSIS:
+                    reached = (2 / rs.magnitude - vf.sqrMagnitude) / (1 + e);
+                    wanted = 1 / target;
+                    tolerance = MAX_ERROR * Math.Abs(wanted) + floor;
+                    break;
+                default:
+                    reached = e;
+                    wanted = target;
+                    tolerance = MAX_ERROR;
+                    break;
+            }
+
+            if (Math.Abs(reached - wanted) <= tolerance)
+                return;
+
+            double achieved = type == Type.APOAPSIS ? 1 / reached : reached;
+            throw new ConvergenceException(
+                $"ChangeOrbitalElement.DeltaV({mu}, {r}, {v}, {value}, {type}): reached {achieved} for {target} in scaled units");
         }
 
         private static V3 DeltaV(double mu, V3 r, V3 v, double value, Type type)
@@ -271,15 +322,20 @@ namespace MechJebLib.Maneuvers
             if (that.sqrMagnitude == 0)
                 that = V3.Cross(V3.Cross(rhat, Math.Abs(rhat.x) < 0.9 ? V3.xaxis : V3.yaxis), rhat).normalized;
 
-            double vr0 = V3.Dot(v, rhat) / scale.VelocityScale;
-            double vt0 = V3.Dot(v, that) / scale.VelocityScale;
+            V3 rs = r / scale.LengthScale;
+            V3 v0 = v / scale.VelocityScale;
+            double vr0 = V3.Dot(v0, rhat);
+            double vt0 = V3.Dot(v0, that);
+            double target = type == Type.ECC ? value : value / scale.LengthScale;
 
-            (double vr, double vt)? burn = CheapestBurn(r.magnitude / scale.LengthScale, vr0, vt0, type == Type.ECC ? value : value / scale.LengthScale,
-                type);
+            (double vr, double vt)? burn = CheapestBurn(r.magnitude / scale.LengthScale, vr0, vt0, target, type);
             if (!burn.HasValue)
                 throw new ConvergenceException($"ChangeOrbitalElement.DeltaV({mu}, {r}, {v}, {value}, {type}): no orbit reaches the target");
 
-            return ((burn.Value.vr - vr0) * rhat + (burn.Value.vt - vt0) * that) * scale.VelocityScale;
+            V3 dv = (burn.Value.vr - vr0) * rhat + (burn.Value.vt - vt0) * that;
+            CheckReached(mu, r, v, value, type, rs, v0, v0 + dv, target);
+
+            return dv * scale.VelocityScale;
         }
 
         // The optguard parameters of these are unused, since no optimizer runs any more, and stay for the callers.
@@ -293,7 +349,7 @@ namespace MechJebLib.Maneuvers
 
         public static V3 ChangeApoapsis(double mu, V3 r, V3 v, double apR, bool optguard = false)
         {
-            // 0 is no orbit, and the constraint divides by it
+            // 0 is no orbit, and the conic divides by it
             if (!Statics.IsFinite(apR) || (apR >= 0 && apR < r.magnitude))
                 throw new ArgumentException($"Bad apoapsis in ChangeOrbitalElement = {apR}");
 
@@ -304,7 +360,7 @@ namespace MechJebLib.Maneuvers
         public static V3 ChangeApsis(double mu, V3 r, V3 v, double valueR, bool optguard = false)
         {
             if (!Statics.IsFinite(valueR))
-                throw new ArgumentException($"Bad apoapsis in ChangeOrbitalElement = {valueR}");
+                throw new ArgumentException($"Bad apsis in ChangeOrbitalElement = {valueR}");
 
             return valueR >= 0 && valueR <= r.magnitude ? DeltaV(mu, r, v, valueR, Type.PERIAPSIS) : DeltaV(mu, r, v, valueR, Type.APOAPSIS);
         }

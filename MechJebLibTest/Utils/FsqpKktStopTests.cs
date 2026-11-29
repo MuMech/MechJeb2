@@ -235,7 +235,7 @@ namespace MechJebLibTest.Utils
             Assert.True(stop.StopRequested);
         }
 
-        // the solvers keep one of these and attach it to each pass, and ChangeOrbitalElement detaches it into a pool in between
+        // the solvers keep one of these and attach it to each pass
         [Fact]
         public void ReattachingStartsOver()
         {

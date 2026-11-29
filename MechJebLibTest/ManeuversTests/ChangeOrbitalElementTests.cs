@@ -318,7 +318,7 @@ namespace MechJebLibTest.ManeuversTests
             for (int i = 0; i < 6; i++)
             {
                 double a = i * Math.PI / 3;
-                CheckEcc(1.0, new V3(Math.Cos(a), Math.Sin(a), 0), new V3(-Math.Sin(a), Math.Cos(a), 0), ecc);
+                CheckEcc(1.0, new V3(Math.Cos(a), Math.Sin(a), 0), new V3(-Math.Sin(a), Math.Cos(a), 0), ecc, 1e-9);
             }
         }
 
@@ -425,7 +425,6 @@ namespace MechJebLibTest.ManeuversTests
             double vt0  = V3.Dot(v, that);
 
             V3 dv = ChangeOrbitalElement.ChangePeriapsis(KERBIN_MU, r, v, rm);
-            // to the precision of the round trip through the perifocal frame
             Astro.PeriapsisFromStateVectors(KERBIN_MU, r, v + dv).ShouldEqual(rm, 1e-7);
             (v + dv).ShouldEqual(Math.Max(vt0, Math.Sqrt(KERBIN_MU / rm)) * that, 1e-7);
 
@@ -456,7 +455,8 @@ namespace MechJebLibTest.ManeuversTests
 
         // Raising the apoapsis exactly at the apoapsis of Kerbin 100 x 20000 km, to 1.1 r: the start is on the axis of the ellipse
         // of the burns that reach it, inside its evolute, so the burn along the axis (prograde, to 317.6 m/s, making r the
-        // periapsis) is a saddle, and the cheapest burn (169.7 m/s) is mostly radial, to vr = 168.2 m/s
+        // periapsis) is a saddle, and the cheapest burn (169.7 m/s) is mostly radial, to vr = 168.2 m/s, climbing to the new
+        // apoapsis
         [Fact]
         private void RaiseApoapsisAtApoapsis()
         {
@@ -464,7 +464,51 @@ namespace MechJebLibTest.ManeuversTests
             CheckApoapsis(KERBIN_MU, r, v, 1.1 * r.magnitude);
             V3 dv = ChangeOrbitalElement.ChangeApoapsis(KERBIN_MU, r, v, 1.1 * r.magnitude);
             dv.magnitude.ShouldEqual(169.718, 1e-5);
-            Math.Abs(V3.Dot(v + dv, r.normalized)).ShouldEqual(168.247, 1e-5);
+            V3.Dot(v + dv, r.normalized).ShouldEqual(168.247, 1e-5);
+        }
+
+        // At an apsis (mu = 1, r = 1, starts inside the evolutes of the curves) the burn and its mirror image are equally cheap,
+        // and the burn heads for the new apsis whatever the sign of the noise in vr0: falling to a lower periapsis, climbing to a
+        // higher apoapsis. Further from the apsis it keeps the side of vr0.
+        [Theory]
+        [InlineData(1e-13, -1)]
+        [InlineData(-1e-13, -1)]
+        [InlineData(0, -1)]
+        [InlineData(1e-6, 1)]
+        private void LowerPeriapsisAtApsisHeadsForIt(double vr0, int sign)
+        {
+            var r = new V3(1, 0, 0);
+            var v = new V3(vr0, 1.3, 0);
+            CheckPeriapsis(1.0, r, v, 0.9, 1e-9);
+            double vr = (v + ChangeOrbitalElement.ChangePeriapsis(1.0, r, v, 0.9)).x;
+            Assert.True(sign * vr > 0.1, $"final radial speed {vr}");
+        }
+
+        [Theory]
+        [InlineData(1e-13, 1)]
+        [InlineData(-1e-13, 1)]
+        [InlineData(0, 1)]
+        [InlineData(-1e-6, -1)]
+        private void RaiseApoapsisAtApsisHeadsForIt(double vr0, int sign)
+        {
+            var r = new V3(1, 0, 0);
+            var v = new V3(vr0, 0.6, 0);
+            CheckApoapsis(1.0, r, v, 1.1, 1e-9);
+            double vr = (v + ChangeOrbitalElement.ChangeApoapsis(1.0, r, v, 1.1)).x;
+            Assert.True(sign * vr > 0.1, $"final radial speed {vr}");
+        }
+
+        // An apoapsis so far off that k = 1 - r^2/Q^2 overflows when multiplied out: the orbits reaching it are on the escape
+        // circle, and the closest one keeps the direction of v
+        [Theory]
+        [InlineData(1e300)]
+        [InlineData(-1e300)]
+        private void ChangeApoapsisFarAway(double apR)
+        {
+            var v = new V3(0.1, 1, 0);
+            V3 dv = ChangeOrbitalElement.ChangeApoapsis(1.0, new V3(1, 0, 0), v, apR);
+            dv.magnitude.ShouldEqual(Math.Sqrt(2) - Math.Sqrt(1.01), 1e-10);
+            (v + dv).ShouldEqual(Math.Sqrt(2) * v.normalized, 1e-7);
         }
 
         // Near-radial starts (mu = 1, r = 1, vt = 1e-3) to each kind of apsis curve: the hyperbola of a periapsis, the ellipse of an
