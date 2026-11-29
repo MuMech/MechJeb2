@@ -24,7 +24,8 @@ namespace MuMech
 
         protected override List<ManeuverParameters> MakeNodesImpl(Orbit o, double universalTime, MechJebModuleTargetController target)
         {
-            if (o.referenceBody.referenceBody == null)
+            // the Sun's referenceBody is the Sun itself: a body without an orbit orbits nothing
+            if (o.referenceBody.orbit == null)
             {
                 throw new OperationException(Localizer.Format("#MechJeb_return_Exception",
                     o.referenceBody.displayName.LocalizeRemoveGender())); //<<1>> is not orbiting another body you could return to.
