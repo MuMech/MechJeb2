@@ -169,6 +169,10 @@ namespace MuMech
         {
             Core.Thrust.ThrustOff();
             Core.Thrust.Users.Remove(this);
+            // with no plan, the coast's warp would go on to a burn start that is no longer planned; one the player started goes on
+            if (_warping && Core.Warp.MechJebWarping)
+                Core.Warp.MinimumWarp(true);
+            _warping = false;
         }
 
         private void TickInit()
