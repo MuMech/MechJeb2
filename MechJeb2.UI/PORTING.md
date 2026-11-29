@@ -225,6 +225,9 @@ drop-down, palette or menu closed subscribes to its `OpenChanged`. A widget's mo
   a `StyledPart` with a `Headless.StyleParts` name, its flags set from the model's part props by a `PartBinder` (LAYOUTS.md,
   "State looks from rule tables" and "Part props"). Never paint a state in a closure with colours of its own, nor a uGUI colour-tint transition (its tween makes
   garbage on every pointer event); a new kind of part gets its rules in `Headless.Skins.Common`, for every skin at once.
+- A widget's behaviour lives in its headless model (`KodeKit/Headless/`), also for one field of an existing widget: what a
+  field accepts (a range, a step, validity), what a key or a click does. Never on MechJeb's value types (`Editable*` in
+  `GuiUtils.cs`), whose job is to hold and parse the value, nor in a view's setter.
 - Create everything in `BuildContents`, or from a pool that a sync grows and reuses (the waypoint rows, the custom
   window editor's lists, `LabelValueRows`, the stage stats cells): never create UI objects in a sync without one.
 

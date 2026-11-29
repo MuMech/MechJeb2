@@ -16,7 +16,7 @@ Checked against MechJeb2 `dev` at `76211e19` (MuMech/MechJeb2#2801, the ui-sdk p
 | Task | 1. Read this file | 2. Then these sections |
 |---|---|---|
 | A window, a row or a setting in one | [build-window.md](references/build-window.md) | PORTING: Widget map, Edits go through the widgets, Rules. LAYOUTS: Conventions, and each widget used |
-| A widget, or behaviour on one | [new-widget.md](references/new-widget.md) | LAYOUTS: The headless pattern (all its subsections), Keyboard scopes, Design notes, Rules learned, and the closest widget |
+| A widget, or behaviour on one, an existing one's included (what a field accepts, a key, a click) | [new-widget.md](references/new-widget.md) | LAYOUTS: The headless pattern (all its subsections), Keyboard scopes, Design notes, Rules learned, and the closest widget |
 | Names, ids, driving the UI | [agent-ready.md](references/agent-ready.md) | LAYOUTS: Names and descriptions, The agent bridge |
 | Any change, before calling it done | [testing.md](references/testing.md) | LAYOUTS: How to test a model |
 
@@ -45,6 +45,7 @@ Each of these was decided in review or was a real bug. When a request needs one 
 | A new bar or preview in a flight window is off by default | A setting |
 | A new widget's state look is never painted in a closure or by a uGUI tint | A `StyledPart` with a rule in `Headless.Skins` |
 | No IMGUI drawing (`OnGUI`, `GUILayout`) for a MechJeb window, item or operation | A view, an info item builder or an operation panel in `MechJeb2.UI/src/` |
+| A widget's behaviour (what a field accepts: range, step, validity; what a key or a click does) is never on MechJeb's value types (`Editable*` in `GuiUtils.cs`) or in a view's setter | A headless model in `KodeKit/Headless/`, which the view passes the setting to |
 
 Only this table and the guides are grounds to refuse. For a doubt they don't cover, build what was asked and raise the doubt in the report.
 
@@ -58,8 +59,9 @@ dotnet test MechJebLibTest/MechJebLibTest.csproj --filter "FullyQualifiedName~Ko
 
 ## 4. Report
 
-End every UI change with these five lines, none left out:
+End every UI change with these six lines, none left out:
 
+- **Layer:** for each part, where it is (value, headless model, view) and why.
 - **Read:** the references and the guide sections.
 - **Refused or changed:** each part of the request with its rule, or "none".
 - **Agent:** how each new control is named and driven, and what makes no commit.
