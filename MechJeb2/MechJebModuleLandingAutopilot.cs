@@ -280,6 +280,10 @@ namespace MuMech
         // We shouldn't try to use an ErrorPrediction until this is true.
         private bool _errorPredictionReady => _errorPrediction is { Outcome: ReentrySimulation.Outcome.LANDED };
 
+        // read about ten times per tick, and each read walks the chutes' drag cubes and the atmosphere
+        private double _decelerationEndAltitudeTime = -1;
+        private double _decelerationEndAltitudeCached;
+
         private double _landingAltitudeTime = -1;
         private double _landingAltitudeCached;
 
@@ -749,6 +753,18 @@ namespace MuMech
         private const double MIN_ATMOSPHERE_DECELERATION_END = 50;
 
         public double DecelerationEndAltitude()
+        {
+            // ReSharper disable once CompareOfFloatsByEqualityOperator
+            if (_decelerationEndAltitudeTime != Time.fixedTime)
+            {
+                _decelerationEndAltitudeCached = ComputeDecelerationEndAltitude();
+                _decelerationEndAltitudeTime   = Time.fixedTime;
+            }
+
+            return _decelerationEndAltitudeCached;
+        }
+
+        private double ComputeDecelerationEndAltitude()
         {
             //if the atmosphere is thin, the deceleration burn should end
             //500 meters above the landing site to allow for a controlled final descent

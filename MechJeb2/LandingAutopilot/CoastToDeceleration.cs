@@ -1,5 +1,4 @@
 using System;
-using System.Linq;
 using KSP.Localization;
 using UnityEngine;
 
@@ -107,8 +106,8 @@ namespace MuMech
                 {
                     if (VesselState.DragAcceleration < 0.01)
                     {
-                        double decelerationStartTime = Core.Landing.Prediction.Trajectory.Any()
-                            ? Core.Landing.Prediction.Trajectory.First().UT
+                        double decelerationStartTime = Core.Landing.Prediction.Trajectory.Count > 0
+                            ? Core.Landing.Prediction.Trajectory[0].UT
                             : VesselState.Time;
                         Vector3d entryPosition = Orbit.WorldPositionAtUT(decelerationStartTime);
                         Vector3d decelerationStartAttitude = -Orbit.WorldOrbitalVelocityAtUT(decelerationStartTime);

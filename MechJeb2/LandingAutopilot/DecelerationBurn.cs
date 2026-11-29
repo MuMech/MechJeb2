@@ -1,5 +1,4 @@
 using System;
-using System.Linq;
 using KSP.Localization;
 using UnityEngine;
 
@@ -27,7 +26,7 @@ namespace MuMech
                 }
 
                 double decelerationStartTime =
-                    Core.Landing.Prediction.Trajectory.Any() ? Core.Landing.Prediction.Trajectory.First().UT : VesselState.Time;
+                    Core.Landing.Prediction.Trajectory.Count > 0 ? Core.Landing.Prediction.Trajectory[0].UT : VesselState.Time;
                 if (decelerationStartTime - VesselState.Time > 5 && !_decelerationBurnTriggered)
                 {
                     Core.Thrust.ThrustOff();
@@ -86,7 +85,7 @@ namespace MuMech
                         Core.Thrust.RequestActiveThrottle(Mathf.Clamp((float)((desiredAccel - minAccel) / (maxAccel - minAccel)), 0.0f, 1.0f));
                     else Core.Thrust.RequestActiveThrottle(0);
                     Status = Localizer.Format("#MechJeb_LandingGuidance_Status6",
-                        desiredSpeed >= double.MaxValue ? "∞" : Math.Abs(desiredSpeed).ToString("F1")); //"Braking: target speed = " +  + " m/s"
+                        Math.Abs(desiredSpeed) >= double.MaxValue ? "∞" : Math.Abs(desiredSpeed).ToString("F1")); //"Braking: target speed = " +  + " m/s"
                 }
 
                 Core.Attitude.AttitudeTo(desiredThrustVector, AttitudeReference.INERTIAL, Core.Landing);
