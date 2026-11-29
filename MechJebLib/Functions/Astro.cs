@@ -500,11 +500,17 @@ namespace MechJebLib.Functions
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static double MeanMotion(double mu, double sma) => Sqrt(Abs(mu / (sma * sma * sma)));
 
-        // FIXME: hyperbolic and circular orbits
+        // FIXME: circular orbits
+        /// <summary>
+        ///     The time to the next apoapsis, NaN on an orbit that has none (ecc ≥ 1).
+        /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static double TimeToNextApoapsis(double mu, V3 r, V3 v)
         {
             (double sma, double ecc, _, _, _, double nu, _) = KeplerianFromStateVectors(mu, r, v);
+
+            if (ecc >= 1)
+                return double.NaN;
 
             double meanMotion = MeanMotion(mu, sma);
 
@@ -513,6 +519,9 @@ namespace MechJebLib.Functions
             return Clamp2Pi(PI - manom) / meanMotion;
         }
 
+        /// <summary>
+        ///     The time to the next periapsis, NaN on an orbit with ecc ≥ 1 that is already past its periapsis.
+        /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static double TimeToNextPeriapsis(double mu, V3 r, V3 v)
         {
@@ -521,6 +530,10 @@ namespace MechJebLib.Functions
             double meanMotion = MeanMotion(mu, sma);
 
             double manom = Angles.MFromNu(nu, ecc);
+
+            // the mean anomaly of an open orbit is not periodic
+            if (ecc >= 1)
+                return manom <= 0 ? -manom / meanMotion : double.NaN;
 
             return Clamp2Pi(-manom) / meanMotion;
         }
