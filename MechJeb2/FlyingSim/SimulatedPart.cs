@@ -146,8 +146,9 @@ namespace MuMech
             simCurves = _simCurves;
 
             //cubes = new DragCubeList();
+            // the copy keeps the live part's weighted and occluded areas; ForceUpdate would flag the live neighbours for an occlusion
+            // recompute, as the copy's part is the live part
             CopyDragCubesList(p.DragCubes, cubes);
-            cubes.ForceUpdate(true, true);
             if (dropStage >= 0) ExposeFacesTowardsDroppedParts(p, dropStage);
 
             // Rotation to convert the vessel space vesselVelocity to the part space vesselVelocity
