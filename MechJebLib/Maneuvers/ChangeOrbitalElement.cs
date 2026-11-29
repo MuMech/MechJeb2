@@ -5,6 +5,7 @@
 
 using System;
 using MechJebLib.Functions;
+using MechJebLib.Minimization;
 using MechJebLib.Primitives;
 using MechJebLib.Utils;
 
@@ -95,6 +96,117 @@ namespace MechJebLib.Maneuvers
             }
         }
 
+        // The cheapest burn in the orbit plane to a periapsis 0 < rp < r or to an eccentricity e > 0, in scaled perifocal
+        // coordinates (mu = 1), or null for any other target. The orbits through p that reach the target form a curve of final
+        // (radial, horizontal) speeds (vr, vt), with one parameter x:
+        // - periapsis: the periapsis speed vp = vmin / (1 - x^2), x in [0, 1), from vmin, whose apoapsis is r, upwards;
+        //   vt = rp vp / r and the energy gives vr, which grows as x away from the apsis.
+        // - eccentricity: the true anomaly nu at p; h = sqrt(r (1 + e cos nu)), vt = h / r and vr = e sin nu / h.
+        // Both elements depend on the speeds only through vr^2 and vt^2, so the cheapest burn keeps the sign of both: the curve
+        // keeps the direction of the angular momentum (vt > 0), and the periapsis one the sign of vr too. Every point of the
+        // curve reaches the target exactly; the burn is the cheapest of N samples, each local minimum refined with Brent's method.
+        private static V3? CheapestBurnOnCurve(V3 p, V3 q, double value, Type type)
+        {
+            const int N = 64;
+
+            double rm = p.magnitude;
+            V3 rhat = p / rm;
+            // the perifocal frame has the angular momentum along +z, so vt0 > 0
+            V3 that = V3.Cross(V3.zaxis, rhat);
+            double vr0 = V3.Dot(q, rhat);
+            double vt0 = V3.Dot(q, that);
+
+            double lo, hi, offset;
+            bool periodic = false;
+            switch (type)
+            {
+                case Type.PERIAPSIS when value > 0 && value < rm:
+                    lo = 0;
+                    hi = 1;
+                    offset = 0;
+                    break;
+                // a target of zero is the circular orbit, which is no curve, and the solver handles it
+                case Type.ECC when value > 0:
+                    hi = value < 1 ? Math.PI : Statics.SafeAcos(-1 / value);
+                    lo = -hi;
+                    // half a step off the ends, where a hyperbola has h = 0
+                    offset = 0.5;
+                    periodic = value < 1;
+                    break;
+                default:
+                    return null;
+            }
+
+            double vpMin = Math.Sqrt(2 * rm / (value * (rm + value)));
+            double step = (hi - lo) / N;
+
+            double[] costs = new double[N];
+            for (int i = 0; i < N; i++)
+                costs[i] = Cost(Sample(i), null);
+
+            double bestX = 0;
+            double bestCost = double.MaxValue;
+
+            for (int i = 0; i < N; i++)
+            {
+                double prev = i > 0 ? costs[i - 1] : periodic ? costs[N - 1] : double.MaxValue;
+                double next = i < N - 1 ? costs[i + 1] : periodic ? costs[0] : double.MaxValue;
+                if (!(costs[i] <= prev && costs[i] < next))
+                    continue;
+
+                // the sample itself can be the minimum, at the end x = 0 of the periapsis curve
+                if (costs[i] < bestCost)
+                {
+                    bestX = Sample(i);
+                    bestCost = costs[i];
+                }
+
+                double a = Sample(i) - step;
+                double b = Sample(i) + step;
+                if (!periodic)
+                {
+                    a = Math.Max(a, lo);
+                    b = Math.Min(b, hi);
+                }
+
+                (double x, double cost) = BrentMin.Solve(Cost, a, b, null, 1e-9, 200);
+                if (!(cost < bestCost))
+                    continue;
+
+                bestX = x;
+                bestCost = cost;
+            }
+
+            if (!(bestCost < double.MaxValue))
+                return null;
+
+            (double vr, double vt) = Speeds(bestX);
+            return (vr - vr0) * rhat + (vt - vt0) * that;
+
+            double Sample(int i) => lo + (i + offset) * step;
+
+            (double vr, double vt) Speeds(double x)
+            {
+                if (type == Type.PERIAPSIS)
+                {
+                    double vp = vpMin / (1 - x * x);
+                    double vt = value * vp / rm;
+                    double vr = Math.Sqrt(Math.Max(vp * vp + 2 / rm - 2 / value - vt * vt, 0));
+                    return (vr0 < 0 ? -vr : vr, vt);
+                }
+
+                double h = Math.Sqrt(rm * (1 + value * Math.Cos(x)));
+                return (value * Math.Sin(x) / h, h / rm);
+            }
+
+            double Cost(double x, object? o)
+            {
+                (double vr, double vt) = Speeds(x);
+                double cost = (vr - vr0) * (vr - vr0) + (vt - vt0) * (vt - vt0);
+                return double.IsNaN(cost) || double.IsInfinity(cost) ? double.MaxValue : cost;
+            }
+        }
+
         private static V3 DeltaV(double mu, V3 r, V3 v, double value, Type type, bool optguard = false)
         {
             if (!Statics.IsFinite(mu))
@@ -125,6 +237,10 @@ namespace MechJebLib.Maneuvers
             x0[1] = 0; // maneuver vy
 
             var args = new Args { P = p, Q = q, Value = type == Type.ECC ? value : value / scale.LengthScale, Type = type };
+
+            V3? burn = CheapestBurnOnCurve(p, q, args.Value, type);
+            if (burn.HasValue)
+                return rot * burn.Value * scale.VelocityScale;
 
             // For adjusting ecc, SQP gets hung up on derivatives crossing parabolic orbits,
             // so use a first pass with AUL, then refine the output of that with SQP.
