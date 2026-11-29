@@ -17,7 +17,7 @@ namespace MuMech
         public int SkinId = 2;
 
         [Persistent(pass = (int)Pass.GLOBAL)]
-        public readonly EditableDouble UIScale = 1.0;
+        public readonly EditableDouble UIScale = EditableRanges.Of(new EditableDouble(1.0), 0.2, 5); // GuiUtils.SetGUIScale's clamp
 
         /// <summary>The scales both Settings windows offer next to the UI Scale field.</summary>
         public static readonly double[] UiScalePresets = { 0.75, 1, 1.25, 1.5, 2 };

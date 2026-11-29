@@ -417,5 +417,94 @@ namespace MechJebLibTest.KodeKitTests
             Assert.Equal("the field does not accept \"150\": above its maximum 100", ControlActions.NumberRefusal(m, "150"));
             Assert.Equal("Infinity", new NumberModel(() => "0", (s, src) => { }).TextOf(double.PositiveInfinity));
         }
+
+        // a UI scale: 0.2..5, written only when the edit ends
+        private static (Host h, NumberModel m) AtEnd(string text = "1")
+        {
+            (Host h, NumberModel m) = Make(text, 0.2, 5, 0.25);
+            m.WriteAtEnd = true;
+            return (h, m);
+        }
+
+        [Fact]
+        public void AtEndTypingWritesNothingUntilEnter()
+        {
+            (Host h, NumberModel m) = AtEnd();
+            m.Begin();
+            Assert.False(m.Type("1", ChangeSource.Keyboard));
+            Assert.False(m.Type("1.5", ChangeSource.Keyboard));
+            Assert.Empty(h.Writes);
+            Assert.Equal("1.5", m.Shown);
+            Assert.Equal("1", m.Value);
+            Assert.Equal(TextEditEnd.Committed, m.Submit(ChangeSource.Keyboard));
+            Assert.Equal(new[] { "1.5" }, h.Writes);
+            Assert.Equal(ChangeReason.Typing, m.LastReason);
+            Assert.False(m.Editing);
+        }
+
+        [Fact]
+        public void AtEndARefusedTextWritesNothingNotEvenItsGoodPrefix()
+        {
+            (Host h, NumberModel m) = AtEnd();
+            m.Begin();
+            m.Type("1", ChangeSource.Keyboard);
+            m.Type("10", ChangeSource.Keyboard);
+            Assert.True(m.Invalid);
+            Assert.Equal(NumberProblem.AboveMax, m.Problem);
+            Assert.Equal(TextEditEnd.Refused, m.Submit(ChangeSource.Keyboard));
+            Assert.True(m.Editing);
+            Assert.Equal(TextEditEnd.Refused, m.Leave(ChangeSource.Keyboard));
+            Assert.Empty(h.Writes);
+            Assert.Equal("1", m.Shown);
+        }
+
+        [Fact]
+        public void AtEndAFocusLossWritesAValidDraft()
+        {
+            (Host h, NumberModel m) = AtEnd();
+            m.Begin();
+            m.Type("2", ChangeSource.Keyboard);
+            Assert.Equal(TextEditEnd.Committed, m.Leave(ChangeSource.Keyboard));
+            Assert.Equal(new[] { "2" }, h.Writes);
+        }
+
+        [Fact]
+        public void AtEndEscapeHasNothingToWriteBack()
+        {
+            (Host h, NumberModel m) = AtEnd();
+            m.Begin();
+            m.Type("3", ChangeSource.Keyboard);
+            Assert.Equal(TextEditEnd.Cancelled, m.Cancel(ChangeSource.Keyboard));
+            Assert.Empty(h.Writes);
+            Assert.Equal("1", m.Shown);
+        }
+
+        [Fact]
+        public void AtEndANudgeMovesTheDraftOnly()
+        {
+            (Host h, NumberModel m) = AtEnd();
+            m.Begin();
+            Assert.True(m.Nudge(1, ChangeSource.Keyboard));
+            Assert.Empty(h.Writes);
+            // the grid of 0.25 from the minimum 0.2
+            Assert.Equal("1.2", m.Shown);
+            m.Submit(ChangeSource.Keyboard);
+            Assert.Equal(new[] { "1.2" }, h.Writes);
+        }
+
+        [Fact]
+        public void AtEndAnAgentsSetIsOneWriteOrNone()
+        {
+            (Host h, NumberModel m) = AtEnd();
+            Assert.False(m.SetText("10", ChangeSource.Agent));
+            Assert.Empty(h.Writes);
+            Assert.True(m.SetText("1.25", ChangeSource.Agent));
+            Assert.Equal(new[] { "1.25" }, h.Writes);
+            Assert.Equal(ChangeSource.Agent, m.LastSource);
+        }
+
+        [Fact]
+        public void TheRangeCarriesWriteAtEnd() =>
+            Assert.True(new NumberRange { WriteAtEnd = true }.Make(() => "1", (s, src) => { }).WriteAtEnd);
     }
 }

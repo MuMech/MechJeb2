@@ -1572,7 +1572,10 @@ the draft with its `Problem` (`NotANumber`, `BelowMin`, `AboveMax`). Enter on a 
 (`TextFieldModel.KeepInvalidOpen`), a focus loss drops it (the field shows the value again), Escape writes the original back when
 typing changed the value (reason `Escape`: the view sends the text field's write-back to `NumberModel.Cancel`). With no edit open the value's own text is checked once per text, so a value out of the range set by code
 or loaded is red too (MechJeb doesn't fix a saved value on load). Opt-in `Step`: Up/Down nudge on the grid of `Step` from `Min`,
-stopping at the ends (reason `Step`). Without a range, `EditFields.Field` is the plain field, unchanged.
+stopping at the ends (reason `Step`). Opt-in `WriteAtEnd` (`NumberRange.WriteAtEnd`), for a value whose every write is costly
+(the UI scale rescales every window): while the edit is open typing and nudges change only the draft, and Enter or a focus loss
+writes a valid draft once; a refused text writes nothing, not even its last good prefix ("1" of "10"). Without a range,
+`EditFields.Field` is the plain field, unchanged.
 
 The view is the time field's: one `TMP_InputField` on a `TextFieldModel` (written as typed) over the number model's `Shown`. The
 commit target's model is the `NumberModel`: the bridge lists a `number` control with its `range` and `invalid`, `set` types the text
