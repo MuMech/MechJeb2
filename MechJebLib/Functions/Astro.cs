@@ -225,7 +225,12 @@ namespace MechJebLib.Functions
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static double TrueAnomalyFromRadius(double l, double ecc, double radius) => SafeAcos((l / radius - 1) / ecc);
+        public static double TrueAnomalyFromRadius(double l, double ecc, double radius)
+        {
+            double y = l / radius - 1;
+            // A circular orbit is at this radius at every point, so any true anomaly fits. Return 0 rather than divide 0 by 0.
+            return ecc == 0 && y == 0 ? 0 : SafeAcos(y / ecc);
+        }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static double TrueAnomalyFromRadius(double mu, V3 r, V3 v, double radius)
@@ -564,6 +569,9 @@ namespace MechJebLib.Functions
         public static double TimeToNextRadius(double mu, V3 r, V3 v, double radius)
         {
             double nu1 = TrueAnomalyFromRadius(mu, r, v, radius);
+            // On a circular orbit at this radius the vessel is already there.
+            if (nu1 == 0 && EccFromStateVectors(mu, r, v) == 0)
+                return 0;
             double nu2 = -nu1;
             double time1 = TimeToNextTrueAnomaly(mu, r, v, nu1);
             double time2 = TimeToNextTrueAnomaly(mu, r, v, nu2);
@@ -636,6 +644,9 @@ namespace MechJebLib.Functions
         public static double TimeToLastRadius(double mu, V3 r, V3 v, double radius)
         {
             double nu1 = TrueAnomalyFromRadius(mu, r, v, radius);
+            // On a circular orbit at this radius the vessel is already there.
+            if (nu1 == 0 && EccFromStateVectors(mu, r, v) == 0)
+                return 0;
             double nu2 = -nu1;
             double time1 = TimeToPrevTrueAnomaly(mu, r, v, nu1);
             double time2 = TimeToPrevTrueAnomaly(mu, r, v, nu2);

@@ -196,6 +196,24 @@ namespace MechJebLibTest.MathsTests
         }
 
         [Fact]
+        public void TimeToRadiusOnAnExactlyCircularOrbit()
+        {
+            var r0 = new V3(1, 0, 0);
+            var v0 = new V3(0, 1, 0);
+
+            Assert.Equal(0, Astro.TrueAnomalyFromRadius(1, r0, v0, 1));
+            Assert.Equal(0, Astro.TimeToNextRadius(1, r0, v0, 1));
+            Assert.Equal(0, Astro.TimeToLastRadius(1, r0, v0, 1));
+
+            // The same orbit, seen from another point: there the vessel's true anomaly is not 0.
+            var r1 = new V3(0, 1, 0);
+            var v1 = new V3(-1, 0, 0);
+
+            Assert.Equal(0, Astro.TimeToNextRadius(1, r1, v1, 1));
+            Assert.Equal(0, Astro.TimeToLastRadius(1, r1, v1, 1));
+        }
+
+        [Fact]
         public void StateVectorsAtDistanceTest()
         {
             const double mu = 3.986004418e+14;
