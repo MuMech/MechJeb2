@@ -69,6 +69,7 @@ namespace MuMech.UI
 
 ## Easy to get wrong
 
+- A change to how a control behaves, even one field's (a range, a step, what it accepts), is new-widget work: a headless model, never a check on the `Editable*` value or in the view's setter.
 - A setter given to a widget is a commit. A button's action and `BeforeSync` are not: agents and undo see the press, not the values it wrote. The module sets `Dirty = true` when a button changes saved settings.
 - `w.Toggle` is a switch with its label. A checkbox is `w.CheckBox`.
 - A label whose text changes is a `BoundLabel` or a `LiveLabel` with a realistic template, never "".
