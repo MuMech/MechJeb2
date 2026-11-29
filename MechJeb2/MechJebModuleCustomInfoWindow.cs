@@ -119,7 +119,7 @@ namespace MuMech
 
         // values refresh this many times a second (the view's own timer)
         [Persistent(pass = (int)Pass.GLOBAL)]
-        public EditableInt refreshRate = 10;
+        public EditableInt refreshRate = EditableRanges.Min(new EditableInt(10), 1);
 
         public override void OnSave(ConfigNode local, ConfigNode type, ConfigNode global)
         {

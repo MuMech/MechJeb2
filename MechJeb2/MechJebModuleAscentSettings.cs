@@ -151,7 +151,7 @@ namespace MuMech
         public readonly EditableDouble LaunchLANDifference = LAUNCH_LAN_DIFFERENCE;
 
         [Persistent(pass = (int)Pass.GLOBAL)]
-        public readonly EditableInt WarpCountDown = 11;
+        public readonly EditableInt WarpCountDown = EditableRanges.Min(new EditableInt(11), 0);
 
         /*
          * PSG Staging values

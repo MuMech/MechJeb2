@@ -25,7 +25,7 @@ namespace MuMech
         public readonly EditableDouble AutostagePostDelay = EditableRanges.Min(new EditableDouble(PhysicsGlobals.StagingCooldownTimer), 0);
 
         [Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
-        public readonly EditableInt AutostageLimit = 0;
+        public readonly EditableInt AutostageLimit = EditableRanges.Min(new EditableInt(0), 0);
 
         // each fairing jettison condition can be switched off, which skips that check entirely
         [Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]

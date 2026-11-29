@@ -24,10 +24,11 @@ namespace MuMech
 
         // per vessel: a focus change must not hand one vessel's landing site to another
         [Persistent(pass = (int)Pass.LOCAL)]
-        public EditableAngle targetLatitude = new EditableAngle(0);
+        // set in place (EditableAngle.Set), so the parts keep their ranges
+        public EditableAngle targetLatitude = EditableRanges.Of(new EditableAngle(0), 90);
 
         [Persistent(pass = (int)Pass.LOCAL)]
-        public EditableAngle targetLongitude = new EditableAngle(0);
+        public EditableAngle targetLongitude = EditableRanges.Of(new EditableAngle(0), 180);
 
         private Vector3d targetDirection;
 
@@ -57,8 +58,8 @@ namespace MuMech
         public void SetPositionTarget(CelestialBody body, double latitude, double longitude)
         {
             targetBody = body;
-            targetLatitude = latitude;
-            targetLongitude = longitude;
+            targetLatitude.Set(latitude);
+            targetLongitude.Set(longitude);
 
             // placed now, not at the next FixedUpdate: until then it would sit at the world origin
             var target = new PositionTarget(Coordinates.ToStringDMS(latitude, longitude, true));
@@ -270,8 +271,8 @@ namespace MuMech
         {
             _coordinatesTakenFrom = landed;
             targetBody            = landed.mainBody;
-            targetLatitude        = landed.latitude;
-            targetLongitude       = landed.longitude;
+            targetLatitude.Set(landed.latitude);
+            targetLongitude.Set(landed.longitude);
         }
 
         // While picking a position on the map: the surface point under the pointer, and its coordinates and biome, which

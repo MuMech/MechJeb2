@@ -175,7 +175,7 @@ namespace MuMech.UI
                 int old = menu._refreshRate;
                 menu._refreshRate.Text = s;
                 menu.RefreshRateChanged(old);
-            }, 100);
+            }, 100, range: EditUi.Range(menu._refreshRate));
             KodeWindow.Label(refresh, "Hz");
             w.Visible(refresh.gameObject, () => GuiUtils.ShowAdvancedWindowSettings);
         }

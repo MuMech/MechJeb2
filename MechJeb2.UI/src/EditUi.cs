@@ -24,11 +24,23 @@ namespace MuMech.UI
         /// </summary>
         public static NumberRange Range(IEditable ed)
         {
-            if (!(ed is EditableDoubleMult m) || !EditableRanges.TryGet(ed, out double min, out double max)) return null;
-            double k = m.Multiplier;
-            // rounded: 0.95 / 0.01 is 94.99999999999999
-            return new NumberRange { Min = min, Max = max, Parser = m.TryParse, Format = v => NumberModel.FormatInvariant(Math.Round(v / k, 10)) };
+            if (!EditableRanges.TryGet(ed, out double min, out double max)) return null;
+            switch (ed)
+            {
+                case EditableDoubleMult m:
+                    double k = m.Multiplier;
+                    // rounded: 0.95 / 0.01 is 94.99999999999999
+                    return new NumberRange { Min = min, Max = max, Parser = m.TryParse, Format = v => NumberModel.FormatInvariant(Math.Round(v / k, 10)) };
+                case EditableInt i:
+                    return new NumberRange { Min = min, Max = max, Parser = i.TryParse, Format = WholeNumber };
+                default:
+                    return null;
+            }
         }
+
+        // a whole number's bound as it is typed (an open end as the invariant culture writes it)
+        static string WholeNumber(double v) =>
+            double.IsInfinity(v) ? NumberModel.FormatInvariant(v) : Math.Round(v).ToString("0", System.Globalization.CultureInfo.InvariantCulture);
 
         /// <summary>
         /// The check of a text typed for an editable, without writing it (an inline edit writes only when its edit ends); null, any
