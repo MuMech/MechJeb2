@@ -1558,7 +1558,8 @@ text, `nudge [+n|-n] [year|day|hour|minute|second]`).
 A field whose number must stay in [min, max]. A number out of the range is `Invalid` (red, as a text that doesn't parse) and is
 **not written**: the value keeps its last good number. MechJeb declares a setting's range once, where the setting is declared
 (`EditableRanges.Min(new EditableDouble(20), 0)`, `EditableRanges.Of(ed, -180, 180)`, in the stored unit), and `EditUi.Range(ed)`
-hands it to every row on that editable (`EditUi.Field`, `Row`, `Grid`, `Inline`, `OptionRows.Field` and `Switch`); views don't repeat it.
+hands it to every field on that editable (`EditUi.Field`, `Row`, `Grid`, `OptionRows.Field` and `Switch` draw the number model;
+`EditUi.Inline`, written at the end, takes the range in its `parses` check and refuses such a text at Enter); views don't repeat it.
 
 ```csharp
 EditFields.Field(w, row, () => text, s => text = s, 50, range: new NumberRange { Min = 0, Parser = ed.TryParse });
@@ -1569,7 +1570,7 @@ g.Field(label, () => ed.Text, s => ed.Text = s, 50, "s", null, FieldKind.Number,
 `NumberParser`; invariant culture by default) to a number in the range is written at once (reason `Typing`), any other text is held in
 the draft with its `Problem` (`NotANumber`, `BelowMin`, `AboveMax`). Enter on a held text keeps the edit open
 (`TextFieldModel.KeepInvalidOpen`), a focus loss drops it (the field shows the value again), Escape writes the original back when
-typing changed the value. With no edit open the value's own text is checked once per text, so a value out of the range set by code
+typing changed the value (reason `Escape`: the view sends the text field's write-back to `NumberModel.Cancel`). With no edit open the value's own text is checked once per text, so a value out of the range set by code
 or loaded is red too (MechJeb doesn't fix a saved value on load). Opt-in `Step`: Up/Down nudge on the grid of `Step` from `Min`,
 stopping at the ends (reason `Step`). Without a range, `EditFields.Field` is the plain field, unchanged.
 

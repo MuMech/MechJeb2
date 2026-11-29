@@ -357,7 +357,7 @@ namespace MechJebLibTest.KodeKitTests
 
         // ---- the agent ----
 
-        private static (CommitPath path, List<Commit> settled, CommitTarget<string> t, NumberModel m) Target(string text = "20")
+        private static (List<Commit> settled, CommitTarget<string> t, NumberModel m) Target(string text = "20")
         {
             var path    = new CommitPath("Window", () => 0);
             var settled = new List<Commit>();
@@ -367,13 +367,13 @@ namespace MechJebLibTest.KodeKitTests
             NumberModel m = new NumberRange { Min = 0 }.Make(() => v, t.Set);
             m.Label = "Ullage lead";
             t.Model = m;
-            return (path, settled, t, m);
+            return (settled, t, m);
         }
 
         [Fact]
         public void TheAgentSeesANumberField()
         {
-            (_, _, CommitTarget<string> t, _) = Target();
+            (_, CommitTarget<string> t, _) = Target();
             ControlInfo info = ControlInfo.Of(t);
             Assert.Equal("number", info.Kind);
             Assert.Equal("Ullage lead", info.Label);
@@ -384,7 +384,7 @@ namespace MechJebLibTest.KodeKitTests
         [Fact]
         public void AnAgentsNumberOutOfTheRangeIsRefusedWithNoCommit()
         {
-            (_, List<Commit> settled, CommitTarget<string> t, NumberModel m) = Target();
+            (List<Commit> settled, CommitTarget<string> t, NumberModel m) = Target();
             string error = ControlActions.Run(t, "set", new[] { "-5" });
             Assert.Equal("the field does not accept \"-5\": below its minimum 0", error);
             Assert.Empty(settled);

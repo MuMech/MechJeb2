@@ -263,7 +263,12 @@ namespace KodeKit
                 number = range.Make(get, target.Set, null, begin, end);
                 // the commit target's model is the number model: what the agent bridge and a test drive
                 target.Model = number;
-                return new Headless.TextFieldModel(() => number.Shown, (s, source) => number.Type(s, source), Headless.TextCommit.AsTyped, null,
+                // the text field's Escape writes the original back: the number model's own Cancel does it, with its reason
+                return new Headless.TextFieldModel(() => number.Shown, (s, source) =>
+                    {
+                        if (Headless.CommitPath.ReasonFor(source) == Headless.ChangeReason.Escape) number.Cancel(source);
+                        else number.Type(s, source);
+                    }, Headless.TextCommit.AsTyped, null,
                     () => number.Valid, null, null, () => number.Begin()) { KeepInvalidOpen = true };
             }, how =>
             {
