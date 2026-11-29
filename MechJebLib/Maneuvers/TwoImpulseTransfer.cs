@@ -67,50 +67,7 @@ namespace MechJebLib.Maneuvers
             return args.Capture ? dv1.magnitude + dv2.magnitude : dv1.magnitude;
         }
 
-        // the cost of a cell of the scan: a cell the Lambert solver can't solve (a transfer angle of nearly 0 or 180°) is no
-        // candidate, rather than the end of the search
-        private static double ScanCost(double dt, double tt, double offset, Args args)
-        {
-            try
-            {
-                double c = Cost(dt, tt, offset, args);
-                return IsFinite(c) ? c : double.MaxValue;
-            }
-            catch (Exception)
-            {
-                return double.MaxValue;
-            }
-        }
-
         private static void NLPFunction(double[] x, ref double func, object obj) => func = Cost(x[0], x[1], x[2], (Args)obj);
-
-        // the problem in units of mu = 1 and the geometric mean of the radii, with the target turned into the chaser's plane if coplanar
-        private static (Scale scale, Args args) Normalize(double mu, V3 r1, V3 v1, V3 r2, V3 v2, bool coplanar, bool capture)
-        {
-            var scale = Scale.Create(mu, Sqrt(r1.magnitude * r2.magnitude));
-
-            if (coplanar)
-            {
-                // this rotation changes the target orbit to be coplanar
-                V3 hhat1 = V3.Cross(r1, v1).normalized;
-                V3 hhat2 = V3.Cross(r2, v2).normalized;
-                var toCoplanar = Q3.FromToRotation(hhat2, hhat1);
-
-                r2 = toCoplanar * r2;
-                v2 = toCoplanar * v2;
-            }
-
-            var args = new Args
-            {
-                R1 = r1 / scale.LengthScale,
-                V1 = v1 / scale.VelocityScale,
-                R2 = r2 / scale.LengthScale,
-                V2 = v2 / scale.VelocityScale,
-                Capture = capture
-            };
-
-            return (scale, args);
-        }
 
         private static (V3 dv1, double dt1, V3 dv2, double dt2) Maneuver(double mu, V3 r1, V3 v1, V3 r2, V3 v2, double dtguess, double offsetGuess,
             bool coplanar = true, bool capture = true, double dtmin = double.NegativeInfinity,
@@ -137,8 +94,23 @@ namespace MechJebLib.Maneuvers
 
             double[] x = new double[NVARIABLES];
 
-            (Scale scale, Args args) = Normalize(mu, r1, v1, r2, v2, coplanar, capture);
+            var scale = Scale.Create(mu, Sqrt(r1.magnitude * r2.magnitude));
 
+            if (coplanar)
+            {
+                // this rotation changes the target orbit to be coplanar
+                V3 hhat1 = V3.Cross(r1, v1).normalized;
+                V3 hhat2 = V3.Cross(r2, v2).normalized;
+                var toCoplanar = Q3.FromToRotation(hhat2, hhat1);
+
+                r2 = toCoplanar * r2;
+                v2 = toCoplanar * v2;
+            }
+
+            r1 /= scale.LengthScale;
+            v1 /= scale.VelocityScale;
+            r2 /= scale.LengthScale;
+            v2 /= scale.VelocityScale;
             dtguess /= scale.TimeScale;
             ttguess /= scale.TimeScale;
             stpmax /= scale.TimeScale;
@@ -151,11 +123,20 @@ namespace MechJebLib.Maneuvers
             offsetMax /= scale.TimeScale;
 
             if (!IsFinite(ttguess))
-                (_, _, ttguess, _) = Astro.HohmannTransferParameters(1.0, args.R1, args.R2);
+                (_, _, ttguess, _) = Astro.HohmannTransferParameters(1.0, r1, r2);
 
             x[0] = dtguess;
             x[1] = ttguess;
             x[2] = offsetGuess;
+
+            var args = new Args
+            {
+                R1 = r1,
+                V1 = v1,
+                R2 = r2,
+                V2 = v2,
+                Capture = capture
+            };
 
             double[] bndl = { dtmin, ttmin, offsetMin };
             double[] bndu = { dtmax, ttmax, offsetMax };
@@ -163,7 +144,7 @@ namespace MechJebLib.Maneuvers
             alglib.minbleiccreatef(x, DIFFSTEP, out alglib.minbleicstate state);
             alglib.minbleicsetbc(state, bndl, bndu);
             alglib.minbleicsetcond(state, 0.0, 0.0, EPSX, MAXITS);
-            alglib.minbleicsetstpmax(state, IsFinite(stpmax) ? stpmax : SearchPeriod(1.0, args.R1, args.V1, args.R2, args.V2) / 2);
+            alglib.minbleicsetstpmax(state, IsFinite(stpmax) ? stpmax : SearchPeriod(1.0, r1, v1, r2, v2) / 2);
 
             if (optguard)
             {
@@ -269,7 +250,21 @@ namespace MechJebLib.Maneuvers
             // of the Lambert solver close to a half revolution
             const double MIN_SAVING = 0.01;
 
-            (Scale scale, Args args) = Normalize(mu, r1, v1, r2, v2, coplanar, capture);
+            // the problem in the units Maneuver solves it in
+            var scale = Scale.Create(mu, Sqrt(r1.magnitude * r2.magnitude));
+            V3 r2c = r2, v2c = v2;
+            if (coplanar)
+            {
+                var toCoplanar = Q3.FromToRotation(V3.Cross(r2, v2).normalized, V3.Cross(r1, v1).normalized);
+                r2c = toCoplanar * r2;
+                v2c = toCoplanar * v2;
+            }
+
+            var args = new Args
+            {
+                R1 = r1 / scale.LengthScale, V1 = v1 / scale.VelocityScale, R2 = r2c / scale.LengthScale, V2 = v2c / scale.VelocityScale,
+                Capture = capture
+            };
 
             double dtEnd = found.dt1 / scale.TimeScale;
             double offsetScaled = offset / scale.TimeScale;
@@ -281,10 +276,21 @@ namespace MechJebLib.Maneuvers
             double hDt = dtEnd / nDt;
             double hTt = ttMax / TRANSFER_TIMES;
 
+            // a cell the Lambert solver can't solve (a transfer angle of nearly 0 or 180°) is no candidate
             double[,] cost = new double[nDt + 1, TRANSFER_TIMES];
             for (int i = 0; i <= nDt; i++)
             for (int j = 0; j < TRANSFER_TIMES; j++)
-                cost[i, j] = ScanCost(i * hDt, (j + 1) * hTt, offsetScaled, args);
+            {
+                try
+                {
+                    double c = Cost(i * hDt, (j + 1) * hTt, offsetScaled, args);
+                    cost[i, j] = IsFinite(c) ? c : double.MaxValue;
+                }
+                catch (Exception)
+                {
+                    cost[i, j] = double.MaxValue;
+                }
+            }
 
             var minima = new List<(double cost, int i, int j)>();
             for (int i = 0; i <= nDt; i++)
@@ -363,21 +369,10 @@ namespace MechJebLib.Maneuvers
                     capture: capture, optguard: optguard, lagTime: lagTime);
 
                 if (dt1 > 0)
-                {
-                    if (!rendezvous)
-                        return (dv1, dt1, dv2, dt2);
-
-                    // the search for an earlier, cheaper window only improves on the transfer found: if it fails, that transfer stands
-                    try
-                    {
-                        return CheapestRendezvousUpTo(mu, r1, v1, r2, v2, (dv1, dt1, dv2, dt2), IsFinite(lagTime) ? -lagTime : 0, coplanar,
-                            capture, optguard);
-                    }
-                    catch (Exception)
-                    {
-                        return (dv1, dt1, dv2, dt2);
-                    }
-                }
+                    return rendezvous
+                        ? CheapestRendezvousUpTo(mu, r1, v1, r2, v2, (dv1, dt1, dv2, dt2), IsFinite(lagTime) ? -lagTime : 0, coplanar, capture,
+                            optguard)
+                        : (dv1, dt1, dv2, dt2);
                 dtguess += synodicPeriod * 0.10;
             }
 
