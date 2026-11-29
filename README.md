@@ -108,7 +108,7 @@ If you want the unstable dev version of MechJeb then :
 3. [No null-conditional operators](https://docs.microsoft.com/en-us/dotnet/csharp/language-reference/operators/member-access-operators#null-conditional-operators--and-):
    Unity 4.x has
    a [custom == for checking object nulls](https://blog.unity.com/technology/custom-operator-should-we-keep-it).
-4. Assembly version needs to remain at 2.5.1.0; file version can be incremented.
+4. Versions: see the comments above the version attributes in `MechJeb2/Properties/AssemblyInfo.cs`.
 
 ### Third-party libraries
 
@@ -152,24 +152,20 @@ make install
 
 #### Windows
 
-1. Install the version of Unity that KSP uses ( Currently 2019.2.2f1 )
+1. Install the [.NET SDK](https://dotnet.microsoft.com/download) (it builds the net48 projects).
 
-2. Configure your system environment variables and add:
+2. Create `Directory.Build.props.user` next to `MechJeb2.sln` with your KSP paths, as described at the top of
+   `Directory.Build.props`. It sets the `KspDir` property, which the build reads the KSP assemblies from.
 
-- KSPDIR set to where your KSP install is ( usually **C:\Program Files (x86)\Steam\SteamApps\Common\Kerbal Space Program
-  ** )
-- MONO set to the path of Unity current mono.exe ( usually C:\Program
-  Files\Unity\Hub\Editor\2019.2.2f1\Editor\Data\MonoBleedingEdge\bin\mono.exe )
-- PDB2MDB set to the path of pdb2mdb.exe ( usually **C:\Program
-  Files\Unity\Hub\Editor\2019.2.2f1\Editor\Data\MonoBleedingEdge\lib\mono\4.5\pdb2mdb.exe** )
+3. Build:
 
-3. Load MechJeb2.sln and open the properties of the MechJeb2 project (Right-Click=>properties). In the "Reference Path"
-   section add the KSP libs folder to the list ( usually **C:\Program Files (x86)\Steam\SteamApps\Common\Kerbal Space
-   Program\KSP_x64_Data\Managed** )
+```
+dotnet build MechJeb2.sln -c Release
+```
 
-4. Repeat step 3 for the MechJebLib, MechJebLibBindings, and MechJebLibTest projects.
-
-5. Perform `nuget restore` to get external dependencies such as JetBrains.Annotations.
+The build copies MechJeb2.UI.dll and MechJeb2.WebUI.dll into `KspDir\GameData\MechJeb2\Plugins` when that folder exists.
+MechJeb2 itself and its other assemblies are copied by `MechJeb2\copy_build.bat`, which reads the `KSPDIR` environment
+variable instead, and copies nothing when it is not set.
 
 ## License
 

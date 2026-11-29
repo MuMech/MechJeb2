@@ -21,6 +21,12 @@ REM 	echo Expected "%MONO%" to point to mono.exe
 REM 	exit 0
 REM )
 
+REM with KSPDIR empty the test below would pass on the root of the current drive
+IF "%KSPDIR%"=="" (
+	echo KSPDIR is not set: nothing copied
+	exit 0
+)
+
 IF NOT EXIST "%KSPDIR%\*" (
 	echo Expected "%KSPDIR%" to point to a directory but it is not
 	exit 0
