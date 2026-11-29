@@ -81,7 +81,7 @@ namespace MuMech
 
         [EditableInfoItem("#MechJeb_HoverslamVerticalAuthority", InfoItem.Category.Hoverslam, width = 50, rightLabel = "%", expandWidth = true, tooltip = "#MechJeb_HoverslamVerticalAuthority_tooltip"), Persistent(pass = (int)(Pass.GLOBAL | Pass.TYPE))]
         //Vertical phase authority
-        public readonly EditableDoubleMult VerticalAuthority = new EditableDoubleMult(0.5, 0.01);
+        public readonly EditableDoubleMult VerticalAuthority = EditableRanges.Of(new EditableDoubleMult(0.5, 0.01), 0, 1);
 
         [EditableInfoItem("#MechJeb_HoverslamVerticalAltitude", InfoItem.Category.Hoverslam, width = 50, rightLabel = "m", expandWidth = true, tooltip = "#MechJeb_HoverslamVerticalAltitude_tooltip"), Persistent(pass = (int)(Pass.GLOBAL | Pass.TYPE))]
         //Vertical phase altitude

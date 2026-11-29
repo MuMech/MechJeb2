@@ -184,6 +184,12 @@ namespace KodeKit.Headless
         /// <summary>The invariant culture's round-trip text.</summary>
         public static string FormatInvariant(double value) => value.ToString("R", CultureInfo.InvariantCulture);
 
+        /// <summary>
+        /// <paramref name="value"/> (in the parser's unit, as <see cref="Min"/> and <see cref="Max"/>) as the field writes it: a bound
+        /// in an agent's range or refusal reads in the unit typed.
+        /// </summary>
+        public string TextOf(double value) => format(value);
+
         /// <summary>What is wrong with <paramref name="text"/>, and its number (NaN when it is none).</summary>
         public NumberProblem Check(string text, out double value)
         {

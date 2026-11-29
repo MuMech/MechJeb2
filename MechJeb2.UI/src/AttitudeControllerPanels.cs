@@ -209,7 +209,15 @@ namespace MuMech.UI
                 {
                     T c = C;
                     return c == null || ed(c).IsParsed;
-                }, label: label);
+                }, label: label, range: RangeOf(ed));
+            }
+
+            // the field's range, read on this panel's controller: the panel is built while another controller may be the active one
+            KodeKit.Headless.NumberRange RangeOf(Func<T, EditableDoubleMult> ed)
+            {
+                foreach (BaseAttitudeController c in att.Controllers)
+                    if (c is T t) return EditUi.Range(ed(t));
+                return null;
             }
 
             /// <summary>label (flexible)... [field]</summary>
@@ -331,7 +339,7 @@ namespace MuMech.UI
             p.W.Slider(p.Parent, () => p.C != null ? (float)p.C.KWlimit.Val : 0, v =>
             {
                 MJAttitudeController c = p.C;
-                if (c != null && Math.Round(Math.Abs(v - c.KWlimit), 3) > 0) c.KWlimit = Math.Round(v, 3);
+                if (c != null && Math.Round(Math.Abs(v - c.KWlimit), 3) > 0) c.KWlimit.Val = Math.Round(v, 3);
             }, 0, 1);
 
             p.Sync(c =>

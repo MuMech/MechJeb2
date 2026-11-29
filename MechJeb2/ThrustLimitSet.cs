@@ -83,22 +83,22 @@ namespace MuMech
         public bool LimitThrottle;
 
         [UsedImplicitly, Persistent]
-        public readonly EditableDoubleMult MaxThrottle = new EditableDoubleMult(1, 0.01);
+        public readonly EditableDoubleMult MaxThrottle = EditableRanges.Of(new EditableDoubleMult(1, 0.01), 0, 1);
 
         [UsedImplicitly, Persistent]
         public bool LimiterMinThrottle;
 
         [UsedImplicitly, Persistent]
-        public readonly EditableDoubleMult MinThrottle = new EditableDoubleMult(0.05, 0.01);
+        public readonly EditableDoubleMult MinThrottle = EditableRanges.Of(new EditableDoubleMult(0.05, 0.01), 0, 1);
 
         [UsedImplicitly, Persistent]
         public bool ElectricThrottle;
 
         [UsedImplicitly, Persistent]
-        public readonly EditableDoubleMult ElectricThrottleLo = new EditableDoubleMult(0.05, 0.01);
+        public readonly EditableDoubleMult ElectricThrottleLo = EditableRanges.Of(new EditableDoubleMult(0.05, 0.01), 0, 1);
 
         [UsedImplicitly, Persistent]
-        public readonly EditableDoubleMult ElectricThrottleHi = new EditableDoubleMult(0.15, 0.01);
+        public readonly EditableDoubleMult ElectricThrottleHi = EditableRanges.Of(new EditableDoubleMult(0.15, 0.01), 0, 1);
 
         [UsedImplicitly, Persistent]
         public bool LimitToPreventUnstableIgnition;

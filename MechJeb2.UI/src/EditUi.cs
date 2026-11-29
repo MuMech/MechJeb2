@@ -18,11 +18,16 @@ namespace MuMech.UI
     {
         public static Func<bool> Valid(IEditable ed) => ed is EditableDoubleMult m ? (Func<bool>)(() => m.IsParsed) : null;
 
-        /// <summary>The range of <paramref name="ed"/> for a number field, read with the editable's own parse; null when it has none.</summary>
+        /// <summary>
+        /// The range of <paramref name="ed"/> for a number field, read with the editable's own parse and written in the unit typed (a
+        /// percent's bounds 0..1 read 0..100 in an agent's range and refusals); null when it has none.
+        /// </summary>
         public static NumberRange Range(IEditable ed)
         {
             if (!(ed is EditableDoubleMult m) || !EditableRanges.TryGet(ed, out double min, out double max)) return null;
-            return new NumberRange { Min = min, Max = max, Parser = m.TryParse };
+            double k = m.Multiplier;
+            // rounded: 0.95 / 0.01 is 94.99999999999999
+            return new NumberRange { Min = min, Max = max, Parser = m.TryParse, Format = v => NumberModel.FormatInvariant(Math.Round(v / k, 10)) };
         }
 
         /// <summary>

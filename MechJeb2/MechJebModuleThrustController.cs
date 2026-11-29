@@ -87,7 +87,7 @@ namespace MuMech
         public bool LimitThrottle;
 
         [UsedImplicitly, Persistent(pass = (int)Pass.LOCAL)]
-        public readonly EditableDoubleMult MaxThrottle = new EditableDoubleMult(1, 0.01);
+        public readonly EditableDoubleMult MaxThrottle = EditableRanges.Of(new EditableDoubleMult(1, 0.01), 0, 1);
 
         [GeneralInfoItem("#MechJeb_LimitThrottle", InfoItem.Category.Thrust)] //Limit throttle
         public void LimitThrottleInfoItem() { }
@@ -96,7 +96,7 @@ namespace MuMech
         public bool LimiterMinThrottle;
 
         [Persistent(pass = (int)(Pass.LOCAL | Pass.TYPE | Pass.GLOBAL))]
-        public readonly EditableDoubleMult MinThrottle = new EditableDoubleMult(0.05, 0.01);
+        public readonly EditableDoubleMult MinThrottle = EditableRanges.Of(new EditableDoubleMult(0.05, 0.01), 0, 1);
 
         [GeneralInfoItem("#MechJeb_LowerThrottleLimit", InfoItem.Category.Thrust)] //Lower throttle limit
         public void LimiterMinThrottleInfoItem() { }
@@ -133,10 +133,10 @@ namespace MuMech
         public bool ElectricThrottle;
 
         [UsedImplicitly, Persistent(pass = (int)Pass.LOCAL)]
-        public readonly EditableDoubleMult ElectricThrottleLo = new EditableDoubleMult(0.05, 0.01);
+        public readonly EditableDoubleMult ElectricThrottleLo = EditableRanges.Of(new EditableDoubleMult(0.05, 0.01), 0, 1);
 
         [UsedImplicitly, Persistent(pass = (int)Pass.LOCAL)]
-        public readonly EditableDoubleMult ElectricThrottleHi = new EditableDoubleMult(0.15, 0.01);
+        public readonly EditableDoubleMult ElectricThrottleHi = EditableRanges.Of(new EditableDoubleMult(0.15, 0.01), 0, 1);
 
         // the fields above are the general throttle limits (Utilities): the controller is also their IThrustLimits
         bool IThrustLimits.LimitToPreventOverheats { get => LimitToPreventOverheats; set => LimitToPreventOverheats = value; }

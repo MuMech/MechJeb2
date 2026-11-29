@@ -10,7 +10,7 @@ namespace MuMech
         public override string GetName() => _name;
 
         [UsedImplicitly, Persistent(pass = (int)Pass.GLOBAL)]
-        public readonly EditableDoubleMult NewEcc = new EditableDouble(0);
+        public readonly EditableDoubleMult NewEcc = EditableRanges.Min(new EditableDouble(0), 0);
 
         private static readonly TimeReference[] _timeReferences = { TimeReference.APOAPSIS, TimeReference.PERIAPSIS, TimeReference.X_FROM_NOW, TimeReference.ALTITUDE };
 

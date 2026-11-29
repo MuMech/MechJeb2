@@ -1576,7 +1576,9 @@ stopping at the ends (reason `Step`). Without a range, `EditFields.Field` is the
 
 The view is the time field's: one `TMP_InputField` on a `TextFieldModel` (written as typed) over the number model's `Shown`. The
 commit target's model is the `NumberModel`: the bridge lists a `number` control with its `range` and `invalid`, `set` types the text
-into the field, and a number out of the range is refused with no commit ("below its minimum 0").
+into the field, and a number out of the range is refused with no commit ("below its minimum 0"). The bounds in `range` and in a
+refusal are the formatter's text (`NumberModel.TextOf`), so they read in the unit typed: `EditUi.Range`'s formatter divides by the
+editable's `Multiplier`, and a percent stored as 0..1 lists `0..100`.
 
 ### Multi-line text (`EditFields.Field(...).MultiLine(lines)`)
 

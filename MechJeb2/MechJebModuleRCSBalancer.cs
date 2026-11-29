@@ -37,7 +37,7 @@ namespace MuMech
         // Overdrive
         [Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL)), EditableInfoItem("#MechJeb_RCSBalancerOverdrive", InfoItem.Category.Thrust, rightLabel = "%")]
         //RCS balancer overdrive
-        public EditableDoubleMult overdrive = new EditableDoubleMult(1, 0.01);
+        public EditableDoubleMult overdrive = EditableRanges.Of(new EditableDoubleMult(1, 0.01), 0, 1); // set its Val, or the range is lost
 
         // Advanced options
         [Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]

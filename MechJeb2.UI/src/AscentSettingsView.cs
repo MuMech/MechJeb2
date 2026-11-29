@@ -97,7 +97,7 @@ namespace MuMech.UI
             Layout aoa = OptionRows.Switch(steer, "#MechJeb_Ascent_checkbox3", () => Classic.LimitAoA, v => Classic.LimitAoA = v,
                 tone: () => Settings.LimitingAoA ? Tone.Good : Tone.Normal); //Limit AoA to
             TMPro.TMP_InputField maxAoA = EditFields.Field(w, aoa, () => Classic.MaxAoA.Text, s => Classic.MaxAoA.Text = s, 50,
-                () => Classic.MaxAoA.IsParsed);
+                () => Classic.MaxAoA.IsParsed, range: EditUi.Range(Classic.MaxAoA));
             UIText current = w.BoundLabel(aoa, "° (99.9°)", CurrentMaxAoA);
             steer.Dim(maxAoA.gameObject, KodeWindow.CellOf(current), () => !Classic.LimitAoA);
             Layout fadeout = OptionRows.Field(steer, "#MechJeb_Ascent_label24", Classic.AOALimitFadeoutPressure, "Pa", 60); //Dynamic Pressure Fadeout

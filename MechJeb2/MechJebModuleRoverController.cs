@@ -112,7 +112,7 @@ namespace MuMech
 
         [EditableInfoItem("#MechJeb_TractionBrakeLimit", InfoItem.Category.Rover), Persistent(pass = (int)Pass.TYPE)]
         // Traction Brake Limit
-        public readonly EditableDouble tractionLimit = 75;
+        public readonly EditableDouble tractionLimit = EditableRanges.Of(new EditableDouble(75), 0, 100);
 
         public readonly List<(PartModule, BaseField)> wheelbases = new List<(PartModule, BaseField)>();
 

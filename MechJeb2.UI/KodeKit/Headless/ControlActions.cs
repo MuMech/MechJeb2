@@ -286,8 +286,8 @@ namespace KodeKit.Headless
         {
             switch (m.Check(s, out _))
             {
-                case NumberProblem.BelowMin: return $"the field does not accept \"{s}\": below its minimum {m.Min.ToString("G", CultureInfo.InvariantCulture)}";
-                case NumberProblem.AboveMax: return $"the field does not accept \"{s}\": above its maximum {m.Max.ToString("G", CultureInfo.InvariantCulture)}";
+                case NumberProblem.BelowMin: return $"the field does not accept \"{s}\": below its minimum {m.TextOf(m.Min)}";
+                case NumberProblem.AboveMax: return $"the field does not accept \"{s}\": above its maximum {m.TextOf(m.Max)}";
                 default: return $"the field does not accept \"{s}\"";
             }
         }

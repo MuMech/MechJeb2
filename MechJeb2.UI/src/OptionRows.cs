@@ -86,7 +86,7 @@ namespace MuMech.UI
             Layout electric = g.Switch("#MechJeb_NewUI_ElectricLimit", () => l.ElectricThrottle, v => l.ElectricThrottle = v,
                 tone: LimiterTones.Electric(t, applies), suffix: "#MechJeb_NewUI_ElectricLoRow"); //Electric limit, Lo
             TMPro.TMP_InputField lo = EditFields.Field(w, electric, () => l.ElectricThrottleLo.Text, s => l.ElectricThrottleLo.Text = s, width,
-                () => l.ElectricThrottleLo.IsParsed, label: "#MechJeb_NewUI_Label_ElectricLo"); //Electric limit, low
+                () => l.ElectricThrottleLo.IsParsed, label: "#MechJeb_NewUI_Label_ElectricLo", range: EditUi.Range(l.ElectricThrottleLo)); //Electric limit, low
             UIText loUnit = KodeWindow.Label(electric, "%");
             hi = g.Row();
             KodeWindow.Label(hi, "");
@@ -126,7 +126,7 @@ namespace MuMech.UI
             Field(g, "#MechJeb_NewUI_PreDelay", r.AutostagePreDelay, "s", 50); //Delay before staging
             Field(g, "#MechJeb_NewUI_PostDelay", r.AutostagePostDelay, "s", 50); //Delay after staging
             g.Field(CachedLocalizer.Instance.MechJebAscentLabel44.Trim(), () => r.ClampAutoStageThrustPct.Text, x => SetClamp(r, x), 50, "%",
-                () => r.ClampAutoStageThrustPct.IsParsed, FieldKind.Number); //"Clamp AutoStage Thrust "
+                () => r.ClampAutoStageThrustPct.IsParsed, FieldKind.Number, EditUi.Range(r.ClampAutoStageThrustPct)); //"Clamp AutoStage Thrust "
 
             g.Note("#MechJeb_Ascent_label38"); //"Stage fairings when:"
             Switch(g, s._sFairingMaxDynamicPressure.Trim(), () => r.FairingMaxDynamicPressureEnabled, v => r.FairingMaxDynamicPressureEnabled = v,

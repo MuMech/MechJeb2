@@ -176,7 +176,7 @@ namespace MuMech
         }
 
         [Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
-        public readonly EditableDouble LimitQa = new EditableDouble(2000);
+        public readonly EditableDouble LimitQa = EditableRanges.Of(new EditableDouble(2000), 0, 10000);
 
         /// <summary>
         ///     The Qα limit the optimizer plans with and the autopilot flies to, in Pa-rad: 0 (no limit) for a setting of 0 or
@@ -185,10 +185,10 @@ namespace MuMech
         public double QAlphaLimit => LimitQa > 0 ? Min(LimitQa, 10000) : 0;
 
         [Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
-        public readonly EditableDouble MaxCoast = 450;
+        public readonly EditableDouble MaxCoast = EditableRanges.Min(new EditableDouble(450), 0);
 
         [Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
-        public readonly EditableDouble MinCoast = 0;
+        public readonly EditableDouble MinCoast = EditableRanges.Min(new EditableDouble(0), 0);
 
         [Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
         public readonly EditableDouble MinDeltaV = 40;

@@ -323,7 +323,7 @@ namespace KodeKit.Agent
                     break;
                 case NumberModel m:
                     ctl.Invalid = m.Invalid;
-                    ctl.Range = m.Min.ToString("G4", CultureInfo.InvariantCulture) + ".." + m.Max.ToString("G4", CultureInfo.InvariantCulture);
+                    ctl.Range = m.TextOf(m.Min) + ".." + m.TextOf(m.Max);
                     break;
                 case TextFieldModel m:
                     ctl.Invalid = !m.ParsesNow();
