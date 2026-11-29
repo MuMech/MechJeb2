@@ -228,7 +228,7 @@ namespace MechJebLib.Functions
         public static double TrueAnomalyFromRadius(double l, double ecc, double radius)
         {
             double y = l / radius - 1;
-            // an exactly circular orbit at its own radius is there everywhere: 0, not 0 / 0
+            // A circular orbit is at this radius at every point, so any true anomaly fits. Return 0 rather than divide 0 by 0.
             return ecc == 0 && y == 0 ? 0 : SafeAcos(y / ecc);
         }
 
@@ -569,7 +569,7 @@ namespace MechJebLib.Functions
         public static double TimeToNextRadius(double mu, V3 r, V3 v, double radius)
         {
             double nu1 = TrueAnomalyFromRadius(mu, r, v, radius);
-            // an exactly circular orbit is at its radius now, and its true anomaly is not defined
+            // On a circular orbit at this radius the vessel is already there.
             if (nu1 == 0 && EccFromStateVectors(mu, r, v) == 0)
                 return 0;
             double nu2 = -nu1;
@@ -644,7 +644,7 @@ namespace MechJebLib.Functions
         public static double TimeToLastRadius(double mu, V3 r, V3 v, double radius)
         {
             double nu1 = TrueAnomalyFromRadius(mu, r, v, radius);
-            // an exactly circular orbit is at its radius now, and its true anomaly is not defined
+            // On a circular orbit at this radius the vessel is already there.
             if (nu1 == 0 && EccFromStateVectors(mu, r, v) == 0)
                 return 0;
             double nu2 = -nu1;

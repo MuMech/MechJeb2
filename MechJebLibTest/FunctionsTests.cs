@@ -205,7 +205,7 @@ namespace MechJebLibTest.MathsTests
             Assert.Equal(0, Astro.TimeToNextRadius(1, r0, v0, 1));
             Assert.Equal(0, Astro.TimeToLastRadius(1, r0, v0, 1));
 
-            // away from the reference direction too, where the true anomaly a circular orbit is given is not 0
+            // The same orbit, seen from another point: there the vessel's true anomaly is not 0.
             var r1 = new V3(0, 1, 0);
             var v1 = new V3(-1, 0, 0);
 
