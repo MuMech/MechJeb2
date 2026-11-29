@@ -47,6 +47,9 @@ namespace MuMech
             Vector3d dnDeltaV = dnExists
                 ? OrbitalManeuverCalculator.DeltaVAndTimeToMatchPlanesDescending(o, target.TargetOrbit, ut, out dnTime)
                 : Vector3d.zero;
+            // on a hyperbola a node can be behind the vessel: it is then no choice
+            anExists &= anTime >= ut;
+            dnExists &= dnTime >= ut;
             Vector3d dV;
 
             if (_timeSelector.TimeReference == TimeReference.REL_ASCENDING)
