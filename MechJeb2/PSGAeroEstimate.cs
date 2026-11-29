@@ -12,8 +12,9 @@ namespace MuMech
     /// <summary>
     ///     The drag area PSG plans the ascent with (Cd × Aref, the only drag figure its model reads), worked out from the vessel.
     ///     <para />
-    ///     A table of Cd·A against Mach for the vessel flying nose first, as PSG's model has no lift: stock aerodynamics
-    ///     from the parts' drag cubes and drag models as FlightIntegrator applies them, FAR from FARAPI.CalculateVesselAeroForces.
+    ///     A table of Cd·A against Mach: stock aerodynamics from the parts' drag cubes and drag models as FlightIntegrator applies
+    ///     them, for the vessel flying a little off its nose, as an ascent does (FLOW_AOA); FAR from FARAPI.CalculateVesselAeroForces,
+    ///     nose first, as PSG's model has no lift.
     ///     PSG holds one constant, so the table is averaged along the ascent PSG planned, each point weighted by the dynamic pressure
     ///     over the mass (its share of the drag losses); with no plan yet, over Mach 0.5 to 2, where an ascent meets its maximum
     ///     dynamic pressure. In stock aerodynamics each stage of the plan has its own table, without the parts dropped by then.
@@ -33,6 +34,12 @@ namespace MuMech
         {
             0.1, 0.3, 0.5, 0.7, 0.8, 0.85, 0.9, 0.95, 1.0, 1.05, 1.1, 1.2, 1.35, 1.5, 1.75, 2, 2.5, 3, 4, 5, 6, 8, 10, 15, 20, 25
         };
+
+        // Stock aerodynamics: a rocket flies a degree or two off its nose through the dense air (1.6 to 2.3° on average, weighted by
+        // the dynamic pressure, in stock ascents of Kerbal X), and stock's drag cubes give drag linear in |α| there, while their body
+        // lift, which PSG's model leaves out, only grows as α|α|: the table is for the airflow this far off the nose, in the pitch
+        // plane. FAR's drag barely moves at these angles, so FAR is read nose first.
+        private const float FLOW_AOA = 2;
 
         // FAR can't leave out a launch tower: until it has dropped it, under a second after the release, the rocket's widest part at this Cd
         private const double PAD_CD = 0.5;
@@ -117,6 +124,13 @@ namespace MuMech
             return CdA > 0;
         }
 
+        // stock aerodynamics: the direction of the airflow (the velocity through the air) FLOW_AOA off the nose, in the pitch plane
+        private static Vector3 StockFlow(Vessel vessel)
+        {
+            Transform reference = vessel.GetTransform();
+            return Quaternion.AngleAxis(FLOW_AOA, reference.right) * reference.up;
+        }
+
         private bool ReadTable(Vessel vessel)
         {
             _releaseStage = _currentStage;
@@ -135,7 +149,7 @@ namespace MuMech
                 return true;
             }
 
-            ReadStock(vessel, vessel.GetTransform().up, _currentStage, _cdA);
+            ReadStock(vessel, StockFlow(vessel), _currentStage, _cdA);
             Source = Model.STOCK;
             return true;
         }
@@ -163,7 +177,7 @@ namespace MuMech
             if (!_stageTables.TryGetValue(stage, out double[] table))
             {
                 table = new double[_machs.Length];
-                ReadStock(vessel, vessel.GetTransform().up, stage, table);
+                ReadStock(vessel, StockFlow(vessel), stage, table);
                 _stageTables[stage] = table;
             }
 
@@ -217,8 +231,15 @@ namespace MuMech
                         table[m] += data.areaDrag * PhysicsGlobals.DragCubeMultiplier;
                     }
 
+                    // the frontal area nose first: a few degrees off it, the long sides would count
                     if (current)
+                    {
+                        Vector3 nose = p.partTransform.InverseTransformDirection(vessel.GetTransform().up);
+                        if (cubes.RotateDragVector)
+                            nose = cubes.DragVectorRotation * nose;
+                        cubes.AddSurfaceDragDirection(nose, 0, ref data);
                         _frontalArea += data.crossSectionalArea;
+                    }
 
                     continue;
                 }
