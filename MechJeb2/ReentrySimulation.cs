@@ -208,7 +208,7 @@ namespace MuMech
             _probableLandingSiteRadius = probableLandingSiteASL + _bodyRadius;
             _referenceFrame = new ReferenceFrame();
             _referenceFrame.UpdateAtCurrentTime(initialOrbit.referenceBody);
-            _orbitReenters = OrbitReenters(_initialOrbit, ut);
+            _orbitReenters = OrbitReenters(_initialOrbit, ut, decelEndAltitudeASL);
 
             // This calls some Unity function so it should be done outside the thread
             if (_orbitReenters)
@@ -328,7 +328,7 @@ namespace MuMech
                 {
                     if (spareTrajectory != null)
                         ListPool<AbsoluteVector>.Instance.Release(spareTrajectory);
-                    vessel.Release();
+                    vessel?.Release();
                     simCurves.Release();
                 });
             }
@@ -336,9 +336,13 @@ namespace MuMech
             return _result;
         }
 
-        private bool OrbitReenters(Orbit initialOrbit, double ut)
+        // Whether a simulation of this orbit from ut has anything to fly; called on the main thread
+        public static bool OrbitReenters(Orbit initialOrbit, double ut, double decelEndAltitudeASL)
         {
-            if (initialOrbit.PeR >= _decelRadius && initialOrbit.PeR >= _aerobrakedRadius)
+            CelestialBody body = initialOrbit.referenceBody;
+            double decelRadius = body.Radius + decelEndAltitudeASL;
+            double aerobrakedRadius = body.Radius + body.RealMaxAtmosphereAltitude();
+            if (initialOrbit.PeR >= decelRadius && initialOrbit.PeR >= aerobrakedRadius)
                 return false;
 
             // A hyperbola's next periapsis is in the past once it is passed: on its way out and above the atmosphere and the braking
@@ -346,7 +350,7 @@ namespace MuMech
             if (initialOrbit.eccentricity >= 1)
             {
                 Vector3d pos = initialOrbit.WorldBCIPositionAtUT(ut);
-                if (Vector3d.Dot(pos, initialOrbit.WorldOrbitalVelocityAtUT(ut)) > 0 && pos.magnitude > Math.Max(_decelRadius, _aerobrakedRadius))
+                if (Vector3d.Dot(pos, initialOrbit.WorldOrbitalVelocityAtUT(ut)) > 0 && pos.magnitude > Math.Max(decelRadius, aerobrakedRadius))
                     return false;
             }
 
