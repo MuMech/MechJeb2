@@ -4,8 +4,6 @@
  */
 
 using System;
-using System.Collections.Generic;
-using MechJebLib.Functions;
 using MechJebLib.Minimization;
 using MechJebLib.Primitives;
 using MechJebLib.Utils;
@@ -15,190 +13,243 @@ namespace MechJebLib.Maneuvers
     /// <summary>
     ///     The cheapest burn in the orbit plane, at the current position, to a periapsis, an apoapsis, an eccentricity or a
     ///     semi-major axis. The orbits through r that reach the target form a curve of final (radial, horizontal) speeds
-    ///     (vr, vt), and the burn is the point of that curve closest to the current speeds: a closed form where the curve is a
-    ///     point, a segment or a line, otherwise the cheapest of a set of samples, each local minimum refined with Brent's
-    ///     method. The periapsis, the apoapsis and the eccentricity depend on the speeds only through vr^2 and vt^2, so the
-    ///     cheapest burn keeps the direction of the angular momentum (vt > 0 in the perifocal frame).
+    ///     (vr, vt), and the burn is the point of that curve closest to the current speeds. The periapsis, the apoapsis and the
+    ///     eccentricity depend on the speeds only through vr^2 and vt^2, so the curve is symmetric about both axes and the
+    ///     closest point is in the quadrant of the current speeds: the burn keeps the direction of the angular momentum and the
+    ///     sign of the radial speed. Every orbit with a given apsis lies on a conic, on which the distance has a single minimum
+    ///     in that quadrant, found with one Brent search and no samples; the eccentricity's curve can have two minima there, and
+    ///     is sampled in the log of vt, where its narrow near-parabolic parts are wide. The degenerate targets are closed forms.
     /// </summary>
     public static class ChangeOrbitalElement
     {
         private enum Type { PERIAPSIS, APOAPSIS, ECC }
 
-        // The point of the curve speeds(x) closest to (vr0, vt0), from the samples xs (in order, within [lo, hi]): each local
-        // minimum is refined with Brent's method between the samples on either side of it, across the wrap of a periodic curve
-        // or out to the ends of an open one. Null if no sample has finite speeds.
-        private static (double vr, double vt)? Closest(List<double> xs, double lo, double hi, bool periodic, Func<double, (double vr, double vt)> speeds,
-            double vr0, double vt0)
+        // the squared distance from (x0, y0) to speeds(x), or double.MaxValue where that is not finite
+        private static double Cost(Func<double, (double vr, double vt)> speeds, double x, double x0, double y0)
         {
-            int n = xs.Count;
-            double[] costs = new double[n];
-            for (int i = 0; i < n; i++)
-                costs[i] = Cost(xs[i], null);
+            (double vr, double vt) = speeds(x);
+            double cost = (vr - x0) * (vr - x0) + (vt - y0) * (vt - y0);
+            return double.IsNaN(cost) || double.IsInfinity(cost) ? double.MaxValue : cost;
+        }
 
-            double bestX = 0;
+        // Brent's method over [a, b], in the offset from a (or from b) so that its tolerance, which is relative to the offset,
+        // resolves a minimum next to that end, where a fold of the curve makes the speeds go as the square root of the offset.
+        private static (double x, double cost) Refine(Func<double, (double vr, double vt)> speeds, double a, double b, bool fromB, double x0,
+            double y0)
+        {
+            (double t, double cost) = BrentMin.Solve((t, o) => Cost(speeds, fromB ? b - t : a + t, x0, y0), 0, b - a, null, 1e-12 * (b - a), 500);
+            return (fromB ? b - t : a + t, cost);
+        }
+
+        // The closest point of speeds(x) over [lo, hi] to (x0, y0), when the distance along it has a single minimum: Brent's
+        // method, and the two ends, which it only approaches.
+        private static (double vr, double vt) ClosestUnimodal(Func<double, (double vr, double vt)> speeds, double lo, double hi, double x0, double y0)
+        {
+            double costLo = Cost(speeds, lo, x0, y0);
+            double costHi = Cost(speeds, hi, x0, y0);
+            double best = costHi < costLo ? hi : lo;
+            double bestCost = Math.Min(costLo, costHi);
+
+            (double x, double cost) = Refine(speeds, lo, hi, false, x0, y0);
+            return speeds(cost < bestCost ? x : best);
+        }
+
+        // The closest point of speeds(x) over [lo, hi] to (x0, y0), from n samples evenly spaced in x: each local minimum is
+        // refined with Brent's method between the samples on either side of it, in the offset from the nearer end of the range.
+        private static (double vr, double vt) ClosestSampled(Func<double, (double vr, double vt)> speeds, double lo, double hi, int n, double x0,
+            double y0)
+        {
+            double best = lo;
             double bestCost = double.MaxValue;
+            double prev = double.MaxValue;
+            double cur = Cost(speeds, lo, x0, y0);
 
             for (int i = 0; i < n; i++)
             {
-                double prev = i > 0 ? costs[i - 1] : periodic ? costs[n - 1] : double.MaxValue;
-                double next = i < n - 1 ? costs[i + 1] : periodic ? costs[0] : double.MaxValue;
-                if (!(costs[i] <= prev && costs[i] < next))
-                    continue;
+                double next = i < n - 1 ? Cost(speeds, X(i + 1), x0, y0) : double.MaxValue;
 
-                // the sample itself can be the minimum, at the end of an open curve
-                if (costs[i] < bestCost)
+                if (cur <= prev && cur < next)
                 {
-                    bestX = xs[i];
-                    bestCost = costs[i];
+                    if (cur < bestCost)
+                    {
+                        best = X(i);
+                        bestCost = cur;
+                    }
+
+                    (double x, double cost) = Refine(speeds, X(Math.Max(i - 1, 0)), X(Math.Min(i + 1, n - 1)), i >= n - 2, x0, y0);
+                    if (cost < bestCost)
+                    {
+                        best = x;
+                        bestCost = cost;
+                    }
                 }
 
-                double a = i > 0 ? xs[i - 1] : periodic ? xs[n - 1] - (hi - lo) : lo;
-                double b = i < n - 1 ? xs[i + 1] : periodic ? xs[0] + (hi - lo) : hi;
-
-                (double x, double cost) = BrentMin.Solve(Cost, a, b, null, 1e-9, 200);
-                if (!(cost < bestCost))
-                    continue;
-
-                bestX = x;
-                bestCost = cost;
+                prev = cur;
+                cur = next;
             }
 
-            if (!(bestCost < double.MaxValue))
-                return null;
+            return speeds(best);
 
-            return speeds(bestX);
+            double X(int i) => i == n - 1 ? hi : lo + (hi - lo) * i / (n - 1);
+        }
 
-            double Cost(double x, object? o)
+        // The point of the conic vr^2 + k vt^2 = c in the quadrant vr, vt >= 0 closest to (x0, y0), both >= 0. At a stationary
+        // point of the distance, vr (1 + l) = x0 and vt (1 + l k) = y0 for a multiplier l. In the open quadrant 1 + l > 0 and
+        // 1 + l k > 0, where x0^2 / (1 + l)^2 + k y0^2 / (1 + l k)^2 - c is strictly decreasing in l, so it has one root: the arc
+        // has one stationary point inside the quadrant, and its ends on the axes are stationary only by the symmetry. With x0 = 0
+        // (or y0 = 0) the stationary points off the axis are those with l = -1 (or l = -1/k), of which the quadrant holds at
+        // most one. Either way the distance along the arc has a single minimum, which Brent's method on any monotone parameter
+        // of the arc finds. The distance to a vertex of the conic bounds the search.
+        private static (double vr, double vt) ClosestOnConic(double k, double c, double x0, double y0)
+        {
+            // an ellipse (an apoapsis above r, or a hyperbola's below -r), by the angle from its radial vertex (sqrt(c), 0),
+            // which also bounds vt
+            if (k > 0)
             {
-                (double vr, double vt) = speeds(x);
-                double cost = (vr - vr0) * (vr - vr0) + (vt - vt0) * (vt - vt0);
-                return double.IsNaN(cost) || double.IsInfinity(cost) ? double.MaxValue : cost;
+                double ax = Math.Sqrt(c);
+                double ay = Math.Sqrt(c / k);
+                double d = Math.Sqrt((ax - x0) * (ax - x0) + y0 * y0);
+                double hi = y0 + d >= ay ? Math.PI / 2 : Math.Asin((y0 + d) / ay);
+                return ClosestUnimodal(t => (ax * Math.Cos(t), ay * Math.Sin(t)), 0, hi, x0, y0);
+            }
+
+            // a hyperbola about the vt axis (a periapsis below r), by vr from its vertex (0, sqrt(c / k))
+            if (c < 0)
+            {
+                double vtMin = Math.Sqrt(c / k);
+                double d = Math.Sqrt(x0 * x0 + (vtMin - y0) * (vtMin - y0));
+                return ClosestUnimodal(vr => (vr, Math.Sqrt((vr * vr - c) / -k)), 0, x0 + d, x0, y0);
+            }
+
+            // a hyperbola about the vr axis (a hyperbola's apoapsis between -r and 0), or the line vr^2 = c (an apoapsis of -r),
+            // by vt from its vertex (sqrt(c), 0)
+            double vrMin = Math.Sqrt(c);
+            double dr = Math.Sqrt((vrMin - x0) * (vrMin - x0) + y0 * y0);
+            return ClosestUnimodal(vt => (Math.Sqrt(c - k * vt * vt), vt), 0, y0 + dr, x0, y0);
+        }
+
+        // The orbits through r with eccentricity e, by their horizontal speed vt (mu = 1): with u = vt^2 the energy gives
+        // vr^2 = (u - uLo) (uHi - u) / u, where uLo = (1 - e) / r and uHi = (1 + e) / r are the u of the orbits with r at their
+        // apoapsis and at their periapsis. On the half with vr >= 0, vt runs from the periapsis down to the apoapsis of an
+        // ellipse, or towards 0 along the asymptote of a hyperbola. Near e = 1 much of that curve is squeezed against its lower
+        // end: the near-radial ellipses, whose vr rises from 0 to about sqrt(2 / r) as u goes from uLo to a few times uLo, and
+        // the near-radial hyperbolas, whose vr grows as sqrt(2 (e - 1)) / (r vt) once past the escape speed. In s = ln vt both
+        // are a few units wide whatever e, where in the true anomaly they narrow as sqrt(|1 - e|), so the curve is sampled
+        // evenly in s. The orbit with r at its periapsis, (0, sqrt(uHi)), is on the curve, so the closest point is no further:
+        // that bounds vt both ways, and vr, which bounds vt from below on a hyperbola.
+        private static (double vr, double vt) ClosestOnEccCurve(double rm, double ecc, double x0, double y0, int n)
+        {
+            double uLo = (1 - ecc) / rm;
+            double uHi = (1 + ecc) / rm;
+            double sLo = ecc < 1 ? 0.5 * Math.Log(uLo) : double.NegativeInfinity;
+            double sHi = 0.5 * Math.Log(uHi);
+            double vtHi = Math.Sqrt(uHi);
+            double d = Math.Sqrt(x0 * x0 + (vtHi - y0) * (vtHi - y0));
+
+            double lo;
+            if (ecc < 1)
+                lo = y0 - d > Math.Sqrt(uLo) ? Math.Log(y0 - d) : sLo;
+            else
+            {
+                // the u where vr reaches x0 + d: u^2 + b u - p = 0, with b = (x0 + d)^2 - 2 / r and p = -uLo uHi, its positive root
+                double vrMax = x0 + d;
+                double b = vrMax * vrMax - 2 / rm;
+                double p = (ecc - 1) * (ecc + 1) / (rm * rm);
+                double disc = Math.Sqrt(b * b + 4 * p);
+                double u = b > 0 ? 2 * p / (b + disc) : (disc - b) / 2;
+                lo = Math.Log(Math.Max(Math.Sqrt(u), y0 - d));
+            }
+
+            double hi = y0 + d < vtHi ? Math.Log(y0 + d) : sHi;
+
+            if (!(hi > lo))
+                return Speeds(hi);
+
+            return ClosestSampled(Speeds, lo, hi, n, x0, y0);
+
+            (double vr, double vt) Speeds(double s)
+            {
+                double u = Math.Exp(2 * s);
+                // u - uLo and uHi - u, without the cancellation next to either end
+                double aboveLo = ecc < 1 ? uLo * Expm1(2 * (s - sLo)) : u - uLo;
+                double belowHi = -uHi * Expm1(2 * (s - sHi));
+                return (Math.Sqrt(Math.Max(aboveLo * belowHi / u, 0)), Math.Sqrt(u));
             }
         }
 
-        // The cheapest burn to the target, in scaled perifocal coordinates (mu = 1), or null if the curve has no finite point.
-        private static V3? CheapestBurn(V3 p, V3 q, double value, Type type)
+        // e^x - 1, without the cancellation for small x (Kahan's method)
+        private static double Expm1(double x)
         {
-            const int N = 64;
-            // the samples across the dip of a near-parabolic ellipse, out to about 13 of its widths on each side
-            const int DIP = 8;
-            const double DIP_STEP = 0.4;
+            double u = Math.Exp(x);
+            if (u == 1)
+                return x;
+            if (u - 1 == -1)
+                return -1;
+            return (u - 1) * x / Math.Log(u);
+        }
 
-            double rm = p.magnitude;
-            V3 rhat = p / rm;
-            // the perifocal frame has the angular momentum along +z, so vt0 >= 0
-            V3 that = V3.Cross(V3.zaxis, rhat);
-            double vr0 = V3.Dot(q, rhat);
-            double vt0 = V3.Dot(q, that);
+        // The final radial and horizontal speeds of the cheapest burn to the target from (vr0, vt0) at the radius rm, with vt0 >= 0
+        // and mu = 1, or null if the curve has no finite point.
+        private static (double vr, double vt)? CheapestBurn(double rm, double vr0, double vt0, double value, Type type)
+        {
+            // samples on the eccentricity's curve, evenly in ln vt: in a fuzz of 22,000 starts, near-parabolic targets among them,
+            // 8 already found every cheapest burn of a brute force
+            const int N = 32;
+
+            // the curves are searched in the quadrant vr, vt >= 0, and the burn takes the sign of vr0
+            double x0 = Math.Abs(vr0);
+            double y0 = Math.Max(vt0, 0);
             double vCirc = 1 / Math.Sqrt(rm);
-            // a target of r, which the scaling and the rotation can leave an ulp or so off rm
+            // a target of r, which the scaling can leave an ulp or so off rm
             bool atR = Math.Abs(value - rm) <= 1e-12 * rm;
 
-            (double vr, double vt)? speeds;
-            var xs = new List<double>(N + 2 * DIP + 1);
+            (double vr, double vt) speeds;
 
             switch (type)
             {
                 // the radial orbits through r: the line vt = 0
                 case Type.PERIAPSIS when value <= 0:
-                    speeds = (vr0, 0);
+                    speeds = (x0, 0);
                     break;
                 // r is the periapsis: vr = 0 and at least the circular speed
                 case Type.PERIAPSIS when value >= rm || atR:
-                    speeds = (0, Math.Max(vt0, vCirc));
+                    speeds = (0, Math.Max(y0, vCirc));
                     break;
-                // The periapsis speed vp = vmin / (1 - x^2), x in [0, 1), from vmin, whose apoapsis is r, upwards; vt = rp vp / r and
-                // the energy gives vr, which grows as x away from the apsis, with the sign of vr0.
-                case Type.PERIAPSIS:
-                {
-                    double vpMin = Math.Sqrt(2 * rm / (value * (rm + value)));
-                    for (int i = 0; i < N; i++)
-                        xs.Add((double)i / N);
-
-                    speeds = Closest(xs, 0, 1, false, x =>
-                    {
-                        double vp = vpMin / (1 - x * x);
-                        // vr^2 = vp^2 (1 - rp^2/r^2) - 2 (r - rp) / (r rp) = (1 - rp^2/r^2) (vp^2 - vmin^2), without the cancellation
-                        double vr = vpMin * x * Math.Sqrt((2 - x * x) * (1 - value * value / (rm * rm))) / (1 - x * x);
-                        return (vr0 < 0 ? -vr : vr, value * vp / rm);
-                    }, vr0, vt0);
+                // r is the apoapsis: vr = 0 and at most the circular speed
+                case Type.APOAPSIS when atR:
+                    speeds = (0, Math.Min(y0, vCirc));
                     break;
-                }
                 // An apsis Q of the orbit through r: h = Q vQ and the energy give vr^2 + k vt^2 = c, with k = 1 - r^2/Q^2 and
-                // c = 2 (1/r - 1/Q). With Q > r that is the apoapsis of an ellipse, and with Q < 0 the a (1 + e) of a hyperbola,
-                // as ApoapsisFromStateVectors reports it. It is an ellipse arc from vt = 0 to sqrt(c / k) for Q > r or Q < -r, a
-                // hyperbola for -r < Q < 0, the line vr^2 = c for Q = -r, and for Q = r the segment vr = 0 up to the circular
-                // speed, where r is the apoapsis. The curve takes vt as its parameter, with the sign of vr0. The radial orbit,
-                // vt = 0, reaches the target too, so no burn dearer than it can be the cheapest: vt is at most vt0 + d.
+                // c = 2 (1/r - 1/Q), both written with the factor Q - r to keep their precision and sign near Q = r. An apsis below
+                // r is the periapsis, and above r the apoapsis of an ellipse; below 0 it is the a (1 + e) of a hyperbola, as
+                // ApoapsisFromStateVectors reports it. The conic is an ellipse for |Q| > r, a hyperbola for |Q| < r and the line
+                // vr^2 = c for Q = -r.
+                case Type.PERIAPSIS:
                 case Type.APOAPSIS:
-                {
-                    double k = atR ? 0 : 1 - rm * rm / (value * value);
-                    double c = atR ? 0 : 2 * (1 / rm - 1 / value);
-                    double vtMax = atR ? vCirc : k > 0 ? Math.Sqrt(c / k) : double.PositiveInfinity;
-                    double d = Math.Sqrt((Math.Sqrt(c) - Math.Abs(vr0)) * (Math.Sqrt(c) - Math.Abs(vr0)) + vt0 * vt0);
-                    double hi = Math.Min(vt0 + d, vtMax);
-                    for (int i = 0; i <= N; i++)
-                        xs.Add(hi * i / N);
-
-                    speeds = Closest(xs, 0, hi, false, vt =>
-                    {
-                        double vr = Math.Sqrt(Math.Max(c - k * vt * vt, 0));
-                        return (vr0 < 0 ? -vr : vr, vt);
-                    }, vr0, vt0);
+                    speeds = ClosestOnConic((value - rm) * (value + rm) / (value * value), 2 * (value - rm) / (rm * value), x0, y0);
                     break;
-                }
                 // the one circular orbit through r
                 case Type.ECC when value == 0:
                     speeds = (0, vCirc);
                     break;
-                // The true anomaly nu at r: h = sqrt(r (1 + e cos nu)), vt = h / r and vr = e sin nu / h, over the whole ellipse,
-                // with its apoapsis nu = pi inside the range.
-                case Type.ECC when value < 1:
+                // The parabola: the escape speed in any direction, the closest along the current velocity. The radial orbits,
+                // vt = 0, have an eccentricity of 1 too, but are not parabolas.
+                case Type.ECC when value == 1:
                 {
-                    for (int i = 0; i < N; i++)
-                        xs.Add(2 * Math.PI * i / N);
-                    // Near e = 1 the orbits around nu = pi are near-radial ellipses, which the cheapest burn can be: h dips to
-                    // sqrt(r (1 - e)) there, over a width of about w = sqrt(2 (1 - e) / e), which the grid can miss once w nears
-                    // its step.
-                    double w = Math.Sqrt(2 * (1 - value) / value);
-                    if (w < 4 * Math.PI / N)
-                    {
-                        for (int j = -DIP; j <= DIP; j++)
-                            xs.Add(Math.PI + w * Math.Sinh(j * DIP_STEP));
-                        xs.Sort();
-                        // the grid has nu = pi too, and a sample twice would leave a bracket of zero width on one side of it
-                        for (int i = xs.Count - 1; i > 0; i--)
-                            if (xs[i] == xs[i - 1])
-                                xs.RemoveAt(i);
-                    }
-
-                    speeds = Closest(xs, 0, 2 * Math.PI, true, nu => EccSpeeds(rm, value, nu), vr0, vt0);
+                    double v0 = Math.Sqrt(x0 * x0 + y0 * y0);
+                    double vEsc = Math.Sqrt(2 / rm);
+                    speeds = v0 > 0 ? (vEsc * x0 / v0, vEsc * y0 / v0) : (0, vEsc);
                     break;
                 }
-                // the hyperbola, or the parabola, between its asymptotes, half a step off the ends where h = 0
                 default:
-                {
-                    double nuMax = value > 1 ? Statics.SafeAcos(-1 / value) : Math.PI;
-                    for (int i = 0; i < N; i++)
-                        xs.Add(-nuMax + (i + 0.5) * 2 * nuMax / N);
-
-                    speeds = Closest(xs, -nuMax, nuMax, false, nu => EccSpeeds(rm, value, nu), vr0, vt0);
+                    speeds = ClosestOnEccCurve(rm, value, x0, y0, N);
                     break;
-                }
             }
 
-            if (!speeds.HasValue)
+            if (!(Statics.IsFinite(speeds.vr) && Statics.IsFinite(speeds.vt)))
                 return null;
 
-            return (speeds.Value.vr - vr0) * rhat + (speeds.Value.vt - vt0) * that;
-        }
-
-        // 1 + e cos nu as (1 - e) + 2 e cos^2(nu / 2), which keeps its precision near the apoapsis of a near-parabolic ellipse
-        private static (double vr, double vt) EccSpeeds(double rm, double ecc, double nu)
-        {
-            double c = Math.Cos(nu / 2);
-            double h = Math.Sqrt(rm * Math.Max(1 - ecc + 2 * ecc * c * c, 0));
-            return (ecc * Math.Sin(nu) / h, h / rm);
+            return (vr0 < 0 ? -speeds.vr : speeds.vr, speeds.vt);
         }
 
         private static V3 DeltaV(double mu, V3 r, V3 v, double value, Type type)
@@ -212,20 +263,26 @@ namespace MechJebLib.Maneuvers
 
             var scale = Scale.Create(mu, r.magnitude);
 
-            (V3 p, V3 q, Q3 rot) = Astro.PerifocalFromStateVectors(mu, r, v);
+            // The radial and horizontal directions in the orbit plane, straight from r and v: the perifocal frame, rebuilt from
+            // the elements, loses precision on a near-radial orbit, whose semi-latus rectum is tiny (|r| was off by 7e-5 at
+            // vt = 1e-6 circular speeds). A radial orbit has no plane, and any plane through r will do.
+            V3 rhat = r.normalized;
+            V3 that = V3.Cross(V3.Cross(r, v), r).normalized;
+            if (that.sqrMagnitude == 0)
+                that = V3.Cross(V3.Cross(rhat, Math.Abs(rhat.x) < 0.9 ? V3.xaxis : V3.yaxis), rhat).normalized;
 
-            p /= scale.LengthScale;
-            q /= scale.VelocityScale;
+            double vr0 = V3.Dot(v, rhat) / scale.VelocityScale;
+            double vt0 = V3.Dot(v, that) / scale.VelocityScale;
 
-            V3? burn = CheapestBurn(p, q, type == Type.ECC ? value : value / scale.LengthScale, type);
+            (double vr, double vt)? burn = CheapestBurn(r.magnitude / scale.LengthScale, vr0, vt0, type == Type.ECC ? value : value / scale.LengthScale,
+                type);
             if (!burn.HasValue)
                 throw new ConvergenceException($"ChangeOrbitalElement.DeltaV({mu}, {r}, {v}, {value}, {type}): no orbit reaches the target");
 
-            return rot * burn.Value * scale.VelocityScale;
+            return ((burn.Value.vr - vr0) * rhat + (burn.Value.vt - vt0) * that) * scale.VelocityScale;
         }
 
-        // optguard is unused: no optimizer runs any more
-
+        // The optguard parameters of these are unused, since no optimizer runs any more, and stay for the callers.
         public static V3 ChangePeriapsis(double mu, V3 r, V3 v, double peR, bool optguard = false)
         {
             if (peR < 0 || (peR > r.magnitude) | !Statics.IsFinite(peR))

@@ -175,7 +175,9 @@ namespace MechJebLibTest.ManeuversTests
             return CheapestOnCurve(r, v, Curve, 0, 0.9999);
         }
 
-        // Every orbit through r with eccentricity ecc, by the true anomaly nu at r: p = r (1 + ecc cos nu).
+        // Every orbit through r with eccentricity ecc, by the true anomaly nu at r: p = r (1 + ecc cos nu). Near e = 1 much of the
+        // curve is squeezed against nu = pi (the near-radial ellipses) or against the asymptote (the near-radial hyperbolas), so
+        // that end is scanned again by its distance delta from it, log-spaced, with 1 + ecc cos nu computed without the cancellation.
         private static double CheapestEccBurn(double mu, V3 r, V3 v, double ecc)
         {
             double rm    = r.magnitude;
@@ -187,7 +189,21 @@ namespace MechJebLibTest.ManeuversTests
                 return (mu * ecc * Math.Sin(nu) / h, h / rm);
             }
 
-            return CheapestOnCurve(r, v, Curve, -nuMax, nuMax);
+            double nuEnd = ecc < 1 ? Math.PI : Statics.SafeAcos(-1 / ecc);
+            double sq    = Math.Sqrt(Math.Abs(ecc * ecc - 1));
+
+            // nu = nuEnd - delta: 1 + ecc cos nu, and ecc sin nu
+            (double, double) NearEnd(double t)
+            {
+                double delta = Math.Pow(10, t);
+                double s     = Math.Sin(delta / 2);
+                double p     = ecc < 1 ? 1 - ecc + 2 * ecc * s * s : 2 * s * s + sq * Math.Sin(delta);
+                double es    = ecc < 1 ? ecc * Math.Sin(delta) : sq * Math.Cos(delta) + Math.Sin(delta);
+                double h     = Math.Sqrt(mu * rm * p);
+                return (mu * es / h, h / rm);
+            }
+
+            return Math.Min(CheapestOnCurve(r, v, Curve, -nuMax, nuMax), CheapestOnCurve(r, v, NearEnd, -16, Math.Log10(nuEnd)));
         }
 
         // Every orbit through r with an apsis apR (the a (1 + e) of a hyperbola when negative), by the direction phi of the final
@@ -215,12 +231,12 @@ namespace MechJebLibTest.ManeuversTests
             Assert.True(dv.magnitude <= cheapest * 1.001 + slack, $"apoapsis {apR}: burn of {dv.magnitude} m/s, cheapest {cheapest} m/s");
         }
 
-        private static void CheckPeriapsis(double mu, V3 r, V3 v, double peR)
+        private static void CheckPeriapsis(double mu, V3 r, V3 v, double peR, double slack = 0.01)
         {
             V3 dv = ChangeOrbitalElement.ChangePeriapsis(mu, r, v, peR);
             Astro.PeriapsisFromStateVectors(mu, r, v + dv).ShouldEqual(peR, 1e-6);
             double cheapest = CheapestPeriapsisBurn(mu, r, v, peR);
-            Assert.True(dv.magnitude <= cheapest * 1.001 + 0.01, $"periapsis {peR}: burn of {dv.magnitude} m/s, cheapest {cheapest} m/s");
+            Assert.True(dv.magnitude <= cheapest * 1.001 + slack, $"periapsis {peR}: burn of {dv.magnitude} m/s, cheapest {cheapest} m/s");
         }
 
         private static void CheckEcc(double mu, V3 r, V3 v, double ecc, double slack = 0.01)
@@ -319,6 +335,21 @@ namespace MechJebLibTest.ManeuversTests
         [InlineData(0.11042290833332712, 0.051944614398267405, 0.99989376612884173)]
         [InlineData(0.21205263217541048, 0.26254645559589679, 0.99999988549950836)]
         private void ChangeEccNearParabolicEllipse(double vr, double vt, double ecc) =>
+            CheckEcc(1.0, new V3(1, 0, 0), new V3(vr, vt, 0), ecc, 1e-9);
+
+        // Eccentricity just above 1 from fast, steep starts (mu = 1, r = 1): the cheapest orbit is a near-radial hyperbola on the
+        // tail of the curve, within about 1e-3 rad of the asymptote, which a grid in nu steps over (2.7, 0.36 to 1 + 1e-5:
+        // 0.358, where the last sample before the asymptote costs 1.31)
+        [Theory]
+        [InlineData(2.7, 0.36, 1.00001)]
+        [InlineData(2.7, 0.36, 1.0000015)]
+        [InlineData(2.8932, 1.2, 1.0000011)]
+        [InlineData(-2.8926, 0.542, 1.00000108)]
+        [InlineData(2.0, 0.05, 1.000001)]
+        // near-radial starts, where the perifocal frame rebuilt from the elements was off by 1e-4 and the burn up to 0.2% dearer
+        [InlineData(1.391125112022797, 1.1524124351737526e-06, 1.00000008011)]
+        [InlineData(-1.3673405062255175, 1.5050013386520404e-06, 1.00000000004127)]
+        private void ChangeEccNearParabolicHyperbola(double vr, double vt, double ecc) =>
             CheckEcc(1.0, new V3(1, 0, 0), new V3(vr, vt, 0), ecc, 1e-9);
 
         // Eccentricity 0 is the one circular orbit through r: no radial speed and the circular speed, with the angular momentum kept.
@@ -421,6 +452,55 @@ namespace MechJebLibTest.ManeuversTests
         {
             (V3 r, V3 v) = State(KERBIN_MU, KERBIN_R + 100e3, KERBIN_R + 2000e3, 0);
             CheckPeriapsis(KERBIN_MU, r, v, fraction * r.magnitude);
+        }
+
+        // Raising the apoapsis exactly at the apoapsis of Kerbin 100 x 20000 km, to 1.1 r: the start is on the axis of the ellipse
+        // of the burns that reach it, inside its evolute, so the burn along the axis (prograde, to 317.6 m/s, making r the
+        // periapsis) is a saddle, and the cheapest burn (169.7 m/s) is mostly radial, to vr = 168.2 m/s
+        [Fact]
+        private void RaiseApoapsisAtApoapsis()
+        {
+            (V3 r, V3 v) = State(KERBIN_MU, KERBIN_R + 100e3, KERBIN_R + 20000e3, Math.PI);
+            CheckApoapsis(KERBIN_MU, r, v, 1.1 * r.magnitude);
+            V3 dv = ChangeOrbitalElement.ChangeApoapsis(KERBIN_MU, r, v, 1.1 * r.magnitude);
+            dv.magnitude.ShouldEqual(169.718, 1e-5);
+            Math.Abs(V3.Dot(v + dv, r.normalized)).ShouldEqual(168.247, 1e-5);
+        }
+
+        // Near-radial starts (mu = 1, r = 1, vt = 1e-3) to each kind of apsis curve: the hyperbola of a periapsis, the ellipse of an
+        // apoapsis above r or below -r, the hyperbola of one between -r and 0 and the line of -r
+        [Theory]
+        [InlineData(0.5, 0.3)]
+        [InlineData(-0.5, 0.3)]
+        [InlineData(1.5, 0.01)]
+        [InlineData(0.5, 3)]
+        [InlineData(-1.2, 3)]
+        [InlineData(0.5, -3)]
+        [InlineData(2.0, -0.5)]
+        [InlineData(0.1, -0.5)]
+        [InlineData(0.5, -1)]
+        private void ChangeApsisFromNearRadial(double vr, double apsis)
+        {
+            var r = new V3(1, 0, 0);
+            var v = new V3(vr, 1e-3, 0);
+            if (apsis > 0 && apsis < 1)
+                CheckPeriapsis(1.0, r, v, apsis, 1e-9);
+            else
+                CheckApoapsis(1.0, r, v, apsis, 1e-9);
+        }
+
+        // A radial orbit has no plane, so the burn takes any plane through r
+        [Fact]
+        private void ChangeApsisFromRadial()
+        {
+            var r = new V3(0, 2, 0);
+            var v = new V3(0, 0.3, 0);
+            V3 dv = ChangeOrbitalElement.ChangePeriapsis(1.0, r, v, 2);
+            Astro.PeriapsisFromStateVectors(1.0, r, v + dv).ShouldEqual(2, 1e-12);
+            // r becomes the periapsis of the circular orbit: the radial speed cancelled and the circular speed added across it
+            dv.magnitude.ShouldEqual(Math.Sqrt(0.09 + 0.5), 1e-12);
+            dv = ChangeOrbitalElement.ChangeApoapsis(1.0, r, v, 6);
+            Astro.ApoapsisFromStateVectors(1.0, r, v + dv).ShouldEqual(6, 1e-9);
         }
     }
 }
