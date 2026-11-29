@@ -59,7 +59,8 @@ namespace MuMech
         [Persistent(pass = (int)Pass.GLOBAL)]
         public readonly EditableDouble WarpAlignedToleranceDegrees = new EditableDouble(10);
 
-        // do burn on RCS engines only
+        // do burn on RCS engines only: the player's setting, from the Maneuver Planner or kOS; the autopilots that run the executor set
+        // it to false
         public bool RCSOnly = false;
 
         // whether to kill roll rotation
@@ -448,6 +449,7 @@ namespace MuMech
             _lowestDvLeft     = double.MaxValue;
             _lowestDvLeftTime = VesselState.Time;
             _burnProgressSeen = false;
+            _engineThrustSeen = false;
         }
 
         private void OnEnterIdle() { }
@@ -499,6 +501,10 @@ namespace MuMech
         // whether this burn has made progress (and so has thrust): the stall test waits for it
         private bool _burnProgressSeen;
 
+        // whether an engine has given thrust in this burn: it is then an engine burn to its end, also in a gap between two stages
+        // where no engine is operational and VesselState counts the RCS on the main throttle
+        private bool _engineThrustSeen;
+
         // the burn is done: remove its node and go on to the next one, or stop
         private bool CompleteBurn()
         {
@@ -517,7 +523,9 @@ namespace MuMech
             // An RCS burn on the main throttle tapers like an engine's, but thrusters don't fire for a very small input, so the last
             // few cm/s may never be burnt off nor overshot. It ends once under 0.1 m/s is left, or once what's left hasn't dropped by
             // 0.01 m/s for a second.
-            bool rcsBurn = RCSOnly || VesselState.RCSThrust;
+            if (!VesselState.RCSThrust && VesselState.ThrustVectorMaxThrottle.sqrMagnitude > 0)
+                _engineThrustSeen = true;
+            bool rcsBurn = RCSOnly || (VesselState.RCSThrust && !_engineThrustSeen);
             // progress is 0.01 m/s within a second, well under 1 % of any RCS acceleration a burn would rely on
             if (_dvLeft < _lowestDvLeft - 0.01)
             {

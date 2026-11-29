@@ -234,7 +234,11 @@ namespace MuMech
             if (Vessel.patchedConicSolver.maneuverNodes.Count > 0)
             {
                 //If we have plotted a maneuver, execute it.
-                if (!Core.Node.Enabled) Core.Node.ExecuteAllNodes(this);
+                if (!Core.Node.Enabled)
+                {
+                    Core.Node.RCSOnly = false;
+                    Core.Node.ExecuteAllNodes(this);
+                }
                 return;
             }
 
