@@ -69,7 +69,7 @@ jobs:
     container:
       # pinned by digest: the 26.04 tag is pushed again on each change of the image, so a release builds with the image
       # this file names. To update: docker buildx imagetools inspect ghcr.io/sarbian/ksp-ci:26.04 (the index Digest)
-      image: ghcr.io/sarbian/ksp-ci:26.04@sha256:8d6ab6ddd9c79f029b51a9edb57bc0f081492fe426581630dc0253f405f2a590
+      image: ghcr.io/sarbian/ksp-ci:26.04@sha256:06352f2a39f84475329292f36aabab7c189a820e55d50e297b60541cc66ab9a8
       options: --user 1001:1001 # the image's unprivileged runner user, as on GitHub's hosted runners
     permissions:
       contents: read
