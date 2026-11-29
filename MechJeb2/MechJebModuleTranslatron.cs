@@ -156,14 +156,19 @@ namespace MuMech
 
         public override void Drive(FlightCtrlState s)
         {
-            // Fix the Translatron behavior which kill HS.
+            // Kill H/S sets an attitude target only in KEEP_VERTICAL, and in the DIRECT mode it switches to itself when high and fast:
+            // the Translatron holds the attitude controller only there, so the other modes don't steer to a stale target
             // TODO : proper fix that register the attitude controler outside of Drive
-            if (!Core.Attitude.Users.Contains(this) && Core.Thrust.TransKillH && Core.Thrust.Tmode != MechJebModuleThrustController.TMode.OFF)
+            bool killHAttitude = Core.Thrust.TransKillH &&
+                (Core.Thrust.Tmode == MechJebModuleThrustController.TMode.KEEP_VERTICAL ||
+                    (Core.Thrust.Tmode == MechJebModuleThrustController.TMode.DIRECT && Core.Attitude.Users.Contains(this)));
+
+            if (!Core.Attitude.Users.Contains(this) && killHAttitude)
             {
                 Core.Attitude.Users.Add(this);
             }
 
-            if (Core.Attitude.Users.Contains(this) && (!Core.Thrust.TransKillH || Core.Thrust.Tmode == MechJebModuleThrustController.TMode.OFF))
+            if (Core.Attitude.Users.Contains(this) && !killHAttitude)
             {
                 Core.Attitude.Users.Remove(this);
             }

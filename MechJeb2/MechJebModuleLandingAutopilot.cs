@@ -444,10 +444,14 @@ namespace MuMech
             JettisonIfDue();
         }
 
+        // The player's Kill H/S, which the final descent turns on
+        private bool _transKillHBeforeLanding;
+
         protected override void OnModuleEnabled()
         {
             Core.Thrust.SetLimitsOverride(this, ThrustLimits);
             Core.Node.SetAutowarpOverride(this, _autowarp ??= () => Autowarp);
+            _transKillHBeforeLanding = Core.Thrust.TransKillH;
             Core.Attitude.Users.Add(this);
             Core.Thrust.Users.Add(this);
         }
@@ -463,6 +467,7 @@ namespace MuMech
             Core.Thrust.Users.Remove(this);
             Core.Thrust.ClearLimitsOverride(this);
             Core.Node.ClearAutowarpOverride(this);
+            Core.Thrust.TransKillH = _transKillHBeforeLanding;
             if (Core.Landing.RCSAdjustment)
                 Core.RCS.Enabled = false;
             // a warp the landing started does not run on without it
