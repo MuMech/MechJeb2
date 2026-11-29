@@ -38,7 +38,7 @@ namespace MuMech
         public bool LimitDynamicPressure;
 
         [Persistent(pass = (int)Pass.GLOBAL)]
-        public readonly EditableDouble MaxDynamicPressure = new EditableDouble(20000);
+        public readonly EditableDouble MaxDynamicPressure = EditableRanges.Min(new EditableDouble(20000), 0);
 
         [GeneralInfoItem("#MechJeb_LimittoMaxQ", InfoItem.Category.Thrust)] //Limit to Max Q
         public void LimitToMaxDynamicPressureInfoItem() { }
@@ -69,7 +69,7 @@ namespace MuMech
 
         // 5% safety margin on flameouts
         [Persistent(pass = (int)Pass.GLOBAL)]
-        public readonly EditableDouble FlameoutSafetyPct = 5;
+        public readonly EditableDouble FlameoutSafetyPct = EditableRanges.Of(new EditableDouble(5), 0, 100); // a plain percent
 
         [ToggleInfoItem("#MechJeb_ManageAirIntakes", InfoItem.Category.Thrust), Persistent(pass = (int)Pass.GLOBAL)] //Manage air intakes
         public bool ManageIntakes;
@@ -78,7 +78,7 @@ namespace MuMech
         public bool LimitAcceleration;
 
         [UsedImplicitly, Persistent(pass = (int)Pass.GLOBAL)]
-        public readonly EditableDouble MaxAcceleration = 40;
+        public readonly EditableDouble MaxAcceleration = EditableRanges.Min(new EditableDouble(40), 0);
 
         [GeneralInfoItem("#MechJeb_LimitAcceleration", InfoItem.Category.Thrust)] //Limit Acceleration
         public void LimitAccelerationInfoItem() { }

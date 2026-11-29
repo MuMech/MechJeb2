@@ -14,13 +14,14 @@ namespace MuMech
         internal EditableDouble normalPlus = 0;
 
         [UsedImplicitly, Persistent(pass = (int)Pass.GLOBAL)]
-        public EditableDouble progradeDelta = 1;
+        // the steps: set their Val, or the range is lost (0.01, the smallest step offered)
+        public EditableDouble progradeDelta = EditableRanges.Min(new EditableDouble(1), 0.01);
 
         [UsedImplicitly, Persistent(pass = (int)Pass.GLOBAL)]
-        public EditableDouble radialPlusDelta = 1;
+        public EditableDouble radialPlusDelta = EditableRanges.Min(new EditableDouble(1), 0.01);
 
         [UsedImplicitly, Persistent(pass = (int)Pass.GLOBAL)]
-        public EditableDouble normalPlusDelta = 1;
+        public EditableDouble normalPlusDelta = EditableRanges.Min(new EditableDouble(1), 0.01);
 
         [UsedImplicitly, Persistent(pass = (int)Pass.GLOBAL)]
         public readonly EditableTime timeOffset = 0;

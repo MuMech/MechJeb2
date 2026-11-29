@@ -44,11 +44,11 @@ namespace MuMech
         public IAscentAutopilot AscentAutopilot => GetAscentModule(AscentType);
 
         [Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
-        public readonly EditableDoubleMult DesiredOrbitAltitude = new EditableDoubleMult(100000, 1000);
+        public readonly EditableDoubleMult DesiredOrbitAltitude = EditableRanges.Min(new EditableDoubleMult(100000, 1000), 0);
 
         /// <summary>The target inclination, for both ascent types (PSGSimulation.Inc is this one).</summary>
         [Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
-        public readonly EditableDouble DesiredInclination = new EditableDouble(0.0);
+        public readonly EditableDouble DesiredInclination = EditableRanges.Of(new EditableDouble(0.0), -180, 180); // negative: the other launch heading
 
         // false until the PSG inclination saved before the two were shared was taken over (ShareInclinationIfNeeded). Per vessel
         // type only: a global true would skip the other types, which still have their own PSG inclination to take over

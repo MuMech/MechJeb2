@@ -259,7 +259,7 @@ namespace MuMech.UI
             KodeWindow.Label(inc, "#MechJeb_Ascent_label6"); //Orbit inc.
             // the edited setting is the PSG one or the classic one
             EditFields.Field(w, inc, () => menu.InclinationSetting.Text, s => menu.InclinationSetting.Text = s, 75,
-                () => menu.InclinationSetting.IsParsed).History("ascent.inclination");
+                () => menu.InclinationSetting.IsParsed, range: EditUi.Range(menu.InclinationSetting)).History("ascent.inclination");
             KodeWindow.Label(inc, "°");
             UIButton current = KodeWindow.Button(inc, "#MechJeb_Ascent_button13", () => menu.SetInclinationToLatitude(menu.InclinationSetting)); //Current
             Tooltips.Add(current.gameObject, MechJebModuleAscentMenu.InclinationCurrentTooltip);

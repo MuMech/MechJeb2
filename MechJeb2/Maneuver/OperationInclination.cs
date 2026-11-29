@@ -16,7 +16,7 @@ namespace MuMech
         public override string GetName() => _name;
 
         [UsedImplicitly, Persistent(pass = (int)Pass.GLOBAL)]
-        public EditableDouble NewInc = 0;
+        public EditableDouble NewInc = EditableRanges.Of(new EditableDouble(0), -180, 180);
 
         private static readonly TimeReference[] _timeReferences =
         {

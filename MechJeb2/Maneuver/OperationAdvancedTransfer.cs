@@ -37,7 +37,7 @@ namespace MuMech
 
         private EditableDouble _periapsisHeight = new EditableDouble(0);
 
-        private readonly EditableDouble _targetInclination = new EditableDouble(90);
+        private readonly EditableDouble _targetInclination = EditableRanges.Of(new EditableDouble(90), -180, 180);
 
         private bool _targetInclinationFlag;
 

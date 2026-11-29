@@ -109,7 +109,7 @@ namespace MuMech
         public bool smoothControl;
 
         [Persistent(pass = (int)Pass.LOCAL)]
-        public EditableDouble degreesPerSecond = new EditableDouble(10);
+        public EditableDouble degreesPerSecond = EditableRanges.Min(new EditableDouble(10), 0); // set its Val, or the range is lost
 
         // Target attitude/direction (what we want to achieve)
         private Vector3d targetDirection = Vector3d.zero;

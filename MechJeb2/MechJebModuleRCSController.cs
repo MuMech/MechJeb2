@@ -34,10 +34,10 @@ namespace MuMech
         public readonly EditableDouble Tf = EditableRanges.Min(new EditableDouble(1), 0.02);
 
         [Persistent(pass = (int)(Pass.LOCAL | Pass.TYPE | Pass.GLOBAL))]
-        public readonly EditableDouble Kp = 0.125;
+        public readonly EditableDouble Kp = EditableRanges.Min(new EditableDouble(0.125), 0);
 
         [Persistent(pass = (int)(Pass.LOCAL | Pass.TYPE | Pass.GLOBAL))]
-        public readonly EditableDouble Ki = 0.07;
+        public readonly EditableDouble Ki = EditableRanges.Min(new EditableDouble(0.07), 0);
 
         [Persistent(pass = (int)Pass.GLOBAL)]
         public bool rcsManualPID;

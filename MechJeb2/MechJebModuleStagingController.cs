@@ -19,10 +19,10 @@ namespace MuMech
 
         //adjustable parameters:
         [Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
-        public readonly EditableDouble AutostagePreDelay = 0.0;
+        public readonly EditableDouble AutostagePreDelay = EditableRanges.Min(new EditableDouble(0.0), 0);
 
         [Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
-        public readonly EditableDouble AutostagePostDelay = PhysicsGlobals.StagingCooldownTimer;
+        public readonly EditableDouble AutostagePostDelay = EditableRanges.Min(new EditableDouble(PhysicsGlobals.StagingCooldownTimer), 0);
 
         [Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
         public readonly EditableInt AutostageLimit = 0;
@@ -32,7 +32,7 @@ namespace MuMech
         public bool FairingMaxDynamicPressureEnabled = true;
 
         [Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
-        public readonly EditableDoubleMult FairingMaxDynamicPressure = new EditableDoubleMult(5000, 1000);
+        public readonly EditableDoubleMult FairingMaxDynamicPressure = EditableRanges.Min(new EditableDoubleMult(5000, 1000), 0);
 
         [Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
         public bool FairingMinAltitudeEnabled = true;
@@ -49,13 +49,13 @@ namespace MuMech
         public bool FairingMaxAerothermalFluxEnabled = true;
 
         [Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
-        public readonly EditableDoubleMult FairingMaxAerothermalFlux = new EditableDoubleMult(1135);
+        public readonly EditableDoubleMult FairingMaxAerothermalFlux = EditableRanges.Min(new EditableDoubleMult(1135), 0);
 
         [Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
         public bool HotStaging;
 
         [Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
-        public readonly EditableDouble HotStagingLeadTime = 2.0;
+        public readonly EditableDouble HotStagingLeadTime = EditableRanges.Min(new EditableDouble(2.0), 0);
 
         [Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
         public bool DropSolids;

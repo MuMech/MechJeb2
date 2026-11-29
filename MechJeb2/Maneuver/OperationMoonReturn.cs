@@ -17,7 +17,7 @@ namespace MuMech
         public EditableDoubleMult Periapsis = new EditableDoubleMult(100000, 1000);
 
         [UsedImplicitly, Persistent(pass = (int)Pass.GLOBAL)]
-        public EditableDouble Inclination = new EditableDouble(-90);
+        public EditableDouble Inclination = EditableRanges.Of(new EditableDouble(-90), -180, 180);
 
         [UsedImplicitly, Persistent(pass = (int)Pass.GLOBAL)]
         public bool InclinationFlag;

@@ -14,7 +14,7 @@ namespace MuMech
         public MechJebModuleRendezvousAutopilot(MechJebCore core) : base(core) { }
 
         [Persistent(pass = (int)Pass.GLOBAL)]
-        public readonly EditableDouble desiredDistance = 100;
+        public readonly EditableDouble desiredDistance = EditableRanges.Min(new EditableDouble(100), 0);
 
         [Persistent(pass = (int)Pass.GLOBAL)]
         public readonly EditableDouble maxPhasingOrbits = EditableRanges.Min(new EditableDouble(5), 5);

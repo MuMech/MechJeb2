@@ -28,7 +28,7 @@ namespace MuMech
 
         [EditableInfoItem("#MechJeb_Speed", InfoItem.Category.Rover, width = 40), Persistent(pass = (int)Pass.LOCAL)]
         // Speed
-        public readonly EditableDouble speed = 10;
+        public readonly EditableDouble speed = EditableRanges.Min(new EditableDouble(10), 0);
 
         [ToggleInfoItem("#MechJeb_BrakeOnEject", InfoItem.Category.Rover), Persistent(pass = (int)Pass.LOCAL)]
         // Brake on Pilot Eject
@@ -69,7 +69,7 @@ namespace MuMech
 
         [EditableInfoItem("#MechJeb_SafeTurnspeed", InfoItem.Category.Rover), Persistent(pass = (int)Pass.TYPE)]
         // Safe turnspeed
-        public readonly EditableDouble turnSpeed = 3;
+        public readonly EditableDouble turnSpeed = EditableRanges.Min(new EditableDouble(3), 0);
 
         [EditableInfoItem("#MechJeb_TerrainLookAhead", InfoItem.Category.Rover), Persistent(pass = (int)Pass.GLOBAL)]
         // Terrain Look Ahead
@@ -81,27 +81,27 @@ namespace MuMech
 
         [EditableInfoItem("#MechJeb_HeadingPIDP", InfoItem.Category.Rover), Persistent(pass = (int)Pass.GLOBAL)]
         // Heading PID P
-        public readonly EditableDouble hPIDp = 0.03; // 0.01
+        public readonly EditableDouble hPIDp = EditableRanges.Min(new EditableDouble(0.03), 0); // 0.01
 
         [EditableInfoItem("#MechJeb_HeadingPIDI", InfoItem.Category.Rover), Persistent(pass = (int)Pass.GLOBAL)]
         // Heading PID I
-        public readonly EditableDouble hPIDi = 0.002; // 0.001
+        public readonly EditableDouble hPIDi = EditableRanges.Min(new EditableDouble(0.002), 0); // 0.001
 
         [EditableInfoItem("#MechJeb_HeadingPIDD", InfoItem.Category.Rover), Persistent(pass = (int)Pass.GLOBAL)]
         // Heading PID D
-        public readonly EditableDouble hPIDd = 0.005;
+        public readonly EditableDouble hPIDd = EditableRanges.Min(new EditableDouble(0.005), 0);
 
         [EditableInfoItem("#MechJeb_SpeedPIDP", InfoItem.Category.Rover), Persistent(pass = (int)Pass.GLOBAL)]
         // Speed PID P
-        public readonly EditableDouble sPIDp = 2.0;
+        public readonly EditableDouble sPIDp = EditableRanges.Min(new EditableDouble(2.0), 0);
 
         [EditableInfoItem("#MechJeb_SpeedPIDI", InfoItem.Category.Rover), Persistent(pass = (int)Pass.GLOBAL)]
         // Speed PID I
-        public readonly EditableDouble sPIDi = 0.1;
+        public readonly EditableDouble sPIDi = EditableRanges.Min(new EditableDouble(0.1), 0);
 
         [EditableInfoItem("#MechJeb_SpeedPIDD", InfoItem.Category.Rover), Persistent(pass = (int)Pass.GLOBAL)]
         // Speed PID D
-        public readonly EditableDouble sPIDd = 0.001;
+        public readonly EditableDouble sPIDd = EditableRanges.Min(new EditableDouble(0.001), 0);
 
         [ValueInfoItem("#MechJeb_SpeedIntAcc", InfoItem.Category.Rover, format = ValueInfoItem.SI)] // Speed Int Acc
         // the integral's share of the wheel throttle

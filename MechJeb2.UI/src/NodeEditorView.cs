@@ -181,7 +181,7 @@ namespace MuMech.UI
             // one step for the three axes, chosen once
             Layout steps = KodeWindow.Row(edit);
             KodeWindow.Label(steps, "#MechJeb_NewUI_Step"); //Step
-            w.Segmented(steps, stepLabels, StepIndex, i => ed.progradeDelta = ed.radialPlusDelta = ed.normalPlusDelta = stepValues[i], ChoiceStyle.Joined);
+            w.Segmented(steps, stepLabels, StepIndex, i => ed.progradeDelta.Val = ed.radialPlusDelta.Val = ed.normalPlusDelta.Val = stepValues[i]);
             KodeWindow.Label(steps, "m/s");
 
             KodeWindow.Header(edit, "#MechJeb_NewUI_Time"); //Time
