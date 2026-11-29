@@ -13,12 +13,16 @@ namespace MuMech
             {
             }
 
+            // the course correction Drive computed last, which the status shows: each computation solves three perturbed orbits
+            private Vector3d _courseCorrection;
+
             public override AutopilotStep Drive(FlightCtrlState s)
             {
                 if (!Core.Landing.PredictionReady)
                     return this;
 
                 Vector3d deltaV = Core.Landing.ComputeCourseCorrection(true);
+                _courseCorrection = deltaV;
 
                 // it can stop the landing
                 if (!Core.Landing.Enabled) return null;
@@ -80,13 +84,8 @@ namespace MuMech
                     }
                     else
                     {
-                        Vector3d deltaV = Core.Landing.ComputeCourseCorrection(true);
-
-                        // it can stop the landing
-                        if (!Core.Landing.Enabled) return null;
-
                         Status += "\n" + Localizer.Format("#MechJeb_LandingGuidance_Status2",
-                            deltaV.magnitude.ToString("F3")); //"Course correction DV: " +  + " m/s"
+                            _courseCorrection.magnitude.ToString("F3")); //"Course correction DV: " +  + " m/s"
                     }
                 }
 
