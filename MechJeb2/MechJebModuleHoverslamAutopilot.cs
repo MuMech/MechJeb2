@@ -189,12 +189,13 @@ namespace MuMech
         private void TickCoast()
         {
             Core.Attitude.AttitudeTo(Core.Hoverslam.IgnitionAttitude, AttitudeReference.INERTIAL_COT, this);
+            // the burn starts IgnitionLead before the ignition time, and the warp has to be over by then
             if (AutoWarp)
             {
-                Core.Warp.AutopilotWarpToUT(Core.Hoverslam.IgnitionUT);
+                Core.Warp.AutopilotWarpToUT(Core.Hoverslam.IgnitionUT - IgnitionLead);
                 _warping = true;
             }
-            else if (_warping || (!MuUtils.PhysicsRunning() && VesselState.Time + TimeWarp.fixedDeltaTime > Core.Hoverslam.IgnitionUT))
+            else if (_warping || (!MuUtils.PhysicsRunning() && VesselState.Time + TimeWarp.fixedDeltaTime > Core.Hoverslam.IgnitionUT - IgnitionLead))
             {
                 // Auto-warp unticked while warping ends the warp MechJeb started, as at ignition
                 _warping = false;
@@ -202,7 +203,15 @@ namespace MuMech
             }
         }
 
-        private void OnEnterBurn() => Core.Thrust.TargetThrottle = 1.0f;
+        // on rails the engines do not thrust: the burn ends the warp the coast asked for, and any warp on rails, at once. With auto-warp
+        // off, a physics warp the player started goes on.
+        private void OnEnterBurn()
+        {
+            if (_warping || !MuUtils.PhysicsRunning())
+                Core.Warp.MinimumWarp(true);
+            _warping = false;
+            Core.Thrust.TargetThrottle = 1.0f;
+        }
 
         private void TickBurn() => Core.Attitude.AttitudeTo(-_adjV, AttitudeReference.INERTIAL_COT, this);
 
