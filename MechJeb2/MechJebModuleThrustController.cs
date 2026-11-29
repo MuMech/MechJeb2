@@ -696,7 +696,7 @@ namespace MuMech
             float throttle = 1;
 
             // the limit is on the main throttle, which every engine shares
-            bool otherEngineLit = ThrottledEngineWithoutIntakeLit();
+            bool otherEngineLit = VesselState.ThrottledEngineWithoutIntakeLit;
 
             // For every resource that is provided by intakes, find how
             // much we need at full throttle, add a safety margin, and
@@ -748,33 +748,6 @@ namespace MuMech
             }
 
             return throttle;
-        }
-
-        // A lit engine that follows the throttle and takes nothing from an intake: a rocket, or a multi-mode engine in its closed cycle.
-        // Solid boosters don't count, as the throttle doesn't drive them.
-        private bool ThrottledEngineWithoutIntakeLit()
-        {
-            foreach (VesselState.EngineWrapper wrapper in VesselState.EngineWrappers)
-            {
-                ModuleEngines engine = wrapper.Engine;
-                if (engine.throttleLocked || engine.flameout)
-                    continue;
-
-                bool intake = false;
-                foreach (Propellant propellant in engine.propellants)
-                {
-                    if (VesselState.Resources.TryGetValue(propellant.id, out VesselState.ResourceInfo resource) && resource.Intakes.Count > 0)
-                    {
-                        intake = true;
-                        break;
-                    }
-                }
-
-                if (!intake)
-                    return true;
-            }
-
-            return false;
         }
 
         // Open and close intakes so that they provide the required flow but no
