@@ -353,6 +353,17 @@ namespace KodeKit
     public static class StepperViews
     {
         /// <summary>
+        /// The numbers the stepper's value takes (<see cref="Headless.StepperModel.Range"/>, in its model's unit; null: none): a typed
+        /// number out of it shows red and is not written, and a nudge stops at its end.
+        /// </summary>
+        public static Layout Range(this Layout stepper, Headless.NumberRange range)
+        {
+            StepperHandle h = stepper.GetComponent<StepperHandle>();
+            if (h != null) h.Model.Range = range;
+            return stepper;
+        }
+
+        /// <summary>
         /// Makes the label before the stepper (or <paramref name="label"/>) a drag area: a drag right or left adds or takes away steps,
         /// ×10 with Right Shift or Left Alt held, a tenth with Right Ctrl; one drag is one commit. The label underlines while the pointer is on it
         /// (a horizontal resize cursor is not available in KSP). Without a label there is nothing to drag: the model's

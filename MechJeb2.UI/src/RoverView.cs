@@ -154,7 +154,7 @@ namespace MuMech.UI
             UIText label = KodeWindow.Label(row, item.name, true);
             Tooltips.Add(label.gameObject, item.localizedTooltip);
             w.Stepper(row, () => e.Text, s => e.Text = s, add, () => 1, Math.Max(item.width, 45),
-                parsed != null ? (Func<bool>)(() => parsed.IsParsed) : null);
+                parsed != null ? (Func<bool>)(() => parsed.IsParsed) : null).Range(EditUi.Range(e));
             if (!string.IsNullOrEmpty(item.rightLabel)) KodeWindow.Label(row, item.rightLabel);
             return row;
         }

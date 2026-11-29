@@ -184,8 +184,7 @@ namespace KodeKit.Headless
                     bool now = m.Kind == ToggleKind.Chip && t.Read() is bool live ? live : m.On;
                     return now == on || m.Set(on, Agent) ? null : "refused";
                 case StepperModel m:
-                    m.Type(a, Agent);
-                    return m.Valid ? null : $"the field does not accept \"{a}\"";
+                    return m.Type(a, Agent) && m.Valid ? null : StepperRefusal(m, a);
                 case NumberModel m:
                     return m.SetText(a, Agent) ? null : NumberRefusal(m, a);
                 case TextFieldModel m:
@@ -292,6 +291,17 @@ namespace KodeKit.Headless
             }
         }
 
+        /// <summary>Why a stepper refused a text: the bound it passed, when it has a range (in the unit typed).</summary>
+        public static string StepperRefusal(StepperModel m, string s)
+        {
+            switch (m.Check(s))
+            {
+                case NumberProblem.BelowMin: return $"the field does not accept \"{s}\": below its minimum {m.Range.TextOf(m.Range.Min)}";
+                case NumberProblem.AboveMax: return $"the field does not accept \"{s}\": above its maximum {m.Range.TextOf(m.Range.Max)}";
+                default: return $"the field does not accept \"{s}\"";
+            }
+        }
+
         static string Nudge(CommitTarget t, string action, string[] args)
         {
             if (t.Model is NumberModel nm) return NudgeNumber(nm, action, args);
@@ -309,7 +319,7 @@ namespace KodeKit.Headless
             if (n == 0) return "nudge by 0";
             if (Math.Abs((long)n) > MaxNudges) return "nudge takes at most " + MaxNudges + " steps";
             for (int i = 0; i < Math.Abs(n); i++)
-                if (!m.Nudge(Math.Sign(n), big, Agent)) return "refused";
+                if (!m.Nudge(Math.Sign(n), big, Agent)) return i > 0 ? null : "refused";
             return null;
         }
 

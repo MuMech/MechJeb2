@@ -292,7 +292,7 @@ namespace MuMech.UI
             w.Stepper(lead, () => LeadTime.Text, s =>
             {
                 if (HasNode) Core.Node.LeadTime.Text = s;
-            }, d => LeadTime.Val += d, () => 1, 45, () => LeadTime.IsParsed);
+            }, d => LeadTime.Val += d, () => 1, 45, () => LeadTime.IsParsed).Range(EditUi.Range(LeadTime));
             KodeWindow.Label(lead, "s");
             UIButton reset = KodeWindow.Button(lead, "#MechJeb_NewUI_Reset", () => LeadTime.Val = 3); //Reset
             Tooltips.Add(reset.gameObject, "#MechJeb_NewUI_LeadTimeReset_tooltip"); //Back to the default lead time, 3 s.

@@ -320,6 +320,7 @@ namespace KodeKit.Agent
             {
                 case StepperModel m:
                     ctl.Invalid = !m.Valid;
+                    if (m.Range != null) ctl.Range = m.Range.TextOf(m.Range.Min) + ".." + m.Range.TextOf(m.Range.Max);
                     break;
                 case NumberModel m:
                     ctl.Invalid = m.Invalid;
@@ -1034,7 +1035,8 @@ namespace KodeKit.Agent
                 : !(c.Target.Model is TextFieldModel tm) || tm.ParsesNow();
             if (!valid)
             {
-                string refusal = c.Target.Model is NumberModel n ? ControlActions.NumberRefusal(n, s) : "the field does not accept \"" + s + "\"";
+                string refusal = c.Target.Model is NumberModel n ? ControlActions.NumberRefusal(n, s)
+                    : c.Target.Model is StepperModel st ? ControlActions.StepperRefusal(st, s) : "the field does not accept \"" + s + "\"";
                 // refused: the edit ends as Escape would (the text it began with written back), like ControlActions' set
                 input.text = before;
                 input.onEndEdit.Invoke(input.text);
