@@ -695,6 +695,9 @@ namespace MuMech
         {
             float throttle = 1;
 
+            // the limit is on the main throttle, which every engine shares
+            bool otherEngineLit = VesselState.ThrottledEngineWithoutIntakeLit;
+
             // For every resource that is provided by intakes, find how
             // much we need at full throttle, add a safety margin, and
             // that's the max throttle for that resource.  Take the min of
@@ -722,6 +725,12 @@ namespace MuMech
                 {
                     OptimizeIntakes(resource, safeRequirement);
                 }
+
+                // No intake can take any of it in, open or closed (vacuum, or air too thin for every intake): the engines that
+                // need it give no thrust at any throttle, and a limit would only stop the other engines. With a rocket lit, a limit
+                // would starve it to keep the jets lit.
+                if (resource.IntakeAvailable <= 0 || otherEngineLit)
+                    continue;
 
                 double provided = resource.IntakeProvided;
                 if (resource.Required >= provided)

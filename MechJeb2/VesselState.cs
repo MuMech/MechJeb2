@@ -181,6 +181,10 @@ namespace MuMech
         //Intake air (all intakes open)
         public double IntakeAirAllIntakes;
 
+        // A lit engine that follows the throttle and takes nothing from an intake: a rocket, or a multi-mode engine in its closed cycle.
+        // Solid boosters don't count, as the throttle doesn't drive them.
+        public bool ThrottledEngineWithoutIntakeLit;
+
         [ValueInfoItem("#MechJeb_intakeAirAtMax", InfoItem.Category.Vessel, format = ValueInfoItem.SI, units = "kg/s")] //Intake air needed (max)
         public double IntakeAirAtMax;
 
@@ -1266,6 +1270,29 @@ namespace MuMech
                 IntakeAirNeeded = Resources[intakeAirId].Required;
                 IntakeAirAtMax = Resources[intakeAirId].RequiredAtMaxThrottle;
             }
+
+            // after AnalyzeParts, as an engine's part can come before its intakes' parts
+            ThrottledEngineWithoutIntakeLit = false;
+            foreach (EngineWrapper wrapper in EngineWrappers)
+            {
+                ModuleEngines engine = wrapper.Engine;
+                if (engine.throttleLocked || engine.flameout || UsesIntake(engine, iinfo))
+                    continue;
+
+                ThrottledEngineWithoutIntakeLit = true;
+                break;
+            }
+        }
+
+        private static bool UsesIntake(ModuleEngines engine, IntakeInfo iinfo)
+        {
+            foreach (Propellant propellant in engine.propellants)
+            {
+                if (iinfo.GetIntakes(propellant.id).Count > 0)
+                    return true;
+            }
+
+            return false;
         }
 
         // Decide whether to control the RCS thrusters from the main throttle
