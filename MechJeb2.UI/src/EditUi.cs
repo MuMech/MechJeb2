@@ -1,5 +1,6 @@
 using System;
 using KodeKit;
+using KodeKit.Headless;
 using KodeUI;
 using TMPro;
 using UnityEngine;
@@ -10,18 +11,28 @@ namespace MuMech.UI
     /// Text fields on MechJeb's editables, and the rows around them. Here rather than in KodeKit
     /// because IEditable is a MechJeb type. A field's text turns red while it does not parse (EditableDoubleMult only:
     /// the other editables have no such state). Every editable holds a number (or EditableIntList's numbers), so its field is a
-    /// <see cref="FieldKind.Number"/> one, its text on the right.
+    /// <see cref="FieldKind.Number"/> one, its text on the right. An editable with a range (<see cref="EditableRanges"/>) gets a
+    /// <see cref="NumberModel"/>: a number out of the range is red too, and is not written.
     /// </summary>
     internal static class EditUi
     {
         public static Func<bool> Valid(IEditable ed) => ed is EditableDoubleMult m ? (Func<bool>)(() => m.IsParsed) : null;
 
+        /// <summary>The range of <paramref name="ed"/> for a number field, read with the editable's own parse; null when it has none.</summary>
+        public static NumberRange Range(IEditable ed)
+        {
+            if (!(ed is EditableDoubleMult m) || !EditableRanges.TryGet(ed, out double min, out double max)) return null;
+            return new NumberRange { Min = min, Max = max, Parser = m.TryParse };
+        }
+
         /// <summary>
         /// The check of a text typed for an editable, without writing it (an inline edit writes only when its edit ends); null, any
-        /// text, for an editable that can't tell.
+        /// text, for an editable that can't tell. With a range, a number out of it fails too.
         /// </summary>
         public static Func<string, bool> Parses(IEditable ed)
         {
+            NumberRange range = Range(ed);
+            if (range != null) return range.Takes;
             switch (ed)
             {
                 case EditableDoubleMult m: return m.Parses;
@@ -57,11 +68,12 @@ namespace MuMech.UI
             {
                 ed.Text = s;
                 edited?.Invoke();
-            }, width, Valid(ed), label: label);
+            }, width, Valid(ed), label: label, range: Range(ed));
 
         /// <summary>
         /// A field on an editable read through <paramref name="ed"/> on every access: its owner may replace it (an
-        /// autopilot clamping a value) or be missing (the field then shows nothing and ignores typing).
+        /// autopilot clamping a value) or be missing (the field then shows nothing and ignores typing). The range is the one of the
+        /// editable there when the field is made.
         /// </summary>
         public static TMP_InputField Field<T>(KodeWindow w, UIObject parent, Func<T> ed, float width = 100, Action edited = null, string label = null)
             where T : class, IEditable =>
@@ -71,7 +83,7 @@ namespace MuMech.UI
                 if (e == null) return;
                 e.Text = s;
                 edited?.Invoke();
-            }, width, () => !(ed() is EditableDoubleMult m) || m.IsParsed, label: label);
+            }, width, () => !(ed() is EditableDoubleMult m) || m.IsParsed, label: label, range: Range(ed()));
 
         /// <summary>
         /// label [field] unit. <paramref name="stacked"/> puts a long label on its own line. <paramref name="history"/>: the field's
@@ -94,6 +106,6 @@ namespace MuMech.UI
             {
                 T e = ed();
                 if (e != null) e.Text = s;
-            }, width, unit, () => !(ed() is EditableDoubleMult m) || m.IsParsed, FieldKind.Number);
+            }, width, unit, () => !(ed() is EditableDoubleMult m) || m.IsParsed, FieldKind.Number, Range(ed()));
     }
 }

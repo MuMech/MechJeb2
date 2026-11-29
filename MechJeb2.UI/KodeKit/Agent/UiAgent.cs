@@ -321,6 +321,10 @@ namespace KodeKit.Agent
                 case StepperModel m:
                     ctl.Invalid = !m.Valid;
                     break;
+                case NumberModel m:
+                    ctl.Invalid = m.Invalid;
+                    ctl.Range = m.Min.ToString("G4", CultureInfo.InvariantCulture) + ".." + m.Max.ToString("G4", CultureInfo.InvariantCulture);
+                    break;
                 case TextFieldModel m:
                     ctl.Invalid = !m.ParsesNow();
                     break;
@@ -981,6 +985,7 @@ namespace KodeKit.Agent
                         return Cycle(c, action == "next");
                     case "stepper" when action == "set":
                     case "text" when action == "set":
+                    case "number" when action == "set":
                         return TypeInto(c, args);
                     default:
                         return ControlActions.Run(c.Target, action, args);
@@ -1025,14 +1030,16 @@ namespace KodeKit.Agent
             wasCanceled?.SetValue(input, false);
             input.onSelect.Invoke(input.text);
             input.text = s;
-            bool valid = c.Target.Model is StepperModel sm ? sm.Valid : !(c.Target.Model is TextFieldModel tm) || tm.ParsesNow();
+            bool valid = c.Target.Model is StepperModel sm ? sm.Valid : c.Target.Model is NumberModel nm ? nm.Valid
+                : !(c.Target.Model is TextFieldModel tm) || tm.ParsesNow();
             if (!valid)
             {
+                string refusal = c.Target.Model is NumberModel n ? ControlActions.NumberRefusal(n, s) : "the field does not accept \"" + s + "\"";
                 // refused: the edit ends as Escape would (the text it began with written back), like ControlActions' set
                 input.text = before;
                 input.onEndEdit.Invoke(input.text);
                 input.onDeselect.Invoke(input.text);
-                return "the field does not accept \"" + s + "\"";
+                return refusal;
             }
             input.onSubmit.Invoke(input.text);
             input.onEndEdit.Invoke(input.text);

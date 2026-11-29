@@ -1553,6 +1553,30 @@ the field's selection, a click or a moved caret focuses the segment under it, an
 reads the whole text TMP reports. The commit target's model is the `TimeFieldModel`: the bridge lists a `time` control (`set` with a
 text, `nudge [+n|-n] [year|day|hour|minute|second]`).
 
+### Number field with a range (NumberModel, NumberRange, `EditFields.Field(..., range:)`)
+
+A field whose number must stay in [min, max]. A number out of the range is `Invalid` (red, as a text that doesn't parse) and is
+**not written**: the value keeps its last good number. MechJeb declares a setting's range once, where the setting is declared
+(`EditableRanges.Min(new EditableDouble(20), 0)`, `EditableRanges.Of(ed, -180, 180)`, in the stored unit), and `EditUi.Range(ed)`
+hands it to every row on that editable (`EditUi.Field`, `Row`, `Grid`, `Inline`, `OptionRows.Field` and `Switch`); views don't repeat it.
+
+```csharp
+EditFields.Field(w, row, () => text, s => text = s, 50, range: new NumberRange { Min = 0, Parser = ed.TryParse });
+g.Field(label, () => ed.Text, s => ed.Text = s, 50, "s", null, FieldKind.Number, new NumberRange { Min = 0, Max = 100 });
+```
+
+`Headless.NumberModel` (on a `ValueModel<string>` of the value's text) holds the rules: a typed text that parses (the host's
+`NumberParser`; invariant culture by default) to a number in the range is written at once (reason `Typing`), any other text is held in
+the draft with its `Problem` (`NotANumber`, `BelowMin`, `AboveMax`). Enter on a held text keeps the edit open
+(`TextFieldModel.KeepInvalidOpen`), a focus loss drops it (the field shows the value again), Escape writes the original back when
+typing changed the value. With no edit open the value's own text is checked once per text, so a value out of the range set by code
+or loaded is red too (MechJeb doesn't fix a saved value on load). Opt-in `Step`: Up/Down nudge on the grid of `Step` from `Min`,
+stopping at the ends (reason `Step`). Without a range, `EditFields.Field` is the plain field, unchanged.
+
+The view is the time field's: one `TMP_InputField` on a `TextFieldModel` (written as typed) over the number model's `Shown`. The
+commit target's model is the `NumberModel`: the bridge lists a `number` control with its `range` and `invalid`, `set` types the text
+into the field, and a number out of the range is refused with no commit ("below its minimum 0").
+
 ### Multi-line text (`EditFields.Field(...).MultiLine(lines)`)
 
 `TextFieldModel.MultiLine` (opt-in, off by default: a field is one line unless asked) makes Enter insert a line and **Ctrl+Enter** (Cmd+Enter on
@@ -2558,6 +2582,7 @@ bridge all read that declaration. `IPartProps` (`PartProps.cs`, beside `IDescrib
 | `CanvasModel` | `canvas` (a region: Disabled); `node.<id>` (a button: On selected, Grabbed while dragged); `link.<id>` (On selected); `port.<id>` (On while it starts the pending link) |
 | `TextFieldModel`, `InlineEditModel` | the field (Focus while edited, Invalid, Disabled, ReadOnly); an inline edit's read-out while not edited |
 | `StepperModel` | −, the field (Invalid), + (each Disabled while the stepper is); the scrub area while `Scrub` is on (Grabbed while scrubbed) |
+| `NumberModel` | `field` (Focus while edited, Invalid while the shown number is out of the range or no number, Disabled, ReadOnly) |
 | `TimeFieldModel` | `field` (Focus while edited, Invalid, Disabled, ReadOnly); `segment.y`, `segment.d`, `segment.h`, `segment.m`, `segment.s` (a spin button each, Highlighted while focused; there only while edited) |
 | `FormModel` | `form` (a group, Invalid while not valid); `error` (the form-wide error) and `error.<field>` (a status each, there only while shown); `apply` (Disabled while clean or invalid), `revert` (Disabled while clean), `defaults` (Disabled while no field has one) |
 | `ComboModel` | the button (Expanded, Disabled), the filter (Invalid), the list, its rows (a header, or an option: On, Highlighted; a check box in a multi-select); `chip.i` (a button each, none unless multi-select); `status` (none while loaded; Invalid when Failed) |
@@ -2692,6 +2717,7 @@ Tests: `MechJebLibTest/KodeKitTests/`.
 | `InputHistory.cs` | `InputHistory`, `InputHistoryBrowser` | recent values of a field, Up/Down | `EditFields.Field(...).History(key)` |
 | `FocusRecovery.cs` | `FocusRecovery`, `FocusSnapshot` | a field keeps its edit across a rebuild | `KodeWindow` rebuilds |
 | `TextFieldModel.cs` | `TextFieldModel`, `InlineEditModel` | a field's edit session (opt-in `MultiLine`: Enter inserts a line, Ctrl+Enter commits, `MaxLines`); a read-out edited in place | `EditFields.Field` (`.MultiLine(lines)`), `EditUi.Inline` |
+| `NumberModel.cs` | `NumberModel`, `NumberRange`, `NumberParser`, `NumberProblem` | a number field with a range: out of it is Invalid and not written; parse, format, opt-in step grid | `EditFields.Field(..., range:)`, `EditUi` on an editable with `EditableRanges` |
 | `TimeFieldModel.cs` | `TimeFieldModel`, `KspCalendar`, `TimeFieldMode`, `TimeSegment` | a time in seconds as y/d/h/m/s segments: step with carry, typing fills segments, one `Parse`, `Format` into a `CharBuffer` | `EditFields.TimeField` |
 | `FormModel.cs` | `FormModel`, `IFormField`, `FieldError`, `FormSnapshot` (drafts on `ValueModel<T>`) | fields edited as drafts and written together: Dirty, Valid with rules, one Apply (one commit, one undo step), Revert, Defaults, errors shown once touched | `KodeWindow.Form` (`FormView`, `.InForm`) |
 | `FuzzyMatcher.cs` | `FuzzyMatcher`, `FuzzyFilter` | type letters to filter and rank | the editor's filter, `ComboBox`, the palette |

@@ -39,7 +39,9 @@ namespace MechJebLibTest.KodeKitTests
             // the feedback group: whether the button's action is under way (the host's state, asked whenever the button is used)
             "ButtonModel.Pending",
             // the owner's say on whether a dialog's Confirm works (a file picker with a file selected)
-            "DialogModel.ConfirmWhen"
+            "DialogModel.ConfirmWhen",
+            // a number field's parse and nudge text, set once by the factory that makes it
+            "NumberRange.Parser", "NumberRange.Format"
         };
 
         private static bool IsDelegate(Type t) => typeof(Delegate).IsAssignableFrom(t);

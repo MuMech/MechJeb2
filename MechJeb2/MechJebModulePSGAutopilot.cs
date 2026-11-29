@@ -30,7 +30,7 @@ namespace MuMech
         public override string FormerName => "MechJebModuleGuidanceController";
 
         [Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
-        public readonly EditableDouble UllageLeadTime = 20;
+        public readonly EditableDouble UllageLeadTime = EditableRanges.Min(new EditableDouble(20), 0);
 
         [Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
         public bool ShouldDrawTrajectory = true;
