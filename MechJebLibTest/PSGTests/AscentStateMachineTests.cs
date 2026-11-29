@@ -784,6 +784,8 @@ namespace MechJebLibTest.PSGTests
             AtAbout(solution.Tf - 10, flight.EnteredAt(PSGState.TERMINAL), DT);
             AtAbout(solution.Tf, flight.EnteredAt(PSGState.FINISHED), 2 * DT);
             NoCoast(flight);
+            // the stage of the burn before the coast is still there, and a solve may make the coast long enough to fly
+            Assert.Equal(0, flight.Count(AscentEvents.COAST_SKIPPED));
             Assert.Equal(1, flight.EngineOf(1).Burns);
             Assert.InRange(flight.EngineOf(1).Fuel, 39.9, 40.1);
         }
@@ -805,6 +807,9 @@ namespace MechJebLibTest.PSGTests
             Staging staging = Assert.Single(flight.Stagings);
             Assert.Equal(StagedBy.AUTOSTAGING, staging.By);
             AtAbout(MET0 + 80, staging.Met, 0, flight.StatsPeriod + 2 * DT);
+            // the coast's stage is gone: PSGSimulation marks the coast done
+            Assert.Equal(1, flight.Count(AscentEvents.COAST_SKIPPED));
+            Assert.InRange(flight.At(AscentEvents.COAST_SKIPPED), staging.Met, staging.Met + flight.StatsPeriod + 2 * DT);
             Assert.All(flight.Engines, e => Assert.Equal(1, e.Burns));
         }
 
@@ -823,6 +828,8 @@ namespace MechJebLibTest.PSGTests
             Assert.Equal("PRELAUNCH PITCH_PROGRAM BURNING JETTISON BURNING FINISHED", flight.Sequence());
             AtAbout(MET0 + 50, flight.EnteredAt(PSGState.JETTISON));
             NoCoast(flight);
+            // the booster is gone: PSGSimulation marks the coast done
+            Assert.Equal(1, flight.Count(AscentEvents.COAST_SKIPPED));
             Assert.Equal(StagedBy.IMMEDIATE, flight.Stagings[0].By);
             Assert.Equal(2, flight.Stagings[0].From);
             Assert.InRange(flight.EngineOf(3).Fuel, 9.9, 10.1);
