@@ -217,6 +217,18 @@ namespace MechJebLibTest.KodeKitTests
             return q;
         }
 
+        // a number field in its range, and one with a draft below it
+        private static NumberModel Number(bool valid)
+        {
+            var m = new NumberModel(() => "20", (s, src) => { }) { Min = 0, Label = "Ullage lead" };
+            if (!valid)
+            {
+                m.Begin();
+                m.Type("-5", ChangeSource.Keyboard);
+            }
+            return m;
+        }
+
         private static TextFieldModel Text(bool valid) =>
             new TextFieldModel(() => "1", (s, src) => { }, TextCommit.AsTyped, null, () => valid) { Label = "Altitude" };
 
@@ -473,6 +485,7 @@ namespace MechJebLibTest.KodeKitTests
             [typeof(TreeCollection<>)] = () => new IDescribeParts[] { Tree(), Tree(1), Tree(2) },
             [typeof(ToastQueue)]       = () => new IDescribeParts[] { Toasts() },
             [typeof(TextFieldModel)]   = () => new IDescribeParts[] { Text(true), Text(false) },
+            [typeof(NumberModel)]      = () => new IDescribeParts[] { Number(true), Number(false) },
             [typeof(ToggleModel)]      = () => new IDescribeParts[] { Toggle(ToggleKind.Switch, true), Toggle(ToggleKind.CheckBox, false), Toggle(ToggleKind.Chip, true) },
             [typeof(Switch3Model)]     = () => new IDescribeParts[] { Switch3(0), Switch3(2) },
             [typeof(SliderModel)]      = () => new IDescribeParts[] { new SliderModel(() => 0.5f, (v, s) => { }, 0, 1) { Label = "Opacity" } },

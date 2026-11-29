@@ -739,7 +739,7 @@ namespace MechJebLibTest.KodeKitTests
             typeof(ChoiceModel), typeof(StepperModel), typeof(ComboModel), typeof(ToggleModel), typeof(Switch3Model), typeof(SliderModel),
             typeof(TextFieldModel), typeof(InlineEditModel), typeof(TimelineModel), typeof(SelectionSet<int>), typeof(ValueModel<int>),
             typeof(ColorModel), typeof(RangeSliderModel), typeof(TimeFieldModel), typeof(ToggleGroupModel), typeof(SplitModel),
-            typeof(BreadcrumbModel), typeof(FilePickerModel), typeof(CanvasModel)
+            typeof(BreadcrumbModel), typeof(FilePickerModel), typeof(CanvasModel), typeof(NumberModel)
         };
 
         [Fact]
@@ -764,7 +764,8 @@ namespace MechJebLibTest.KodeKitTests
             {
                 typeof(ChoiceModel), typeof(StepperModel), typeof(TimelineModel), typeof(ViewportModel), typeof(ComboModel), typeof(PaletteModel),
                 typeof(DialogModel), typeof(ToggleModel), typeof(Switch3Model), typeof(SliderModel), typeof(RangeSliderModel), typeof(TextFieldModel), typeof(TimeFieldModel),
-                typeof(ToggleGroupModel), typeof(PopoverModel), typeof(SplitModel), typeof(BreadcrumbModel), typeof(FilePickerModel), typeof(CanvasModel)
+                typeof(ToggleGroupModel), typeof(PopoverModel), typeof(SplitModel), typeof(BreadcrumbModel), typeof(FilePickerModel), typeof(CanvasModel),
+                typeof(NumberModel)
             };
             var missing = new List<string>();
             foreach (Type t in keyed)

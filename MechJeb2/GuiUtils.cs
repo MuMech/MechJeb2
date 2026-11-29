@@ -75,6 +75,9 @@ namespace MuMech
         /// </summary>
         public virtual bool Parses(string text) => TryParseText(Normalise(text), out _);
 
+        /// <summary>The value <paramref name="text"/> would give if it were typed (in the stored, multiplied unit), without changing this value.</summary>
+        public bool TryParse(string text, out double val) => TryParseText(Normalise(text), out val);
+
         /// <summary>The text as <see cref="Text"/> would keep it, its junk characters thrown away, without changing this value.</summary>
         public virtual string Normalise(string text) => Regex.Replace(text ?? "", JUNK, "");
 

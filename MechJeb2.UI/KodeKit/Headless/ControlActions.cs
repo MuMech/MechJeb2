@@ -186,6 +186,8 @@ namespace KodeKit.Headless
                 case StepperModel m:
                     m.Type(a, Agent);
                     return m.Valid ? null : $"the field does not accept \"{a}\"";
+                case NumberModel m:
+                    return m.SetText(a, Agent) ? null : NumberRefusal(m, a);
                 case TextFieldModel m:
                     return SetText(m, a);
                 // the items that are on, by name or "#n", separated by commas
@@ -279,8 +281,20 @@ namespace KodeKit.Headless
             return m.SetChannel(ch, (float)d, Agent) ? null : "refused";
         }
 
+        /// <summary>Why a number field refuses <paramref name="s"/>.</summary>
+        public static string NumberRefusal(NumberModel m, string s)
+        {
+            switch (m.Check(s, out _))
+            {
+                case NumberProblem.BelowMin: return $"the field does not accept \"{s}\": below its minimum {m.Min.ToString("G", CultureInfo.InvariantCulture)}";
+                case NumberProblem.AboveMax: return $"the field does not accept \"{s}\": above its maximum {m.Max.ToString("G", CultureInfo.InvariantCulture)}";
+                default: return $"the field does not accept \"{s}\"";
+            }
+        }
+
         static string Nudge(CommitTarget t, string action, string[] args)
         {
+            if (t.Model is NumberModel nm) return NudgeNumber(nm, action, args);
             if (!(t.Model is StepperModel m)) return NotFor(t, action);
             int n = action == "decrement" ? -1 : 1;
             bool big = false;
@@ -296,6 +310,25 @@ namespace KodeKit.Headless
             if (Math.Abs((long)n) > MaxNudges) return "nudge takes at most " + MaxNudges + " steps";
             for (int i = 0; i < Math.Abs(n); i++)
                 if (!m.Nudge(Math.Sign(n), big, Agent)) return "refused";
+            return null;
+        }
+
+        // nudge [+n|-n]: a number field's step, n times, each a commit; it stops at the range's end
+        static string NudgeNumber(NumberModel m, string action, string[] args)
+        {
+            if (m.Step <= 0) return "the field has no step";
+            int n = action == "decrement" ? -1 : 1;
+            foreach (string a in args)
+            {
+                if (int.TryParse(a, NumberStyles.Integer, CultureInfo.InvariantCulture, out int c)) n = action == "decrement" ? -Math.Abs(c) : c;
+                else if (a == "up" || a == "+") n = Math.Abs(n);
+                else if (a == "down" || a == "-") n = -Math.Abs(n);
+                else return "nudge takes a count (+3, -1)";
+            }
+            if (n == 0) return "nudge by 0";
+            if (Math.Abs((long)n) > MaxNudges) return "nudge takes at most " + MaxNudges + " steps";
+            for (int i = 0; i < Math.Abs(n); i++)
+                if (!m.Nudge(Math.Sign(n), Agent)) return i > 0 ? null : "refused";
             return null;
         }
 

@@ -122,6 +122,12 @@ namespace KodeKit.Headless
                     c.Value = m.Value;
                     c.Actions = SetActions;
                     break;
+                case NumberModel m:
+                    c.Kind = "number";
+                    c.Label = m.Label;
+                    c.Value = m.Shown;
+                    c.Actions = m.Step > 0 ? StepperActions : SetActions;
+                    break;
                 case TextFieldModel m:
                     c.Kind = "text";
                     c.Label = m.Label;
@@ -228,6 +234,7 @@ namespace KodeKit.Headless
                 case ChoiceModel m: return m.ItemRole == PartRole.Tab ? "tabs" : m.ItemRole == PartRole.Option ? "list" : "choice";
                 case StepperModel _: return "stepper";
                 case InlineEditModel _: return "inline";
+                case NumberModel _: return "number";
                 case TextFieldModel _: return "text";
                 case TimeFieldModel _: return "time";
                 case ComboModel _: return "combo";

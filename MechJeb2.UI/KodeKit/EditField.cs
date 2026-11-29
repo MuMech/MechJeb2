@@ -233,18 +233,63 @@ namespace KodeKit
         /// <see cref="Headless.TextCommit.AsTyped"/>). The setter may normalise the text (MechJeb strips junk characters with a regex);
         /// the field then shows the normalised text. <paramref name="valid"/> colours the text red while it doesn't parse. The field's
         /// model is its commit target's <c>Model</c> and its <see cref="FieldText.Model"/>.
+        /// <paramref name="label"/>: the field's name (a '#key' or a text; null: the label right before it in its row,
+        /// <see cref="KodeWindow.LabelBefore"/>). <paramref name="kind"/>: what it holds (<see cref="FieldKind.Number"/> lines its text up on
+        /// the right; a text alone can't tell). <paramref name="range"/>: a number field's range; the field then draws a
+        /// <see cref="Headless.NumberModel"/>, which writes only a number in the range (null: any text goes to the value).
         /// </summary>
-        /// <param name="label">The field's name (a '#key' or a text; null: the label right before it in its row, <see cref="KodeWindow.LabelBefore"/>).</param>
-        /// <param name="kind">What it holds: <see cref="FieldKind.Number"/> lines its text up on the right (a text alone can't tell).</param>
         public static TMP_InputField Field(KodeWindow w, UIObject parent, Func<string> get, Action<string> set, float width,
-            Func<bool> valid = null, float fontSize = 14, string label = null, FieldKind kind = FieldKind.Number)
+            Func<bool> valid = null, float fontSize = 14, string label = null, FieldKind kind = FieldKind.Number, Headless.NumberRange range = null)
         {
             label = label ?? KodeWindow.LabelBefore(parent);
             Headless.CommitTarget<string> target = w.Target("Field", get, set);
-            TMP_InputField f = Field(w, parent, target, width, kind, (begin, end) =>
-                new Headless.TextFieldModel(get, target.Set, Headless.TextCommit.AsTyped, null, valid, null, null, begin, end));
+            TMP_InputField f = range != null
+                ? NumberField(w, parent, target, get, width, kind, range)
+                : Field(w, parent, target, width, kind, (begin, end) =>
+                    new Headless.TextFieldModel(get, target.Set, Headless.TextCommit.AsTyped, null, valid, null, null, begin, end));
             w.LabelTarget(target, label);
             return f;
+        }
+
+        // a field drawing a NumberModel, as the time field draws its model: the text field written as typed hands each text to the number
+        // model, which writes a number in the range and holds any other text; Enter on that keeps the edit open
+        static TMP_InputField NumberField(KodeWindow w, UIObject parent, Headless.CommitTarget<string> target, Func<string> get, float width,
+            FieldKind kind, Headless.NumberRange range)
+        {
+            Headless.NumberModel number = null;
+            bool entered = false;
+            TMP_InputField input = Field(w, parent, target, width, kind, (begin, end) =>
+            {
+                number = range.Make(get, target.Set, null, begin, end);
+                // the commit target's model is the number model: what the agent bridge and a test drive
+                target.Model = number;
+                // the text field's Escape writes the original back: the number model's own Cancel does it, with its reason
+                return new Headless.TextFieldModel(() => number.Shown, (s, source) =>
+                    {
+                        if (Headless.CommitPath.ReasonFor(source) == Headless.ChangeReason.Escape) number.Cancel(source);
+                        else number.Type(s, source);
+                    }, Headless.TextCommit.AsTyped, null,
+                    () => number.Valid, null, null, () => number.Begin()) { KeepInvalidOpen = true };
+            }, how =>
+            {
+                // Escape sends a submit too (KSP's TMP): only an end that wasn't one is a plain Enter
+                bool enter = entered && how != Headless.TextEditEnd.Cancelled;
+                entered = false;
+                if (!number.Editing) return;
+                Headless.ChangeSource source = KodeWindow.Source(Headless.ChangeSource.Keyboard);
+                if (how == Headless.TextEditEnd.Cancelled) number.Cancel(source);
+                else if (enter) number.Submit(source);
+                else number.Leave(source);
+            });
+            input.onSubmit.AddListener(_ => entered = true);
+            w.AddSync(() =>
+            {
+                if (input == null) return;
+                bool editing = number.Editing;
+                number.Sync();
+                if (editing && !number.Editing) EndEdit(input);
+            });
+            return input;
         }
 
         /// <summary>

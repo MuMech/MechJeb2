@@ -1127,11 +1127,11 @@ namespace KodeKit
             /// [switch] label [field] unit; without a field, [switch] label. <paramref name="tone"/> colours the label (a
             /// limiter that is acting now). <paramref name="suffix"/>: a short word at the right end of the label cell, next to
             /// the field column ("Lo" of a Lo/Hi pair); it flips the switch and takes the tone like the label, and is not part of
-            /// the switch's name.
+            /// the switch's name. <paramref name="range"/>: a number field's range (<see cref="EditFields.Field"/>).
             /// </summary>
             public Layout Switch(string label, Func<bool> get, Action<bool> set, Func<string> text = null, Action<string> setText = null,
                 float width = 60, string unit = null, Func<bool> valid = null, Func<Tone> tone = null, FieldKind kind = FieldKind.Number,
-                string suffix = null)
+                string suffix = null, Headless.NumberRange range = null)
             {
                 Layout row = Row();
                 Toggle t = w.Switch(row, get, set);
@@ -1150,7 +1150,7 @@ namespace KodeKit
                 w.Labelled(t, label);
                 if (tone != null) w.ToneText(l, tone);
                 if (text == null) return row;
-                TMP_InputField f = EditFields.Field(w, row, text, setText, width, valid, kind: kind);
+                TMP_InputField f = EditFields.Field(w, row, text, setText, width, valid, kind: kind, range: range);
                 w.Labelled(f, label);
                 UIText u = Label(row, unit ?? "");
                 Dim(f.gameObject, u.gameObject, () => !get());
@@ -1172,14 +1172,17 @@ namespace KodeKit
                 return t;
             }
 
-            /// <summary>label [field] unit, no switch. <paramref name="kind"/>: what the field holds (<see cref="EditFields.Align"/>).</summary>
+            /// <summary>
+            /// label [field] unit, no switch. <paramref name="kind"/>: what the field holds (<see cref="EditFields.Align"/>);
+            /// <paramref name="range"/>: a number field's range (<see cref="EditFields.Field"/>).
+            /// </summary>
             public Layout Field(string label, Func<string> text, Action<string> setText, float width = 60, string unit = null, Func<bool> valid = null,
-                FieldKind kind = FieldKind.Number)
+                FieldKind kind = FieldKind.Number, Headless.NumberRange range = null)
             {
                 Layout row = Row();
                 Empty(row);
                 Label(row, label);
-                w.Labelled(EditFields.Field(w, row, text, setText, width, valid, kind: kind), label);
+                w.Labelled(EditFields.Field(w, row, text, setText, width, valid, kind: kind, range: range), label);
                 Label(row, unit ?? "");
                 return row;
             }

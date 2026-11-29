@@ -285,6 +285,10 @@ trigger.1|Button|Edit|Disabled|-|
 menubar|Group|Main menu|None|-|
 trigger.0|Button|File|Expanded|-|
 trigger.1|Button|Edit|Disabled|-|
+[NumberModel 0]
+field|TextBox|Ullage lead|None|F|Enter,Escape,Up,Down
+[NumberModel 1]
+field|TextBox|Ullage lead|Focus, Invalid|F|Enter,Escape,Up,Down
 [PaletteModel 0]
 palette|Dialog|Command palette|Expanded|-|
 query|TextBox|Search|None|F|Up,Down,PageUp,PageDown,Enter,Escape
