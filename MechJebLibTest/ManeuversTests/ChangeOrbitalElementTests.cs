@@ -198,12 +198,12 @@ namespace MechJebLibTest.ManeuversTests
             Assert.True(dv.magnitude <= cheapest * 1.001 + 0.01, $"periapsis {peR}: burn of {dv.magnitude} m/s, cheapest {cheapest} m/s");
         }
 
-        private static void CheckEcc(double mu, V3 r, V3 v, double ecc)
+        private static void CheckEcc(double mu, V3 r, V3 v, double ecc, double slack = 0.01)
         {
             V3 dv = ChangeOrbitalElement.ChangeECC(mu, r, v, ecc);
             Astro.EccFromStateVectors(mu, r, v + dv).ShouldEqual(ecc, 1e-6);
             double cheapest = CheapestEccBurn(mu, r, v, ecc);
-            Assert.True(dv.magnitude <= cheapest * 1.001 + 0.01, $"eccentricity {ecc}: burn of {dv.magnitude} m/s, cheapest {cheapest} m/s");
+            Assert.True(dv.magnitude <= cheapest * 1.001 + slack, $"eccentricity {ecc}: burn of {dv.magnitude} m/s, cheapest {cheapest} m/s");
         }
 
         // Mun 600 x 1024 km, 30 deg past the periapsis, periapsis to 30 km: the cheapest burn is about 120 m/s
@@ -254,6 +254,12 @@ namespace MechJebLibTest.ManeuversTests
             (r, v) = State(KERBIN_MU, peR, apR, 2 * Math.PI * random.NextDouble(), inc, lan, argp);
             CheckEcc(KERBIN_MU, r, v, 1 + random.NextDouble());
 
+            // a near-parabolic ellipse, whose cheapest burn can be in the narrow dip around its apoapsis
+            CheckEcc(KERBIN_MU, r, v, 1 - Math.Pow(10, -3 - 3 * random.NextDouble()));
+
+            // circular
+            CheckEcc(KERBIN_MU, r, v, 0);
+
             // an incoming hyperbola, its periapsis lowered
             double ecc = 1.05 + 2 * random.NextDouble();
             double nuIn = -Statics.SafeAcos(-1 / ecc) * (0.1 + 0.8 * random.NextDouble());
@@ -273,6 +279,41 @@ namespace MechJebLibTest.ManeuversTests
                 double a = i * Math.PI / 3;
                 CheckEcc(1.0, new V3(Math.Cos(a), Math.Sin(a), 0), new V3(-Math.Sin(a), Math.Cos(a), 0), ecc);
             }
+        }
+
+        // Eccentricity just below 1 from steep or near-radial starts (mu = 1, r = 1): the cheapest orbit is a near-radial ellipse
+        // in a dip around nu = pi narrower than the sampling grid
+        [Theory]
+        [InlineData(0.5, 0.3, 0.99999)]
+        [InlineData(0.5, 0.3, 0.999999)]
+        [InlineData(0.5, 0.3, 0.9999999)]
+        [InlineData(1.0927699492279299, 0.092979397654058132, 0.99999616984579764)]
+        [InlineData(-0.12497306187868727, 0.077416801148753975, 0.999996410701325)]
+        [InlineData(0.45373437532863325, 0.1947667981333876, 0.99999923455156281)]
+        [InlineData(0.18071158476207011, 0.47533221842969409, 0.99132345977051517)]
+        [InlineData(0.11042290833332712, 0.051944614398267405, 0.99989376612884173)]
+        [InlineData(0.21205263217541048, 0.26254645559589679, 0.99999988549950836)]
+        private void ChangeEccNearParabolicEllipse(double vr, double vt, double ecc) =>
+            CheckEcc(1.0, new V3(1, 0, 0), new V3(vr, vt, 0), ecc, 1e-9);
+
+        // Eccentricity 0 is the one circular orbit through r: no radial speed and the circular speed, with the angular momentum kept.
+        // The optimizer from dv = 0 could find the retrograde circular orbit instead (2.51 for 1.38 here), or throw.
+        [Theory]
+        [InlineData(1.6168861356136452, 0.58712354024742153, -0.44622286954627532, 1.2649216946334385, -0.38296042602286795, -0.045396873967636808)]
+        [InlineData(0.63997423809668219, 0.040076575881175032, 0.0027900231232863694, 0.10550849629239707, -1.6737365615483355, -0.15952886187562992)]
+        [InlineData(1, 0, 0, 0, 1, 0)]
+        [InlineData(1, 0, 0, 0.3, 1.2, 0)]
+        [InlineData(1, 0, 0, -0.9, 0.05, 0)]
+        private void Circularize(double rx, double ry, double rz, double vx, double vy, double vz)
+        {
+            var r = new V3(rx, ry, rz);
+            var v = new V3(vx, vy, vz);
+            V3 dv = ChangeOrbitalElement.ChangeECC(1.0, r, v, 0);
+            Astro.EccFromStateVectors(1.0, r, v + dv).ShouldEqual(0, 1e-9);
+            // the circular velocity in the plane of the orbit, in the direction of its motion
+            V3 that = V3.Cross(V3.Cross(r, v), r).normalized;
+            (v + dv).ShouldEqual(that / Math.Sqrt(r.magnitude), 1e-12);
+            CheckEcc(1.0, r, v, 0, 1e-9);
         }
 
         // Lowering the periapsis exactly at the periapsis: it has no gradient at dv = 0, and the cheapest burn can have a radial part
