@@ -12,173 +12,25 @@ using MechJebLib.Utils;
 
 namespace MechJebLib.Maneuvers
 {
+    /// <summary>
+    ///     The cheapest burn in the orbit plane, at the current position, to a periapsis, an apoapsis, an eccentricity or a
+    ///     semi-major axis. The orbits through r that reach the target form a curve of final (radial, horizontal) speeds
+    ///     (vr, vt), and the burn is the point of that curve closest to the current speeds: a closed form where the curve is a
+    ///     point, a segment or a line, otherwise the cheapest of a set of samples, each local minimum refined with Brent's
+    ///     method. The periapsis, the apoapsis and the eccentricity depend on the speeds only through vr^2 and vt^2, so the
+    ///     cheapest burn keeps the direction of the angular momentum (vt > 0 in the perifocal frame).
+    /// </summary>
     public static class ChangeOrbitalElement
     {
-        private static readonly ObjectPool<FsqpKktStop> _kktStopPool = new ObjectPool<FsqpKktStop>(() => new FsqpKktStop(), stop => stop.Detach());
-
         private enum Type { PERIAPSIS, APOAPSIS, ECC }
 
-        private struct Args
+        // The point of the curve speeds(x) closest to (vr0, vt0), from the samples xs (in order, within [lo, hi]): each local
+        // minimum is refined with Brent's method between the samples on either side of it, across the wrap of a periodic curve
+        // or out to the ends of an open one. Null if no sample has finite speeds.
+        private static (double vr, double vt)? Closest(List<double> xs, double lo, double hi, bool periodic, Func<double, (double vr, double vt)> speeds,
+            double vr0, double vt0)
         {
-            public V3 P;
-            public V3 Q;
-            public double Value;
-            public Type Type;
-        }
-
-        private static void NLPFunction2(double[] x, double[] fi, double[,] jac, object obj)
-        {
-            var dv0 = new DualV3(x[0], x[1], 0, 1, 0, 0);
-            var dv1 = new DualV3(x[0], x[1], 0, 0, 1, 0);
-
-            var args = (Args)obj;
-            V3 p = args.P;
-            V3 q = args.Q;
-            double value = args.Value;
-            Type type = args.Type;
-
-            Dual sqM0 = dv0.sqrMagnitude;
-            Dual sqM1 = dv1.sqrMagnitude;
-
-            fi[0] = sqM0.M;
-            jac[0, 0] = sqM0.D;
-            jac[0, 1] = sqM1.D;
-
-            switch (type)
-            {
-                case Type.PERIAPSIS:
-                    Dual peR0 = Astro.PeriapsisFromStateVectors(1.0, p, q + dv0) - value;
-                    Dual peR1 = Astro.PeriapsisFromStateVectors(1.0, p, q + dv1) - value;
-                    fi[1] = peR0.M;
-                    jac[1, 0] = peR0.D;
-                    jac[1, 1] = peR1.D;
-                    break;
-                case Type.APOAPSIS:
-                    Dual apR0 = 1.0 / Astro.ApoapsisFromStateVectors(1.0, p, q + dv0) - 1.0 / value;
-                    Dual apR1 = 1.0 / Astro.ApoapsisFromStateVectors(1.0, p, q + dv1) - 1.0 / value;
-                    fi[1] = apR0.M;
-                    jac[1, 0] = apR0.D;
-                    jac[1, 1] = apR1.D;
-                    break;
-                case Type.ECC:
-                    Dual ecc0 = Astro.EccFromStateVectors(1.0, p, q + dv0) - value;
-                    Dual ecc1 = Astro.EccFromStateVectors(1.0, p, q + dv1) - value;
-                    fi[1] = ecc0.M;
-                    jac[1, 0] = ecc0.D;
-                    jac[1, 1] = ecc1.D;
-                    break;
-            }
-        }
-
-        private static void NLPFunction(double[] x, double[] fi, object obj)
-        {
-            var dv = new V3(x[0], x[1], 0);
-
-            var args = (Args)obj;
-            V3 p = args.P;
-            V3 q = args.Q;
-            double value = args.Value;
-            Type type = args.Type;
-
-            fi[0] = dv.sqrMagnitude;
-
-            switch (type)
-            {
-                case Type.PERIAPSIS:
-                    fi[1] = Astro.PeriapsisFromStateVectors(1.0, p, q + dv) - value;
-                    break;
-                case Type.APOAPSIS:
-                    fi[1] = 1.0 / Astro.ApoapsisFromStateVectors(1.0, p, q + dv) - 1.0 / value;
-                    break;
-                case Type.ECC:
-                    double ecc = Astro.EccFromStateVectors(1.0, p, q + dv);
-                    fi[1] = ecc - value;
-                    break;
-            }
-        }
-
-        // The burn to the circular orbit through p, in scaled perifocal coordinates (mu = 1): eccentricity 0 is the one point
-        // (vr, vt) = (0, 1 / sqrt(r)), with the angular momentum kept (vt0 >= 0 in the perifocal frame).
-        private static V3 CircularizeBurn(V3 p, V3 q)
-        {
-            double rm = p.magnitude;
-            V3 rhat = p / rm;
-            V3 that = V3.Cross(V3.zaxis, rhat);
-            return -V3.Dot(q, rhat) * rhat + (1 / Math.Sqrt(rm) - V3.Dot(q, that)) * that;
-        }
-
-        // The cheapest burn in the orbit plane to a periapsis 0 < rp < r or to an eccentricity e > 0, in scaled perifocal
-        // coordinates (mu = 1), or null for any other target. The orbits through p that reach the target form a curve of final
-        // (radial, horizontal) speeds (vr, vt), with one parameter x:
-        // - periapsis: the periapsis speed vp = vmin / (1 - x^2), x in [0, 1), from vmin, whose apoapsis is r, upwards;
-        //   vt = rp vp / r and the energy gives vr, which grows as x away from the apsis.
-        // - eccentricity: the true anomaly nu at p; h = sqrt(r (1 + e cos nu)), vt = h / r and vr = e sin nu / h.
-        // Both elements depend on the speeds only through vr^2 and vt^2, so the cheapest burn keeps the sign of both: the curve
-        // keeps the direction of the angular momentum (vt > 0), and the periapsis one the sign of vr too. Every point of the
-        // curve reaches the target exactly; the burn is the cheapest of N samples, each local minimum refined with Brent's method
-        // between the samples on either side of it.
-        private static V3? CheapestBurnOnCurve(V3 p, V3 q, double value, Type type)
-        {
-            const int N = 64;
-            // the samples across the dip of a near-parabolic ellipse, out to about 13 of its widths on each side
-            const int DIP = 8;
-            const double DIP_STEP = 0.4;
-
-            double rm = p.magnitude;
-            V3 rhat = p / rm;
-            // the perifocal frame has the angular momentum along +z, so vt0 > 0
-            V3 that = V3.Cross(V3.zaxis, rhat);
-            double vr0 = V3.Dot(q, rhat);
-            double vt0 = V3.Dot(q, that);
-
-            var xs = new List<double>(N + 2 * DIP + 1);
-            bool periodic = false;
-            double lo, hi;
-            switch (type)
-            {
-                case Type.PERIAPSIS when value > 0 && value < rm:
-                    lo = 0;
-                    hi = 1;
-                    for (int i = 0; i < N; i++)
-                        xs.Add(i * (hi - lo) / N);
-                    break;
-                case Type.ECC when value > 0 && value < 1:
-                    // the whole ellipse, with apoapsis nu = pi inside the range
-                    lo = 0;
-                    hi = 2 * Math.PI;
-                    periodic = true;
-                    for (int i = 0; i < N; i++)
-                        xs.Add(i * (hi - lo) / N);
-                    // Near e = 1 the orbits around nu = pi are near-radial ellipses, which the cheapest burn can be: h dips to
-                    // sqrt(r (1 - e)) there, over a width of about w = sqrt(2 (1 - e) / e), which the grid can miss once w
-                    // nears its step.
-                    double w = Math.Sqrt(2 * (1 - value) / value);
-                    if (w < 2 * (hi - lo) / N)
-                    {
-                        for (int j = -DIP; j <= DIP; j++)
-                            xs.Add(Math.PI + w * Math.Sinh(j * DIP_STEP));
-                        xs.Sort();
-                        // the grid has nu = pi too, and a sample twice would leave a bracket of zero width on one side of it
-                        for (int i = xs.Count - 1; i > 0; i--)
-                            if (xs[i] == xs[i - 1])
-                                xs.RemoveAt(i);
-                    }
-
-                    break;
-                case Type.ECC when value >= 1:
-                    hi = value > 1 ? Statics.SafeAcos(-1 / value) : Math.PI;
-                    lo = -hi;
-                    // half a step off the ends, where h = 0
-                    for (int i = 0; i < N; i++)
-                        xs.Add(lo + (i + 0.5) * (hi - lo) / N);
-                    break;
-                default:
-                    return null;
-            }
-
-            double vpMin = Math.Sqrt(2 * rm / (value * (rm + value)));
             int n = xs.Count;
-
             double[] costs = new double[n];
             for (int i = 0; i < n; i++)
                 costs[i] = Cost(xs[i], null);
@@ -193,14 +45,13 @@ namespace MechJebLib.Maneuvers
                 if (!(costs[i] <= prev && costs[i] < next))
                     continue;
 
-                // the sample itself can be the minimum, at the end x = 0 of the periapsis curve
+                // the sample itself can be the minimum, at the end of an open curve
                 if (costs[i] < bestCost)
                 {
                     bestX = xs[i];
                     bestCost = costs[i];
                 }
 
-                // between the samples on either side, across the wrap of the ellipse, or out to the ends of an open curve
                 double a = i > 0 ? xs[i - 1] : periodic ? xs[n - 1] - (hi - lo) : lo;
                 double b = i < n - 1 ? xs[i + 1] : periodic ? xs[0] + (hi - lo) : hi;
 
@@ -215,34 +66,142 @@ namespace MechJebLib.Maneuvers
             if (!(bestCost < double.MaxValue))
                 return null;
 
-            (double vr, double vt) = Speeds(bestX);
-            return (vr - vr0) * rhat + (vt - vt0) * that;
-
-            (double vr, double vt) Speeds(double x)
-            {
-                if (type == Type.PERIAPSIS)
-                {
-                    double vp = vpMin / (1 - x * x);
-                    // vr^2 = vp^2 (1 - rp^2/r^2) - 2 (r - rp) / (r rp) = (1 - rp^2/r^2) (vp^2 - vmin^2), without the cancellation
-                    double vr = vpMin * x * Math.Sqrt((2 - x * x) * (1 - value * value / (rm * rm))) / (1 - x * x);
-                    return (vr0 < 0 ? -vr : vr, value * vp / rm);
-                }
-
-                // 1 + e cos nu as (1 - e) + 2 e cos^2(nu / 2), which keeps its precision near the apoapsis of a near-parabolic ellipse
-                double c = Math.Cos(x / 2);
-                double h = Math.Sqrt(rm * Math.Max(1 - value + 2 * value * c * c, 0));
-                return (value * Math.Sin(x) / h, h / rm);
-            }
+            return speeds(bestX);
 
             double Cost(double x, object? o)
             {
-                (double vr, double vt) = Speeds(x);
+                (double vr, double vt) = speeds(x);
                 double cost = (vr - vr0) * (vr - vr0) + (vt - vt0) * (vt - vt0);
                 return double.IsNaN(cost) || double.IsInfinity(cost) ? double.MaxValue : cost;
             }
         }
 
-        private static V3 DeltaV(double mu, V3 r, V3 v, double value, Type type, bool optguard = false)
+        // The cheapest burn to the target, in scaled perifocal coordinates (mu = 1), or null if the curve has no finite point.
+        private static V3? CheapestBurn(V3 p, V3 q, double value, Type type)
+        {
+            const int N = 64;
+            // the samples across the dip of a near-parabolic ellipse, out to about 13 of its widths on each side
+            const int DIP = 8;
+            const double DIP_STEP = 0.4;
+
+            double rm = p.magnitude;
+            V3 rhat = p / rm;
+            // the perifocal frame has the angular momentum along +z, so vt0 >= 0
+            V3 that = V3.Cross(V3.zaxis, rhat);
+            double vr0 = V3.Dot(q, rhat);
+            double vt0 = V3.Dot(q, that);
+            double vCirc = 1 / Math.Sqrt(rm);
+            // a target of r, which the scaling and the rotation can leave an ulp or so off rm
+            bool atR = Math.Abs(value - rm) <= 1e-12 * rm;
+
+            (double vr, double vt)? speeds;
+            var xs = new List<double>(N + 2 * DIP + 1);
+
+            switch (type)
+            {
+                // the radial orbits through r: the line vt = 0
+                case Type.PERIAPSIS when value <= 0:
+                    speeds = (vr0, 0);
+                    break;
+                // r is the periapsis: vr = 0 and at least the circular speed
+                case Type.PERIAPSIS when value >= rm || atR:
+                    speeds = (0, Math.Max(vt0, vCirc));
+                    break;
+                // The periapsis speed vp = vmin / (1 - x^2), x in [0, 1), from vmin, whose apoapsis is r, upwards; vt = rp vp / r and
+                // the energy gives vr, which grows as x away from the apsis, with the sign of vr0.
+                case Type.PERIAPSIS:
+                {
+                    double vpMin = Math.Sqrt(2 * rm / (value * (rm + value)));
+                    for (int i = 0; i < N; i++)
+                        xs.Add((double)i / N);
+
+                    speeds = Closest(xs, 0, 1, false, x =>
+                    {
+                        double vp = vpMin / (1 - x * x);
+                        // vr^2 = vp^2 (1 - rp^2/r^2) - 2 (r - rp) / (r rp) = (1 - rp^2/r^2) (vp^2 - vmin^2), without the cancellation
+                        double vr = vpMin * x * Math.Sqrt((2 - x * x) * (1 - value * value / (rm * rm))) / (1 - x * x);
+                        return (vr0 < 0 ? -vr : vr, value * vp / rm);
+                    }, vr0, vt0);
+                    break;
+                }
+                // An apsis Q of the orbit through r: h = Q vQ and the energy give vr^2 + k vt^2 = c, with k = 1 - r^2/Q^2 and
+                // c = 2 (1/r - 1/Q). With Q > r that is the apoapsis of an ellipse, and with Q < 0 the a (1 + e) of a hyperbola,
+                // as ApoapsisFromStateVectors reports it. It is an ellipse arc from vt = 0 to sqrt(c / k) for Q > r or Q < -r, a
+                // hyperbola for -r < Q < 0, the line vr^2 = c for Q = -r, and for Q = r the segment vr = 0 up to the circular
+                // speed, where r is the apoapsis. The curve takes vt as its parameter, with the sign of vr0. The radial orbit,
+                // vt = 0, reaches the target too, so no burn dearer than it can be the cheapest: vt is at most vt0 + d.
+                case Type.APOAPSIS:
+                {
+                    double k = atR ? 0 : 1 - rm * rm / (value * value);
+                    double c = atR ? 0 : 2 * (1 / rm - 1 / value);
+                    double vtMax = atR ? vCirc : k > 0 ? Math.Sqrt(c / k) : double.PositiveInfinity;
+                    double d = Math.Sqrt((Math.Sqrt(c) - Math.Abs(vr0)) * (Math.Sqrt(c) - Math.Abs(vr0)) + vt0 * vt0);
+                    double hi = Math.Min(vt0 + d, vtMax);
+                    for (int i = 0; i <= N; i++)
+                        xs.Add(hi * i / N);
+
+                    speeds = Closest(xs, 0, hi, false, vt =>
+                    {
+                        double vr = Math.Sqrt(Math.Max(c - k * vt * vt, 0));
+                        return (vr0 < 0 ? -vr : vr, vt);
+                    }, vr0, vt0);
+                    break;
+                }
+                // the one circular orbit through r
+                case Type.ECC when value == 0:
+                    speeds = (0, vCirc);
+                    break;
+                // The true anomaly nu at r: h = sqrt(r (1 + e cos nu)), vt = h / r and vr = e sin nu / h, over the whole ellipse,
+                // with its apoapsis nu = pi inside the range.
+                case Type.ECC when value < 1:
+                {
+                    for (int i = 0; i < N; i++)
+                        xs.Add(2 * Math.PI * i / N);
+                    // Near e = 1 the orbits around nu = pi are near-radial ellipses, which the cheapest burn can be: h dips to
+                    // sqrt(r (1 - e)) there, over a width of about w = sqrt(2 (1 - e) / e), which the grid can miss once w nears
+                    // its step.
+                    double w = Math.Sqrt(2 * (1 - value) / value);
+                    if (w < 4 * Math.PI / N)
+                    {
+                        for (int j = -DIP; j <= DIP; j++)
+                            xs.Add(Math.PI + w * Math.Sinh(j * DIP_STEP));
+                        xs.Sort();
+                        // the grid has nu = pi too, and a sample twice would leave a bracket of zero width on one side of it
+                        for (int i = xs.Count - 1; i > 0; i--)
+                            if (xs[i] == xs[i - 1])
+                                xs.RemoveAt(i);
+                    }
+
+                    speeds = Closest(xs, 0, 2 * Math.PI, true, nu => EccSpeeds(rm, value, nu), vr0, vt0);
+                    break;
+                }
+                // the hyperbola, or the parabola, between its asymptotes, half a step off the ends where h = 0
+                default:
+                {
+                    double nuMax = value > 1 ? Statics.SafeAcos(-1 / value) : Math.PI;
+                    for (int i = 0; i < N; i++)
+                        xs.Add(-nuMax + (i + 0.5) * 2 * nuMax / N);
+
+                    speeds = Closest(xs, -nuMax, nuMax, false, nu => EccSpeeds(rm, value, nu), vr0, vt0);
+                    break;
+                }
+            }
+
+            if (!speeds.HasValue)
+                return null;
+
+            return (speeds.Value.vr - vr0) * rhat + (speeds.Value.vt - vt0) * that;
+        }
+
+        // 1 + e cos nu as (1 - e) + 2 e cos^2(nu / 2), which keeps its precision near the apoapsis of a near-parabolic ellipse
+        private static (double vr, double vt) EccSpeeds(double rm, double ecc, double nu)
+        {
+            double c = Math.Cos(nu / 2);
+            double h = Math.Sqrt(rm * Math.Max(1 - ecc + 2 * ecc * c * c, 0));
+            return (ecc * Math.Sin(nu) / h, h / rm);
+        }
+
+        private static V3 DeltaV(double mu, V3 r, V3 v, double value, Type type)
         {
             if (!Statics.IsFinite(mu))
                 throw new ArgumentException("bad mu in ChangeOrbitalElement");
@@ -251,16 +210,6 @@ namespace MechJebLib.Maneuvers
             if (!v.IsFinite())
                 throw new ArgumentException("bad v in ChangeOrbitalElement");
 
-            const int MAXITS = 1000;
-            // relative, or absolute for the eccentricity: the solves that converge are within 1e-9
-            const double MAX_ERROR = 1e-6;
-
-            const int NVARIABLES = 2;
-            const int NEQUALITYCONSTRAINTS = 1;
-            const int NINEQUALITYCONSTRAINTS = 0;
-
-            double[] x0 = new double[NVARIABLES];
-
             var scale = Scale.Create(mu, r.magnitude);
 
             (V3 p, V3 q, Q3 rot) = Astro.PerifocalFromStateVectors(mu, r, v);
@@ -268,79 +217,21 @@ namespace MechJebLib.Maneuvers
             p /= scale.LengthScale;
             q /= scale.VelocityScale;
 
-            x0[0] = 0; // maneuver vy
-            x0[1] = 0; // maneuver vy
+            V3? burn = CheapestBurn(p, q, type == Type.ECC ? value : value / scale.LengthScale, type);
+            if (!burn.HasValue)
+                throw new ConvergenceException($"ChangeOrbitalElement.DeltaV({mu}, {r}, {v}, {value}, {type}): no orbit reaches the target");
 
-            var args = new Args { P = p, Q = q, Value = type == Type.ECC ? value : value / scale.LengthScale, Type = type };
-
-            if (type == Type.ECC && args.Value == 0)
-                return rot * CircularizeBurn(p, q) * scale.VelocityScale;
-
-            V3? burn = CheapestBurnOnCurve(p, q, args.Value, type);
-            if (burn.HasValue)
-                return rot * burn.Value * scale.VelocityScale;
-
-            // For adjusting ecc, SQP gets hung up on derivatives crossing parabolic orbits,
-            // so use a first pass with AUL, then refine the output of that with SQP.
-            alglib.minnlccreate(NVARIABLES, x0, out alglib.minnlcstate state);
-            alglib.minnlcsetalgoaul2(state, MAXITS);
-            alglib.minnlcsetcond(state, 0, MAXITS);
-            alglib.minnlcsetnlc(state, NEQUALITYCONSTRAINTS, NINEQUALITYCONSTRAINTS);
-#if DEBUG && !NO_OPTGUARD
-            const double DIFFSTEP = 1e-7;
-            alglib.minnlcoptguardsmoothness(state);
-            alglib.minnlcoptguardgradient(state, DIFFSTEP);
-#endif
-            alglib.minnlcoptimize(state, NLPFunction2, null, args);
-            alglib.minnlcresults(state, out double[] x1, out alglib.minnlcreport rep1);
-
-            alglib.minnlccreate(NVARIABLES, x1, out alglib.minnlcstate state2);
-            alglib.minnlcsetalgosqp(state2);
-            alglib.minnlcsetcond(state2, 0, MAXITS);
-            alglib.minnlcsetnlc(state2, NEQUALITYCONSTRAINTS, NINEQUALITYCONSTRAINTS);
-#if DEBUG && !NO_OPTGUARD
-            alglib.minnlcoptguardsmoothness(state2);
-            alglib.minnlcoptguardgradient(state2, DIFFSTEP);
-#endif
-            FsqpKktStop kktStop = _kktStopPool.Borrow();
-            alglib.minnlcoptimize(state2, NLPFunction2, kktStop.Attach(state2), args);
-            _kktStopPool.Release(kktStop);
-            alglib.minnlcresults(state2, out double[] x2, out alglib.minnlcreport rep2);
-
-            if (rep2.terminationtype < 0)
-                throw new ConvergenceException(
-                    $"ChangeOrbitalElement.DeltaV({mu}, {r}, {v}, {value}, {type}): SQP solver terminated abnormally: {rep2.terminationtype}"
-                );
-
-            if (optguard)
-            {
-                alglib.minnlcoptguardresults(state, out alglib.optguardreport ogrep);
-                if (ogrep.badgradsuspected || ogrep.nonc0suspected || ogrep.nonc1suspected)
-                    throw new Exception("alglib optguard caught an error, i should report better on errors now");
-            }
-
-            // a positive termination type includes stopping at the iteration limit: check that the orbit has the element asked for
-            V3 qf = q + new V3(x2[0], x2[1], 0);
-            double achieved = type switch
-            {
-                Type.PERIAPSIS => Astro.PeriapsisFromStateVectors(1.0, p, qf),
-                Type.APOAPSIS  => Astro.ApoapsisFromStateVectors(1.0, p, qf),
-                _              => Astro.EccFromStateVectors(1.0, p, qf)
-            };
-            double tolerance = type == Type.ECC ? MAX_ERROR : MAX_ERROR * Math.Abs(args.Value);
-            if (!(Math.Abs(achieved - args.Value) <= tolerance))
-                throw new ConvergenceException(
-                    $"ChangeOrbitalElement.DeltaV({mu}, {r}, {v}, {value}, {type}): reached {achieved} for {args.Value} in scaled units (termination type {rep2.terminationtype})");
-
-            return rot * new V3(x2[0], x2[1], 0) * scale.VelocityScale;
+            return rot * burn.Value * scale.VelocityScale;
         }
+
+        // optguard is unused: no optimizer runs any more
 
         public static V3 ChangePeriapsis(double mu, V3 r, V3 v, double peR, bool optguard = false)
         {
             if (peR < 0 || (peR > r.magnitude) | !Statics.IsFinite(peR))
                 throw new ArgumentException($"Bad periapsis in ChangeOrbitalElement = {peR}");
 
-            return DeltaV(mu, r, v, peR, Type.PERIAPSIS, optguard);
+            return DeltaV(mu, r, v, peR, Type.PERIAPSIS);
         }
 
         public static V3 ChangeApoapsis(double mu, V3 r, V3 v, double apR, bool optguard = false)
@@ -349,19 +240,20 @@ namespace MechJebLib.Maneuvers
             if (!Statics.IsFinite(apR) || (apR >= 0 && apR < r.magnitude))
                 throw new ArgumentException($"Bad apoapsis in ChangeOrbitalElement = {apR}");
 
-            return DeltaV(mu, r, v, apR, Type.APOAPSIS, optguard);
+            return DeltaV(mu, r, v, apR, Type.APOAPSIS);
         }
 
+        // a value from 0 to r is a periapsis, and any other an apoapsis (a negative one is a hyperbola's)
         public static V3 ChangeApsis(double mu, V3 r, V3 v, double valueR, bool optguard = false)
         {
             if (!Statics.IsFinite(valueR))
                 throw new ArgumentException($"Bad apoapsis in ChangeOrbitalElement = {valueR}");
 
-            return valueR <= r.magnitude ? DeltaV(mu, r, v, valueR, Type.PERIAPSIS, optguard) : DeltaV(mu, r, v, valueR, Type.APOAPSIS, optguard);
+            return valueR >= 0 && valueR <= r.magnitude ? DeltaV(mu, r, v, valueR, Type.PERIAPSIS) : DeltaV(mu, r, v, valueR, Type.APOAPSIS);
         }
 
         // Vis-viva fixes the speed for a semi-major axis whatever the direction, so the cheapest burn keeps the direction of v and
-        // only changes the speed: v^2 = mu (2/r - 1/a). No optimizer is needed, and optguard is unused.
+        // only changes the speed: v^2 = mu (2/r - 1/a).
         public static V3 ChangeSMA(double mu, V3 r, V3 v, double sma, bool optguard = false)
         {
             if (!Statics.IsFinite(sma))
@@ -380,7 +272,7 @@ namespace MechJebLib.Maneuvers
             if (!Statics.IsFinite(ecc) || ecc < 0)
                 throw new ArgumentException($"Bad Ecc in ChangeOrbitalElement = {ecc}");
 
-            return DeltaV(mu, r, v, ecc, Type.ECC, optguard);
+            return DeltaV(mu, r, v, ecc, Type.ECC);
         }
     }
 }

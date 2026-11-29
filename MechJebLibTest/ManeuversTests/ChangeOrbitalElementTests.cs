@@ -190,6 +190,31 @@ namespace MechJebLibTest.ManeuversTests
             return CheapestOnCurve(r, v, Curve, -nuMax, nuMax);
         }
 
+        // Every orbit through r with an apsis apR (the a (1 + e) of a hyperbola when negative), by the direction phi of the final
+        // velocity from the radial: vr^2 + (1 - r^2/apR^2) vt^2 = 2 mu (1/r - 1/apR) gives the speed, where it has one.
+        private static double CheapestApoapsisBurn(double mu, V3 r, V3 v, double apR)
+        {
+            double rm = r.magnitude;
+            double k  = 1 - rm * rm / (apR * apR);
+            double c  = 2 * mu * (1 / rm - 1 / apR);
+
+            (double, double) Curve(double phi)
+            {
+                double speed = Math.Sqrt(c / (Math.Cos(phi) * Math.Cos(phi) + k * Math.Sin(phi) * Math.Sin(phi)));
+                return (speed * Math.Cos(phi), speed * Math.Sin(phi));
+            }
+
+            return CheapestOnCurve(r, v, Curve, 0, Math.PI / 2);
+        }
+
+        private static void CheckApoapsis(double mu, V3 r, V3 v, double apR, double slack = 0.01)
+        {
+            V3 dv = ChangeOrbitalElement.ChangeApoapsis(mu, r, v, apR);
+            Astro.ApoapsisFromStateVectors(mu, r, v + dv).ShouldEqual(apR, 1e-6);
+            double cheapest = CheapestApoapsisBurn(mu, r, v, apR);
+            Assert.True(dv.magnitude <= cheapest * 1.001 + slack, $"apoapsis {apR}: burn of {dv.magnitude} m/s, cheapest {cheapest} m/s");
+        }
+
         private static void CheckPeriapsis(double mu, V3 r, V3 v, double peR)
         {
             V3 dv = ChangeOrbitalElement.ChangePeriapsis(mu, r, v, peR);
@@ -314,6 +339,77 @@ namespace MechJebLibTest.ManeuversTests
             V3 that = V3.Cross(V3.Cross(r, v), r).normalized;
             (v + dv).ShouldEqual(that / Math.Sqrt(r.magnitude), 1e-12);
             CheckEcc(1.0, r, v, 0, 1e-9);
+        }
+
+        // random orbits around Kerbin, and an incoming hyperbola: apoapsis targets on each kind of curve (an ellipse arc above r
+        // or below -r, a hyperbola between -r and 0), and the degenerate r and -r
+        [Theory]
+        [MemberData(nameof(CheapestSeeds))]
+        private void ChangeApoapsisIsCheapest(int seed)
+        {
+            var random = new Random(seed);
+
+            double peR  = KERBIN_R + 70e3 + random.NextDouble() * 3000e3;
+            double apR  = peR + random.NextDouble() * 10000e3;
+            double inc  = random.NextDouble() * Math.PI;
+            double lan  = random.NextDouble() * 2 * Math.PI;
+            double argp = random.NextDouble() * 2 * Math.PI;
+
+            (V3 r, V3 v) = State(KERBIN_MU, peR, apR, 2 * Math.PI * random.NextDouble(), inc, lan, argp);
+            double rm = r.magnitude;
+            CheckApoapsis(KERBIN_MU, r, v, rm * (1.01 + 9 * random.NextDouble()));
+            CheckApoapsis(KERBIN_MU, r, v, rm * Math.Pow(10, 1 + 2 * random.NextDouble()));
+            CheckApoapsis(KERBIN_MU, r, v, rm + 1);
+            CheckApoapsis(KERBIN_MU, r, v, -rm * (1.5 + 3 * random.NextDouble()));
+            CheckApoapsis(KERBIN_MU, r, v, -rm * (0.1 + 0.8 * random.NextDouble()));
+            CheckApoapsis(KERBIN_MU, r, v, -rm);
+
+            // at r itself: r becomes the apoapsis, with no radial speed and at most the circular speed
+            V3 dv = ChangeOrbitalElement.ChangeApoapsis(KERBIN_MU, r, v, rm);
+            Astro.ApoapsisFromStateVectors(KERBIN_MU, r, v + dv).ShouldEqual(rm, 1e-6);
+            Assert.True(dv.magnitude <= CheapestApoapsisBurn(KERBIN_MU, r, v, rm * (1 + 1e-9)) * 1.001 + 0.01);
+
+            double ecc = 1.05 + 2 * random.NextDouble();
+            double nuIn = -Statics.SafeAcos(-1 / ecc) * (0.1 + 0.8 * random.NextDouble());
+            (r, v) = Astro.StateVectorsFromKeplerian(KERBIN_MU, peR * (1 + ecc), ecc, inc, lan, argp, nuIn);
+            rm = r.magnitude;
+            CheckApoapsis(KERBIN_MU, r, v, rm * (1.01 + 9 * random.NextDouble()));
+            CheckApoapsis(KERBIN_MU, r, v, -rm * (0.1 + 0.8 * random.NextDouble()));
+            CheckApoapsis(KERBIN_MU, r, v, -rm * (1.5 + 3 * random.NextDouble()));
+        }
+
+        // A periapsis of exactly r makes r the periapsis: no radial speed, and at least the circular speed. A periapsis of 0 is
+        // a radial orbit: no horizontal speed.
+        [Theory]
+        [MemberData(nameof(CheapestSeeds))]
+        private void ChangePeriapsisToRAndZero(int seed)
+        {
+            var random = new Random(seed);
+            (V3 r, V3 v) = State(KERBIN_MU, KERBIN_R + 100e3 + random.NextDouble() * 1000e3, KERBIN_R + 2000e3 + random.NextDouble() * 10000e3,
+                2 * Math.PI * random.NextDouble(), random.NextDouble() * Math.PI, 2 * Math.PI * random.NextDouble(), 2 * Math.PI * random.NextDouble());
+            double rm   = r.magnitude;
+            V3     rhat = r.normalized;
+            V3     that = V3.Cross(V3.Cross(r, v), r).normalized;
+            double vr0  = V3.Dot(v, rhat);
+            double vt0  = V3.Dot(v, that);
+
+            V3 dv = ChangeOrbitalElement.ChangePeriapsis(KERBIN_MU, r, v, rm);
+            // to the precision of the round trip through the perifocal frame
+            Astro.PeriapsisFromStateVectors(KERBIN_MU, r, v + dv).ShouldEqual(rm, 1e-7);
+            (v + dv).ShouldEqual(Math.Max(vt0, Math.Sqrt(KERBIN_MU / rm)) * that, 1e-7);
+
+            dv = ChangeOrbitalElement.ChangePeriapsis(KERBIN_MU, r, v, 0);
+            Assert.True(Astro.PeriapsisFromStateVectors(KERBIN_MU, r, v + dv) <= 1e-6 * rm);
+            (v + dv).ShouldEqual(vr0 * rhat, 1e-7);
+        }
+
+        // ChangeApsis takes a value from 0 to r as a periapsis and any other as an apoapsis
+        [Fact]
+        private void ChangeApsisRoutesNegativeToApoapsis()
+        {
+            (V3 r, V3 v) = State(KERBIN_MU, KERBIN_R + 100e3, KERBIN_R + 2000e3, 1);
+            ChangeOrbitalElement.ChangeApsis(KERBIN_MU, r, v, -3 * r.magnitude).ShouldEqual(ChangeOrbitalElement.ChangeApoapsis(KERBIN_MU, r, v, -3 * r.magnitude), 1e-12);
+            ChangeOrbitalElement.ChangeApsis(KERBIN_MU, r, v, 0.5 * r.magnitude).ShouldEqual(ChangeOrbitalElement.ChangePeriapsis(KERBIN_MU, r, v, 0.5 * r.magnitude), 1e-12);
         }
 
         // Lowering the periapsis exactly at the periapsis: it has no gradient at dv = 0, and the cheapest burn can have a radial part
