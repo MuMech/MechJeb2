@@ -66,9 +66,11 @@ jobs:
       VERSION: ${{ inputs.version-string }}
       BRANCH: ${{ inputs.branch }}
     steps:
+      # the commit the build job built, not the branch tip: a commit pushed during the build would be tagged without being
+      # in the zip. If the branch moved meanwhile, the push of the version commit below is refused and nothing is released.
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.branch }}
+          ref: ${{ needs.build.outputs.sha }}
 
       - name: Download the build
         uses: actions/download-artifact@v8
@@ -86,24 +88,8 @@ jobs:
       - name: Commit version and create tag
         run: |
           file=MechJeb2/Properties/AssemblyInfo.cs
-          IFS=. read -r V1 V2 V3 V4 <<< "$VERSION"
-
-          # AssemblyFileVersion and KSPAssembly are bumped every release, per the comment above them in the file
-          sed -i -E "s/(AssemblyFileVersion\(\")[^\"]*(\"\))/\1${VERSION}\2/" "$file"
-          sed -i -E "s/(KSPAssembly\(\"MechJeb2\", )[0-9]+, [0-9]+, [0-9]+(\))/\1${V1}, ${V2}, ${V3}\2/" "$file"
-          grep -qF "AssemblyFileVersion(\"$VERSION\")" "$file"
-          grep -qF "KSPAssembly(\"MechJeb2\", $V1, $V2, $V3)" "$file"
-
-          # AssemblyVersion only changes for a major version, when the 2nd number changes, per the comment above it
-          current_assembly_version=$(sed -n -E 's/.*AssemblyVersion\("([^"]*)"\).*/\1/p' "$file")
-          current_major=$(cut -d. -f2 <<< "$current_assembly_version")
-          if [ "$current_major" != "$V2" ]; then
-            sed -i -E "s/(AssemblyVersion\(\")[^\"]*(\"\))/\1${VERSION}\2/" "$file"
-            grep -qF "AssemblyVersion(\"$VERSION\")" "$file"
-            echo "AssemblyVersion bumped to $VERSION (major changed from $current_major to $V2)"
-          else
-            echo "AssemblyVersion unchanged at $current_assembly_version: major version did not change"
-          fi
+          # the same change the build job made before it built the zip
+          bash .github/scripts/stamp-release-version.sh "$VERSION"
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
