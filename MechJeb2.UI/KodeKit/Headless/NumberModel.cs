@@ -48,6 +48,9 @@ namespace KodeKit.Headless
         /// <summary>A nudge's text for a number (null: invariant culture).</summary>
         public Func<double, string> Format;
 
+        /// <summary>Write only when the edit ends (Enter or a focus loss), not as typed: a value whose every write is costly.</summary>
+        public bool WriteAtEnd;
+
         /// <summary>Whether <paramref name="text"/> is a number in the range.</summary>
         public bool Takes(string text)
         {
@@ -58,7 +61,7 @@ namespace KodeKit.Headless
         /// <summary>A model with these settings on the text read by <paramref name="text"/> and written by <paramref name="write"/>.</summary>
         public NumberModel Make(Func<string> text, Action<string, ChangeSource> write, Func<bool> enabled = null, Action beginSession = null,
             Action endSession = null) =>
-            new NumberModel(text, write, Parser, Format, enabled, beginSession, endSession) { Min = Min, Max = Max, Step = Step };
+            new NumberModel(text, write, Parser, Format, enabled, beginSession, endSession) { Min = Min, Max = Max, Step = Step, WriteAtEnd = WriteAtEnd };
     }
 
     /// <summary>
@@ -81,6 +84,9 @@ namespace KodeKit.Headless
     /// (reason Step) as the formatter's text. A text that is no number takes no step.</item>
     /// <item><see cref="Min"/>, <see cref="Max"/> and <see cref="Step"/> are in the parser's unit, and the formatter writes a text the
     /// parser reads back. By default both are invariant culture.</item>
+    /// <item><see cref="WriteAtEnd"/> (opt-in, for a value whose every write is costly): while an edit is open, typing and nudges
+    /// change only the draft. <see cref="Submit"/> and <see cref="Leave"/> write a valid draft once (reason Typing), an invalid one
+    /// nothing, and <see cref="Cancel"/> has nothing to write back.</item>
     /// </list>
     /// </summary>
     public sealed class NumberModel : IPartProps
@@ -122,6 +128,9 @@ namespace KodeKit.Headless
 
         /// <summary>A nudge's step and the grid it keeps to (0: no nudge).</summary>
         public double Step { get; set; }
+
+        /// <summary>Write only when the edit ends, not as typed (see the class).</summary>
+        public bool WriteAtEnd { get; set; }
 
         /// <summary>Reads a text's number.</summary>
         public NumberParser Parser { get; }
@@ -228,12 +237,19 @@ namespace KodeKit.Headless
 
         /// <summary>
         /// Text typed with <paramref name="source"/>: written at once when it is a number in the range (also with no edit open), else
-        /// held in the open edit's draft. False when nothing was written.
+        /// held in the open edit's draft. With <see cref="WriteAtEnd"/>, an open edit holds every text. False when nothing was written.
         /// </summary>
         public bool Type(string s, ChangeSource source)
         {
             s = s ?? "";
             NumberProblem p = Check(s, out _);
+            if (WriteAtEnd && Editing)
+            {
+                Draft = s;
+                Problem = p;
+                Touch();
+                return false;
+            }
             // the value's own text (a refused edit's text put back) writes nothing
             bool written = p == NumberProblem.None && !Locked && s != Value && Store.Set(s, source, ChangeReason.Typing);
             if (Editing)
@@ -276,6 +292,13 @@ namespace KodeKit.Headless
             double next = Clamp(Snap(Clamp(now) + steps * Step));
             // ReSharper disable once CompareOfFloatsByEqualityOperator
             if (next == now) return false;
+            if (WriteAtEnd && Editing)
+            {
+                Draft = format(next);
+                Problem = Check(Draft, out _);
+                Touch();
+                return true;
+            }
             if (!Store.Set(format(next), source, ChangeReason.Step)) return false;
             if (Editing) Draft = Value;
             Problem = Check(Shown, out _);
@@ -287,7 +310,7 @@ namespace KodeKit.Headless
         public TextEditEnd Submit(ChangeSource source)
         {
             if (!Editing) return TextEditEnd.None;
-            if (Invalid && Draft != Original)
+            if (Invalid && Draft != Original || !WriteDraft(source))
             {
                 LastEnd = TextEditEnd.Refused;
                 return TextEditEnd.Refused;
@@ -299,8 +322,18 @@ namespace KodeKit.Headless
         public TextEditEnd Leave(ChangeSource source)
         {
             if (!Editing) return TextEditEnd.None;
-            if (Invalid && Draft != Value) return End(TextEditEnd.Refused);
+            if (Invalid && Draft != Value || !WriteDraft(source)) return End(TextEditEnd.Refused);
             return End(Value != Original ? TextEditEnd.Committed : TextEditEnd.Unchanged);
+        }
+
+        // WriteAtEnd: the valid draft written as the edit ends (false when the value refuses it); a draft that is the value's text,
+        // or an invalid one Submit lets through (the original, untouched), writes nothing
+        bool WriteDraft(ChangeSource source)
+        {
+            if (!WriteAtEnd || Invalid || Draft == Value || Locked) return true;
+            if (!Store.Set(Draft, source, ChangeReason.Typing)) return false;
+            Draft = Value;
+            return true;
         }
 
         /// <summary>Escape: ends the edit with the value as it began (the original text written back when typing changed it).</summary>

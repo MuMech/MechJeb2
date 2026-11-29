@@ -3,7 +3,6 @@ using KodeKit;
 using KodeKit.Headless;
 using KodeUI;
 using KSP.Localization;
-using TMPro;
 using UnityEngine;
 
 namespace MuMech.UI
@@ -50,22 +49,15 @@ namespace MuMech.UI
                 // ReSharper disable once CompareOfFloatsByEqualityOperator
                 w.BindRole(b, () => settings.UIScale.Val == preset ? ButtonRole.Selected : ButtonRole.Normal);
             }
-            // the typed scale reaches the setting when the edit ends: applied per keystroke, "0.9" would shrink every window
-            // to the smallest scale at the "0"
-            var typedScale = new EditableDouble(settings.UIScale.Val);
-            bool scaleTyped = false;
-            TMP_InputField scaleField = EditFields.Field(w, scale, () => scaleTyped ? typedScale.Text : settings.UIScale.Text, s =>
+            // the typed scale reaches the setting when the edit ends: applied per keystroke, "1.5" would rescale every window at
+            // the "1" (the number model writes at the end, and a scale out of its range not at all)
+            NumberRange scaleRange = EditUi.Range(settings.UIScale);
+            scaleRange.WriteAtEnd = true;
+            EditFields.Field(w, scale, () => settings.UIScale.Text, s =>
             {
-                typedScale.Text = s;
-                scaleTyped = true;
-            }, 60, () => scaleTyped ? typedScale.IsParsed : settings.UIScale.IsParsed, label: "#MechJeb_Settings_label2"); //"UI Scale:"
-            scaleField.onEndEdit.AddListener(_ =>
-            {
-                if (!scaleTyped) return;
-                scaleTyped = false;
-                settings.UIScale.Text = typedScale.Text;
+                settings.UIScale.Text = s;
                 Changed();
-            });
+            }, 60, () => settings.UIScale.IsParsed, label: "#MechJeb_Settings_label2", range: scaleRange); //"UI Scale:"
 
             // the new UI's look: its skin, spacing and section headers (KodeHost rebuilds the windows when the headers change)
             Layout skin = KodeWindow.Row(look);
