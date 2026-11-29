@@ -307,6 +307,7 @@ namespace MuMech
         private bool _weLockedInputs;
         private float _lastSettingsSaveTime;
         private bool _wasMasterAndFocus;
+        private bool _wasMaster;
         private static Vessel _lastFocus;
 
         // the core that last loaded the settings files for _lastFocus
@@ -533,12 +534,17 @@ namespace MuMech
 
             CheckControlledVessel(); //make sure our onFlyByWire callback is registered with the right vessel
 
-            if (this != vessel.GetMasterMechJeb() || (HighLogic.LoadedSceneIsFlight && !vessel.isActiveVessel))
+            bool isMaster = this == vessel.GetMasterMechJeb();
+            if (_wasMaster && !isMaster && HighLogic.LoadedSceneIsFlight)
+                ReleaseControl();
+            _wasMaster = isMaster;
+
+            if (!isMaster || (HighLogic.LoadedSceneIsFlight && !vessel.isActiveVessel))
             {
                 _wasMasterAndFocus = false;
             }
 
-            if (this != vessel.GetMasterMechJeb())
+            if (!isMaster)
             {
                 return;
             }
@@ -633,6 +639,42 @@ namespace MuMech
             }
 
             Profiler.EndSample();
+        }
+
+        // A core that is no longer master (its part docked behind another core's, or its MechJeb toggle turned off) gets no
+        // FixedUpdate or Drive any more: what was engaged on it is disengaged through the modules' own disable paths, which
+        // release the throttle, the attitude, the warp and what they set on parts. A user that is a saved setting stays: a module
+        // that is its own user (the flight recorder, smart RCS translation), and the Utilities window's Autostage toggle, which is
+        // that window as a staging user and is saved from it.
+        private void ReleaseControl()
+        {
+            foreach (ComputerModule module in GetComputerModules<ComputerModule>())
+            {
+                try
+                {
+                    foreach (object user in module.Users.ToArray())
+                    {
+                        if (user != module && !(module == Staging && user is MechJebModuleThrustWindow))
+                            module.Users.Remove(user);
+                    }
+                }
+                catch (Exception e)
+                {
+                    Debug.LogError("MechJeb module " + module.GetType().Name + " threw an exception while releasing control: " + e);
+                }
+            }
+
+            foreach (ComputerModule module in GetComputerModules<ComputerModule>())
+            {
+                try
+                {
+                    module.OnControlLost();
+                }
+                catch (Exception e)
+                {
+                    Debug.LogError("MechJeb module " + module.GetType().Name + " threw an exception in OnControlLost: " + e);
+                }
+            }
         }
 
         private bool NeedToSave()

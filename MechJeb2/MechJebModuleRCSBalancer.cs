@@ -107,6 +107,7 @@ namespace MuMech
         // Vessel change detection.
         private float lastCheckTime;
         private int lastPartCount;
+        private int pendingPartCount = -1;
         private Transform lastReferenceTransform;
         private readonly List<ModuleRCS> lastDisabled = new List<ModuleRCS>();
 
@@ -149,6 +150,7 @@ namespace MuMech
             // toggle act as a reset button.
             lastCheckTime = -1;
             lastPartCount = 0;
+            pendingPartCount = -1;
             MaxComError = 0;
 
             UpdateTuningParameters();
@@ -200,6 +202,18 @@ namespace MuMech
             if (overdrive != _solverOverdrive || overdriveScale != _solverOverdriveScale || tuningParamFactorTorque != _solverFactorTorque ||
                 tuningParamFactorTranslate != _solverFactorTranslate || tuningParamFactorWaste != _solverFactorWaste)
                 UpdateTuningParameters();
+        }
+
+        // Another core is master now and drives the thrusters: give them back at full power, and wrap them again if this core
+        // is master once more.
+        public override void OnControlLost()
+        {
+            ResetThrusterForces();
+            lastCheckTime = -1;
+            lastPartCount = 0;
+            pendingPartCount = -1;
+
+            base.OnControlLost();
         }
 
         public override void OnDestroy()
@@ -297,6 +311,14 @@ namespace MuMech
 
             if (Vessel.parts.Count != lastPartCount)
             {
+                // After a dock, another core's balancer can still have these thrusters throttled until, later in this tick, it
+                // finds it is no longer master and gives them back: wrap them on the next tick.
+                if (pendingPartCount != Vessel.parts.Count)
+                {
+                    pendingPartCount = Vessel.parts.Count;
+                    return;
+                }
+
                 lastPartCount = Vessel.parts.Count;
                 changed = true;
             }
