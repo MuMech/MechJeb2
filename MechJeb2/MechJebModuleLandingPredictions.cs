@@ -58,18 +58,8 @@ namespace MuMech
             //}
             result;
 
-        public ReentrySimulation.Result GetErrorResult()
-        {
-            if (null != errorResult)
-            {
-                if (null != errorResult.Body)
-                {
-                    errorResult.EndASL = errorResult.Body.TerrainAltitude(errorResult.EndPosition.Latitude, errorResult.EndPosition.Longitude);
-                }
-            }
-
-            return errorResult;
-        }
+        // CheckForResult sets its EndASL when it takes it
+        public ReentrySimulation.Result GetErrorResult() => errorResult;
 
         [ValueInfoItem("#MechJeb_SimDragScalar", InfoItem.Category.Vessel, format = ValueInfoItem.SI, units = "m/s²")] //Sim Drag Scalar
         public double simDragScalar;
@@ -198,11 +188,15 @@ namespace MuMech
             aerobrakeNode = null;
         }
 
+        // bumped by each clear: a run started before it delivers its result to no one
+        private int _generation;
+
         // a result from before the predictor was disabled says nothing about the vessel when it is enabled again
         private void ClearResults()
         {
             lock (readyResults)
             {
+                _generation++;
                 while (readyResults.Count > 0)
                     ((ReentrySimulation.Result)readyResults.Dequeue()).Release();
 
@@ -310,7 +304,10 @@ namespace MuMech
             //if (descentSpeedPolicy != null)
             //    print(vesselState.limitedMaxThrustAccel.ToString("F2") + " " + descentSpeedPolicy.MaxAllowedSpeed(vesselState.CoM - mainBody.position, vesselState.surfaceVelocity).ToString("F2"));
 
-            var simVessel = SimulatedVessel.Borrow(Vessel, simCurves, patch.StartUT, Core.Landing.Enabled && deployChutes ? limitChutesStage : -1, dropStage);
+            // the drag cube copy of every part is the costly part of a start, and an orbit that does not reenter needs none
+            SimulatedVessel simVessel = ReentrySimulation.OrbitReenters(patch, patch.StartUT, decelEndAltitudeASL)
+                ? SimulatedVessel.Borrow(Vessel, simCurves, patch.StartUT, Core.Landing.Enabled && deployChutes ? limitChutesStage : -1, dropStage)
+                : null;
             // the entry attitude the landing will hold (CoastToDeceleration): only while it is engaged, and not under open parachutes
             bool entryAttitude = Core.Landing.Enabled && !Core.Landing.EntryAttitudeIsDefault && !VesselState.ParachuteDeployed;
             var sim = ReentrySimulation.Borrow(patch, patch.StartUT, simVessel, simCurves, descentSpeedPolicy, decelEndAltitudeASL,
@@ -326,6 +323,9 @@ namespace MuMech
                 errorSimulationRunning = true;
             else
                 SimulationRunning = true;
+
+            // _generation changes only on the main thread
+            sim.Generation = _generation;
 
             //Run the simulation in a separate thread
             ThreadPool.QueueUserWorkItem(RunSimulation, sim);
@@ -408,6 +408,8 @@ namespace MuMech
             {
                 ReentrySimulation.Result newResult = sim.RunSimulation();
 
+                // CheckForResult drops a result from before the last clear, on the main thread where the pools are used
+                newResult.Generation = sim.Generation;
                 lock (readyResults)
                 {
                     readyResults.Enqueue(newResult);
@@ -495,6 +497,13 @@ namespace MuMech
                 {
                     var newResult = (ReentrySimulation.Result)readyResults.Dequeue();
 
+                    // a run still going when the results were cleared is from before: the predictor was disabled meanwhile
+                    if (newResult.Generation != _generation)
+                    {
+                        newResult.Release();
+                        continue;
+                    }
+
                     // If running the simulation resulted in an error then just ignore it.
                     if (newResult.Outcome != ReentrySimulation.Outcome.ERROR)
                     {
@@ -512,6 +521,13 @@ namespace MuMech
                             if (result != null)
                                 result.Release();
                             result = newResult;
+
+                            // the "Sim ..." info items: the air at the start of the simulated reentry
+                            simDragScalar = result.Prediction.FirstDrag;
+                            simLiftScalar = result.Prediction.FirstLift;
+                            simDynamicPressurePa = result.Prediction.DynamicPressurekPa * 1000;
+                            simMach = result.Prediction.Mach;
+                            simSpeedOfSound = result.Prediction.SpeedOfSound;
                         }
                     }
                     else
@@ -552,6 +568,9 @@ namespace MuMech
             return null;
         }
 
+        // the ID of the result the aerobrake node was last placed for
+        private ulong _aerobrakeNodeResultId = ulong.MaxValue;
+
         protected void MaintainAerobrakeNode()
         {
             if (makeAerobrakeNodes && !Core.Node.Enabled)
@@ -568,11 +587,16 @@ namespace MuMech
 
                 //Update or create node if necessary:
                 ReentrySimulation.Result r = Result;
-                if (r != null && r.Outcome == ReentrySimulation.Outcome.AEROBRAKED)
-                {
-                    //Compute the node dV:
-                    Orbit preAerobrakeOrbit = GetReenteringPatch();
 
+                // a new result comes at most five times a second: the node is solved and the flight plan updated only for one
+                if (r != null && r.ID == _aerobrakeNodeResultId && aerobrakeNode != null && Vessel.patchedConicSolver.maneuverNodes.Contains(aerobrakeNode))
+                    return;
+                _aerobrakeNodeResultId = r?.ID ?? ulong.MaxValue;
+
+                // no reentering patch: the simulation ran on the current orbit, and the result is not for a pass still to come
+                Orbit preAerobrakeOrbit = r != null && r.Outcome == ReentrySimulation.Outcome.AEROBRAKED ? GetReenteringPatch() : null;
+                if (preAerobrakeOrbit != null)
+                {
                     //Put the node at periapsis, unless we're past periapsis. In that case put the node at the current time.
                     double UT;
                     if (preAerobrakeOrbit == Orbit &&

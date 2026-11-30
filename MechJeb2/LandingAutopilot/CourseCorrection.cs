@@ -14,6 +14,14 @@ namespace MuMech
 
             public override AutopilotStep Drive(FlightCtrlState s)
             {
+                // An orbit that reaches neither the atmosphere nor the ground (a flyby, or a capture the player did after the engage)
+                // never gives a landing prediction: it needs a deorbit burn first
+                if (Orbit.PeA > MainBody.RealMaxAtmosphereAltitude())
+                {
+                    Core.Thrust.ThrustOff();
+                    return new DeorbitBurn(Core);
+                }
+
                 // the deorbit burn hands over at full throttle: without a prediction nothing else would close it, and the burn runs on
                 if (!Core.Landing.PredictionReady)
                 {
@@ -21,6 +29,7 @@ namespace MuMech
                     // in the air or under parachutes there is nothing to correct: coast, in the entry attitude, until a landing is predicted
                     if (VesselState.DragAcceleration > 0.1 || VesselState.ParachuteDeployed)
                         return new CoastToDeceleration(Core);
+                    Status = Localizer.Format("#MechJeb_LandingGuidance_Status17"); //"Waiting for a landing prediction"
                     return this;
                 }
 
@@ -39,7 +48,7 @@ namespace MuMech
                 {
                     Core.Thrust.ThrustOff();
                     if (Core.Landing.RCSAdjustment)
-                        Core.RCS.Enabled = true;
+                        Core.RCS.Users.Add(Core.Landing);
                     return new CoastToDeceleration(Core);
                 }
 

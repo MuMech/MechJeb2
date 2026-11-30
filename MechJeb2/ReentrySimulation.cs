@@ -25,6 +25,9 @@ namespace MuMech
 
         // which kind of run this is, for the predictor when the run throws (the result carries it otherwise)
         public bool InputMultiplierHasError => _inputMultiplierHasError;
+
+        // set by the predictor when it starts the run: which of its clears the run belongs to
+        public int Generation;
         private double _inputDT;
 
         //parameters of the problem:
@@ -54,6 +57,11 @@ namespace MuMech
         private Vector3d _sunFromBody;
         private double   _reentryHeatScale;
 
+        // the seasonal terms of stock's air temperature (CelestialBody.GetAtmoThermalStats), which follow the body's own orbit around
+        // the sun and so barely change during a run
+        private double _axialTemperatureSunBias;
+        private double _eccentricityTemperatureBias;
+
         private double _maxThrustAccel;
 
         // This is the height of the ground at the point we think we will land. It is infact calculated by getting the height of the previous prediction. It is used to decide when the parachutes will be deployed.
@@ -77,7 +85,8 @@ namespace MuMech
         private double _heldAoA;
 
         private bool _orbitReenters;
-        private readonly ReferenceFrame _referenceFrame = new ReferenceFrame();
+        // a new one each run: the result keeps it, and the pooled simulation is borrowed again while the result is still drawn
+        private ReferenceFrame _referenceFrame;
 
         private double _dt;
 
@@ -199,11 +208,13 @@ namespace MuMech
             _bodyUp = body.bodyTransform.up;
             _sunFromBody = FlightGlobals.Bodies[0].position - body.position;
             _reentryHeatScale = HighLogic.CurrentGame.Parameters.Difficulty.ReentryHeatScale;
+            SetSeasonalTemperatureBias(body);
             _maxThrustAccel = maxThrustAccel;
             _probableLandingSiteASL = probableLandingSiteASL;
             _probableLandingSiteRadius = probableLandingSiteASL + _bodyRadius;
+            _referenceFrame = new ReferenceFrame();
             _referenceFrame.UpdateAtCurrentTime(initialOrbit.referenceBody);
-            _orbitReenters = OrbitReenters(initialOrbit);
+            _orbitReenters = OrbitReenters(_initialOrbit, ut, decelEndAltitudeASL);
 
             // This calls some Unity function so it should be done outside the thread
             if (_orbitReenters)
@@ -323,7 +334,7 @@ namespace MuMech
                 {
                     if (spareTrajectory != null)
                         ListPool<AbsoluteVector>.Instance.Release(spareTrajectory);
-                    vessel.Release();
+                    vessel?.Release();
                     simCurves.Release();
                 });
             }
@@ -331,7 +342,26 @@ namespace MuMech
             return _result;
         }
 
-        private bool OrbitReenters(Orbit initialOrbit) => initialOrbit.PeR < _decelRadius || initialOrbit.PeR < _aerobrakedRadius;
+        // Whether a simulation of this orbit from ut has anything to fly; called on the main thread
+        public static bool OrbitReenters(Orbit initialOrbit, double ut, double decelEndAltitudeASL)
+        {
+            CelestialBody body = initialOrbit.referenceBody;
+            double decelRadius = body.Radius + decelEndAltitudeASL;
+            double aerobrakedRadius = body.Radius + body.RealMaxAtmosphereAltitude();
+            if (initialOrbit.PeR >= decelRadius && initialOrbit.PeR >= aerobrakedRadius)
+                return false;
+
+            // A hyperbola's next periapsis is in the past once it is passed: on its way out and above the atmosphere and the braking
+            // altitude, it never comes back down.
+            if (initialOrbit.eccentricity >= 1)
+            {
+                Vector3d pos = initialOrbit.WorldBCIPositionAtUT(ut);
+                if (Vector3d.Dot(pos, initialOrbit.WorldOrbitalVelocityAtUT(ut)) > 0 && pos.magnitude > Math.Max(decelRadius, aerobrakedRadius))
+                    return false;
+            }
+
+            return true;
+        }
 
         private bool Landed() => _x.magnitude < _probableLandingSiteRadius;
 
@@ -460,11 +490,12 @@ namespace MuMech
                 double speedOfSound = _mainBody.GetSpeedOfSound(Pressure(xForChuteSim), airDensity);
                 double velocity = airVel.magnitude;
                 double mach = Math.Min(velocity / speedOfSound, 50f);
-                double shockTemp = ShockTemperature(velocity, mach);
+                // the chutes test the vessel's external temperature: the air's, or the shock's when it is hotter, as stock's
+                double shockTemp = Math.Max(GetTemperature(xForChuteSim, altASL), ShockTemperature(velocity, mach));
 
                 // check if the parachute will open in the next frame or if that frame will be underground
                 bool willChutesOpen = altASL < _probableLandingSiteASL || _vessel.WillChutesDeploy(altAGL, altASL, _probableLandingSiteASL, pressure,
-                    shockTemp, _t, _parachuteSemiDeployMultiplier);
+                    shockTemp, mach, airDensity, _t, _parachuteSemiDeployMultiplier);
 
                 double nextDT;
                 double errorMagnitude = Math.Max(errorv.magnitude, 10e-6);
@@ -504,7 +535,7 @@ namespace MuMech
                 else
                 {
                     _maxDragGees = Math.Max(_maxDragGees, _lastRecordedDrag.magnitude / 9.81f);
-                    bool parachutesDeploying = _vessel.Simulate(altAGL, altASL, _probableLandingSiteASL, pressure, shockTemp, _t,
+                    bool parachutesDeploying = _vessel.Simulate(altAGL, altASL, _probableLandingSiteASL, pressure, shockTemp, mach, airDensity, _t,
                         _parachuteSemiDeployMultiplier);
                     if (parachutesDeploying) _entryPhase = false; // the landing turns retrograde under its parachutes
                     _x += dx;
@@ -712,7 +743,28 @@ namespace MuMech
                     _mainBody.atmosphereGasMassLapseRate);
         }
 
-        // Lifted from the Trajectories mod.
+        // CelestialBody.GetAtmoThermalStats's seasonal terms, read on the main thread
+        private void SetSeasonalTemperatureBias(CelestialBody body)
+        {
+            _axialTemperatureSunBias = 0;
+            _eccentricityTemperatureBias = 0;
+
+            CelestialBody sun = FlightGlobals.Bodies[0];
+            if (!body.atmosphere || body == sun)
+                return;
+
+            CelestialBody bodyAroundSun = CelestialBody.GetBodyReferencing(body, sun);
+            Orbit orbit = bodyAroundSun?.orbit;
+            if (orbit == null)
+                return;
+
+            float trueAnomalyDegrees = ((float)orbit.trueAnomaly * Mathf.Rad2Deg + 360f) % 360f;
+            _axialTemperatureSunBias = body.axialTemperatureSunBiasCurve.Evaluate(trueAnomalyDegrees);
+            if (orbit.eccentricity != 0)
+                _eccentricityTemperatureBias = body.eccentricityTemperatureBiasCurve.Evaluate((float)((orbit.radius - orbit.PeR) / (orbit.ApR - orbit.PeR)));
+        }
+
+        // Lifted from the Trajectories mod, with the terms of stock's CelestialBody.GetAtmoThermalStats.
         private double GetTemperature(Vector3d position, double altitude)
         {
             if (!_mainBody.atmosphere)
@@ -739,10 +791,25 @@ namespace MuMech
             float sunBodyMinDot = (1.0f + Mathf.Cos(sunPolarAngle + bodyPolarAngle)) * 0.5f;
             float sunDotCorrected = (1.0f + Vector3.Dot(sunVector,
                 Quaternion.AngleAxis(45f * Mathf.Sign((float)_mainBody.rotationPeriod), bodyUp) * up)) * 0.5f;
-            float sunDotNormalized = (sunDotCorrected - sunBodyMinDot) / (sunBodyMaxDot - sunBodyMinDot);
+            // stock's day-night fraction, with its fallback where the range is too small (at the poles)
+            float sunBodyDotRange = sunBodyMaxDot - sunBodyMinDot;
+            float sunDotNormalized;
+            if (sunBodyDotRange > 0.001f)
+            {
+                sunDotNormalized = (sunDotCorrected - sunBodyMinDot) / sunBodyDotRange;
+                if (float.IsNaN(sunDotNormalized))
+                    sunDotNormalized = sunDotCorrected > 0.5f ? 1f : 0f;
+            }
+            else
+            {
+                sunDotNormalized = sunBodyMinDot + sunBodyDotRange * 0.5f;
+            }
+
+            // the axial term is the season's bias, scaled by the latitude
             double atmosphereTemperatureOffset = _simCurves.LatitudeTemperatureBiasCurve.Evaluate(time) +
                 (double)_simCurves.LatitudeTemperatureSunMultCurve.Evaluate(time) * sunDotNormalized +
-                _simCurves.AxialTemperatureSunMultCurve.Evaluate(sunAxialDot);
+                _axialTemperatureSunBias * _simCurves.AxialTemperatureSunMultCurve.Evaluate(time) +
+                _eccentricityTemperatureBias;
 
             double temperature;
             if (!_mainBody.atmosphereUseTemperatureCurve)
@@ -832,6 +899,7 @@ namespace MuMech
             public double TimeToComplete;
 
             public ulong ID; // give each set of results a new id so we can check to see if the result has changed.
+            public int Generation; // the predictor's generation of the run (ReentrySimulation.Generation)
             public Outcome Outcome;
             public Exception Exception;
 

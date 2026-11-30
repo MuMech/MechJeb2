@@ -243,10 +243,11 @@ namespace MuMech
             return true;
         }
 
-        private bool _stageToDrop;
+        // the stage the jettison fires, the one that was next at engage; -1 for no jettison
+        private int _dropStage = -1;
 
         // the jettison has to happen at normal speed
-        public bool NearJettison => _stageToDrop && VesselState.AltitudeASL < MainBody.RealMaxAtmosphereAltitude() + 30000;
+        public bool NearJettison => _dropStage >= 0 &&VesselState.AltitudeASL < MainBody.RealMaxAtmosphereAltitude() + 30000;
 
         // This is used to adjust the height at which the parachutes semi deploy as a means of
         // targeting the landing in an atmosphere where it is not possible to control atitude
@@ -278,6 +279,10 @@ namespace MuMech
 
         // We shouldn't try to use an ErrorPrediction until this is true.
         private bool _errorPredictionReady => _errorPrediction is { Outcome: ReentrySimulation.Outcome.LANDED };
+
+        // read about ten times per tick, and each read walks the chutes' drag cubes and the atmosphere
+        private double _decelerationEndAltitudeTime = -1;
+        private double _decelerationEndAltitudeCached;
 
         private double _landingAltitudeTime = -1;
         private double _landingAltitudeCached;
@@ -328,6 +333,9 @@ namespace MuMech
             }
         }
 
+        // The altitude above sea level of the ground at the predicted landing site, 0 without a landing prediction
+        public double LandingAltitude => _landingAltitude;
+
         public Vector3d LandingSite =>
             MainBody.GetWorldSurfacePosition(Prediction.EndPosition.Latitude,
                 Prediction.EndPosition.Longitude, _landingAltitude) - MainBody.position; // The current position of the landing site
@@ -364,7 +372,7 @@ namespace MuMech
             Vessel.RemoveAllManeuverNodes(); // For the benefit of the landing predictions module
 
             _deployedGears = false;
-            _stageToDrop = JettisonBeforeEntry && MainBody.atmosphere && NextStageDropsParts();
+            _dropStage = JettisonBeforeEntry && MainBody.atmosphere && NextStageDropsParts() ? Vessel.currentStage - 1 : -1;
 
             // Create a new parachute plan
             _parachutePlan = new ParachutePlan(this);
@@ -388,7 +396,7 @@ namespace MuMech
             _predictor.Users.Add(this);
 
             _deployedGears = false;
-            _stageToDrop = JettisonBeforeEntry && MainBody.atmosphere && NextStageDropsParts();
+            _dropStage = JettisonBeforeEntry && MainBody.atmosphere && NextStageDropsParts() ? Vessel.currentStage - 1 : -1;
 
             // Create a new parachute plan
             _parachutePlan = new ParachutePlan(this);
@@ -402,8 +410,7 @@ namespace MuMech
             Users.Clear();
             Core.Thrust.ThrustOff();
             Core.Thrust.Users.Remove(this);
-            if (Core.Landing.RCSAdjustment)
-                Core.RCS.Enabled = false;
+            Core.RCS.Users.Remove(this);
             SetStep(null);
         }
 
@@ -416,7 +423,12 @@ namespace MuMech
 
             DescentSpeedPolicy = PickDescentSpeedPolicy();
 
-            _predictor.dropStage = _stageToDrop ? Vessel.currentStage - 1 : -1;
+            // a stage the player fires by hand since the engage ends the jettison: the next stage is another one now, and may hold the
+            // heat shield or the chutes
+            if (_dropStage >= 0 && Vessel.currentStage - 1 != _dropStage)
+                _dropStage = -1;
+
+            _predictor.dropStage = _dropStage;
             _predictor.descentSpeedPolicy = DescentSpeedPolicy; // immutable, so the simulation can share it
             _predictor.decelEndAltitudeASL = DecelerationEndAltitude();
             _predictor.parachuteSemiDeployMultiplier = _parachutePlan.Multiplier;
@@ -461,6 +473,8 @@ namespace MuMech
             Core.Attitude.AttitudeDeactivate();
             _predictor.Users.Remove(this);
             _predictor.descentSpeedPolicy = null;
+            _predictor.dropStage = -1;
+            _predictor.runErrorSimulations = false;
             _predictor.maxOrbits = MechJebModuleLandingPredictions.MAX_ORBITS_FREE;
             _predictor.noSkipToFreefall = true;
             Core.Thrust.ThrustOff();
@@ -468,8 +482,7 @@ namespace MuMech
             Core.Thrust.ClearLimitsOverride(this);
             Core.Node.ClearAutowarpOverride(this);
             Core.Thrust.TransKillH = _transKillHBeforeLanding;
-            if (Core.Landing.RCSAdjustment)
-                Core.RCS.Enabled = false;
+            Core.RCS.Users.Remove(this);
             // a warp the landing started does not run on without it
             if (Core.Warp.MechJebWarping)
                 Core.Warp.MinimumWarp();
@@ -545,9 +558,7 @@ namespace MuMech
             // rotate during the descent, so we have to account for that.
             Vector3d desiredLandingPosition =
                 MainBody.GetWorldSurfacePosition(Core.Target.targetLatitude, Core.Target.targetLongitude, 0) - MainBody.position;
-            float bodyRotationAngleDuringDescent = (float)(360 * (Prediction.EndUT - VesselState.Time) / MainBody.rotationPeriod);
-            var bodyRotationDuringFall = Quaternion.AngleAxis(bodyRotationAngleDuringDescent, MainBody.angularVelocity.normalized);
-            desiredLandingPosition = bodyRotationDuringFall * desiredLandingPosition;
+            desiredLandingPosition = MainBody.RotationOver(Prediction.EndUT - VesselState.Time) * desiredLandingPosition;
 
             Vector3d desiredDelta = desiredLandingPosition - actualLandingPosition;
             desiredDelta = Vector3d.Exclude(actualLandingPosition, desiredDelta);
@@ -622,10 +633,13 @@ namespace MuMech
             }
         }
 
-        // The next stage could be anything: firing one that separates nothing could open the parachutes above the atmosphere.
+        // The next stage could be anything: firing one that separates nothing could open the parachutes above the atmosphere, and one
+        // that drops the part MechJeb runs on would leave it flying the dropped stage.
         private bool NextStageDropsParts()
         {
             int stage = Vessel.currentStage - 1;
+            if (Core.part.IsDecoupledInStage(stage)) return false;
+
             bool drops = false, stays = false;
             foreach (Part p in Vessel.parts)
             {
@@ -640,15 +654,20 @@ namespace MuMech
         {
             // deorbited: the periapsis under the ground, or near the entry periapsis when it is above it (the burns stop a little short)
             double deorbitedPeA = CustomEntryPeriapsis ? Math.Max(EntryPeriapsis.Val, 0) + 5000 : 0;
-            if (!_stageToDrop || Orbit.PeA > deorbitedPeA || VesselState.AltitudeASL > MainBody.RealMaxAtmosphereAltitude() + 4000)
+            if (_dropStage < 0 || Orbit.PeA > deorbitedPeA || VesselState.AltitudeASL > MainBody.RealMaxAtmosphereAltitude() + 4000)
                 return;
 
             // still burning towards the target, or not at normal speed yet
             if (Core.Thrust.TargetThrottle > 0 || !MuUtils.PhysicsRunning())
                 return;
 
-            _stageToDrop = false;
+            _dropStage           = -1;
             _predictor.dropStage = -1;
+
+            // the parts that stage drops may have gone some other way since the engage
+            if (!NextStageDropsParts())
+                return;
+
             KSP.UI.Screens.StageManager.ActivateNextStage();
         }
 
@@ -683,7 +702,8 @@ namespace MuMech
             for (int i = 0; i < VesselState.Parachutes.Count; i++)
             {
                 ModuleParachute p = VesselState.Parachutes[i];
-                if (Math.Max(p.part.inverseStage, 0) >= LimitChutesStage && p.deploymentState == ModuleParachute.deploymentStates.STOWED)
+                // the stage test DeployParachutes, the drag estimate and the simulated chutes make: a chute they leave out is not deployable
+                if (p.part.inverseStage >= LimitChutesStage && p.deploymentState == ModuleParachute.deploymentStates.STOWED)
                 {
                     return true;
                 }
@@ -731,6 +751,18 @@ namespace MuMech
         private const double MIN_ATMOSPHERE_DECELERATION_END = 50;
 
         public double DecelerationEndAltitude()
+        {
+            // ReSharper disable once CompareOfFloatsByEqualityOperator
+            if (_decelerationEndAltitudeTime != Time.fixedTime)
+            {
+                _decelerationEndAltitudeCached = ComputeDecelerationEndAltitude();
+                _decelerationEndAltitudeTime   = Time.fixedTime;
+            }
+
+            return _decelerationEndAltitudeCached;
+        }
+
+        private double ComputeDecelerationEndAltitude()
         {
             //if the atmosphere is thin, the deceleration burn should end
             //500 meters above the landing site to allow for a controlled final descent
@@ -846,7 +878,8 @@ namespace MuMech
         [ValueInfoItem("#MechJeb_ParachuteControlInfo", InfoItem.Category.Misc, showInEditor = false)] //ParachuteControlInfo
         public string ParachuteControlInfo()
         {
-            if (!ParachutesDeployable()) return "N/A";
+            // the plan is made when a landing is engaged
+            if (_parachutePlan == null || !ParachutesDeployable()) return "N/A";
 
             string retVal = Localizer.Format("#MechJeb_ChuteMultiplier", _parachutePlan.Multiplier.ToString("F7")); //"'Chute Multiplier: " +
             retVal += Localizer.Format("#MechJeb_MultiplierQuality",

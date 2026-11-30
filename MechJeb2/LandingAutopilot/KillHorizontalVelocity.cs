@@ -14,9 +14,6 @@ namespace MuMech
             // TODO I think that this function could be better rewritten to much more agressively kill the horizontal velocity. At present on low gravity bodies such as Bop, the craft will hover and slowly drift sideways, loosing the prescion of the landing. 
             public override AutopilotStep Drive(FlightCtrlState s)
             {
-                if (!Core.Landing.PredictionReady)
-                    return this;
-
                 Vector3d horizontalPointingDirection = Vector3d.Exclude(VesselState.Up, VesselState.Forward).normalized;
                 if (Vector3d.Dot(horizontalPointingDirection, VesselState.SurfaceVelocity) > 0)
                 {

@@ -51,8 +51,11 @@ namespace MuMech
                     triggerDistance = heightAboveTarget;
                 }
 
+                // the target and the landing site are relative to the body's centre, as this is
+                Vector3d vesselPosition = VesselState.CoM - MainBody.position;
+
                 //See if it's time to start the deorbit burn:
-                double rangeToTarget = Vector3d.Exclude(VesselState.Up, Core.Target.GetPositionTargetPosition() - VesselState.CoM).magnitude;
+                double rangeToTarget = Vector3d.Exclude(VesselState.Up, Core.Target.GetPositionTargetPosition() - vesselPosition).magnitude;
 
                 if (!_deorbitBurnTriggered && rangeToTarget < triggerDistance)
                 {
@@ -80,19 +83,19 @@ namespace MuMech
                 if (_deorbitBurnTriggered && Core.Landing.PredictionReady)
                 {
                     //angle slightly left or right to fix any cross-range error in the predicted landing site:
-                    Vector3d horizontalToLandingSite = Vector3d.Exclude(VesselState.Up, Core.Landing.LandingSite - VesselState.CoM).normalized;
+                    Vector3d horizontalToLandingSite = Vector3d.Exclude(VesselState.Up, Core.Landing.LandingSite - vesselPosition).normalized;
                     Vector3d horizontalToTarget =
-                        Vector3d.Exclude(VesselState.Up, Core.Target.GetPositionTargetPosition() - VesselState.CoM).normalized;
+                        Vector3d.Exclude(VesselState.Up, Core.Target.GetPositionTargetPosition() - vesselPosition).normalized;
                     const double ANGLE_GAIN = 4;
                     Vector3d angleCorrection = ANGLE_GAIN * (horizontalToTarget - horizontalToLandingSite);
                     if (angleCorrection.magnitude > 0.1) angleCorrection *= 0.1 / angleCorrection.magnitude;
                     thrustDirection = (thrustDirection + angleCorrection).normalized;
 
-                    double rangeToLandingSite = Vector3d.Exclude(VesselState.Up, Core.Landing.LandingSite - VesselState.CoM).magnitude;
+                    double rangeToLandingSite = Vector3d.Exclude(VesselState.Up, Core.Landing.LandingSite - vesselPosition).magnitude;
                     double maxAllowedSpeed = Core.Landing.MaxAllowedSpeed();
 
                     if (!_lowDeorbitEndConditionSet &&
-                        Vector3d.Distance(Core.Landing.LandingSite, VesselState.CoM) < MainBody.Radius + VesselState.AltitudeASL)
+                        Vector3d.Distance(Core.Landing.LandingSite, vesselPosition) < MainBody.Radius + VesselState.AltitudeASL)
                     {
                         _lowDeorbitEndOnLandingSiteNearer = rangeToLandingSite > rangeToTarget;
                         _lowDeorbitEndConditionSet = true;
