@@ -53,16 +53,15 @@ namespace MuMech.UI
             });
             w.Visible(map.gameObject, () => Predicting);
 
-            Prediction(w, r);
+            // made the first time it shows: its fixed-width cells are measured from their templates, which a hidden panel can't do
+            w.LazyPanel(r, () => Predicting, p => Prediction(w, p));
             Autopilot(w, r);
             w.Section(r, "#MechJeb_WindowEd_HoverslamSettings", false, s => Settings(w, s)); //Settings
         }
 
         // what the simulation predicts, while it runs; Impact is from the orbit alone, but its terrain lookups are kept to here too
-        void Prediction(KodeWindow w, UIObject r)
+        void Prediction(KodeWindow w, UIObject p)
         {
-            Layout p = KodeWindow.Panel(r);
-            w.Visible(p.gameObject, () => Predicting);
             KodeWindow.Header(p, "#MechJeb_WindowEd_HoverslamPrediction"); //Prediction
 
             const string time = "123d 12h 12m 12.3s";
