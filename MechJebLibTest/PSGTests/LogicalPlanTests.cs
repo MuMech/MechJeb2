@@ -314,6 +314,54 @@ namespace MechJebLibTest.PSGTests
             Assert.Equal("BURN:0 BURN:Done", Describe(plan));
         }
 
+        // Guidance reconciles with AscentStateMachine.BURNED_OUT_DELTAV, not MinDeltaV, so a vernier tail under MinDeltaV is a row
+        // of its own there.  Atlas: sustainer 5 and verniers 6, 7 burn with boosters 8, 9, then alone in KSP stage 1, where the
+        // verniers burn out 5 m/s before the sustainer; KSP stage 2 drops the boosters.
+        [Fact]
+        public void ReconcileVernierTailAtGuidanceThreshold()
+        {
+            const double burnedOut = 1;
+
+            FlightPlan plan = Fly(new List<FuelStats>
+            {
+                Row(0, 2000, 1), Row(1, 5, 5), Row(1, 3000, 5, 6, 7), Row(2, 0, 5, 6, 7), Row(3, 3800, 5, 6, 7, 8, 9)
+            });
+            Assert.Equal("BURN:0 BURN:2 BURN:4", Describe(plan));
+
+            // on the pad and in the booster burn nothing moves
+            plan.ReconcileStages(new List<FuelStats>
+            {
+                Row(0, 2000, 1), Row(1, 5, 5), Row(1, 3000, 5, 6, 7), Row(2, 0, 5, 6, 7), Row(3, 1500, 5, 6, 7, 8, 9)
+            }, new List<FuelStats>(), burnedOut);
+            Assert.Equal("BURN:0 BURN:2 BURN:4", Describe(plan));
+
+            // the boosters are dropped: the booster stage is done, and doesn't take the sustainer's row (it shares its engines)
+            plan.ReconcileStages(new List<FuelStats> { Row(0, 2000, 1), Row(1, 5, 5), Row(1, 2900, 5, 6, 7), Row(2, 0, 5, 6, 7) },
+                new List<FuelStats>(), burnedOut);
+            Assert.Equal("BURN:0 BURN:2 BURN:Done", Describe(plan));
+
+            // a vernier burning out just before the other leaves a row under the threshold inside the stage's rows
+            plan.ReconcileStages(new List<FuelStats> { Row(0, 2000, 1), Row(1, 5, 5), Row(1, 0.5, 5, 6), Row(1, 2800, 5, 6, 7) },
+                new List<FuelStats>(), burnedOut);
+            Assert.Equal("BURN:0 BURN:3 BURN:Done", Describe(plan));
+
+            // the verniers burn out: the sustainer stage flies its tail until it is out
+            plan.ReconcileStages(new List<FuelStats> { Row(0, 2000, 1), Row(1, 5, 5) }, new List<FuelStats>(), burnedOut);
+            Assert.Equal("BURN:0 BURN:1 BURN:Done", Describe(plan));
+        }
+
+        [Fact]
+        public void ReconcileKeepsTwoPlannedRowsOfOneStageApart()
+        {
+            // sustainer 2 burns with boosters 3 and 4 that stay on, then alone: both rows are planned burns in KSP stage 1
+            var rows = new List<FuelStats> { Row(0, 2000, 1), Row(1, 1000, 2), Row(1, 2000, 2, 3, 4) };
+
+            FlightPlan plan = Fly(rows);
+            plan.ReconcileStages(rows, rows, 1);
+
+            Assert.Equal("BURN:0 BURN:1 BURN:2", Describe(plan));
+        }
+
         [Fact]
         public void ReconcileIgnoresEngineLessRowsAbovePayloadEngine()
         {
