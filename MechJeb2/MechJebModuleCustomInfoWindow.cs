@@ -232,7 +232,8 @@ namespace MuMech
         private const string BACKUP_NODE = "CustomWindowsBackup";
         private ConfigNode _backup;
 
-        internal static readonly string[] categories = Enum.GetNames(typeof(InfoItem.Category));
+        // every category but the last, Hoverslam, which no item has any more
+        internal static readonly string[] categories = Enum.GetNames(typeof(InfoItem.Category)).Take((int)InfoItem.Category.Hoverslam).ToArray();
         internal int presetIndex;
 
         /// <summary>What the user typed in the editor's item filter: kept here because the editor's view is built again when the window or the category changes.</summary>
@@ -252,6 +253,9 @@ namespace MuMech
             Profiler.BeginSample("MechJebModuleCustomInfoEditor.OnLoad");
 
             base.OnLoad(local, type, global);
+
+            // the category the editor showed last, when it was the hoverslam items'
+            if (itemCategory >= InfoItem.Category.Hoverslam) itemCategory = InfoItem.Category.Orbit;
 
             registry.Clear();
             _categoryItems = null;
@@ -685,7 +689,7 @@ namespace MuMech
             ShowInEditor = true;
         }
 
-        private static readonly int[] _defaultPresets = { 0, 1, 2, 3, 4, 5, 6, 7, 10, 12 };
+        private static readonly int[] _defaultPresets = { 0, 1, 2, 3, 4, 5, 6, 7, 10 };
 
         public void AddDefaultWindows()
         {
@@ -749,6 +753,9 @@ namespace MuMech
             Thrust,
             Rover,
             Misc,
+
+            // no item has it since the Hoverslam window replaced its items: kept, last, so a saved editor category that names it still
+            // parses (KSP's Enum.Parse throws on a name it doesn't know); the editor neither lists nor keeps it
             Hoverslam
         }
 
@@ -1427,39 +1434,6 @@ Value:InfoItems.TimeToManeuverNode
 Value:InfoItems.NextManeuverNodeDeltaV
 Value:InfoItems.NextManeuverNodeBurnTime
 -----------------------------" //Maneuver Node Info
-            },
-            new Preset
-            {
-                name = Localizer.Format("#MechJeb_WindowEd_Presetname13"), //"Hoverslam Info"
-                sharingString =
-                    @"--- MechJeb Custom Window ---
-Name: " + Localizer.Format("#MechJeb_WindowEd_Presetname13") + @"
-Show in: flight
-" + HeaderInfoItem.ID_PREFIX + Localizer.Format("#MechJeb_WindowEd_HoverslamPrediction") + @"
-Value:HoverslamSimulation.Impact
-Value:HoverslamSimulation.Ignition
-Value:HoverslamSimulation.Touchdown
-Value:HoverslamSimulation.HoverslamDeltaV
-" + HeaderInfoItem.ID_PREFIX + @"
-Value:HoverslamSimulation.HoverslamCoordinates
-Value:HoverslamSimulation.Biome
-Value:HoverslamSimulation.Slope
-Value:HoverslamSimulation.TerrainAltitude
-Toggle:HoverslamSimulation.MapLandingPrediction
-" + HeaderInfoItem.ID_PREFIX + Localizer.Format("#MechJeb_WindowEd_HoverslamSettings") + @"
-Editable:HoverslamSimulation.VerticalAltitude
-Editable:HoverslamSimulation.VerticalAuthority
-Editable:HoverslamAutopilot.TouchdownSpeed
-Editable:HoverslamAutopilot.PWMPulseWidth
-Editable:HoverslamAutopilot.IgnitionLead
-Editable:HoverslamSimulation.SimRecalcInterval
-Toggle:HoverslamAutopilot.AutoWarp
-Toggle:HoverslamAutopilot.HoldUpright
-Toggle:HoverslamAutopilot.Autostage
-" + HeaderInfoItem.ID_PREFIX + Localizer.Format("#MechJeb_WindowEd_HoverslamAutopilot") + @"
-Action:HoverslamAutopilot.ToggleEnabled
-Value:HoverslamAutopilot.HoverslamState
------------------------------" //Hoverslam Info
             }
         };
     }

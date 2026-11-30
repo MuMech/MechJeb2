@@ -16,12 +16,13 @@ namespace MuMech
 {
     public class MechJebModuleHoverslamSimulation : ComputerModule
     {
+        // The seconds until the coast meets the terrain, from the orbit alone (the simulation needn't run): NaN in orbit or landed, 0
+        // when the orbit never reaches the terrain's radius.
         // TODO: have the integrator produce this value in the background thread
         // (this isn't as expensive as an ODE integrator but there is multiple kepler solves every tick)
-        [ValueInfoItem("#MechJeb_HoverslamImpact", InfoItem.Category.Hoverslam, tooltip = "#MechJeb_HoverslamImpact_tooltip")] //Impact
-        public string Impact()
+        internal double ImpactCountdown()
         {
-            if (Orbit.PeA > 0 || Vessel.Landed) return "N/A";
+            if (Orbit.PeA > 0 || Vessel.Landed) return double.NaN;
 
             double impactTime = VesselState.Time;
             try
@@ -36,56 +37,37 @@ namespace MuMech
             }
             catch (ArgumentException)
             {
-                return GuiUtils.TimeToDHMS(0, 1);
+                return 0;
             }
             catch (ArithmeticException)
             {
-                return GuiUtils.TimeToDHMS(0, 1);
+                return 0;
             }
 
-            return GuiUtils.TimeToDHMS(impactTime - VesselState.Time, 1);
+            return impactTime - VesselState.Time;
         }
 
-        // TODO: this shows numbers like e.g. -1.2s in flight if the cycles/second is 1.0s -- not sure how to fix
-        [ValueInfoItem("#MechJeb_HoverslamIgnition", InfoItem.Category.Hoverslam, tooltip = "#MechJeb_HoverslamIgnition_tooltip")] //Ignition
-        public string Ignition() =>
-            Orbit.PeA > 0 || Vessel.Landed ? "N/A" : GuiUtils.TimeToDHMS(IgnitionCountdown, 1);
+        // TODO: the ignition countdown shows numbers like e.g. -1.2s in flight if the cycles/second is 1.0s -- not sure how to fix
+        // TODO: DeltaV counts down even if you don't ignite and i'm not entirely certain what to do about it
+        // TODO: DeltaV doesn't account for planned vertical descent deltaV
 
-        [ValueInfoItem("#MechJeb_HoverslamTouchdown", InfoItem.Category.Hoverslam, tooltip = "#MechJeb_HoverslamTouchdown_tooltip")] //Touchdown
-        public string Touchdown() =>
-            Orbit.PeA > 0 || Vessel.Landed ? "N/A" : GuiUtils.TimeToDHMS(LandingCountdown, 1);
-
-        // TODO: This counts down even if you don't ignite and i'm not entirely certain what to do about it
-        // TODO: this doesn't account for planned vertical descent deltaV
-        [ValueInfoItem("#MechJeb_HoverslamDeltaV", InfoItem.Category.Hoverslam, tooltip = "#MechJeb_HoverslamDeltaV_tooltip")] //Hoverslam Δv
-        public string HoverslamDeltaV() => IsFinite(DeltaV) ? DeltaV.ToSI() + "m/s" : "N/A";
-
-        [ValueInfoItem("#MechJeb_HoverslamCoordinates", InfoItem.Category.Hoverslam, width = 90, tooltip = "#MechJeb_HoverslamCoordinates_tooltip")] //Coordinates
-        public string HoverslamCoordinates() => Coordinates.ToStringDMS(Lat, Lng, true);
-
-        [ValueInfoItem("#MechJeb_HoverslamBiome", InfoItem.Category.Hoverslam, tooltip = "#MechJeb_HoverslamBiome_tooltip")] //Biome
+        // the biome of the predicted landing site (kOS's BIOME)
         public string Biome() => IsFinite(LandingUT) ? MainBody.GetExperimentBiomeSafe(Lat, Lng) : "N/A";
 
-        [ValueInfoItem("#MechJeb_HoverslamSlope", InfoItem.Category.Hoverslam, format = "F2", units = "°", tooltip = "#MechJeb_HoverslamSlope_tooltip")] //Slope
+        // the terrain at the predicted landing site, in degrees and in metres above sea level
         public double Slope;
-
-        [ValueInfoItem("#MechJeb_HoverslamTerrainAltitude", InfoItem.Category.Hoverslam, format = "F1", units = "m", tooltip = "#MechJeb_HoverslamTerrainAltitude_tooltip")] //Terrain altitude
         public double TerrainAltitude;
 
-        [ToggleInfoItem("#MechJeb_HoverslamMapLandingPrediction", InfoItem.Category.Hoverslam, tooltip = "#MechJeb_HoverslamMapLandingPrediction_tooltip"), Persistent(pass = (int)(Pass.GLOBAL | Pass.TYPE))]
-        //Map landing prediction
+        [Persistent(pass = (int)(Pass.GLOBAL | Pass.TYPE))]
         public bool MapLandingPrediction = true;
 
-        [EditableInfoItem("#MechJeb_HoverslamSimRecalcInterval", InfoItem.Category.Hoverslam, width = 50, rightLabel = "s", expandWidth = true, tooltip = "#MechJeb_HoverslamSimRecalcInterval_tooltip"), Persistent(pass = (int)(Pass.GLOBAL | Pass.TYPE))]
-        //Simulation recalc interval
+        [Persistent(pass = (int)(Pass.GLOBAL | Pass.TYPE))]
         public readonly EditableDouble SimRecalcInterval = new EditableDouble(1.0);
 
-        [EditableInfoItem("#MechJeb_HoverslamVerticalAuthority", InfoItem.Category.Hoverslam, width = 50, rightLabel = "%", expandWidth = true, tooltip = "#MechJeb_HoverslamVerticalAuthority_tooltip"), Persistent(pass = (int)(Pass.GLOBAL | Pass.TYPE))]
-        //Vertical phase authority
+        [Persistent(pass = (int)(Pass.GLOBAL | Pass.TYPE))]
         public readonly EditableDoubleMult VerticalAuthority = EditableRanges.Of(new EditableDoubleMult(0.5, 0.01), 0, 1);
 
-        [EditableInfoItem("#MechJeb_HoverslamVerticalAltitude", InfoItem.Category.Hoverslam, width = 50, rightLabel = "m", expandWidth = true, tooltip = "#MechJeb_HoverslamVerticalAltitude_tooltip"), Persistent(pass = (int)(Pass.GLOBAL | Pass.TYPE))]
-        //Vertical phase altitude
+        [Persistent(pass = (int)(Pass.GLOBAL | Pass.TYPE))]
         public readonly EditableDouble VerticalAltitude = new EditableDouble(100);
 
         // TODO: push throttle limiters into simulation:  minthrottle, maxthrottle, maxaccel
@@ -133,11 +115,9 @@ namespace MuMech
         {
         }
 
-        public override void OnStart(PartModule.StartState state)
-        {
-            Enabled = HighLogic.LoadedSceneIsFlight;
-            Core.AddToPostDrawQueue(DrawMapViewLanding);
-        }
+        // Off until a user turns it on through Users: the Hoverslam window's prediction switch (also a custom window item), the
+        // hoverslam autopilot while engaged, the Warp Helper while it warps to the hoverslam burn, and kOS.
+        public override void OnStart(PartModule.StartState state) => Core.AddToPostDrawQueue(DrawMapViewLanding);
 
         private void DrawMapViewLanding()
         {
@@ -154,7 +134,13 @@ namespace MuMech
 
         protected override void OnModuleDisabled() => Reset();
 
-        private void Reset()
+        // the job running when Reset cancelled it: what it leaves when it stops belongs to the state before the reset
+        private bool _discardResult;
+
+        // the last failure logged: a failing run is retried every interval, so it is logged once until it changes
+        private string? _lastFailure;
+
+        private void ClearResults()
         {
             LandingPosition = new Vector3d(double.NaN, double.NaN, double.NaN);
             IgnitionUT = double.NaN;
@@ -164,7 +150,15 @@ namespace MuMech
             Lat = 0;
             Lng = 0;
             FinalThrustAccel = -1;
+        }
+
+        private void Reset()
+        {
+            ClearResults();
             _hoverslam.Cancel();
+            // a stopped job's result is dropped now; a running one's when it stops
+            if (!_hoverslam.TryMarkReady())
+                _discardResult = true;
             _lastCycleUT = 0;
         }
 
@@ -217,19 +211,39 @@ namespace MuMech
                 return;
             }
 
+            // a finished run is published at once, not at the next interval: the first result after the module is turned on (an
+            // autopilot engaged with the prediction off, under warp too) waits only for the solve
+            if (_hoverslam.IsCompleted || _hoverslam.IsFaulted || _hoverslam.IsCancelled)
+                PublishRun();
+
             if (VesselState.Time < _lastCycleUT + SimRecalcInterval * TimeWarp.CurrentRate)
                 return;
 
             Core.StageStats.RequestUpdate();
 
+            // no stages, no landing: nothing published from an earlier run stays
             if (_vacStats.Count <= 0)
-                return;
-
-            if (_hoverslam.IsRunning)
-                return;
-
-            if (_hoverslam.IsCompleted)
             {
+                ClearResults();
+                return;
+            }
+
+            if (!_hoverslam.TryMarkReady())
+                return;
+
+            StartRun(r);
+        }
+
+        private void PublishRun()
+        {
+            // the job Reset cancelled: what it left is not this flight's
+            bool discard = _discardResult;
+            _discardResult = false;
+
+            if (!discard && _hoverslam.IsCompleted)
+            {
+                _lastFailure = null;
+
                 LandingPosition = _hoverslam.Rf.V3ToWorldRotated();
                 IgnitionUT = _hoverslam.IgnitionUT;
                 IgnitionAttitude = _hoverslam.IgnitionAttitude.V3ToWorldRotated();
@@ -241,12 +255,23 @@ namespace MuMech
                 DeltaV = CalculateDeltaV(LandingCountdown - (IgnitionUT < VesselState.Time ? 0 : IgnitionCountdown));
             }
 
-            if (_hoverslam.IsFaulted && _hoverslam.Exception != null)
-                Print($"[MechJebModuleHoverslamSimulation] {_hoverslam.Exception}");
+            else if (!discard && _hoverslam.IsFaulted)
+            {
+                // a failed run leaves nothing: the autopilot, the info items and kOS would act on the last good result
+                ClearResults();
+                string failure = _hoverslam.Exception?.ToString() ?? "no exception";
+                if (failure != _lastFailure)
+                {
+                    _lastFailure = failure;
+                    Print($"[MechJebModuleHoverslamSimulation] run failed (logged once until it changes or works): {failure}");
+                }
+            }
 
-            if (!_hoverslam.TryMarkReady())
-                return;
+            _hoverslam.TryMarkReady();
+        }
 
+        private void StartRun(double r)
+        {
             _manager.Reset();
 
             V3 w = 2 * PI / MainBody.rotationPeriod * V3.northpole;

@@ -73,6 +73,16 @@ namespace MuMech.UI
             LockWhileWarping(w, EditUi.Field(w, time, () => helper.timeOffset, 100).History("warp.time"));
             w.Visible(time.gameObject, () => helper.warpTarget == MechJebModuleWarpHelper.WarpTarget.Time);
 
+            // the hoverslam burn is the simulation's: the Hoverslam window's prediction switch, here where it is needed (a warp to the
+            // burn keeps the simulation running by itself, so switching it off then changes nothing until the warp ends)
+            MechJebModuleHoverslamWindow hoverslam = Core.GetComputerModule<MechJebModuleHoverslamWindow>();
+            if (hoverslam != null)
+            {
+                Layout prediction = KodeWindow.Row(r);
+                w.Toggle(prediction, "#MechJeb_NewUI_HoverslamShowPrediction", () => hoverslam.ShowPrediction, v => hoverslam.ShowPrediction = v); //Show hoverslam prediction
+                w.Visible(prediction.gameObject, () => helper.warpTarget == MechJebModuleWarpHelper.WarpTarget.HoverslamBurn);
+            }
+
             // I wonder if I should check for target that don't make sense
             UIText needTarget = KodeWindow.Label(r, "#MechJeb_WarpHelper_label3"); //"No target: select one to warp to a phase angle."
             KodeWindow.ToneText(needTarget, KodeWindow.Tone.Dim);
