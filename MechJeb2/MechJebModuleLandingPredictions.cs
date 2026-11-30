@@ -324,8 +324,8 @@ namespace MuMech
             else
                 SimulationRunning = true;
 
-            lock (readyResults)
-                sim.Generation = _generation;
+            // _generation changes only on the main thread
+            sim.Generation = _generation;
 
             //Run the simulation in a separate thread
             ThreadPool.QueueUserWorkItem(RunSimulation, sim);
