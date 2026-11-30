@@ -406,13 +406,13 @@ namespace MuMech.UI
         {
             CelestialBody body = m.Vessel.mainBody;
             MechJebModuleWaypointWindow.WaypointMode mode = m.Mode;
-            bool rebuilt = routesVersion != MechJebModuleWaypointWindow.RoutesVersion || routesBody != body || routesMode != mode;
+            bool rebuilt = routesVersion != MechJebWaypointRoutes.Version || routesBody != body || routesMode != mode;
             // the routes' stats follow their waypoints (a target's position moves): refresh the texts now and then
             if (rebuilt || Time.unscaledTime >= nextRouteRefresh)
             {
                 if (rebuilt)
                 {
-                    routesVersion = MechJebModuleWaypointWindow.RoutesVersion;
+                    routesVersion = MechJebWaypointRoutes.Version;
                     routesBody = body;
                     routesMode = mode;
                     shownRoutes = m.BodyRoutes();
