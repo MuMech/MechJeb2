@@ -312,6 +312,133 @@ namespace MechJebLibTest.PSGTests
 
             plan.ReconcileStages(new List<FuelStats> { Row(0, 2000, 1), Row(1, 10, 3, 4) }, new List<FuelStats>(), MIN_DV);
             Assert.Equal("BURN:0 BURN:Done", Describe(plan));
+
+            // guidance (AscentStateMachine.BURNED_OUT_DELTAV) flies the verniers until they are out
+            const double burnedOut = 1;
+            plan = Fly(rows);
+            plan.ReconcileStages(new List<FuelStats> { Row(0, 2000, 1), Row(1, 10, 3, 4) }, new List<FuelStats>(), burnedOut);
+            Assert.Equal("BURN:0 BURN:1", Describe(plan));
+        }
+
+        // Guidance reconciles with AscentStateMachine.BURNED_OUT_DELTAV, not MinDeltaV, so a vernier tail under MinDeltaV is a row
+        // of its own there.  Atlas: sustainer 5 and verniers 6, 7 burn with boosters 8, 9, then alone in KSP stage 1, where the
+        // verniers burn out 5 m/s before the sustainer; KSP stage 2 drops the boosters.
+        [Fact]
+        public void ReconcileVernierTailAtGuidanceThreshold()
+        {
+            const double burnedOut = 1;
+
+            FlightPlan plan = Fly(new List<FuelStats>
+            {
+                Row(0, 2000, 1), Row(1, 5, 5), Row(1, 3000, 5, 6, 7), Row(2, 0, 5, 6, 7), Row(3, 3800, 5, 6, 7, 8, 9)
+            });
+            Assert.Equal("BURN:0 BURN:2 BURN:4", Describe(plan));
+
+            // on the pad and in the booster burn nothing moves
+            plan.ReconcileStages(new List<FuelStats>
+            {
+                Row(0, 2000, 1), Row(1, 5, 5), Row(1, 3000, 5, 6, 7), Row(2, 0, 5, 6, 7), Row(3, 1500, 5, 6, 7, 8, 9)
+            }, new List<FuelStats>(), burnedOut);
+            Assert.Equal("BURN:0 BURN:2 BURN:4", Describe(plan));
+
+            // the boosters are dropped: the booster stage is done, and doesn't take the sustainer's row (it shares its engines)
+            plan.ReconcileStages(new List<FuelStats> { Row(0, 2000, 1), Row(1, 5, 5), Row(1, 2900, 5, 6, 7), Row(2, 0, 5, 6, 7) },
+                new List<FuelStats>(), burnedOut);
+            Assert.Equal("BURN:0 BURN:2 BURN:Done", Describe(plan));
+
+            // a vernier burning out just before the other leaves a row under the threshold inside the stage's rows
+            plan.ReconcileStages(new List<FuelStats> { Row(0, 2000, 1), Row(1, 5, 5), Row(1, 0.5, 5, 6), Row(1, 2800, 5, 6, 7) },
+                new List<FuelStats>(), burnedOut);
+            Assert.Equal("BURN:0 BURN:3 BURN:Done", Describe(plan));
+
+            // the verniers burn out: the sustainer stage flies its tail until it is out
+            plan.ReconcileStages(new List<FuelStats> { Row(0, 2000, 1), Row(1, 5, 5) }, new List<FuelStats>(), burnedOut);
+            Assert.Equal("BURN:0 BURN:1 BURN:Done", Describe(plan));
+        }
+
+        [Fact]
+        public void ReconcileKeepsTwoPlannedRowsOfOneStageApart()
+        {
+            // sustainer 2 burns with boosters 3 and 4 that stay on, then alone: both rows are planned burns in KSP stage 1
+            var rows = new List<FuelStats> { Row(0, 2000, 1), Row(1, 1000, 2), Row(1, 2000, 2, 3, 4) };
+
+            FlightPlan plan = Fly(rows);
+            plan.ReconcileStages(rows, rows, 1);
+
+            Assert.Equal("BURN:0 BURN:1 BURN:2", Describe(plan));
+        }
+
+        // Atlas at the guidance threshold, as in ReconcileVernierTailAtGuidanceThreshold: sustainer 2 and verniers 3, 4 burn with
+        // boosters 5, 6, then alone in KSP stage 1, where the verniers burn out 5 m/s before the sustainer.  This one follows the
+        // sustainer stage down to burnout, with nothing or an engineless row left in the boosters' KSP stage after the drop.
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ReconcileSustainerBurnsDownAtGuidanceThreshold(bool emptyBoosterRow)
+        {
+            const double burnedOut = 1;
+
+            var rows = new List<FuelStats> { Row(0, 4000, 1), Row(1, 5, 2), Row(1, 3000, 2, 3, 4), Row(2, 2500, 2, 3, 4, 5, 6) };
+
+            FlightPlan plan = Fly(rows);
+            Assert.Equal("BURN:0 BURN:2 BURN:3", Describe(plan));
+
+            plan.ReconcileStages(rows, rows, burnedOut);
+            Assert.Equal("BURN:0 BURN:2 BURN:3", Describe(plan));
+
+            var dropped = new List<FuelStats> { Row(0, 4000, 1), Row(1, 5, 2), Row(1, 2900, 2, 3, 4) };
+            if (emptyBoosterRow)
+                dropped.Add(Row(2, 0));
+            plan.ReconcileStages(dropped, dropped, burnedOut);
+            Assert.Equal("BURN:0 BURN:2 BURN:Done", Describe(plan));
+
+            // under MinDeltaV the sustainer stage still flies, on the row burning now
+            plan.ReconcileStages(new List<FuelStats> { Row(0, 4000, 1), Row(1, 5, 2), Row(1, 30, 2, 3, 4) }, new List<FuelStats>(), burnedOut);
+            Assert.Equal("BURN:0 BURN:2 BURN:Done", Describe(plan));
+
+            plan.ReconcileStages(new List<FuelStats> { Row(0, 4000, 1), Row(1, 5, 2) }, new List<FuelStats>(), burnedOut);
+            Assert.Equal("BURN:0 BURN:1 BURN:Done", Describe(plan));
+
+            // under the guidance threshold it has burned out
+            plan.ReconcileStages(new List<FuelStats> { Row(0, 4000, 1), Row(1, 0.5, 2) }, new List<FuelStats>(), burnedOut);
+            Assert.Equal("BURN:0 BURN:Done BURN:Done", Describe(plan));
+        }
+
+        [Fact]
+        public void ReconcilePlannedTailUnderMinDeltaVAtGuidanceThreshold()
+        {
+            const double burnedOut = 1;
+
+            // a sustainer tail just over MinDeltaV on the pad is a burn of the plan
+            var rows = new List<FuelStats> { Row(0, 2000, 1), Row(1, 42, 2), Row(1, 3000, 2, 3, 4), Row(2, 2500, 2, 3, 4, 5, 6) };
+
+            FlightPlan plan = Fly(rows);
+            Assert.Equal("BURN:0 BURN:1 BURN:2 BURN:3", Describe(plan));
+
+            // in flight it is just under: it keeps its row, and the boosters keep theirs
+            plan.ReconcileStages(new List<FuelStats> { Row(0, 2000, 1), Row(1, 38, 2), Row(1, 2900, 2, 3, 4), Row(2, 2400, 2, 3, 4, 5, 6) },
+                new List<FuelStats>(), burnedOut);
+            Assert.Equal("BURN:0 BURN:1 BURN:2 BURN:3", Describe(plan));
+        }
+
+        [Fact]
+        public void ReconcileTailOverMinDeltaVInFlightAtGuidanceThreshold()
+        {
+            const double burnedOut = 1;
+
+            // a sustainer tail under MinDeltaV on the pad isn't a burn of the plan
+            var rows = new List<FuelStats> { Row(0, 4000, 1), Row(1, 5, 2), Row(1, 3000, 2, 3, 4), Row(2, 2500, 2, 3, 4, 5, 6) };
+
+            FlightPlan plan = Fly(rows);
+            Assert.Equal("BURN:0 BURN:2 BURN:3", Describe(plan));
+
+            // in flight it grows over MinDeltaV: it is still the sustainer stage's
+            plan.ReconcileStages(new List<FuelStats> { Row(0, 4000, 1), Row(1, 60, 2), Row(1, 2900, 2, 3, 4), Row(2, 2400, 2, 3, 4, 5, 6) },
+                new List<FuelStats>(), burnedOut);
+            Assert.Equal("BURN:0 BURN:2 BURN:3", Describe(plan));
+
+            plan.ReconcileStages(new List<FuelStats> { Row(0, 4000, 1), Row(1, 60, 2), Row(1, 2800, 2, 3, 4) }, new List<FuelStats>(), burnedOut);
+            Assert.Equal("BURN:0 BURN:2 BURN:Done", Describe(plan));
         }
 
         [Fact]
