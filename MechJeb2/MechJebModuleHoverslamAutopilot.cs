@@ -37,6 +37,9 @@ namespace MuMech
         [ValueInfoItem("#MechJeb_HoverslamState", InfoItem.Category.Hoverslam, tooltip = "#MechJeb_HoverslamState_tooltip")] //Hoverslam state
         public string HoverslamState => TechLocked ? "Locked" : !Enabled ? "Disabled" : _state.ToString();
 
+        // what HoverslamState shows, as a number: a view remakes the text only when it changes
+        internal int StateKey => TechLocked ? -2 : !Enabled ? -1 : (int)_state;
+
         // tech-gated (unlockTechs in the part cfgs) and gated on the tracking station the same as MechJebModuleLandingGuidance
         protected override bool IsSpaceCenterUpgradeUnlocked() => Vessel.patchedConicsUnlocked();
 
@@ -50,6 +53,8 @@ namespace MuMech
             Reset();
             // engaged anew, it may warp again even after the player stopped the last warp
             Core.Warp.ClearStop();
+            // the simulation runs while it has a user: it turns on here if the prediction was off, with no result yet (Init)
+            Core.Hoverslam.Users.Add(this);
             Core.Thrust.Users.Add(this);
             Core.Attitude.Users.Add(this);
             if (Autostage) Core.Staging.Users.Add(this);
@@ -67,6 +72,7 @@ namespace MuMech
             Core.Thrust.Users.Remove(this);
             Core.Attitude.Users.Remove(this);
             Core.Staging.Users.Remove(this);
+            Core.Hoverslam.Users.Remove(this);
         }
 
         private void Reset()

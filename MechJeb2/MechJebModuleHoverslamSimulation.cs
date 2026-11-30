@@ -21,7 +21,15 @@ namespace MuMech
         [ValueInfoItem("#MechJeb_HoverslamImpact", InfoItem.Category.Hoverslam, tooltip = "#MechJeb_HoverslamImpact_tooltip")] //Impact
         public string Impact()
         {
-            if (Orbit.PeA > 0 || Vessel.Landed) return "N/A";
+            double countdown = ImpactCountdown();
+            return IsFinite(countdown) ? GuiUtils.TimeToDHMS(countdown, 1) : "N/A";
+        }
+
+        // The seconds until the coast meets the terrain, from the orbit alone (the simulation needn't run): NaN in orbit or landed, 0
+        // when the orbit never reaches the terrain's radius.
+        internal double ImpactCountdown()
+        {
+            if (Orbit.PeA > 0 || Vessel.Landed) return double.NaN;
 
             double impactTime = VesselState.Time;
             try
@@ -36,14 +44,14 @@ namespace MuMech
             }
             catch (ArgumentException)
             {
-                return GuiUtils.TimeToDHMS(0, 1);
+                return 0;
             }
             catch (ArithmeticException)
             {
-                return GuiUtils.TimeToDHMS(0, 1);
+                return 0;
             }
 
-            return GuiUtils.TimeToDHMS(impactTime - VesselState.Time, 1);
+            return impactTime - VesselState.Time;
         }
 
         // TODO: this shows numbers like e.g. -1.2s in flight if the cycles/second is 1.0s -- not sure how to fix
@@ -133,11 +141,9 @@ namespace MuMech
         {
         }
 
-        public override void OnStart(PartModule.StartState state)
-        {
-            Enabled = HighLogic.LoadedSceneIsFlight;
-            Core.AddToPostDrawQueue(DrawMapViewLanding);
-        }
+        // Off until a user turns it on through Users: the Hoverslam window's prediction switch (also a custom window item), the
+        // hoverslam autopilot while engaged, the Warp Helper while it warps to the hoverslam burn, and kOS.
+        public override void OnStart(PartModule.StartState state) => Core.AddToPostDrawQueue(DrawMapViewLanding);
 
         private void DrawMapViewLanding()
         {
@@ -231,6 +237,11 @@ namespace MuMech
                 return;
             }
 
+            // a finished run is published at once, not at the next interval: the first result after the module is turned on (an
+            // autopilot engaged with the prediction off, under warp too) waits only for the solve
+            if (_hoverslam.IsCompleted || _hoverslam.IsFaulted || _hoverslam.IsCancelled)
+                PublishRun();
+
             if (VesselState.Time < _lastCycleUT + SimRecalcInterval * TimeWarp.CurrentRate)
                 return;
 
@@ -243,9 +254,14 @@ namespace MuMech
                 return;
             }
 
-            if (_hoverslam.IsRunning)
+            if (!_hoverslam.TryMarkReady())
                 return;
 
+            StartRun(r);
+        }
+
+        private void PublishRun()
+        {
             // the job Reset cancelled: what it left is not this flight's
             bool discard = _discardResult;
             _discardResult = false;
@@ -277,9 +293,11 @@ namespace MuMech
                 }
             }
 
-            if (!_hoverslam.TryMarkReady())
-                return;
+            _hoverslam.TryMarkReady();
+        }
 
+        private void StartRun(double r)
+        {
             _manager.Reset();
 
             V3 w = 2 * PI / MainBody.rotationPeriod * V3.northpole;

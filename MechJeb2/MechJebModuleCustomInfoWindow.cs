@@ -1436,6 +1436,7 @@ Value:InfoItems.NextManeuverNodeBurnTime
 Name: " + Localizer.Format("#MechJeb_WindowEd_Presetname13") + @"
 Show in: flight
 " + HeaderInfoItem.ID_PREFIX + Localizer.Format("#MechJeb_WindowEd_HoverslamPrediction") + @"
+Toggle:HoverslamWindow.ShowPrediction
 Value:HoverslamSimulation.Impact
 Value:HoverslamSimulation.Ignition
 Value:HoverslamSimulation.Touchdown
