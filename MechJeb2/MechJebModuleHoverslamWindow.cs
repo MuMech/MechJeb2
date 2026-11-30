@@ -27,8 +27,7 @@ namespace MuMech
 
         // The prediction switch, as Landing Guidance's "Show landing predictions": on, the window is a user of the simulation; it
         // reads whether the simulation runs, so it shows on while the autopilot (or the Warp Helper, or kOS) keeps it running, and
-        // switching it off then leaves those users. The same switch in the window, the Warp Helper and custom windows.
-        [ToggleInfoItem("#MechJeb_NewUI_HoverslamShowPrediction", InfoItem.Category.Hoverslam, tooltip = "#MechJeb_NewUI_HoverslamShowPrediction_tooltip")]
+        // switching it off then leaves those users. The same switch in the window and the Warp Helper.
         public bool ShowPrediction
         {
             get => Simulation != null && Simulation.Enabled;
