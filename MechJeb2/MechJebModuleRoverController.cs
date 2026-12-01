@@ -522,12 +522,81 @@ namespace MuMech
             if (brake && curSpeed < 0.1) { s.wheelThrottle = 0; }
         }
 
+        // the physics tick whose waypoint positions are current
+        private double _waypointsUpdatedAt = double.NaN;
+
+        /// <summary>
+        ///     Brings the waypoints' world positions up to this physics tick, once per tick whoever asks: the controller while it
+        ///     drives, and whatever shows them (the Waypoints window) while the controller is off.
+        /// </summary>
+        public void UpdateWaypoints()
+        {
+            if (_waypointsUpdatedAt == Time.fixedTime) return;
+            _waypointsUpdatedAt = Time.fixedTime;
+            for (int i = 0; i < Waypoints.Count; i++)
+                Waypoints[i].Update();
+        }
+
+        // ---- edits of the waypoint list: WaypointIndex keeps naming the same waypoint ----
+
+        /// <summary>Inserts a waypoint before index.</summary>
+        public void InsertWaypoint(int index, MechJebWaypoint wp)
+        {
+            Waypoints.Insert(index, wp);
+            if (WaypointIndex >= index) { WaypointIndex++; }
+        }
+
+        /// <summary>Moves the waypoint at from to the position to.</summary>
+        public void MoveWaypoint(int from, int to)
+        {
+            MechJebWaypoint t = Waypoints[from];
+            Waypoints.RemoveAt(from);
+            Waypoints.Insert(to, t);
+            int cur = WaypointIndex;
+            if (cur == from) { WaypointIndex = to; }
+            else if (from < cur && cur <= to) { WaypointIndex--; }
+            else if (to <= cur && cur < from) { WaypointIndex++; }
+        }
+
+        public void RemoveWaypointAt(int index)
+        {
+            Waypoints.RemoveAt(index);
+            if (WaypointIndex > index) { WaypointIndex--; }
+
+            if (WaypointIndex >= Waypoints.Count) { WaypointIndex = Waypoints.Count - 1; }
+        }
+
+        public void ClearWaypoints()
+        {
+            WaypointIndex = -1;
+            Waypoints.Clear();
+        }
+
+        public void ReverseWaypoints()
+        {
+            Waypoints.Reverse();
+            if (WaypointIndex > -1) { WaypointIndex = Waypoints.Count - 1 - WaypointIndex; }
+        }
+
+        /// <summary>Copies a saved route's waypoints into the list, after the ones there when append, in their place otherwise.</summary>
+        public void LoadRoute(MechJebWaypointRoute route, bool append)
+        {
+            if (!append)
+                ClearWaypoints();
+            route.ForEach(wp => Waypoints.Add(wp.Clone()));
+        }
+
+        /// <summary>Gives the waypoints from index on the radius, the speed limits or the quicksave flag of waypoint index.</summary>
+        public void ApplyToRest(int index, Action<MechJebWaypoint, MechJebWaypoint> copy)
+        {
+            MechJebWaypoint wp = Waypoints[index];
+            for (int i = index; i < Waypoints.Count; i++)
+                copy(Waypoints[i], wp);
+        }
+
         public override void OnFixedUpdate()
         {
-            if (!Core.GetComputerModule<MechJebModuleWaypointWindow>().Enabled)
-            {
-                Waypoints.ForEach(wp => wp.Update()); // update waypoints unless the waypoint window is (hopefully) doing that already
-            }
+            UpdateWaypoints();
 
             if (Orbit != null && lastBody != Orbit.referenceBody) { lastBody = Orbit.referenceBody; }
 
@@ -592,6 +661,8 @@ namespace MuMech
         public override void OnLoad(ConfigNode local, ConfigNode type, ConfigNode global)
         {
             base.OnLoad(local, type, global);
+
+            MechJebWaypointRoutes.Load();
 
             if (local != null)
             {

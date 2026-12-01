@@ -11,259 +11,6 @@ using static MechJebLib.Utils.Statics;
 
 namespace MuMech
 {
-    public class MechJebWaypoint
-    {
-        private const float DEFAULT_RADIUS = 5;
-        public double Latitude;
-        public double Longitude;
-        public double Altitude;
-        public Vector3d Position;
-        public float Radius;
-
-        [UsedImplicitly]
-        public string Name;
-
-        public readonly Vessel Target;
-        public float MinSpeed;
-        public float MaxSpeed;
-        public bool Quicksave;
-
-        // The PQS height query is the costly part of Update: it is cached, and asked again when the spot changes or when the
-        // vessel's distance to the waypoint has halved or doubled since the last query. The distance check is there because the
-        // height is not the same seen from far and near: PQSMod_FlattenArea and PQSMod_MapDecal (KSC, launch sites, anomalies)
-        // only apply when their quad is active.
-        private const double TERRAIN_REFRESH_MIN_DIST = 500;
-        private CelestialBody _terrainBody;
-        private double _terrainLat = double.NaN;
-        private double _terrainLon = double.NaN;
-        private double _terrainDist = double.NaN;
-        private double _terrainAlt;
-
-        public CelestialBody Body => Target != null ? Target.mainBody : FlightGlobals.ActiveVessel.mainBody;
-
-        public MechJebWaypoint(double latitude, double longitude, float radius = DEFAULT_RADIUS, string name = "", float minSpeed = 0,
-            float maxSpeed = 0)
-        {
-            Latitude = latitude;
-            Longitude = longitude;
-            Radius = radius;
-            Name = name ?? "";
-            MinSpeed = minSpeed;
-            MaxSpeed = maxSpeed;
-            Update();
-        }
-
-        public MechJebWaypoint(Vector3d position, float radius = DEFAULT_RADIUS, string name = "", float minSpeed = 0, float maxSpeed = 0)
-        {
-            Latitude = Body.GetLatitude(position);
-            Longitude = Body.GetLongitude(position);
-            Radius = radius;
-            Name = name ?? "";
-            MinSpeed = minSpeed;
-            MaxSpeed = maxSpeed;
-            Update();
-        }
-
-        public MechJebWaypoint(Vessel target, float radius = DEFAULT_RADIUS, string name = "", float minSpeed = 0, float maxSpeed = 0)
-        {
-            Target = target;
-            Radius = radius;
-            Name = name ?? "";
-            MinSpeed = minSpeed;
-            MaxSpeed = maxSpeed;
-            Update();
-        }
-
-        /// <summary>A copy that shares nothing with the original, for the saved routes.</summary>
-        public MechJebWaypoint Clone() => new MechJebWaypoint(this);
-
-        private MechJebWaypoint(MechJebWaypoint other)
-        {
-            Latitude = other.Latitude;
-            Longitude = other.Longitude;
-            Altitude = other.Altitude;
-            Position = other.Position;
-            Radius = other.Radius;
-            Name = other.Name;
-            Target = other.Target;
-            MinSpeed = other.MinSpeed;
-            MaxSpeed = other.MaxSpeed;
-            Quicksave = other.Quicksave;
-        }
-
-        public MechJebWaypoint(ConfigNode node)
-        {
-            // ConfigNode.AddValue writes numbers with the invariant culture, so they are read back with it
-            if (node.HasValue("Latitude"))
-            {
-                double.TryParse(node.GetValue("Latitude"), NumberStyles.Float, CultureInfo.InvariantCulture, out Latitude);
-            }
-
-            if (node.HasValue("Longitude"))
-            {
-                double.TryParse(node.GetValue("Longitude"), NumberStyles.Float, CultureInfo.InvariantCulture, out Longitude);
-            }
-
-            Target = node.HasValue("Target") ? FlightGlobals.Vessels.Find(v => v.id.ToString() == node.GetValue("Target")) : null;
-            if (node.HasValue("Radius")) { float.TryParse(node.GetValue("Radius"), NumberStyles.Float, CultureInfo.InvariantCulture, out Radius); }
-            else { Radius = DEFAULT_RADIUS; }
-
-            Name = node.HasValue("Name") ? node.GetValue("Name") : "";
-            if (node.HasValue("MinSpeed")) { float.TryParse(node.GetValue("MinSpeed"), NumberStyles.Float, CultureInfo.InvariantCulture, out MinSpeed); }
-
-            if (node.HasValue("MaxSpeed")) { float.TryParse(node.GetValue("MaxSpeed"), NumberStyles.Float, CultureInfo.InvariantCulture, out MaxSpeed); }
-
-            if (node.HasValue("Quicksave")) { bool.TryParse(node.GetValue("Quicksave"), out Quicksave); }
-
-            Update();
-        }
-
-        public ConfigNode ToConfigNode()
-        {
-            var cn = new ConfigNode("Waypoint");
-            if (!(Target is null))
-            {
-                cn.AddValue("Target", Target.id);
-            }
-
-            if (Name != "") { cn.AddValue("Name", MuUtils.SanitizeConfigText(Name)); }
-
-            cn.AddValue("Latitude", Latitude);
-            cn.AddValue("Longitude", Longitude);
-            cn.AddValue("Radius", Radius);
-            cn.AddValue("MinSpeed", MinSpeed);
-            cn.AddValue("MaxSpeed", MaxSpeed);
-            cn.AddValue("Quicksave", Quicksave);
-            return cn;
-        }
-
-        public string GetNameWithCoords() => (Name != "" ? Name : Target is null ? "Waypoint" : Target.vesselName) + " - " +
-            Coordinates.ToStringDMS(Latitude, Longitude);
-
-        //				((Latitude >= 0 ? "N " : "S ") + Math.Abs(Math.Round(Latitude, 3)) + ", " + (Longitude >= 0 ? "E " : "W ") + Math.Abs(Math.Round(Longitude, 3)));
-        public void Update()
-        {
-            if (Target is null)
-            {
-                CelestialBody body = Body;
-                bool spotChanged = body != _terrainBody || Latitude != _terrainLat || Longitude != _terrainLon;
-
-                // the world position still changes every tick (body rotation, floating origin), only the height is cached
-                Position = body.GetWorldSurfacePosition(Latitude, Longitude, _terrainAlt);
-                double dist = Math.Max(Vector3d.Distance(Position, FlightGlobals.ActiveVessel.CoM), TERRAIN_REFRESH_MIN_DIST);
-                if (spotChanged || dist < 0.5 * _terrainDist || dist > 2 * _terrainDist)
-                {
-                    _terrainAlt = body.TerrainAltitude(Latitude, Longitude);
-                    _terrainBody = body;
-                    _terrainLat = Latitude;
-                    _terrainLon = Longitude;
-                    Position = body.GetWorldSurfacePosition(Latitude, Longitude, _terrainAlt);
-                    _terrainDist = Math.Max(Vector3d.Distance(Position, FlightGlobals.ActiveVessel.CoM), TERRAIN_REFRESH_MIN_DIST);
-                }
-
-                if (Vector3d.Distance(Position, FlightGlobals.ActiveVessel.CoM) < 200)
-                {
-                    Vector3d dir = (Position - Body.position).normalized;
-                    Vector3d rayPos = Body.position + dir * (Body.Radius + 50000);
-                    dir = (Body.position - rayPos).normalized;
-                    bool raycast = Physics.Raycast(rayPos, dir, out RaycastHit hit, (float)Body.Radius, 1 << 15, QueryTriggerInteraction.Ignore);
-                    if (raycast)
-                    {
-                        dir = hit.point - Body.position;
-                        Position = Body.position + dir.normalized * (dir.magnitude + 0.5);
-                        //						Latitude = Body.GetLatitude(Position);
-                        //						Longitude = Body.GetLongitude(Position);
-                    }
-                }
-            }
-            else
-            {
-                Position = Target.CoM;
-                Latitude = Body.GetLatitude(Position);
-                Longitude = Body.GetLongitude(Position);
-            }
-
-            if (MinSpeed > 0 && MaxSpeed > 0 && MinSpeed > MaxSpeed)
-                MinSpeed = MaxSpeed;
-        }
-    }
-
-    public class MechJebWaypointRoute : List<MechJebWaypoint>
-    {
-        public readonly string Name;
-
-        public CelestialBody Body { get; }
-
-        public string Mode { get; }
-
-        private string _stats;
-
-        public string Stats
-        {
-            get
-            {
-                UpdateStats(); // recalculation of the stats all the time are fine according to Majiir and Fractal_UK :3
-                return _stats;
-            }
-        }
-
-        public ConfigNode ToConfigNode()
-        {
-            var cn = new ConfigNode("Waypoints");
-            cn.AddValue("Name", MuUtils.SanitizeConfigText(Name));
-            cn.AddValue("Body", Body.bodyName);
-            cn.AddValue("Mode", Mode);
-            ForEach(wp => cn.AddNode(wp.ToConfigNode()));
-            return cn;
-        }
-
-        // the length along the surface of the route's own body: the waypoints' positions are placed on the active vessel's body,
-        // which is another one for a saved route of another body
-        private void UpdateStats()
-        {
-            double distance = 0;
-            double radius = Body != null ? Body.Radius : 0;
-            for (int i = 1; i < Count; i++)
-                distance += radius * CentralAngle(this[i - 1].Latitude, this[i - 1].Longitude, this[i].Latitude, this[i].Longitude);
-
-            _stats = $"{Count} waypoints over {distance.ToSI()}m";
-        }
-
-        // the angle in radians between two points given in degrees, by the haversine formula
-        private static double CentralAngle(double lat1, double lon1, double lat2, double lon2)
-        {
-            double phi1 = Deg2Rad(lat1), phi2 = Deg2Rad(lat2);
-            double sinDPhi = Math.Sin((phi2 - phi1) / 2);
-            double sinDLambda = Math.Sin(Deg2Rad(lon2 - lon1) / 2);
-            double h = sinDPhi * sinDPhi + Math.Cos(phi1) * Math.Cos(phi2) * sinDLambda * sinDLambda;
-            return 2 * SafeAsin(Math.Sqrt(Clamp(h, 0, 1)));
-        }
-
-        public MechJebWaypointRoute(string name = "", CelestialBody body = null, string mode = "Rover")
-        {
-            Name = MuUtils.SanitizeConfigText(name);
-            Body = body != null ? body : FlightGlobals.currentMainBody;
-            Mode = mode;
-        }
-
-        public MechJebWaypointRoute(ConfigNode node)
-        {
-            // feed this "Waypoints" nodes, just not the local ones of a ship
-            if (node == null) { return; }
-
-            Name = node.HasValue("Name") ? node.GetValue("Name") : "";
-            Body = node.HasValue("Body") ? FlightGlobals.Bodies.Find(b => b.bodyName == node.GetValue("Body")) : null;
-            Mode = node.HasValue("Mode") ? node.GetValue("Mode") : "Rover";
-            if (node.HasNode("Waypoint"))
-            {
-                foreach (ConfigNode cn in node.GetNodes("Waypoint"))
-                {
-                    Add(new MechJebWaypoint(cn));
-                }
-            }
-        }
-    }
-
     public class MechJebModuleWaypointWindow : DisplayModule
     {
         public enum WaypointMode
@@ -274,10 +21,6 @@ namespace MuMech
 
         public WaypointMode Mode = WaypointMode.ROVER;
         internal MechJebModuleRoverController _ap;
-        internal static readonly List<MechJebWaypointRoute> _routes = new List<MechJebWaypointRoute>();
-
-        // routes of a body that is not installed any more, kept as read so that saving does not drop them
-        private static readonly List<ConfigNode> _unresolvedRoutes = new List<ConfigNode>();
 
         internal int SelIndex = -1;
         internal int _saveIndex = -1;
@@ -357,68 +100,6 @@ namespace MuMech
             if (_renderer != null) { _renderer.enabled = false; }
 
             base.OnModuleDisabled();
-        }
-
-        public override void OnLoad(ConfigNode local, ConfigNode type, ConfigNode global)
-        {
-            base.OnLoad(local, type, global);
-
-            if (!FlightGlobals.ready) return; // bodies not loaded yet
-
-            var wps = new ConfigNode("Routes");
-            if (MuUtils.FileExistsCreateDirectory(MuUtils.GetCfgPath("mechjeb_routes.cfg")))
-            {
-                try
-                {
-                    wps = ConfigNode.Load(MuUtils.GetCfgPath("mechjeb_routes.cfg"));
-                }
-                catch (Exception e)
-                {
-                    Debug.LogError("MechJebModuleWaypointWindow.OnLoad caught an exception trying to load mechjeb_routes.cfg: " + e);
-                }
-            }
-
-            if (wps.HasNode("Waypoints"))
-            {
-                _routes.Clear();
-                _unresolvedRoutes.Clear();
-                RoutesVersion++;
-                foreach (ConfigNode cn in wps.GetNodes("Waypoints"))
-                {
-                    var route = new MechJebWaypointRoute(cn);
-                    if (route.Body == null)
-                    {
-                        _unresolvedRoutes.Add(cn);
-                        continue;
-                    }
-
-                    _routes.Add(route);
-                }
-
-                _routes.Sort(SortRoutes);
-            }
-        }
-
-        private void SaveRoutes()
-        {
-            var cn = new ConfigNode("Routes");
-
-            if (_routes.Count > 0)
-            {
-                _routes.Sort(SortRoutes);
-                foreach (MechJebWaypointRoute r in _routes)
-                {
-                    cn.AddNode(r.ToConfigNode());
-                }
-            }
-
-            foreach (ConfigNode unresolved in _unresolvedRoutes)
-            {
-                cn.AddNode(unresolved);
-            }
-
-            cn.Save(MuUtils.GetCfgPath("mechjeb_routes.cfg"));
-            RoutesVersion++;
         }
 
         public override string GetName() => Mode + " Waypoints" + (_titleAdd != "" ? " - " + _titleAdd : "");
@@ -617,17 +298,6 @@ namespace MuMech
             return true;
         }
 
-        private int SortRoutes(MechJebWaypointRoute a, MechJebWaypointRoute b)
-        {
-            int bn = string.Compare(a.Body.bodyName, b.Body.bodyName, true);
-            if (bn != 0)
-            {
-                return bn;
-            }
-
-            return string.Compare(a.Name, b.Name, true);
-        }
-
         public MechJebWaypoint SelectedWaypoint() => SelIndex > -1 && SelIndex < _ap.Waypoints.Count ? _ap.Waypoints[SelIndex] : null;
 
         public int SelectedWaypointIndex
@@ -759,35 +429,18 @@ namespace MuMech
             }
         }
 
-        internal void RadiusToRest(int i)
-        {
-            MechJebWaypoint wp = _ap.Waypoints[i];
-            _ap.Waypoints.GetRange(i, _ap.Waypoints.Count - i).ForEach(fewp => fewp.Radius = wp.Radius);
-        }
+        internal void RadiusToRest(int i) => _ap.ApplyToRest(i, (wp, from) => wp.Radius = from.Radius);
 
-        internal void MinSpeedToRest(int i)
-        {
-            MechJebWaypoint wp = _ap.Waypoints[i];
-            _ap.Waypoints.GetRange(i, _ap.Waypoints.Count - i).ForEach(fewp => fewp.MinSpeed = wp.MinSpeed);
-        }
+        internal void MinSpeedToRest(int i) => _ap.ApplyToRest(i, (wp, from) => wp.MinSpeed = from.MinSpeed);
 
-        internal void MaxSpeedToRest(int i)
-        {
-            MechJebWaypoint wp = _ap.Waypoints[i];
-            _ap.Waypoints.GetRange(i, _ap.Waypoints.Count - i).ForEach(fewp => fewp.MaxSpeed = wp.MaxSpeed);
-        }
+        internal void MaxSpeedToRest(int i) => _ap.ApplyToRest(i, (wp, from) => wp.MaxSpeed = from.MaxSpeed);
 
         internal void ToggleQuicksave(int i, bool alt)
         {
-            MechJebWaypoint wp = _ap.Waypoints[i];
             if (alt)
-            {
-                _ap.Waypoints.GetRange(i, _ap.Waypoints.Count - i).ForEach(fewp => fewp.Quicksave = !fewp.Quicksave);
-            }
+                _ap.ApplyToRest(i, (wp, from) => wp.Quicksave = !wp.Quicksave);
             else
-            {
-                wp.Quicksave = !wp.Quicksave;
-            }
+                _ap.Waypoints[i].Quicksave = !_ap.Waypoints[i].Quicksave;
         }
 
         /// <summary>"Add Waypoint" / "Abort Adding"; with Alt, "Reverse".</summary>
@@ -795,8 +448,7 @@ namespace MuMech
         {
             if (alt)
             {
-                _ap.Waypoints.Reverse();
-                if (_ap.WaypointIndex > -1) { _ap.WaypointIndex = _ap.Waypoints.Count - 1 - _ap.WaypointIndex; }
+                _ap.ReverseWaypoints();
 
                 if (SelIndex > -1) { SelIndex = _ap.Waypoints.Count - 1 - SelIndex; }
             }
@@ -823,39 +475,16 @@ namespace MuMech
         {
             if (_ap.Waypoints.Count <= 0) return;
             if (clear)
-            {
-                _ap.WaypointIndex = -1;
-                _ap.Waypoints.Clear();
-            }
+                _ap.ClearWaypoints();
             else if (SelIndex >= 0 && SelIndex < _ap.Waypoints.Count)
-            {
-                _ap.Waypoints.RemoveAt(SelIndex);
-                if (_ap.WaypointIndex > SelIndex) { _ap.WaypointIndex--; }
-
-                if (_ap.WaypointIndex >= _ap.Waypoints.Count) { _ap.WaypointIndex = _ap.Waypoints.Count - 1; }
-            }
+                _ap.RemoveWaypointAt(SelIndex);
 
             SelIndex = -1;
         }
 
-        /// <summary>Insert a waypoint before index; WaypointIndex keeps naming the same waypoint.</summary>
-        internal void InsertWaypoint(int index, MechJebWaypoint wp)
-        {
-            _ap.Waypoints.Insert(index, wp);
-            if (_ap.WaypointIndex >= index) { _ap.WaypointIndex++; }
-        }
+        internal void InsertWaypoint(int index, MechJebWaypoint wp) => _ap.InsertWaypoint(index, wp);
 
-        /// <summary>Move the waypoint at from to the position to; WaypointIndex keeps naming the same waypoint.</summary>
-        internal void MoveWaypoint(int from, int to)
-        {
-            MechJebWaypoint t = _ap.Waypoints[from];
-            _ap.Waypoints.RemoveAt(from);
-            _ap.Waypoints.Insert(to, t);
-            int cur = _ap.WaypointIndex;
-            if (cur == from) { _ap.WaypointIndex = to; }
-            else if (from < cur && cur <= to) { _ap.WaypointIndex--; }
-            else if (to <= cur && cur < from) { _ap.WaypointIndex++; }
-        }
+        internal void MoveWaypoint(int from, int to) => _ap.MoveWaypoint(from, to);
 
         /// <summary>"Up"; with Alt, "Top".</summary>
         internal void MoveUp(bool alt)
@@ -924,64 +553,35 @@ namespace MuMech
             if (!_ap.Enabled) { _ap.CalculateTraction(); } // keep calculating traction just for displaying it
         }
 
-        internal List<MechJebWaypointRoute> BodyRoutes() => _routes.FindAll(IsShownRoute);
-
-        // a route of this body and mode; routes store the mode as "Rover" (the file and constructor default) while the enum
-        // name became "ROVER" in d04257e8, so the mode compares without case
-        private bool IsShownRoute(MechJebWaypointRoute r) =>
-            r.Body == Vessel.mainBody && string.Equals(r.Mode, Mode.ToString(), StringComparison.OrdinalIgnoreCase);
-
-        /// <summary>Bumped whenever the saved routes change, so a view knows when to rebuild its list.</summary>
-        internal static int RoutesVersion;
+        /// <summary>The routes the Routes page lists: this body's, of this window's mode.</summary>
+        internal List<MechJebWaypointRoute> BodyRoutes() => MechJebWaypointRoutes.For(Vessel.mainBody, Mode.ToString());
 
         internal void RouteClicked(int i) => _saveIndex = _saveIndex == i ? -1 : i;
 
         internal void DeleteRoute(string name)
         {
-            _routes.RemoveAll(r => r.Name == name && IsShownRoute(r));
-            SaveRoutes();
+            MechJebWaypointRoutes.Delete(name, Vessel.mainBody, Mode.ToString());
             _saveIndex = -1;
         }
 
         internal void SaveCurrentRoute()
         {
-            string saveName = MuUtils.SanitizeConfigText(_saveName);
-            if (saveName != "" && _ap.Waypoints.Count > 0)
-            {
-                MechJebWaypointRoute old = _routes.Find(r => r.Name == saveName && IsShownRoute(r));
-                var wps = new MechJebWaypointRoute(saveName, Vessel.mainBody);
-                _ap.Waypoints.ForEach(wp => wps.Add(wp.Clone()));
-                if (old == null)
-                {
-                    _routes.Add(wps);
-                }
-                else
-                {
-                    _routes[_routes.IndexOf(old)] = wps;
-                }
-
-                _routes.Sort(SortRoutes);
-                SaveRoutes();
-                // the sort moves the rows: select the saved route, wherever it is now
-                _saveIndex = BodyRoutes().IndexOf(wps);
-            }
+            MechJebWaypointRoute saved = MechJebWaypointRoutes.Store(_saveName, Vessel.mainBody, Mode.ToString(), _ap.Waypoints);
+            // the sort moves the rows: select the saved route, wherever it is now
+            if (saved != null)
+                _saveIndex = BodyRoutes().IndexOf(saved);
         }
 
         /// <summary>"Load" the selected route; with Alt, "Add" it to the current one.</summary>
         internal void LoadSelectedRoute(bool alt)
         {
-            // _saveIndex is a row of the route list, which only shows this body's routes (BodyRoutes), not an index in _routes
+            // _saveIndex is a row of the route list, which only shows this body's routes (BodyRoutes)
             List<MechJebWaypointRoute> bodyRoutes = BodyRoutes();
             if (_saveIndex > -1 && _saveIndex < bodyRoutes.Count)
             {
                 if (!alt)
-                {
-                    _ap.WaypointIndex = -1;
-                    _ap.Waypoints.Clear();
                     SelIndex = -1;
-                }
-
-                bodyRoutes[_saveIndex].ForEach(wp => _ap.Waypoints.Add(wp.Clone()));
+                _ap.LoadRoute(bodyRoutes[_saveIndex], alt);
             }
         }
 
@@ -1086,11 +686,8 @@ namespace MuMech
         {
             if (Vessel.isActiveVessel && (_renderer == null || _renderer.AP != _ap)) { _renderer = MechJebRouteRenderer.AttachToMapView(Core); }
 
-            _ap.Waypoints.ForEach(wp => wp.Update());
-            //			float scale = Vector3.Distance(FlightCamera.fetch.mainCamera.transform.position, vessel.CoM) / 900f;
-            //			greenLine.SetPosition(0, vessel.CoM);
-            //			greenLine.SetPosition(1, vessel.CoM + ap.norm * 5);
-            //			greenLine.SetWidth(scale + 0.1f, scale + 0.1f);
+            // the list, the markers and the route lines show the waypoints' positions, which the controller keeps only while it drives
+            _ap.UpdateWaypoints();
             base.OnFixedUpdate();
         }
     }
