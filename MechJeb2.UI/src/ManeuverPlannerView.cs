@@ -7,20 +7,25 @@ using MechJebLibBindings;
 namespace MuMech.UI
 {
     /// <summary>
-    /// MechJebModuleManeuverPlanner ("Maneuver Planner") in KodeKit. The module keeps the state
-    /// (selected operation, create/change mode) and the node creation; each Operation's parameter rows are built once into their own
+    /// MechJebModuleManeuverPlannerWindow ("Maneuver Planner") in KodeKit. MechJebModuleManeuverPlanner keeps the state
+    /// (selected operation, create/change mode) and the node creation, the window the fold and the preview; each Operation's parameter rows are built once into their own
     /// panel by OperationPanels (another mod's operation, which has no builder, gets a note that its settings can't be shown),
     /// and the selected operation's panel is shown.
     /// With the Settings toggle on (off by default), an operation that opts in (<see cref="Operation.Previewable"/>) previews its burn
     /// while it is hovered in the list: <see cref="Preview"/> says when, the planner's <see cref="ManeuverPreview"/> draws the ghost
     /// orbit on the map, and the row's card shows its Δv and time. No node is placed and the selection doesn't change.
     /// </summary>
-    [KodeViewFor(typeof(MechJebModuleManeuverPlanner))]
+    [KodeViewFor(typeof(MechJebModuleManeuverPlannerWindow))]
     public class ManeuverPlannerView : KodeView
     {
+        readonly MechJebModuleManeuverPlannerWindow window;
         readonly MechJebModuleManeuverPlanner planner;
 
-        public ManeuverPlannerView(MechJebModuleManeuverPlanner planner) : base(planner) => this.planner = planner;
+        public ManeuverPlannerView(MechJebModuleManeuverPlannerWindow window) : base(window)
+        {
+            this.window = window;
+            planner = window.Planner;
+        }
 
         protected override float MinWidth => 300;
 
@@ -50,7 +55,7 @@ namespace MuMech.UI
             if (planner.PlannerNodeCount() == 0 && planner.Mode != MechJebModuleManeuverPlanner.NodeMode.New)
                 planner.Mode = MechJebModuleManeuverPlanner.NodeMode.New;
             // a folded "Create a maneuver" has no operation on screen to update
-            if (!HasVessel || !planner.showCreation) return;
+            if (!HasVessel || !window.showCreation) return;
             // no catch: KodeView logs a BeforeSync failure once and the bindings still run
             planner.GetOrbitAndUT(out Orbit o, out double ut);
             planner.CurrentOperation.ViewUpdate(o, ut, Core.Target);
@@ -89,11 +94,11 @@ namespace MuMech.UI
             UIObject r = w.Root;
 
             // the node creation folds away (folded by default under Principia, which plans its own maneuvers); the fold is saved
-            Layout create = w.Section(r, "#MechJeb_NewUI_CreateManeuver", planner.showCreation, c => BuildCreation(w, c)); //Create a maneuver
+            Layout create = w.Section(r, "#MechJeb_NewUI_CreateManeuver", window.showCreation, c => BuildCreation(w, c)); //Create a maneuver
             w.AddSync(() =>
             {
                 bool open = create.gameObject.activeSelf;
-                if (planner.showCreation != open) planner.showCreation = open;
+                if (window.showCreation != open) window.showCreation = open;
             });
 
             // the node executor's settings, tagged: an undo or redo of them waits while the executor flies a node
@@ -204,8 +209,8 @@ namespace MuMech.UI
             combo.EntryLeft += preview.Leave;
             combo.Model.Closed += preview.Revert;
             combo.Picked += (k, source) => preview.Commit(source);
-            preview.Previewed += k => planner.Preview.Show(operations[order[k]]);
-            preview.Reverted += planner.Preview.Clear;
+            preview.Previewed += k => window.Preview.Show(operations[order[k]]);
+            preview.Reverted += window.Preview.Clear;
             combo.EntryCard = (k, card) => PreviewCard(operations[order[k]], card);
             w.AddSync(() =>
             {
@@ -220,7 +225,7 @@ namespace MuMech.UI
         void PreviewCard(Operation op, HoverCard card)
         {
             if (!op.Previewable || Core.Settings == null || !Core.Settings.UiPlannerPreview) return;
-            ManeuverPreview p = planner.Preview;
+            ManeuverPreview p = window.Preview;
             card.Title(op.GetName());
             card.Text("#MechJeb_NewUI_PreviewSettings", true); //A preview with its current settings: no node is placed.
             card.Value("#MechJeb_NewUI_PreviewDeltaV", ct => //Δv

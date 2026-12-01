@@ -7,7 +7,9 @@ using static MechJebLib.Utils.Statics;
 
 namespace MuMech
 {
-    public class MechJebModuleRendezvousGuidance : DisplayModule
+    // The Rendezvous Planner's maneuvers: they work with its window (MechJebModuleRendezvousGuidanceWindow) open or closed, for the
+    // window and kOS
+    public class MechJebModuleRendezvousGuidance : ComputerModule
     {
         public MechJebModuleRendezvousGuidance(MechJebCore core) : base(core) { }
 
@@ -103,10 +105,6 @@ namespace MuMech
             Vessel.PlaceManeuverNode(Orbit, dV, UT);
             return null;
         }
-
-        public override string GetName() => Localizer.Format("#MechJeb_RZplan_title"); //"Rendezvous Planner"
-
-        public override string IconName() => "Rendezvous Planner";
 
         protected override bool IsSpaceCenterUpgradeUnlocked() => Vessel.patchedConicsUnlocked();
     }

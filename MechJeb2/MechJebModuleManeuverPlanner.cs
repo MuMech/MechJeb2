@@ -9,7 +9,9 @@ using UnityEngine;
 
 namespace MuMech
 {
-    public class MechJebModuleManeuverPlanner : DisplayModule
+    // The Maneuver Planner's node planning: the selected operation, the create mode and the nodes they place. It works with the
+    // window (MechJebModuleManeuverPlannerWindow) open or closed, for the window, the toolbar's and the palette's node commands, and kOS.
+    public class MechJebModuleManeuverPlanner : ComputerModule
     {
         public MechJebModuleManeuverPlanner(MechJebCore core) : base(core) { }
 
@@ -26,10 +28,6 @@ namespace MuMech
         internal enum NodeMode { New, ChangeLast, AddToLast }
 
         private NodeMode _mode = NodeMode.New;
-
-        // the new UI's "Create a maneuver" fold: open, except under Principia, which plans its own maneuvers
-        [UsedImplicitly, Persistent(pass = (int)Pass.GLOBAL)]
-        public bool showCreation = !ReflectionUtils.IsLoadedPrincipia;
 
         // why the last Add to the last node did nothing, for the operation it was tried with
         private string _addError;
@@ -64,33 +62,6 @@ namespace MuMech
 
         /// <summary>Why the last Add to the last node with the selected operation did nothing, or null.</summary>
         internal string AddError => _addErrorOp == CurrentOperation ? _addError : null;
-
-        private ManeuverPreview _preview;
-
-        /// <summary>The preview of an operation hovered in the new UI's list: a dashed ghost orbit on the map, no node (off by default).</summary>
-        internal ManeuverPreview Preview => _preview ??= new ManeuverPreview(this);
-
-        public override void OnStart(PartModule.StartState state)
-        {
-            base.OnStart(state);
-            if (state == PartModule.StartState.None || state == PartModule.StartState.Editor) return;
-            Core.AddToPostDrawQueue(Preview.Draw);
-            GameEvents.onVesselChange.Add(OnVesselChange);
-            GameEvents.onGameSceneLoadRequested.Add(OnSceneLoadRequested);
-        }
-
-        public override void OnDestroy()
-        {
-            GameEvents.onVesselChange.Remove(OnVesselChange);
-            GameEvents.onGameSceneLoadRequested.Remove(OnSceneLoadRequested);
-            _preview?.Clear();
-            base.OnDestroy();
-        }
-
-        // the ghost belongs to the vessel and the scene it was computed in
-        private void OnVesselChange(Vessel v) => _preview?.Clear();
-
-        private void OnSceneLoadRequested(GameScenes scene) => _preview?.Clear();
 
         private MechJebModuleLandingPredictions _predictor;
 
@@ -237,13 +208,6 @@ namespace MuMech
             if (predictor == null) return Vessel.patchedConicSolver.maneuverNodes;
             return Vessel.patchedConicSolver.maneuverNodes.Where(n => n != predictor.aerobrakeNode).ToList();
         }
-
-        // the node executor flying a node
-        protected override bool AutopilotEngaged => Core.Node != null && Core.Node.Enabled;
-
-        public override string GetName() => Localizer.Format("#MechJeb_Maneuver_Planner_title"); //Maneuver Planner
-
-        public override string IconName() => "Maneuver Planner";
 
         protected override bool IsSpaceCenterUpgradeUnlocked() => Vessel.patchedConicsUnlocked();
     }

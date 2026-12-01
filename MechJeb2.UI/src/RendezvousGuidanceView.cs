@@ -6,15 +6,15 @@ using UnityEngine;
 namespace MuMech.UI
 {
     /// <summary>
-    /// MechJebModuleRendezvousGuidance ("Rendezvous Planner") in KodeKit.
-    /// The maneuver planning actions are internal methods of the module.
+    /// MechJebModuleRendezvousGuidanceWindow ("Rendezvous Planner") in KodeKit.
+    /// The maneuver planning actions are internal methods of the logic module, MechJebModuleRendezvousGuidance.
     /// </summary>
-    [KodeViewFor(typeof(MechJebModuleRendezvousGuidance))]
+    [KodeViewFor(typeof(MechJebModuleRendezvousGuidanceWindow))]
     public class RendezvousGuidanceView : KodeView
     {
         readonly MechJebModuleRendezvousGuidance guidance;
 
-        public RendezvousGuidanceView(MechJebModuleRendezvousGuidance guidance) : base(guidance) => this.guidance = guidance;
+        public RendezvousGuidanceView(MechJebModuleRendezvousGuidanceWindow window) : base(window) => guidance = window.Guidance;
 
         protected override float MinWidth => 300;
 
