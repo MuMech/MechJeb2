@@ -53,6 +53,9 @@ namespace MuMech
 
         protected override void OnModuleDisabled() => Launch.RemovePlanUser(this);
 
+        // drives no autopilot: being a user of MechJebModuleAscentLaunch, which engages the ascent, doesn't make it active
+        public override bool IsActive() => false;
+
         public override string GetName() => "PSG Stages";
 
         public override string IconName() => "PSGStages";
