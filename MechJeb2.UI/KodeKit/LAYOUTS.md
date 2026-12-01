@@ -2013,8 +2013,8 @@ list previews its effect, without Unity; the host computes and draws the preview
   view, only while the planner's window is shown, for the vessel it was computed for; cleared on a vessel change and a scene
   change; computed again when the starting orbit, the target, the planner's nodes or mode change, and once a second of game time.
   The row's card shows the burns' total Δv (or why there is no burn) and the time to the first burn, live: a card that opens at once (the pointer moving on from another row's card) fills in when the debounced preview is computed.
-- **For tests and the agent bridge:** `ManeuverPlannerView.Preview` (the model), `OperationList` (the combo), the planner's
-  `Preview` (`Shown`, `Operation`, `DeltaV`, `BurnUT`, `Burns`, `Error`, `Orbits`, `Computes`, `Draws`, `LastComputeMs`,
+- **For tests and the agent bridge:** `ManeuverPlannerView.Preview` (the model), `OperationList` (the combo), the planner window's
+  `Preview` (`MechJebModuleManeuverPlannerWindow.Preview`: `Shown`, `Operation`, `DeltaV`, `BurnUT`, `Burns`, `Error`, `Orbits`, `Computes`, `Draws`, `LastComputeMs`,
   `LastDrawMs`).
 
 ### Context menus (a right-click on a value or a title: MenuModel, ContextMenuTrigger, ContextMenus)
@@ -2400,7 +2400,7 @@ optional hook).
     in a lazy section); two shown are ambiguous. Only the shown panel's controls are listed, so a key repeated across the
     planner's operations names the shown operation's control. Targets' ids take the same rule.
   - **A window's module** (`KodeWindow.ModuleName`, set by `KodeView`): its display module's type name
-    (`MechJebModuleManeuverPlanner`), or `CustomInfoWindow:` and the custom window's saved id (`CustomInfoWindow:Delta_V_Stats`;
+    (`MechJebModuleManeuverPlannerWindow`), or `CustomInfoWindow:` and the custom window's saved id (`CustomInfoWindow:Delta_V_Stats`;
     the id stays when the window is renamed). `within` matches it whole and case-insensitive (`ControlMatch.InWindow`:
     `MechJebModuleAscent` doesn't name `MechJebModuleAscentSettingsMenu`), as well as the window's ref (exactly) and a part of
     its shown title (case-insensitive, in the language now). The snapshot gives each window `module` and `id` (the same name),

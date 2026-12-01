@@ -290,7 +290,7 @@ namespace KodeKit
 
         /// <summary>
         /// The window's name in every language, for the agent bridge (its "module", which a step's "within" matches whole,
-        /// case-insensitive): a display module's type name ("MechJebModuleManeuverPlanner"), or "CustomInfoWindow:" and a custom
+        /// case-insensitive): a display module's type name ("MechJebModuleManeuverPlannerWindow"), or "CustomInfoWindow:" and a custom
         /// window's saved id. Null: the window has none (it is named by its title or its ref only).
         /// </summary>
         public string ModuleName { get; set; }

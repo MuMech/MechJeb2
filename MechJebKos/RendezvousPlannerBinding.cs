@@ -16,8 +16,9 @@ using KSP.Localization;
 
 namespace MuMech.MechJebKos
 {
-    // ADDONS:MECHJEB:RENDEZVOUSPLANNER - the Rendezvous Planner window (MechJebModuleRendezvousGuidance): its maneuvers, which
-    // replace the maneuver nodes and return the new ones, and its readouts, as numbers. PHASINGALTITUDE is the window's own.
+    // ADDONS:MECHJEB:RENDEZVOUSPLANNER - the Rendezvous Planner (MechJebModuleRendezvousGuidance, which plans for its window, open
+    // or closed): its maneuvers, which replace the maneuver nodes and return the new ones, and the window's readouts, as numbers.
+    // PHASINGALTITUDE is the planner's own, shared with the window.
     //
     // They need a target in this vessel's sphere of influence, and this to be the active vessel. Kerboscript can't catch the
     // exception a maneuver throws, so check PROBLEM first: a maneuver can still throw for a reason of its own (no node with the

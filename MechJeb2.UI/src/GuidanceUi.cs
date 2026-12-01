@@ -215,14 +215,19 @@ namespace MuMech.UI
         }
 
         /// <summary>
-        /// A module's name for the player: its window title, or its type name in words ("Node Executor"). An acronym
-        /// stays whole and is split from the word after it ("Ascent PSG Autopilot").
+        /// A module's name for the player: its window title (for a logic module split from its window, as the Maneuver Planner's,
+        /// that window's), or its type name in words ("Node Executor"). An acronym stays whole and is split from the word after it
+        /// ("Ascent PSG Autopilot").
         /// </summary>
         public static string UserName(object user)
         {
             if (user is DisplayModule d) return d.GetName();
-            if (!(user is ComputerModule)) return null;
-            return SplitWords(user.GetType().Name.Replace("MechJebModule", ""));
+            if (!(user is ComputerModule c)) return null;
+            string type = c.GetType().Name;
+            foreach (ComputerModule m in c.Core.GetComputerModules<DisplayModule>())
+                if (m is DisplayModule window && window.LogicModuleName == type)
+                    return window.GetName();
+            return SplitWords(type.Replace("MechJebModule", ""));
         }
 
         /// <summary>A PascalCase name in words: "AscentPSGAutopilot" → "Ascent PSG Autopilot".</summary>
