@@ -250,15 +250,17 @@ namespace MuMech
                 return;
 
             IAscentAutopilot autopilot = masterMechJeb.AscentSettings.AscentAutopilot;
+            // a blacklisted Ascent Guidance window takes the action group with it
             MechJebModuleAscentMenu ascentMenu = masterMechJeb.GetComputerModule<MechJebModuleAscentMenu>();
+            MechJebModuleAscentLaunch launch = masterMechJeb.GetComputerModule<MechJebModuleAscentLaunch>();
 
-            if (autopilot == null || ascentMenu == null)
+            if (autopilot == null || ascentMenu == null || launch == null)
                 return;
 
             if (autopilot.Enabled)
                 autopilot.Users.Clear(); // whoever engaged it, as the window's Disengage
             else
-                autopilot.Users.Add(ascentMenu);
+                autopilot.Users.Add(launch); // no timed launch: the launch choice is the window's Engage only
         }
 
         private void EngageTranslatronControl(MechJebModuleThrustController.TMode mode)
