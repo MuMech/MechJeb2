@@ -143,9 +143,7 @@ namespace MuMech
 
             if (masterMechJeb == null) return;
 
-            MechJebModuleLandingGuidance moduleLandingGuidance = masterMechJeb.GetComputerModule<MechJebModuleLandingGuidance>();
-
-            moduleLandingGuidance?.SetAndLandTargetKSC();
+            masterMechJeb.Landing?.LandAtKsc();
         }
 
         private void LandSomewhere()
@@ -154,9 +152,7 @@ namespace MuMech
 
             if (masterMechJeb == null) return;
 
-            MechJebModuleLandingGuidance moduleLandingGuidance = masterMechJeb.GetComputerModule<MechJebModuleLandingGuidance>();
-
-            moduleLandingGuidance?.LandSomewhere();
+            masterMechJeb.Landing?.LandSomewhere();
         }
 
         private void EngageSmartASSOrbitalControl(MechJebModuleSmartASS.Target smartassTarget)
