@@ -226,8 +226,59 @@ namespace MuMech
 
         private void StageActivate(int data) => _waitingForFirstStaging = false;
 
+        // The Autostage switch (Utilities): the controller as its own user, which keeps autostaging with the window closed and
+        // which ReleaseControl keeps. Saved per vessel; dev saved it as the Utilities window's autostageSavedState, which
+        // FormerLocalValues reads until this module saved its own.
+        [Persistent(pass = (int)Pass.LOCAL)]
+        public bool AutostageSwitch;
+
+        public override (string Module, string Name, string NewName)[] FormerLocalValues { get; } =
+            { ("MechJebModuleThrustWindow", "autostageSavedState", nameof(AutostageSwitch)) };
+
+        /// <summary>
+        ///     The Autostage switch: on while the controller is its own user, also while that is a pending "autostage once"
+        ///     (Autostage once). Turning it on makes a pending "once" of the switch permanent; turning it off ends it.
+        /// </summary>
+        public bool Autostage
+        {
+            get => Users.Contains(this);
+            set
+            {
+                if (_autostageOnceUsers.Remove(this) && _autostageOnceUsers.Count == 0)
+                    AutostagingOnce = false;
+
+                if (value) Users.Add(this);
+                else Users.Remove(this);
+            }
+        }
+
+        /// <summary>The value saved for the switch: on, but not for a pending "autostage once".</summary>
+        public bool AutostageSaved => Users.Contains(this) && !IsAutostageOnceUser(this);
+
+        public override void OnLoad(ConfigNode local, ConfigNode type, ConfigNode global)
+        {
+            base.OnLoad(local, type, global);
+
+            if (AutostageSwitch && !Users.Contains(this))
+                Users.Add(this);
+        }
+
+        public override void OnSave(ConfigNode local, ConfigNode type, ConfigNode global)
+        {
+            if (HighLogic.LoadedSceneIsFlight)
+                AutostageSwitch = AutostageSaved;
+
+            base.OnSave(local, type, global);
+        }
+
         // the users that AutostageOnce added, which the next staging removes
         private readonly List<object> _autostageOnceUsers = new List<object>();
+
+        /// <summary>
+        ///     "Autostage once" of the Utilities window and the toolbar: under the switch's user, so it does nothing while the
+        ///     switch is on.
+        /// </summary>
+        public void AutostageOnce() => AutostageOnce(this);
 
         public void AutostageOnce(object user)
         {
