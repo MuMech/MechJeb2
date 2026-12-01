@@ -153,7 +153,7 @@ namespace MuMech.UI
             string always = KSP.Localization.Localizer.Format("#MechJeb_Utilities_label1", " ");
             UIText status = w.BoundLabel(parent, () => s.AutostagingOnce ? once : always, true);
             w.Visible(status, () => s.Enabled);
-            UIButton b = KodeWindow.Button(parent, "#MechJeb_Utilities_button1", () => s.AutostageOnce(window), true); //"Autostage once"
+            UIButton b = KodeWindow.Button(parent, "#MechJeb_Utilities_button1", () => s.AutostageOnce(), true); //"Autostage once"
             w.Visible(b.gameObject, () => !s.Enabled);
         }
 

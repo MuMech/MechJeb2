@@ -70,20 +70,11 @@ namespace MuMech.UI
         static void LimitElectric(KodeWindow w, UIObject p, MechJebModuleThrustController t) =>
             OptionRows.ElectricLimit(w, w.Properties(p), t, t, OptionRows.GeneralLimitsApply(t), 30, out _);
 
-        /// <summary>MechJebModuleThrustWindow.Autostage: the "Autostage" toggle (the window is a user of the staging controller).</summary>
+        /// <summary>MechJebModuleThrustWindow.Autostage: the "Autostage" toggle, the staging controller's switch.</summary>
         static void Autostage(KodeWindow w, UIObject p, MechJebModuleThrustWindow window)
         {
-            UnityEngine.UI.Toggle toggle = w.Toggle(p, "#MechJeb_Utilities_checkbox1", () => window.Core.Staging.Users.Contains(window), v =>
-            {
-                if (v) window.Core.Staging.Users.Add(window);
-                else window.Core.Staging.Users.Remove(window);
-                window.autostageSavedState = v;
-            });
-            // the IMGUI item stored the state on every draw
-            w.AddSync(() =>
-            {
-                if (toggle.gameObject.activeInHierarchy) window.autostageSavedState = window.Core.Staging.Users.Contains(window);
-            });
+            MechJebModuleStagingController s = window.Core.Staging;
+            w.Toggle(p, "#MechJeb_Utilities_checkbox1", () => s.Autostage, v => s.Autostage = v);
         }
 
         /// <summary>MechJebModuleWarpController.ControlWarpButton: "Resume MJ Warp" while paused, "Pause MJ Warp" otherwise.</summary>

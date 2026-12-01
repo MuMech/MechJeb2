@@ -395,15 +395,13 @@ namespace MuMech
                         if (mj == null)
                             return;
 
-                        MechJebModuleThrustWindow w = mj.GetComputerModule<MechJebModuleThrustWindow>();
-
                         if (mj.Staging.Enabled && mj.Staging.AutostagingOnce)
                         {
                             mj.Staging.CancelAutostageOnce();
                         }
                         else
                         {
-                            mj.Staging.AutostageOnce(w);
+                            mj.Staging.AutostageOnce();
                         }
                     }, () =>
                     {
