@@ -350,9 +350,34 @@ namespace MuMech
         {
         }
 
-        public override void OnStart(PartModule.StartState state) => _predictor = Core.GetComputerModule<MechJebModuleLandingPredictions>();
+        public override void OnStart(PartModule.StartState state)
+        {
+            _predictor = Core.GetComputerModule<MechJebModuleLandingPredictions>();
+            MechJebLandingSites.EnsureLoaded();
+        }
 
         //public interface:
+
+        /// <summary>Sets the KSC Pad site of this body as the target and lands there (the "Land at KSC" action).</summary>
+        public void LandAtKsc()
+        {
+            MechJebLandingSites.EnsureLoaded();
+            if (!MechJebLandingSites.TryFind(MechJebLandingSites.KSC_PAD_SITE, MainBody, out MechJebLandingSites.LandingSite ksc))
+            {
+                ScreenMessages.PostScreenMessage("MechJeb: no KSC Pad landing site on " + MainBody.bodyName);
+                return;
+            }
+
+            Core.Target.SetPositionTarget(MainBody, ksc.Latitude, ksc.Longitude);
+            LandAtPositionTarget(this);
+        }
+
+        /// <summary>Stops any landing and lands wherever the orbit comes down (the "Land somewhere" action).</summary>
+        public void LandSomewhere()
+        {
+            StopLanding();
+            LandUntargeted(this);
+        }
         public void LandAtPositionTarget(object controller)
         {
             // every step lands at the target coordinates on this body

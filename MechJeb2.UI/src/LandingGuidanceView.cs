@@ -39,7 +39,7 @@ namespace MuMech.UI
         string[] SiteNames()
         {
             CelestialBody body = Body;
-            List<MechJebModuleLandingGuidance.LandingSite> all = MechJebModuleLandingGuidance.LandingSites;
+            List<MechJebLandingSites.LandingSite> all = MechJebLandingSites.Sites;
             int count = all?.Count ?? 0;
             if (body == siteBody && count == siteCount) return siteNames;
 
@@ -131,9 +131,9 @@ namespace MuMech.UI
             {
                 SiteNames();
                 if (siteIndexes.Count == 0) return;
-                MechJebModuleLandingGuidance.UseRealKscSites();
-                MechJebModuleLandingGuidance.LandingSite site =
-                    MechJebModuleLandingGuidance.LandingSites[siteIndexes[Mathf.Clamp(guidance._landingSiteIdx, 0, siteIndexes.Count - 1)]];
+                MechJebLandingSites.UseRealKscSites();
+                MechJebLandingSites.LandingSite site =
+                    MechJebLandingSites.Sites[siteIndexes[Mathf.Clamp(guidance._landingSiteIdx, 0, siteIndexes.Count - 1)]];
                 Core.Target.SetPositionTarget(Body, site.Latitude, site.Longitude);
             });
             Tooltips.Add(set.gameObject, "#MechJeb_NewUI_SetSite_tooltip"); //Make the chosen landing site the target.
