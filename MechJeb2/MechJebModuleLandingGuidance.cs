@@ -34,9 +34,6 @@ namespace MuMech
             angle += distance * UtilMath.Rad2Deg / radius;
         }
 
-        /// <summary>Forwards to MechJebLandingSites.ParallelScale.</summary>
-        internal static double ParallelScale(double latitude) => MechJebLandingSites.ParallelScale(latitude);
-
         /// <summary>Forwards to the landing autopilot's LandAtKsc.</summary>
         public void SetAndLandTargetKSC() => Core.Landing?.LandAtKsc(this);
 

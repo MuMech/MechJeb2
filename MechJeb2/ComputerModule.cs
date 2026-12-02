@@ -46,10 +46,6 @@ namespace MuMech
         // the name of a module this one replaced: until it saved its own settings, they are in that module's node
         public virtual string FormerName => null;
 
-        // local values that moved here from another module (that module's type name, the value's name there, its name here):
-        // until this module saved one, MechJebCore reads it from that module's local node
-        public virtual (string Module, string Name, string NewName)[] FormerLocalValues => null;
-
         private bool _enabled;
 
         public bool Enabled

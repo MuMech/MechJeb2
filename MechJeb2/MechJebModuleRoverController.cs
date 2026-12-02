@@ -522,17 +522,12 @@ namespace MuMech
             if (brake && curSpeed < 0.1) { s.wheelThrottle = 0; }
         }
 
-        // the physics tick whose waypoint positions are current
-        private double _waypointsUpdatedAt = double.NaN;
-
         /// <summary>
-        ///     Brings the waypoints' world positions up to this physics tick, once per tick whoever asks: the controller while it
-        ///     drives, and whatever shows them (the Waypoints window) while the controller is off.
+        ///     Brings the waypoints' world positions up to this physics tick: the controller does it while it drives, and whatever
+        ///     shows them (the Waypoints window) calls this while the controller is off.
         /// </summary>
         public void UpdateWaypoints()
         {
-            if (_waypointsUpdatedAt == Time.fixedTime) return;
-            _waypointsUpdatedAt = Time.fixedTime;
             for (int i = 0; i < Waypoints.Count; i++)
                 Waypoints[i].Update();
         }
@@ -584,14 +579,6 @@ namespace MuMech
             if (!append)
                 ClearWaypoints();
             route.ForEach(wp => Waypoints.Add(wp.Clone()));
-        }
-
-        /// <summary>Gives the waypoints from index on the radius, the speed limits or the quicksave flag of waypoint index.</summary>
-        public void ApplyToRest(int index, Action<MechJebWaypoint, MechJebWaypoint> copy)
-        {
-            MechJebWaypoint wp = Waypoints[index];
-            for (int i = index; i < Waypoints.Count; i++)
-                copy(Waypoints[i], wp);
         }
 
         public override void OnFixedUpdate()

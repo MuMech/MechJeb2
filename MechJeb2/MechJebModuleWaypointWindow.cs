@@ -429,18 +429,30 @@ namespace MuMech
             }
         }
 
-        internal void RadiusToRest(int i) => _ap.ApplyToRest(i, (wp, from) => wp.Radius = from.Radius);
+        internal void RadiusToRest(int i)
+        {
+            for (int j = i + 1; j < _ap.Waypoints.Count; j++)
+                _ap.Waypoints[j].Radius = _ap.Waypoints[i].Radius;
+        }
 
-        internal void MinSpeedToRest(int i) => _ap.ApplyToRest(i, (wp, from) => wp.MinSpeed = from.MinSpeed);
+        internal void MinSpeedToRest(int i)
+        {
+            for (int j = i + 1; j < _ap.Waypoints.Count; j++)
+                _ap.Waypoints[j].MinSpeed = _ap.Waypoints[i].MinSpeed;
+        }
 
-        internal void MaxSpeedToRest(int i) => _ap.ApplyToRest(i, (wp, from) => wp.MaxSpeed = from.MaxSpeed);
+        internal void MaxSpeedToRest(int i)
+        {
+            for (int j = i + 1; j < _ap.Waypoints.Count; j++)
+                _ap.Waypoints[j].MaxSpeed = _ap.Waypoints[i].MaxSpeed;
+        }
 
+        /// <summary>Toggles waypoint i's quicksave flag; with Alt, each flag from i on.</summary>
         internal void ToggleQuicksave(int i, bool alt)
         {
-            if (alt)
-                _ap.ApplyToRest(i, (wp, from) => wp.Quicksave = !wp.Quicksave);
-            else
-                _ap.Waypoints[i].Quicksave = !_ap.Waypoints[i].Quicksave;
+            int end = alt ? _ap.Waypoints.Count : i + 1;
+            for (int j = i; j < end; j++)
+                _ap.Waypoints[j].Quicksave = !_ap.Waypoints[j].Quicksave;
         }
 
         /// <summary>"Add Waypoint" / "Abort Adding"; with Alt, "Reverse".</summary>
@@ -687,7 +699,7 @@ namespace MuMech
             if (Vessel.isActiveVessel && (_renderer == null || _renderer.AP != _ap)) { _renderer = MechJebRouteRenderer.AttachToMapView(Core); }
 
             // the list, the markers and the route lines show the waypoints' positions, which the controller keeps only while it drives
-            _ap.UpdateWaypoints();
+            if (!_ap.Enabled) _ap.UpdateWaypoints();
             base.OnFixedUpdate();
         }
     }

@@ -11,6 +11,16 @@ namespace MuMech
     {
         public MechJebModuleThrustWindow(MechJebCore core) : base(core) { }
 
+        // The Autostage switch was saved here as autostageSavedState: a vessel or craft that still has it gives it to the staging
+        // controller, which saves it from then on.
+        public override void OnLoad(ConfigNode local, ConfigNode type, ConfigNode global)
+        {
+            base.OnLoad(local, type, global);
+
+            if (local != null && bool.TryParse(local.GetValue("autostageSavedState"), out bool on) && on)
+                Core.Staging.AutostageSwitch = Core.Staging.Autostage = true;
+        }
+
         [GeneralInfoItem("#MechJeb_AutostageOnce", InfoItem.Category.Misc)] //Autostage Once
         public void AutostageOnceItem() { }
 
