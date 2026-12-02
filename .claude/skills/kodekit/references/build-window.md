@@ -2,6 +2,19 @@
 
 Paths are from the repository root.
 
+## Place each piece first
+
+Before the code, write down each piece of the change and its layer. The list becomes the report's **Layer** line.
+
+| The piece | Its layer |
+|---|---|
+| Builds rows and widgets, lays them out, formats a value for display, names a control | the view |
+| Computes a value, decides when a row shows or a control is enabled, checks a setting, does what a button does, refreshes a cache | the module: an `internal` member, where kOS and other views reach it too |
+| How a control behaves: what a field accepts (range, step, validity), what a key, a click or a hold does, when something opens or closes | a headless model: [new-widget.md](new-widget.md), even for one field of an existing widget |
+| A setting's range | declared with the setting (`EditableRanges.Min`, `EditableRanges.Of`); the field's `NumberModel` checks it |
+
+A getter, setter or condition in a view reads or writes one module member. Once it holds an `if` on game state, a clamp, a check or a calculation, it belongs to the module or a model, even for one line. A view that still computes in place is not the pattern: copy how it builds, not that logic.
+
 ## Add to an existing window
 
 | What | Where |

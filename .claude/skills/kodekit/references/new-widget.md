@@ -2,6 +2,8 @@
 
 Look for it first: the widget map in `MechJeb2.UI/PORTING.md`, then "Index of the models" in `MechJeb2.UI/KodeKit/LAYOUTS.md`. Extend what is there before adding a widget (CONTRIBUTING.md, "Duplication"): a held button is `RepeatButton` (`HoldRepeat`), a fold is `Section` (`FoldModel`), a row of actions is `ActionBar` (`ToolbarModel`).
 
+KodeKit is meant to be usable by other mods: nothing in `MechJeb2.UI/KodeKit/` takes a MechJeb type, and a widget or API MechJeb doesn't use stays.
+
 Write down before the code: the gestures, each key and who owns it (check the settled table in SKILL.md), what is a commit and what is view state, and what an agent calls.
 
 ## The base a new model starts from

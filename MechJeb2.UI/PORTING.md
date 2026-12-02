@@ -25,10 +25,13 @@ buttons, state in the module), `SettingsView` (registry toggles, title, skin but
 
 ## Keep the logic in MechJeb
 
-Texts are `#MechJeb_...` keys: pass the key string, and KodeKit localizes it and re-localizes on language switch. If
-a view computes something that isn't drawing, it belongs in an `internal` method on the module, where kOS and other
-views can reach it too. Make private fields/methods `internal` when the view needs them
-(`InternalsVisibleTo("MechJeb2.UI")` is set).
+Texts are `#MechJeb_...` keys: pass the key string, and KodeKit localizes it and re-localizes on language switch. A view
+only builds widgets and binds them: its getters, setters, conditions and button actions read or write one module member.
+If a view computes, decides or checks something that isn't drawing (an `if` on game state, a clamp, a calculation, what a
+button does next), even in one line, it belongs in an `internal` member on the module, where kOS and other views can
+reach it too. How a control behaves (what a field accepts, a key, a click) is a headless model's instead ("A widget's
+behaviour: headless models" below). Formatting a value for display is drawing. Make private fields/methods `internal`
+when the view needs them (`InternalsVisibleTo("MechJeb2.UI")` is set).
 
 ## Widget map (KodeKit, `KodeWindow w`, parent `UIObject p`)
 

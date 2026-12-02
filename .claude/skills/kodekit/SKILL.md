@@ -5,7 +5,7 @@ description: Use before planning, writing or reviewing any change the player wou
 
 # KodeKit
 
-MechJeb's windows have no IMGUI: each is a view in `MechJeb2.UI/src/`, built on KodeKit (uGUI + TextMeshPro, all in code). A widget's behaviour is a Unity-free model in `MechJeb2.UI/KodeKit/Headless/` with one shape (`Value`, `ValueChanged` with a source and a reason, `Enabled`, `Key(PartKey, source)`) and its parts declared once (`IPartProps`); the uGUI side draws it; every edit takes one commit path, which undo and the agent bridge read.
+MechJeb's windows have no IMGUI: each is a view in `MechJeb2.UI/src/`, built on KodeKit (uGUI + TextMeshPro, all in code). A view only builds widgets and binds them to the module: what the game does is the module's, and how a control behaves is a headless model's. A widget's behaviour is a Unity-free model in `MechJeb2.UI/KodeKit/Headless/` with one shape (`Value`, `ValueChanged` with a source and a reason, `Enabled`, `Key(PartKey, source)`) and its parts declared once (`IPartProps`); the uGUI side draws it; every edit takes one commit path, which undo and the agent bridge read.
 
 Checked against MechJeb2 `dev` at `76211e19` (MuMech/MechJeb2#2801, the ui-sdk port's second half).
 
@@ -15,17 +15,20 @@ Checked against MechJeb2 `dev` at `76211e19` (MuMech/MechJeb2#2801, the ui-sdk p
 
 | Task | 1. Read this file | 2. Then these sections |
 |---|---|---|
-| A window, a row or a setting in one | [build-window.md](references/build-window.md) | PORTING: Widget map, Edits go through the widgets, Rules. LAYOUTS: Conventions, and each widget used |
+| A window, a row or a setting in one, a fix in a view included | [build-window.md](references/build-window.md) | PORTING: Keep the logic in MechJeb, Widget map, Edits go through the widgets, Rules. LAYOUTS: Conventions, and each widget used |
 | A widget, or behaviour on one, an existing one's included (what a field accepts, a key, a click) | [new-widget.md](references/new-widget.md) | LAYOUTS: The headless pattern (all its subsections), Keyboard scopes, Design notes, Rules learned, and the closest widget |
 | Names, ids, driving the UI | [agent-ready.md](references/agent-ready.md) | LAYOUTS: Names and descriptions, The agent bridge |
 | Any change, before calling it done | [testing.md](references/testing.md) | LAYOUTS: How to test a model |
+| Reviewing a UI change (a diff, a PR) | [review.md](references/review.md) | PORTING: Keep the logic in MechJeb, A widget's behaviour: headless models, Rules |
+
+**Then, before any code, place each piece of the change in its layer** (build-window.md, "Place each piece first"). A piece that changes how a control behaves takes the new-widget row too, even when the task is a one-line fix in a view.
 
 The guides:
 
 - PORTING is [MechJeb2.UI/PORTING.md](../../../MechJeb2.UI/PORTING.md): how to write a window.
 - LAYOUTS is [MechJeb2.UI/KodeKit/LAYOUTS.md](../../../MechJeb2.UI/KodeKit/LAYOUTS.md): every widget, about 190 KB. Never read it whole: search it for `^#` with line numbers, then read each section you need from its heading to the next one of the same level, to its end.
 
-Then open the closest existing view or model and copy its shape.
+Then open the closest existing view or model and copy its shape: how it builds and binds, not logic it still computes in place.
 
 ## 2. Check the request against what is settled
 
@@ -45,7 +48,8 @@ Each of these was decided in review or was a real bug. When a request needs one 
 | A new bar or preview in a flight window is off by default | A setting |
 | A new widget's state look is never painted in a closure or by a uGUI tint | A `StyledPart` with a rule in `Headless.Skins` |
 | No IMGUI drawing (`OnGUI`, `GUILayout`) for a MechJeb window, item or operation | A view, an info item builder or an operation panel in `MechJeb2.UI/src/` |
-| A widget's behaviour (what a field accepts: range, step, validity; what a key or a click does) is never on MechJeb's value types (`Editable*` in `GuiUtils.cs`) or in a view's setter | A headless model in `KodeKit/Headless/`, which the view passes the setting to |
+| A view holds no logic. A getter, setter, `w.Visible` condition, button action or `BeforeSync` that decides, computes, clamps or checks (an `if` on game state, a calculation, what happens next) is logic, even one line, even where the view beside it already does so. Formatting a value for display is drawing | What the game does, or a value a window shows: an `internal` member on the module, which the view reads or writes |
+| A widget's behaviour (what a field accepts: range, step, validity; what a key, a click or a hold does; when something opens or closes) is never on MechJeb's value types (`Editable*` in `GuiUtils.cs`) or in a view | A headless model in `KodeKit/Headless/`, which the view passes the setting to. A setting's range is only declared with it (`EditableRanges`); the field's model checks it |
 
 Only this table and the guides are grounds to refuse. For a doubt they don't cover, build what was asked and raise the doubt in the report.
 
@@ -61,7 +65,7 @@ dotnet test MechJebLibTest/MechJebLibTest.csproj --filter "FullyQualifiedName~Ko
 
 End every UI change with these six lines, none left out:
 
-- **Layer:** for each part, where it is (value, headless model, view) and why.
+- **Layer:** for each part, where it is (module, headless model, view) and why: the list made before the code, with anything that moved while writing.
 - **Read:** the references and the guide sections.
 - **Refused or changed:** each part of the request with its rule, or "none".
 - **Agent:** how each new control is named and driven, and what makes no commit.
