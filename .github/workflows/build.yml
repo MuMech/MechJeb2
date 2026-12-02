@@ -172,6 +172,9 @@ jobs:
           mkdir -p "$stage"
           cp -r /tmp/ksp/GameData/MechJeb2 "$stage/MechJeb2"
           cp LICENSE.md LandingSites.cfg "$stage/MechJeb2/"
+          # MechJeb2.UI.dll holds KodeUI and KodeKit, which are MIT: their notices go with it
+          cp MechJeb2.UI/KodeUI/LICENSE.md "$stage/MechJeb2/LICENSE-KodeUI.md"
+          cp MechJeb2.UI/KodeKit/LICENSE.md "$stage/MechJeb2/LICENSE-KodeKit.md"
 
           # JetBrains.Annotations is compile time only and the pdb files are of no use to KSP
           rm -f "$stage"/MechJeb2/Plugins/JetBrains.Annotations.* "$stage"/MechJeb2/Plugins/*.pdb
