@@ -26,7 +26,18 @@ Checked against MechJeb2 `dev` at `76211e19` (MuMech/MechJeb2#2801, the ui-sdk p
 The guides:
 
 - PORTING is [MechJeb2.UI/PORTING.md](../../../MechJeb2.UI/PORTING.md): how to write a window.
-- LAYOUTS is [MechJeb2.UI/KodeKit/LAYOUTS.md](../../../MechJeb2.UI/KodeKit/LAYOUTS.md): every widget, about 190 KB. Never read it whole: search it for `^#` with line numbers, then read each section you need from its heading to the next one of the same level, to its end.
+- LAYOUTS is [MechJeb2.UI/KodeKit/LAYOUTS.md](../../../MechJeb2.UI/KodeKit/LAYOUTS.md): every widget, about 190 KB. Never read it whole: list its headings, then read each section you need from its heading to the next one of the same level, to its end.
+
+[scripts/guide.sh](scripts/guide.sh) does both, from the repository root:
+
+```bash
+G=.claude/skills/kodekit/scripts/guide.sh
+bash $G layouts                     # LAYOUTS' headings (porting: PORTING's)
+bash $G layouts "^Conventions"      # each section whose heading matches
+bash $G skill build-window          # this skill or one of its references
+```
+
+It reads the working tree it is in. `MJ=<checkout>` reads another one, and `REF=<ref>` (`REF=origin/dev`) reads a branch's committed files instead.
 
 Then open the closest existing view or model and copy its shape: how it builds and binds, not logic it still computes in place.
 
@@ -65,7 +76,7 @@ dotnet test MechJebLibTest/MechJebLibTest.csproj --filter "FullyQualifiedName~Ko
 
 End every UI change with these six lines, none left out:
 
-- **Layer:** for each part, where it is (module, headless model, view) and why: the list made before the code, with anything that moved while writing.
+- **Layer:** for each part, where it is (module, a setting's declaration, headless model, view) and why: the list made before the code, with anything that moved while writing.
 - **Read:** the references and the guide sections.
 - **Refused or changed:** each part of the request with its rule, or "none".
 - **Agent:** how each new control is named and driven, and what makes no commit.

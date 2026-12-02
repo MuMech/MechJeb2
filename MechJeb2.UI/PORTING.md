@@ -12,7 +12,8 @@ gets a note that its settings can't be shown (their IMGUI methods aren't run ins
 2. Override `MinWidth` and `BuildContents(KodeWindow w)`,
    called **once**. Build every row there; things that come and go use `w.Visible(go, () => condition)`.
 3. Per-frame model work (selecting a node, refreshing a cache,
-   pushing settings into a controller each frame) goes in `protected override void BeforeSync()`.
+   pushing settings into a controller each frame) is called from `protected override void BeforeSync()`: the work
+   itself is a module member ("Keep the logic in MechJeb").
 4. If the structure must change at runtime (a list grows), set `RebuildRequested = true`; the host rebuilds the view. A field
    being edited keeps the keyboard, its text, caret and edit across it (focus recovery, LAYOUTS.md), found again by its stable
    name or its place in the build. Fields whose number or order can change (one per list item) take a name from the view,

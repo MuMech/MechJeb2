@@ -6,6 +6,8 @@ Paths are from the repository root.
 
 Before the code, write down each piece of the change and its layer. The list becomes the report's **Layer** line.
 
+For each control the change adds or changes, first find the behaviour model it already has: PORTING's widget map, then "Index of the models" in LAYOUTS. Use it. When the behaviour asked for isn't in one, add it to that model, or make a new one, by [new-widget.md](new-widget.md).
+
 | The piece | Its layer |
 |---|---|
 | Builds rows and widgets, lays them out, formats a value for display, names a control | the view |
