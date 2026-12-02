@@ -143,7 +143,7 @@ namespace MuMech
 
             if (masterMechJeb == null) return;
 
-            masterMechJeb.Landing?.LandAtKsc();
+            masterMechJeb.Landing?.LandAtKsc(masterMechJeb);
         }
 
         private void LandSomewhere()
@@ -152,7 +152,7 @@ namespace MuMech
 
             if (masterMechJeb == null) return;
 
-            masterMechJeb.Landing?.LandSomewhere();
+            masterMechJeb.Landing?.LandSomewhere(masterMechJeb);
         }
 
         private void EngageSmartASSOrbitalControl(MechJebModuleSmartASS.Target smartassTarget)
