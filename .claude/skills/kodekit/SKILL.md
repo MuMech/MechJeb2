@@ -21,7 +21,7 @@ Checked against MechJeb2 `dev` at `76211e19` (MuMech/MechJeb2#2801, the ui-sdk p
 | Any change, before calling it done | [testing.md](references/testing.md) | LAYOUTS: How to test a model |
 | Reviewing a UI change (a diff, a PR) | [review.md](references/review.md) | PORTING: Keep the logic in MechJeb, A widget's behaviour: headless models, Rules |
 
-**Then, before any code, place each piece of the change in its layer** (build-window.md, "Place each piece first"). A piece that changes how a control behaves takes the new-widget row too, even when the task is a one-line fix in a view.
+**Then, before the first edit, place each piece of the change in its layer and state that list in your reply or plan** (build-window.md, "Place each piece first"). A piece that changes how a control behaves takes the new-widget row too, even when the task is a one-line fix in a view.
 
 The guides:
 
@@ -31,19 +31,18 @@ The guides:
 [scripts/guide.sh](scripts/guide.sh) does both, from the repository root:
 
 ```bash
-G=.claude/skills/kodekit/scripts/guide.sh
-bash $G layouts                     # LAYOUTS' headings (porting: PORTING's)
-bash $G layouts "^Conventions"      # each section whose heading matches
-bash $G skill build-window          # this skill or one of its references
+bash .claude/skills/kodekit/scripts/guide.sh layouts                  # LAYOUTS' headings (porting: PORTING's)
+bash .claude/skills/kodekit/scripts/guide.sh layouts "conventions"    # each section whose heading matches
+bash .claude/skills/kodekit/scripts/guide.sh skill build-window       # this skill or one of its references
 ```
 
-It reads the working tree it is in. `MJ=<checkout>` reads another one, and `REF=<ref>` (`REF=origin/dev`) reads a branch's committed files instead.
+A heading matches when it contains the text, in any case (a heading pasted from the list works); otherwise the text is tried as a regular expression (`"^Conventions"`). It reads the working tree it is in. `MJ=<checkout>` reads another one, and `REF=<ref>` (`REF=origin/dev`) reads a branch's committed files instead.
 
 Then open the closest existing view or model and copy its shape: how it builds and binds, not logic it still computes in place.
 
 ## 2. Check the request against what is settled
 
-Each of these was decided in review or was a real bug. When a request needs one broken, **don't build that part and don't work around it**: build the rest, say which rule it meets, and offer the alternative.
+Each of these was decided in review or was a real bug. When a request needs one broken, **don't build that part and don't work around it**: build the rest, say which rule it meets, and offer the alternative. The last two rows refuse nothing: they say which layer to build a piece in.
 
 | Settled | Instead |
 |---|---|
@@ -59,8 +58,8 @@ Each of these was decided in review or was a real bug. When a request needs one 
 | A new bar or preview in a flight window is off by default | A setting |
 | A new widget's state look is never painted in a closure or by a uGUI tint | A `StyledPart` with a rule in `Headless.Skins` |
 | No IMGUI drawing (`OnGUI`, `GUILayout`) for a MechJeb window, item or operation | A view, an info item builder or an operation panel in `MechJeb2.UI/src/` |
-| A view holds no logic. A getter, setter, `w.Visible` condition, button action or `BeforeSync` that decides, computes, clamps or checks (an `if` on game state, a calculation, what happens next) is logic, even one line, even where the view beside it already does so. Formatting a value for display is drawing | What the game does, or a value a window shows: an `internal` member on the module, which the view reads or writes |
-| A widget's behaviour (what a field accepts: range, step, validity; what a key, a click or a hold does; when something opens or closes) is never on MechJeb's value types (`Editable*` in `GuiUtils.cs`) or in a view | A headless model in `KodeKit/Headless/`, which the view passes the setting to. A setting's range is only declared with it (`EditableRanges`); the field's model checks it |
+| A view holds no logic on module or game state. A getter, setter, `w.Visible` condition, button action or `BeforeSync` that combines members, calculates, clamps, checks a setting or does what a button does is that logic, even one line, even where the view beside it already does so. What stays in the view (formatting, null guards, rebuild checks, view state, tones, confirm dialogs, undo wiring) is listed in build-window.md, "Place each piece first" | An `internal` member on the module, which the view reads, writes or calls |
+| A widget's behaviour (what a field accepts: step, validity, a new kind of check; what a key, a click or a hold does; when something opens or closes) is never on MechJeb's value types (`Editable*` in `GuiUtils.cs`) or in a view | A headless model in `KodeKit/Headless/`, which the view passes the setting to. A double setting's range value is only declared with it (`EditableRanges`), and the field's model checks it |
 
 Only this table and the guides are grounds to refuse. For a doubt they don't cover, build what was asked and raise the doubt in the report.
 
