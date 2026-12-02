@@ -12,12 +12,16 @@ namespace MechJebLib.PSG
 {
     public class PhaseCollection : List<Phase>
     {
+        public int LastShutdownStage = -1;
+
         public PhaseCollection DeepCopy()
         {
             var dup = new PhaseCollection();
 
             foreach (Phase phase in this)
                 dup.Add(phase.DeepCopy());
+
+            dup.LastShutdownStage = LastShutdownStage;
 
             return dup;
         }
@@ -45,45 +49,50 @@ namespace MechJebLib.PSG
 
         public void FixLastShutdownStage()
         {
-            int lastShutdownStage = -1;
+            LastShutdownStage = -1;
             for (int i = Count - 1; i >= 0; i--)
             {
                 if (!this[i].AllowShutdown || this[i].Coast)
                     continue;
 
-                lastShutdownStage = i;
+                LastShutdownStage = i;
                 break;
             }
 
-            if (lastShutdownStage < 0)
+            if (LastShutdownStage < 0)
                 return;
 
-            Phase phase = this[lastShutdownStage];
+            Phase phase = this[LastShutdownStage];
             double maxt = phase.Tau / phase.MinThrottle;
             phase.MaxT = maxt;
             phase.MinM = Sqrt(EPS);
-            this[lastShutdownStage] = phase;
+            this[LastShutdownStage] = phase;
 
-            if (lastShutdownStage > 0 && phase.MassContinuity)
+            if (LastShutdownStage > 0 && phase.MassContinuity)
             {
                 // this is the coast before the massContinuity burn
-                phase = this[lastShutdownStage - 1];
+                phase = this[LastShutdownStage - 1];
                 if (!phase.Coast || !phase.MassContinuity)
                     throw new Exception("PSG internal error: phase before masscontinuity burn should be masscontinuity coast");
                 phase.MinM = Sqrt(EPS);
-                this[lastShutdownStage - 1] = phase;
+                this[LastShutdownStage - 1] = phase;
 
-                if (lastShutdownStage > 1)
+                if (LastShutdownStage > 1)
                 {
                     // this is the burn before the massContinuity coast
-                    phase = this[lastShutdownStage - 2];
+                    phase = this[LastShutdownStage - 2];
                     if (phase.Coast || phase.MassContinuity)
                         throw new Exception("PSG internal error: phase before masscontinuity coast should be normal burn");
                     phase.MaxT = maxt;
                     phase.MinM = Sqrt(EPS);
-                    this[lastShutdownStage - 2] = phase;
+                    this[LastShutdownStage - 2] = phase;
                 }
             }
+        }
+
+        public bool IsLastShutdownStage(Phase phase)
+        {
+            return LastShutdownStage >= 0 && this[LastShutdownStage] == phase;
         }
     }
 }

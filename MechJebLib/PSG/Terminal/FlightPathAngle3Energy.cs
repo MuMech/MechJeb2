@@ -33,6 +33,8 @@ namespace MechJebLib.PSG.Terminal
         public double    TargetOrbitalEnergy() => double.PositiveInfinity;
         public double    IncT()                => _incT;
         public double    GuessRadius()         => _rT;
+        public double    GuessVelocity()       => -1;
+        public double    GuessFPA()            => _gammaT;
 
         public int NumConstraints { get; }
 

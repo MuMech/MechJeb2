@@ -305,7 +305,7 @@ namespace MechJebLib.PSG
 
                 double bt = oldbt;
                 if (!phase.Coast)
-                    bt = Min(oldbt, phase.Bt);
+                    bt = Min(oldbt, phase.MaxT);
 
                 double h = bt / N;
                 double oldh = oldbt / N;

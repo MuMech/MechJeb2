@@ -4,6 +4,7 @@
  */
 
 using System;
+using System.Linq;
 using MechJebLib.PSG.Terminal;
 using MechJebLib.Utils;
 using static MechJebLib.Utils.Statics;
@@ -76,13 +77,13 @@ namespace MechJebLib.PSG
         {
             PhaseCollection bootPhases = _phases.DeepCopy();
 
-            // FIXME: we may want to convert this to an optimized burntime circular orbit problem with an infinite upper stage for bootstrapping?
             foreach (Phase p in bootPhases)
                 p.Unguided = false;
 
+            Solution solution = _guesser.InitialGuess(bootPhases, CancelToken);
+
             StartPass("every stage guided");
             var psg = NewOptimizer(_problem, bootPhases, _problem.Terminal, Optimizer.ObjectiveType.MAX_ENERGY);
-            Solution solution = _guesser.InitialGuess(bootPhases, CancelToken);
             psg.TranscribePreviousBootSolution(solution);
             Solution? solution2 = RunPass(psg);
 
@@ -144,50 +145,30 @@ namespace MechJebLib.PSG
 
         private Optimizer InitialBootstrappingOptimizedWithoutQAlpha()
         {
-            /*
-             * Initial bootstrapping with infinite stage, forced FPA attachment
-             */
-
+            // only the first pass has every stage guided, the passes after it are on the real phases
             PhaseCollection bootPhases = _phases.DeepCopy();
 
-            for (int p = 0; p < bootPhases.Count; p++)
-            {
-                bootPhases[p].Tagged = false;
-                if (bootPhases[p].Unguided)
-                {
-                    bootPhases[p].Unguided = false;
-                    bootPhases[p].Tagged = true;
-                }
-            }
+            foreach (Phase p in bootPhases)
+                p.Unguided = false;
+
+            Solution? solution = _guesser.InitialGuess(bootPhases, CancelToken);
 
             Problem problemNoQa = _problem.WithoutDynamicPressure();
 
             PrintDebug("*** PHASE 1: DOING INITIAL ALL-GUIDED ROCKET ***");
             StartPass("every stage guided");
             var psg = NewOptimizer(problemNoQa, bootPhases, _problem.Terminal.GetFPA(), Optimizer.ObjectiveType.MIN_TIME);
-            Solution? solution = _guesser.InitialGuess(bootPhases, CancelToken);
             psg.TranscribePreviousBootSolution(solution);
             solution = RunPass(psg);
 
             if (!psg.Success() || solution == null)
                 throw Failed(psg, "Target unreachable (bootstrapping)");
 
-            bool reConverge = false;
-
-            foreach (Phase p in bootPhases)
-            {
-                if (!p.Tagged) continue;
-
-                reConverge = true;
-                p.Unguided = true;
-                p.Tagged = false;
-            }
-
-            if (reConverge)
+            if (_phases.Exists(p => p.Unguided))
             {
                 PrintDebug("*** PHASE 4: ADDING BACK UNGUIDED STAGES ***");
                 StartPass("adding the unguided stages");
-                psg = NewOptimizer(problemNoQa, bootPhases, _problem.Terminal.GetFPA(), Optimizer.ObjectiveType.MIN_TIME);
+                psg = NewOptimizer(problemNoQa, _phases, _problem.Terminal.GetFPA(), Optimizer.ObjectiveType.MIN_TIME);
                 psg.TranscribePreviousBootSolution(solution);
                 solution = RunPass(psg);
 
@@ -204,7 +185,7 @@ namespace MechJebLib.PSG
 
             PrintDebug("*** PHASE 5: RELAXING TO FREE ATTACHMENT ***");
             StartPass("freeing the orbit insertion point");
-            var psg2 = NewOptimizer(problemNoQa, bootPhases, _problem.Terminal, Optimizer.ObjectiveType.MIN_TIME);
+            var psg2 = NewOptimizer(problemNoQa, _phases, _problem.Terminal, Optimizer.ObjectiveType.MIN_TIME);
             psg2.TranscribePreviousBootSolution(solution);
             Solution? solution2 = RunPass(psg2);
 

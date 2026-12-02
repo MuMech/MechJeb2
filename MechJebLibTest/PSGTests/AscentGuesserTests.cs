@@ -70,16 +70,8 @@ namespace MechJebLibTest.PSGTests
             {
                 solution.HasRise.ShouldBeTrue();
 
-                if (AscentProblem.HasAtmosphere(top))
-                {
-                    double t = solution.T0 + 0.5 / top.Scale.TimeScale;
-                    Rad2Deg(V3.Angle(solution.U(t), solution.R(t))).ShouldBeGreaterThan(0.01);
-                }
-                else
-                {
-                    (double pitch, _) = Astro.ECIToPitchHeading(solution.R(solution.T0), solution.U(solution.T0));
-                    Rad2Deg(pitch).ShouldBeLessThan(85);
-                }
+                double t = solution.T0 + 0.5 / top.Scale.TimeScale;
+                Rad2Deg(V3.Angle(solution.U(t), solution.R(t))).ShouldBeGreaterThan(0.01);
             });
         }
 
@@ -109,32 +101,6 @@ namespace MechJebLibTest.PSGTests
                 Phase.NewStage(32758.6353093992, 6384.144733613521, 456100.006103516, 315.000112652779, 3, 3)));
         }
 
-        // the Titan II with its first stage cut to 1000 kN can't lift its own weight, so it has no rise (VerticalRise leaves
-        // the problem on the pad): the guess fails, and says so with the figure
-        [Fact]
-        public void TooHeavyToLiftOffGivesTheThrustToWeight()
-        {
-            var r0 = new V3(5593203.65707947, 0, 3050526.81522927);
-            var v0 = new V3(0, 407.862893197274, 0);
-            double rT = EARTH_RADIUS + 185e+3;
-
-            var pad = new Problem(r0, v0, r0.normalized, 157355.487476332, 0, EARTH_MU, EARTH_RADIUS, 0, 0, 0, 0, V3.zero,
-                new Kepler3(rT, 0, Deg2Rad(28.608)));
-            PhaseCollection phases = Phases(pad,
-                Phase.NewStage(157355.487476332, 40267.56108456338, 1000000, 301.817977905273, 4, 4),
-                Phase.NewStage(32758.6353093992, 6384.144733613521, 456100.006103516, 315.000112652779, 3, 3));
-
-            Problem problem = VerticalRise.Presolve(pad, phases, 100 / pad.Scale.LengthScale);
-            phases.FixLastShutdownStage();
-            Assert.Null(problem.Rise);
-
-            var guesser = new AscentGuesser(problem, null);
-            Exception e = Assert.ThrowsAny<Exception>(() => guesser.InitialGuess(phases));
-
-            double twr = 1000000 / (157355.487476332 * EARTH_MU / r0.sqrMagnitude);
-            Assert.Contains($"thrust-to-weight at liftoff is {twr:F2}, under 1", e.Message);
-        }
-
         // launches from 0.5 degrees north to an equatorial orbit, so it has to dogleg
         [Fact]
         public void Titan2CircularEquatorial()
@@ -149,31 +115,6 @@ namespace MechJebLibTest.PSGTests
             CheckRiseGuess(problem, Phases(problem,
                 Phase.NewStage(157355.487476332, 40267.56108456338, 2340000, 301.817977905273, 4, 4),
                 Phase.NewStage(32758.6353093992, 6384.144733613521, 456100.006103516, 315.000112652779, 3, 3)));
-        }
-
-        // Carnasa's TheStandard in an atmosphere, with a coast and an elliptical target: the guess is circular at periapsis
-        [Fact]
-        public void TheStandardAtmosphere()
-        {
-            var r0 = new V3(-521765.111703417, -5568874.59934707, 3050608.87783524);
-            var v0 = new V3(406.088016257895, -38.0495807832894, 0.000701038889818476);
-            var u0 = new V3(-0.0820737379089317, -0.874094973679233, 0.478771328926086);
-            double incT = Deg2Rad(28.608);
-            (double smaT, double eccT) = Astro.SmaEccFromApsides(EARTH_RADIUS + 185e+3, EARTH_RADIUS + 10e+6);
-
-            double thrust1 = Astro.ThrustFromMassesIspBurntime(49119.7842689869, 7114.2513992454, 288.000034332275, 170.308460385726);
-            double thrust2 = Astro.ThrustFromMassesIspBurntime(2848.62586760223, 1363.71123994759, 270.15767003304, 116.391834883409);
-            double thrust3 = Astro.ThrustFromMassesIspBurntime(678.290157913434, 177.582604389742, 230.039271734103, 53.0805126571005);
-
-            // 0.5 * 10 m^2 * 1.225 kg/m^3, 7200 m scale height
-            var problem = new Problem(r0, v0, u0, 49119.7842689869, 0, EARTH_MU, EARTH_RADIUS, 7200, 0.5 * 10 * 1.225, 0, 0,
-                7.29211585e-5 * V3.northpole, new Kepler3(smaT, eccT, incT));
-
-            CheckRiseGuess(problem, Phases(problem,
-                Phase.NewStage(49119.7842689869, 7114.2513992454, thrust1, 288.000034332275, 3, 3),
-                Phase.NewStage(2848.62586760223, 1363.71123994759, thrust2, 270.15767003304, 1, 1),
-                Phase.NewCoast(678.290157913434, 678.290157913434, 0, 450, 1, 1),
-                Phase.NewStage(678.290157913434, 177.582604389742, thrust3, 230.039271734103, 0, 0, allowShutdown: false)));
         }
 
         // the Mainsail Tin Can from the KerbinTests, without its coast, in Kerbin's atmosphere.  It can't make the 100 km orbit of

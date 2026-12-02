@@ -29,16 +29,19 @@ namespace MechJebLib.PSG
         // minimum coast/burn time of the phase
         public double MinT;
 
-        // maximum coast/burn time of the phase
+        // maximum coast/burn time of the phase (can be infinite)
         public double MaxT;
 
-        // exhaust velocity in vacuum (0 for coast)
+        // thrust in a vacuum ignoring backpressure (0 for coast)
+        public double VacThrust;
+
+        // exhaust velocity in vacuum (0 for coast, infinite for infinite stage)
         public double VexVacuum;
 
         // exhaust velocity at current conditions (0 for coast)
         public double VexCurrent;
 
-        // mdot of phase (0 for coast)
+        // mdot of phase (0 for coast or infinite stage)
         public double Mdot;
 
         // the optimizer's throttle floor: the engine minimum clamped up to AscentProblem.CLAMPED_MINTHROTTLE (0 for coast)
@@ -72,9 +75,6 @@ namespace MechJebLib.PSG
         // true if this phase has been converted to normalized units
         public bool Normalized;
 
-        // used for "boot" process in Ascent
-        public bool Tagged;
-
         // if this stage is allowed to let the optimizer tune the burntime
         public bool AllowShutdown;
 
@@ -87,9 +87,9 @@ namespace MechJebLib.PSG
         // index into the FlightPlan's Stages of the stage this phase was built from (-1 without a FlightPlan)
         public int FlightPlanIndex = -1;
 
-        public double VacThrust   => Mdot * VexVacuum;
         public double Tau         => Coast ? double.PositiveInfinity : VexVacuum / VacThrust * M0;
-        public bool   Coast       => Mdot == 0;
+        public bool   Coast       => VacThrust == 0;
+        public bool   Infinite    => VacThrust > 0 && Mdot == 0;
         public bool   GuidedCoast => Coast && !Unguided;
 
         private static readonly ObjectPool<Phase> _pool = new ObjectPool<Phase>(New, Clear);
@@ -112,6 +112,7 @@ namespace MechJebLib.PSG
             phase.VexCurrent = 0;
             phase.Mdot = 0;
             phase.MinThrottle = 0;
+            phase.VacThrust = 0;
 
             phase.PreciseShutdown = false;
             phase.TerminalStage = false;
@@ -120,7 +121,6 @@ namespace MechJebLib.PSG
             phase.MassContinuity = false;
             phase.Unguided = false;
             phase.Normalized = false;
-            phase.Tagged = false;
             phase.AllowShutdown = false;
 
             phase.KSPStage = 0;
@@ -145,6 +145,7 @@ namespace MechJebLib.PSG
             Mf = mf;
             MinM = mf;
             Bt = bt;
+            VacThrust = vacThrust;
             VexVacuum = ispVacuum * G0;
             VexCurrent = ispCurrent >= 0 ? ispCurrent * G0 : VexVacuum;
             Mdot = VexVacuum == 0 ? 0 : vacThrust / VexVacuum;
@@ -166,6 +167,7 @@ namespace MechJebLib.PSG
 
             VexVacuum /= scale.VelocityScale;
             VexCurrent /= scale.VelocityScale;
+            VacThrust /= scale.ForceScale;
             Mdot /= scale.MdotScale;
             Bt /= scale.TimeScale;
             MinT /= scale.TimeScale;
@@ -185,6 +187,7 @@ namespace MechJebLib.PSG
 
             phase.VexVacuum = VexVacuum * scale.VelocityScale;
             phase.VexCurrent = VexCurrent * scale.VelocityScale;
+            phase.VacThrust = VacThrust * scale.ForceScale;
             phase.Mdot = Mdot * scale.MdotScale;
             phase.Bt = Bt * scale.TimeScale;
             phase.MinT = MinT * scale.TimeScale;
@@ -193,6 +196,22 @@ namespace MechJebLib.PSG
             phase.Mf = Mf * scale.MassScale;
             phase.MinM = MinM * scale.MassScale;
             phase.Normalized = false;
+
+            return phase;
+        }
+
+        public static Phase NewInfiniteStage()
+        {
+            Phase phase = Rent();
+            phase.Set(1.0, 2.0, double.PositiveInfinity, 1.0, double.PositiveInfinity, -1, -1, -1);
+
+            phase.AllowShutdown = true;
+            phase.MinThrottle = 1.0;
+            phase.MinT = 0;
+            phase.MaxT = double.PositiveInfinity;
+            phase.Unguided = false;
+            phase.MassContinuity = false;
+            phase.Normalized = true;
 
             return phase;
         }
@@ -256,7 +275,8 @@ namespace MechJebLib.PSG
             return sb.ToString();
         }
 
-        public double BurnTimeFromMass(double m)           => Coast ? double.PositiveInfinity : (m - Mf) / Mdot;
+        public double TauFromMass(double m)           => Mdot == 0 ? double.PositiveInfinity : m / Mdot;
+        public double BurnTimeFromMass(double m)           => Mdot == 0 ? double.PositiveInfinity : (m - Mf) / Mdot;
         public double DeltaVFromMass(double m0, double mf) => Coast ? 0 : VexVacuum * Log(m0 / mf);
 
         public void Dispose() => _pool.Release(this);
