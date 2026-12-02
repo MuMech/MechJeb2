@@ -227,13 +227,10 @@ namespace MuMech
         private void StageActivate(int data) => _waitingForFirstStaging = false;
 
         // The Autostage switch (Utilities): the controller as its own user, which keeps autostaging with the window closed and
-        // which ReleaseControl keeps. Saved per vessel; dev saved it as the Utilities window's autostageSavedState, which
-        // FormerLocalValues reads until this module saved its own.
+        // which ReleaseControl keeps. Saved per vessel; it was saved as the Utilities window's autostageSavedState, which
+        // that window's OnLoad still reads.
         [Persistent(pass = (int)Pass.LOCAL)]
         public bool AutostageSwitch;
-
-        public override (string Module, string Name, string NewName)[] FormerLocalValues { get; } =
-            { ("MechJebModuleThrustWindow", "autostageSavedState", nameof(AutostageSwitch)) };
 
         /// <summary>
         ///     The Autostage switch: on while the controller is its own user, also while that is a pending "autostage once"

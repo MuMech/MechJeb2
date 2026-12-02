@@ -350,11 +350,7 @@ namespace MuMech
         {
         }
 
-        public override void OnStart(PartModule.StartState state)
-        {
-            _predictor = Core.GetComputerModule<MechJebModuleLandingPredictions>();
-            MechJebLandingSites.EnsureLoaded();
-        }
+        public override void OnStart(PartModule.StartState state) => _predictor = Core.GetComputerModule<MechJebModuleLandingPredictions>();
 
         //public interface:
 

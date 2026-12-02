@@ -1017,8 +1017,6 @@ namespace MuMech
                                 moduleGlobal = global.GetNode(formerName);
                         }
 
-                        moduleLocal = WithFormerLocalValues(module, local, moduleLocal);
-
                         module.OnLoad(moduleLocal, moduleType, moduleGlobal);
 
                         // R&D gating always comes from the part cfg (and its MM patches), not the saved vessel/craft, so
@@ -1051,29 +1049,6 @@ namespace MuMech
             {
                 Debug.LogError("MechJeb caught exception in core OnLoad: " + e);
             }
-        }
-
-        // A module's local node with the values that moved to it from another module (FormerLocalValues) read from that module's
-        // node, for each one this module has not saved yet. A copy: local can be the part cfg's node, kept for every vessel.
-        private static ConfigNode WithFormerLocalValues(ComputerModule module, ConfigNode local, ConfigNode moduleLocal)
-        {
-            (string Module, string Name, string NewName)[] former = module.FormerLocalValues;
-            if (former == null) return moduleLocal;
-
-            ConfigNode result = moduleLocal;
-            foreach ((string formerModule, string name, string newName) in former)
-            {
-                if (moduleLocal != null && moduleLocal.HasValue(newName)) continue;
-
-                string value = local.GetNode(formerModule)?.GetValue(name);
-                if (value == null) continue;
-
-                result ??= new ConfigNode(module.GetType().Name);
-                if (ReferenceEquals(result, moduleLocal)) result = moduleLocal.CreateCopy();
-                result.AddValue(newName, value);
-            }
-
-            return result;
         }
 
         public override void OnSave(ConfigNode sfsNode)

@@ -1,11 +1,8 @@
 extern alias JetBrainsAnnotations;
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
-using System.Text.RegularExpressions;
 using JetBrainsAnnotations::JetBrains.Annotations;
-using KSP.Localization;
 using UnityEngine;
 using static MechJebLib.Utils.Statics;
 
