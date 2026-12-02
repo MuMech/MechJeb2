@@ -11,8 +11,9 @@ gets a note that its settings can't be shown (their IMGUI methods aren't run ins
    with a public constructor taking the module. `KodeHost` finds it by reflection; nothing else to register.
 2. Override `MinWidth` and `BuildContents(KodeWindow w)`,
    called **once**. Build every row there; things that come and go use `w.Visible(go, () => condition)`.
-3. Per-frame model work (selecting a node, refreshing a cache,
-   pushing settings into a controller each frame) goes in `protected override void BeforeSync()`.
+3. Per-frame work goes in `protected override void BeforeSync()`. Work on module state (selecting a node, refreshing a
+   module's cache, pushing settings into a controller) is a module member that it calls ("Keep the logic in MechJeb"); the
+   view's own checks (a rebuild against what it built, a polling throttle) stay in it.
 4. If the structure must change at runtime (a list grows), set `RebuildRequested = true`; the host rebuilds the view. A field
    being edited keeps the keyboard, its text, caret and edit across it (focus recovery, LAYOUTS.md), found again by its stable
    name or its place in the build. Fields whose number or order can change (one per list item) take a name from the view,
@@ -25,10 +26,15 @@ buttons, state in the module), `SettingsView` (registry toggles, title, skin but
 
 ## Keep the logic in MechJeb
 
-Texts are `#MechJeb_...` keys: pass the key string, and KodeKit localizes it and re-localizes on language switch. If
-a view computes something that isn't drawing, it belongs in an `internal` method on the module, where kOS and other
-views can reach it too. Make private fields/methods `internal` when the view needs them
-(`InternalsVisibleTo("MechJeb2.UI")` is set).
+Texts are `#MechJeb_...` keys: pass the key string, and KodeKit localizes it and re-localizes on language switch. A view
+builds widgets and binds them: its getters, setters, conditions and button actions read or write module members as they
+are, and comparing one member with a constant or negating it is still binding. If a view works on module or game state
+(combines members, calculates, clamps, checks a setting, does what a button does), even in one line, that belongs in an
+`internal` member on the module, where kOS and other views can reach it too. How a control behaves (what a field
+accepts, a key, a click) is a headless model's instead ("A widget's behaviour: headless models" below). The view's own
+work stays in it: formatting a value for display, a null guard that keeps a binding from throwing, a rebuild check, view
+state and display caches, mapping state to a `Tone`, a confirm dialog, undo wiring. Make private fields/methods
+`internal` when the view needs them (`InternalsVisibleTo("MechJeb2.UI")` is set).
 
 ## Widget map (KodeKit, `KodeWindow w`, parent `UIObject p`)
 

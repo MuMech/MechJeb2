@@ -2,6 +2,22 @@
 
 Paths are from the repository root.
 
+## Place each piece first
+
+Before the first edit, state each piece of the change and its layer in your reply or plan. The list becomes the report's **Layer** line.
+
+For each control the change adds or changes, first find the behaviour model it already has: PORTING's widget map, then "Index of the models" in LAYOUTS. Use it. When the behaviour asked for isn't in one, add it to that model, or make a new one, by [new-widget.md](new-widget.md).
+
+| The piece | Its layer |
+|---|---|
+| Builds rows and widgets, lays them out, formats a value for display, names a control | the view |
+| The view's own work: a null guard that only keeps a binding from throwing (PORTING, "Rules"); a rebuild check against what the view built (`RebuildRequested`); view state (zoom, selection, folds), display caches (`Memo.Of`, `CharText`) and polling throttles; mapping module state to a KodeKit type (a `Tone`); a confirm dialog before a module call (`Dialogs.Confirm`); undo wiring (`w.Undo.Guard`, `IUndoState`) | the view |
+| Works on module or game state: computes a value, combines members to decide when a row shows or a control is enabled, checks or clamps a setting, does what a button does, refreshes a module's cache | the module: an `internal` member, where kOS and other views reach it too |
+| How a control behaves: what a field accepts (step, validity, a new kind of check), what a key, a click or a hold does, when something opens or closes | a headless model: [new-widget.md](new-widget.md), even for one field of an existing widget |
+| A double setting's range value | declared with the setting (`EditableRanges.Min`, `EditableRanges.Of`, which take an `EditableDoubleMult`); the field's `NumberModel` checks it. An int setting has no declared range: a range on one is new-widget work |
+
+A getter, setter or condition in a view reads or writes module members as they are. Comparing one member with a constant, or negating it (`() => Settings.AscentType == AscentType.CLASSIC`), is binding and stays. Once it combines members, calls into game state, clamps, checks or calculates, it belongs to the module or a model, even for one line. A view that still computes in place is not the pattern: copy how it builds, not that logic.
+
 ## Add to an existing window
 
 | What | Where |
@@ -69,7 +85,7 @@ namespace MuMech.UI
 
 ## Easy to get wrong
 
-- A change to how a control behaves, even one field's (a range, a step, what it accepts), is new-widget work: a headless model, never a check on the `Editable*` value or in the view's setter.
+- A change to how a control behaves, even one field's (a step, a new kind of check, what it accepts), is new-widget work: a headless model, never a check on the `Editable*` value or in the view's setter. A double setting's range value is only declared (`EditableRanges`).
 - A setter given to a widget is a commit. A button's action and `BeforeSync` are not: agents and undo see the press, not the values it wrote. The module sets `Dirty = true` when a button changes saved settings.
 - `w.Toggle` is a switch with its label. A checkbox is `w.CheckBox`.
 - A label whose text changes is a `BoundLabel` or a `LiveLabel` with a realistic template, never "".
