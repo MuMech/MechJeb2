@@ -358,8 +358,11 @@ namespace MuMech
 
         //public interface:
 
-        /// <summary>Sets the KSC Pad site of this body as the target and lands there (the "Land at KSC" action).</summary>
-        public void LandAtKsc()
+        /// <summary>
+        ///     Sets the KSC Pad site of this body as the target and lands there (the "Land at KSC" action). The controller is the
+        ///     autopilot's user: not the autopilot itself, a user that ReleaseControl keeps.
+        /// </summary>
+        public void LandAtKsc(object controller)
         {
             MechJebLandingSites.EnsureLoaded();
             if (!MechJebLandingSites.TryFind(MechJebLandingSites.KSC_PAD_SITE, MainBody, out MechJebLandingSites.LandingSite ksc))
@@ -369,15 +372,16 @@ namespace MuMech
             }
 
             Core.Target.SetPositionTarget(MainBody, ksc.Latitude, ksc.Longitude);
-            LandAtPositionTarget(this);
+            LandAtPositionTarget(controller);
         }
 
-        /// <summary>Stops any landing and lands wherever the orbit comes down (the "Land somewhere" action).</summary>
-        public void LandSomewhere()
+        /// <summary>Stops any landing and lands wherever the orbit comes down (the "Land somewhere" action), for that user.</summary>
+        public void LandSomewhere(object controller)
         {
             StopLanding();
-            LandUntargeted(this);
+            LandUntargeted(controller);
         }
+
         public void LandAtPositionTarget(object controller)
         {
             // every step lands at the target coordinates on this body

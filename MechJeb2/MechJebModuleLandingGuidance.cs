@@ -38,10 +38,10 @@ namespace MuMech
         internal static double ParallelScale(double latitude) => MechJebLandingSites.ParallelScale(latitude);
 
         /// <summary>Forwards to the landing autopilot's LandAtKsc.</summary>
-        public void SetAndLandTargetKSC() => Core.Landing?.LandAtKsc();
+        public void SetAndLandTargetKSC() => Core.Landing?.LandAtKsc(this);
 
         /// <summary>Forwards to the landing autopilot's LandSomewhere.</summary>
-        public void LandSomewhere() => Core.Landing?.LandSomewhere();
+        public void LandSomewhere() => Core.Landing?.LandSomewhere(this);
 
         [GeneralInfoItem("#MechJeb_LandingPredictions", InfoItem.Category.Misc)] //Landing predictions
         private void DrawGUITogglePredictions() { }
