@@ -564,7 +564,10 @@ namespace MuMech
                 }
             }
 
+            // the ullage keeps the RCS group on through the RCS controller for the ticks it fires, which gives it back after
+            _ullageRcs = false;
             ProcessUllage(s);
+            Core.RCS.HoldGroup(this, _ullageRcs);
 
             /* prevent unstable ignitions */
             if (limits.LimitToPreventUnstableIgnition && s.mainThrottle > 0.0F && ThrottleLimit > 0.0F)
@@ -627,7 +630,11 @@ namespace MuMech
         public override void OnVesselWasModified(Vessel v) => DisableDifferentialThrottle();
 
         // OnFixedUpdate stops running once we are disabled (e.g. tech-locked), so restore the limits now.
-        protected override void OnModuleDisabled() => DisableDifferentialThrottle();
+        protected override void OnModuleDisabled()
+        {
+            DisableDifferentialThrottle();
+            Core.RCS?.HoldGroup(this, false);
+        }
 
         public override void OnDestroy()
         {
@@ -1086,11 +1093,13 @@ namespace MuMech
             if (LastThrottle <= 0 && !stableUllage)
                 SetTempLimit(0.0F, LimitMode.AUTO_RCS_ULLAGE);
 
-            if (!Vessel.ActionGroups[KSPActionGroup.RCS])
-                Vessel.ActionGroups.SetGroup(KSPActionGroup.RCS, true);
+            _ullageRcs = true;
 
             s.Z = -1.0F;
         }
+
+        // ProcessUllage fires the RCS this tick
+        private bool _ullageRcs;
 
         private DifferentialThrottleStatus ComputeDifferentialThrottle(Vector3d torque)
         {

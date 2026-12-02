@@ -214,6 +214,7 @@ namespace MuMech
 
             _inControl = false;
             Core.Thrust.Users.Remove(this);
+            Core.RCS?.HoldGroup(this, false);
             State = States.IDLE;
             _dvLeft = 0;
         }
@@ -235,7 +236,16 @@ namespace MuMech
         private bool _hasNodes => Vessel.patchedConicSolver.maneuverNodes.Count > 0;
         private double _ullageUntil;
 
-        public override void Drive(FlightCtrlState s) => DoRCS(s);
+        public override void Drive(FlightCtrlState s)
+        {
+            // the RCS-only burn and the ullage keep the RCS group on through the RCS controller for the ticks they fire
+            _rcsHeld = false;
+            DoRCS(s);
+            Core.RCS.HoldGroup(this, _rcsHeld);
+        }
+
+        // DoRCS wants the RCS group this tick
+        private bool _rcsHeld;
 
         private void DoRCS(FlightCtrlState s)
         {
@@ -247,7 +257,7 @@ namespace MuMech
 
             if (State == States.BURN && RCSOnly)
             {
-                Vessel.ActionGroups.SetGroup(KSPActionGroup.RCS, true);
+                _rcsHeld = true;
                 s.Z = -1.0F;
                 return;
             }
@@ -274,8 +284,7 @@ namespace MuMech
             if (!Vessel.hasEnabledRCSModules())
                 return;
 
-            if (!Vessel.ActionGroups[KSPActionGroup.RCS])
-                Vessel.ActionGroups.SetGroup(KSPActionGroup.RCS, true);
+            _rcsHeld = true;
 
             if (!Aligned())
                 return;
