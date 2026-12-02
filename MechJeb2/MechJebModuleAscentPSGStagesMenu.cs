@@ -40,21 +40,15 @@ namespace MuMech
         public PlanEditor Read() => new PlanEditor(Psgs.LogicalPlan?.Plan ?? new LogicalPlan(), VacStats, Psgs.MinDeltaV);
 
         /// <summary>Keeps editor's plan as the vessel's own, edited plan.</summary>
-        public void Apply(PlanEditor editor)
-        {
-            if (CanEdit) Launch.SetEditedPlan(editor.Plan());
-        }
+        public void Apply(PlanEditor editor) => Launch.SetEditedPlan(editor.Plan());
 
         /// <summary>Forgets the edits: the plan is the default one again, every burn guided with no coast.</summary>
         public void ResetPlan() => Launch.ResetPlan();
 
-        // the stage stats and the plan follow the vessel while the window is open, also while the optimizer runs
-        protected override void OnModuleEnabled() => Launch.AddPlanUser(this, true);
+        // the stage stats and the plan follow the vessel while the window is open, for a PSG ascent until the optimizer runs
+        protected override void OnModuleEnabled() => Launch.Users.Add(this);
 
-        protected override void OnModuleDisabled() => Launch.RemovePlanUser(this);
-
-        // drives no autopilot: being a user of MechJebModuleAscentLaunch, which engages the ascent, doesn't make it active
-        public override bool IsActive() => false;
+        protected override void OnModuleDisabled() => Launch.Users.Remove(this);
 
         public override string GetName() => "PSG Stages";
 

@@ -42,12 +42,10 @@ namespace MuMech
 
         protected override bool AutopilotEngaged => Core.Ascent != null && Core.Ascent.Enabled;
 
-        // engages the autopilot, starts and aborts the timed launches, and keeps the PSG plan current: this window forwards to it
+        // aborts the timed launches and keeps the PSG plan current: this window forwards to it
         private MechJebModuleAscentLaunch _launch;
         internal MechJebModuleAscentLaunch Launch => _launch ??= Core.GetComputerModule<MechJebModuleAscentLaunch>();
 
-        // the autopilot's user when this window, the command palette or the action group engaged it
-        protected override ComputerModule ActiveUser => Launch;
         internal MechJebModuleAscentSettings        _ascentSettings  => Core.AscentSettings;
         internal MechJebModuleAscentClassicPathMenu _classicPathMenu => Core.GetComputerModule<MechJebModuleAscentClassicPathMenu>();
         internal MechJebModuleAscentSettingsMenu    _settingsMenu    => Core.GetComputerModule<MechJebModuleAscentSettingsMenu>();
@@ -108,7 +106,7 @@ namespace MuMech
                     break;
             }
 
-            Launch.Engage();
+            _autopilot.Users.Add(this);
         }
 
         // whether PSG Stages was open when this window closed: it opens again with it, as Ascent Settings does
@@ -121,7 +119,7 @@ namespace MuMech
         protected override void OnModuleEnabled()
         {
             // the PSG plan follows the vessel while this window is open, for a PSG ascent until the optimizer runs
-            Launch.AddPlanUser(this, false);
+            Launch.Users.Add(this);
             _settingsMenu.Enabled = _lastSettingsMenuEnabled;
             // the saved state is global, the ascent type per vessel type: the PSG window only reopens for a PSG ascent
             _stagesMenu.Enabled = _lastStagesMenuEnabled && Core.AscentSettings.AscentType == AscentType.PSG;
@@ -130,7 +128,7 @@ namespace MuMech
         // a closed window leaves the launch mode alone: the countdown and the guidance still fly it
         protected override void OnModuleDisabled()
         {
-            Launch.RemovePlanUser(this);
+            Launch.Users.Remove(this);
             _lastSettingsMenuEnabled = _settingsMenu.Enabled;
             _settingsMenu.Enabled = false;
             _lastStagesMenuEnabled = _stagesMenu.Enabled;
@@ -151,11 +149,11 @@ namespace MuMech
 
         internal bool AutoWarpTargetExists => Core.Target.NormalTargetExists && Core.Target.TargetOrbit?.referenceBody == MainBody;
 
-        internal void LaunchToPlaneOfTarget() => Launch.LaunchToPlaneOfTarget();
+        internal void LaunchToPlaneOfTarget() => Core.LaunchCountdown.StartToPlaneOfTarget();
 
-        internal void LaunchToTargetLan() => Launch.LaunchToTargetLan();
+        internal void LaunchToTargetLan() => Core.LaunchCountdown.StartToTargetLan();
 
-        internal void LaunchToLan() => Launch.LaunchToLan();
+        internal void LaunchToLan() => Core.LaunchCountdown.StartToLan();
 
         internal void AbortTimedLaunch() => Launch.AbortTimedLaunch();
 
