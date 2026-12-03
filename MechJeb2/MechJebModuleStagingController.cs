@@ -262,13 +262,11 @@ namespace MuMech
             if (AutostageSwitch && !Users.Contains(this))
                 Users.Add(this);
 
-            // the file of the vessel's name is the choice's: a missing node is a rocket nobody chose for, which is guessed
-            if (type != null)
-            {
-                ConfigNode fairings = type.GetNode(PAYLOAD_FAIRINGS_NODE);
-                _payloadFairingChoice.Load(fairings != null ? fairings.GetValues(PAYLOAD_FAIRINGS_VALUE) : new string[0]);
-                ApplyPayloadFairingChoice();
-            }
+            // the file of the vessel's name is the choice's: no node (no file, or a vessel separated under a new name) is a rocket
+            // nobody chose for, which is guessed; the choice of the vessel loaded before is not carried over
+            ConfigNode fairings = type?.GetNode(PAYLOAD_FAIRINGS_NODE);
+            _payloadFairingChoice.Load(fairings != null ? fairings.GetValues(PAYLOAD_FAIRINGS_VALUE) : System.Array.Empty<string>());
+            ApplyPayloadFairingChoice();
         }
 
         public override void OnSave(ConfigNode local, ConfigNode type, ConfigNode global)
@@ -434,6 +432,13 @@ namespace MuMech
                 return;
             }
 
+            // only fire a stage with payload fairings if the dynamic pressure, altitude, and aerothermal flux conditions are
+            // respected: whatever else the stage drops waits with them, the dead engines and tanks below included
+            if (WaitingForFairing())
+            {
+                return;
+            }
+
             // prevent staging when the current stage has active engines and the next stage has any engines (but not decouplers or clamps)
             if (rules.HotStaging && InverseStageHasEngines(Vessel.currentStage - 1) &&
                 !InverseStageFiresDecoupler(Vessel.currentStage - 1) && !InverseStageReleasesClamps(Vessel.currentStage - 1) &&
@@ -446,12 +451,6 @@ namespace MuMech
             if (InverseStageDecouplesDeactivatedEngineOrTank(Vessel.currentStage - 1))
             {
                 Stage();
-                return;
-            }
-
-            // only decouple fairings if the dynamic pressure, altitude, and aerothermal flux conditions are respected
-            if (WaitingForFairing())
-            {
                 return;
             }
 
@@ -471,7 +470,8 @@ namespace MuMech
         }
 
         // The fairing conditions protect the payload from the air, so they apply only on a body with an atmosphere. The
-        // no-active-engines rule in OnFixedUpdate runs before them and stages a fairing whatever they say.
+        // no-active-engines rule in OnFixedUpdate runs before them and stages a fairing whatever they say: with no thrust, the
+        // next engines come first. An autopilot's stage limit (PSG's coasts) returns before that rule.
         private bool WaitingForFairing()
         {
             if (!HasPayloadFairing(Vessel.currentStage - 1) || !MainBody.atmosphere)
@@ -973,15 +973,22 @@ namespace MuMech
         private readonly PayloadFairingChoice      _payloadFairingChoice = new PayloadFairingChoice();
         private readonly List<PayloadFairingGroup> _payloadFairingGroups = new List<PayloadFairingGroup>();
         private readonly HashSet<Part>             _payloadFairingParts  = new HashSet<Part>();
-        private readonly List<FairingCandidate>    _fairingCandidates    = new List<FairingCandidate>();
-        private readonly List<Part>                _fairingCandidateParts = new List<Part>();
-        private readonly Dictionary<int, bool>     _payloadFairingOnlyStageCache = new Dictionary<int, bool>(16);
+        // the chosen parts that drop other parts with them, which no autopilot's stage limit lets through
+        private readonly HashSet<Part>                 _payloadFairingDropParts = new HashSet<Part>();
+        private readonly List<FairingCandidate>        _fairingCandidates       = new List<FairingCandidate>();
+        private readonly List<Part>                    _fairingCandidateParts   = new List<Part>();
+        private readonly List<ModuleProceduralFairing> _stockFairingCandidates  = new List<ModuleProceduralFairing>();
+        private readonly Dictionary<int, bool>         _payloadFairingOnlyStageCache = new Dictionary<int, bool>(16);
 
-        // what the candidates were found on: a change of any rescans them
+        // what the candidates were found on: a change of any rescans them. The staging hash (every part's stage and staging
+        // switch) catches a part moved in the staging list or its staging turned off, which fire no event this module hears
+        // before autostage first runs; it is read once a frame
         private bool   _fairingsStale = true;
         private Vessel _fairingsVessel;
         private int    _fairingsPartCount = -1;
         private int    _fairingsCurrentStage = int.MinValue;
+        private int    _fairingsStagingHash;
+        private int    _fairingsHashFrame = -1;
 
         /// <summary>Moves on each rescan of the candidates and each change of the choice: a view remakes its texts only then.</summary>
         internal int PayloadFairingsVersion { get; private set; }
@@ -1038,9 +1045,10 @@ namespace MuMech
             }
         }
 
-        private bool GroupChosen(PayloadFairingGroup g) => _payloadFairingChoice.IsChosen(g.Keys[0], g.Kind, g.Interstage);
+        private bool GroupChosen(PayloadFairingGroup g) => _payloadFairingChoice.IsChosen(g.Keys, g.Kind, g.Interstage);
 
-        // rescans the candidates when the vessel, its parts or its stage changed; cheap otherwise (the view asks every frame)
+        // rescans the candidates when the vessel, its parts, its stage or its staging changed, or a stock fairing was jettisoned
+        // by hand; cheap otherwise (the view asks every frame)
         private void RefreshPayloadFairings()
         {
             Vessel v = Vessel;
@@ -1056,28 +1064,78 @@ namespace MuMech
                 return;
             }
 
-            if (!_fairingsStale && ReferenceEquals(v, _fairingsVessel) && v.parts.Count == _fairingsPartCount && v.currentStage == _fairingsCurrentStage)
+            if (!_fairingsStale && ReferenceEquals(v, _fairingsVessel) && v.parts.Count == _fairingsPartCount && v.currentStage == _fairingsCurrentStage &&
+                !StagingChanged(v))
                 return;
 
+            ScanPayloadFairings(v);
+            // fresh only once scanned: a scan that threw is tried again
             _fairingsStale        = false;
             _fairingsVessel       = v;
             _fairingsPartCount    = v.parts.Count;
             _fairingsCurrentStage = v.currentStage;
-            ScanPayloadFairings(v);
+            _fairingsStagingHash  = StagingHash(v);
+            _fairingsHashFrame    = Time.frameCount;
             ApplyPayloadFairingChoice();
+        }
+
+        private bool StagingChanged(Vessel v)
+        {
+            if (_fairingsHashFrame == Time.frameCount)
+                return false;
+            _fairingsHashFrame = Time.frameCount;
+
+            foreach (ModuleProceduralFairing stock in _stockFairingCandidates)
+                if (stock == null || !stock.CanMove)
+                    return true;
+
+            return StagingHash(v) != _fairingsStagingHash;
+        }
+
+        private static int StagingHash(Vessel v)
+        {
+            unchecked
+            {
+                int hash = 17;
+                for (int i = 0; i < v.parts.Count; i++)
+                {
+                    Part p = v.parts[i];
+                    hash = hash * 31 + ((p.inverseStage << 1) | (p.stagingOn ? 1 : 0));
+                }
+
+                return hash;
+            }
         }
 
         private void ScanPayloadFairings(Vessel v)
         {
             _fairingCandidates.Clear();
             _fairingCandidateParts.Clear();
+            _stockFairingCandidates.Clear();
 
             foreach (Part p in v.parts)
             {
-                // a stage already fired: a stock fairing's base stays after its panels went
-                if (p.partInfo == null || p.inverseStage >= v.currentStage || !FairingCandidateOf(p, out FairingKind kind, out bool interstage))
+                // a stage already fired (a stock fairing's base stays after its panels went), or a part staging never fires (its
+                // staging turned off: it shows its parent's stage, and the player deploys it by hand or an action group)
+                if (p.partInfo == null || p.inverseStage >= v.currentStage || !p.stagingOn || !p.hasStagingIcon)
                     continue;
 
+                FairingKind kind;
+                bool interstage;
+                try
+                {
+                    if (!FairingCandidateOf(p, out kind, out interstage))
+                        continue;
+                }
+                catch (System.Exception e)
+                {
+                    // one broken part (a mod's) is no fairing; the vessel's other fairings still are
+                    Debug.LogWarning($"[MechJeb2] Autostage: skipping part {p.partInfo.name} looking for payload fairings: {e}");
+                    continue;
+                }
+
+                if (kind == FairingKind.Stock)
+                    _stockFairingCandidates.Add(p.FindModuleImplementing<ModuleProceduralFairing>());
                 _fairingCandidateParts.Add(p);
                 _fairingCandidates.Add(new FairingCandidate(PayloadFairings.Key(p.craftID, p.partInfo.name), p.parent != null ? p.parent.craftID : 0,
                     p.partInfo.name, p.inverseStage, kind, interstage));
@@ -1103,9 +1161,10 @@ namespace MuMech
             ModuleProceduralFairing stock = p.FindModuleImplementing<ModuleProceduralFairing>();
             if (stock != null)
             {
+                // CanMove: not deployed yet (by staging, or by hand), as staging it then jettisons nothing
                 kind       = FairingKind.Stock;
                 interstage = stock.IsInterstage();
-                return true;
+                return stock.CanMove;
             }
 
             if (p.IsProceduralFairing())
@@ -1116,8 +1175,10 @@ namespace MuMech
                 return true;
             }
 
+            // a panel carries nothing; a decoupler that releases itself with parts hanging from it (a fairing adapter, or a stack
+            // decoupler in a rocket built from the top down) drops them too
             kind       = FairingKind.Decoupler;
-            interstage = false;
+            interstage = p.children.Count > 0;
             return p.IsFairingDecoupler();
         }
 
@@ -1125,10 +1186,18 @@ namespace MuMech
         private void ApplyPayloadFairingChoice()
         {
             _payloadFairingParts.Clear();
+            _payloadFairingDropParts.Clear();
             foreach (PayloadFairingGroup g in _payloadFairingGroups)
-                if (GroupChosen(g))
-                    foreach (Part p in g.Parts)
-                        _payloadFairingParts.Add(p);
+            {
+                if (!GroupChosen(g))
+                    continue;
+                bool drops = PayloadFairings.DropsOtherParts(g.Kind, g.Interstage);
+                foreach (Part p in g.Parts)
+                {
+                    _payloadFairingParts.Add(p);
+                    if (drops) _payloadFairingDropParts.Add(p);
+                }
+            }
 
             _hasFairingCache.Clear();
             _payloadFairingOnlyStageCache.Clear();
@@ -1136,8 +1205,9 @@ namespace MuMech
         }
 
         /// <summary>
-        ///     Whether the stage fires a chosen payload fairing, which waits for the fairing conditions. A stage that also drops
-        ///     a burnt-out stage still fires: the rules for those run before the fairing conditions in OnFixedUpdate.
+        ///     Whether the stage fires a chosen payload fairing, which waits for the fairing conditions: the whole stage waits,
+        ///     whatever else it fires or drops. Only the no-active-engines rule in OnFixedUpdate runs before it. The player who
+        ///     wants a stage to go unhindered unchecks its fairing.
         /// </summary>
         private bool HasPayloadFairing(int inverseStage)
         {
@@ -1158,7 +1228,8 @@ namespace MuMech
 
         /// <summary>
         ///     Whether the stage fires chosen payload fairings and nothing else, which an autopilot's stage limit lets through
-        ///     once the fairing conditions are met: such a stage can't light an engine or drop a stage in a coast.
+        ///     once the fairing conditions are met: such a stage can't light an engine or drop a stage in a coast. A chosen
+        ///     decoupler that carries other parts makes no such stage. A part whose staging is off fires with no stage.
         /// </summary>
         private bool IsPayloadFairingOnlyStage(int inverseStage)
         {
@@ -1168,7 +1239,8 @@ namespace MuMech
             result = HasPayloadFairing(inverseStage);
             if (result)
                 foreach (Part p in Vessel.parts)
-                    if (p.hasStagingIcon && p.inverseStage == inverseStage && !_payloadFairingParts.Contains(p))
+                    if (p.hasStagingIcon && p.stagingOn && p.inverseStage == inverseStage &&
+                        (!_payloadFairingParts.Contains(p) || _payloadFairingDropParts.Contains(p)))
                     {
                         result = false;
                         break;

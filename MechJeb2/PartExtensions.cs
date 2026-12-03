@@ -83,7 +83,8 @@ namespace MuMech
         {
             if (!decoupler.isDecoupled && decoupler.stagingEnabled && decoupler.part.stagingOn)
             {
-                decoupledPart = decoupler.ExplosiveNode.attachedPart;
+                // KSP leaves the node null (and logs it) when explosiveNodeID names no node of the part: it releases nothing
+                decoupledPart = decoupler.ExplosiveNode?.attachedPart;
                 if (decoupledPart == decoupler.part.parent)
                     decoupledPart = decoupler.part;
                 return true;
@@ -97,7 +98,7 @@ namespace MuMech
         {
             if (mDockingNode.staged && mDockingNode.stagingEnabled && mDockingNode.part.stagingOn)
             {
-                decoupledPart = mDockingNode.referenceNode.attachedPart;
+                decoupledPart = mDockingNode.referenceNode?.attachedPart;
                 if (decoupledPart == mDockingNode.part.parent)
                     decoupledPart = mDockingNode.part;
                 return true;
@@ -145,6 +146,12 @@ namespace MuMech
         }
 
         /// <summary>
+        ///     Determines if a given part is a ProceduralFairingDecoupler which is attached to a payload ProceduralFairingBase
+        /// </summary>
+        [Obsolete("The staging controller's payload fairings are the player's choice now; use ProceduralFairingMode.")]
+        public static bool IsProceduralFairingPayloadFairing(this Part p) => p.ProceduralFairingMode() == "Payload";
+
+        /// <summary>
         ///     The mode of the ProceduralFairingBase a Procedural Fairings side hangs from ("Payload", "Adapter" or "Plate"); null
         ///     when the part is no side, or its parent is no base.
         /// </summary>
@@ -169,22 +176,19 @@ namespace MuMech
         public static bool IsFairingDecoupler(this Part p)
         {
             AvailablePart info = p.partInfo;
-            if (info == null || p.IsLaunchClamp()) return false;
+            if (info == null) return false;
 
-            bool fairingBase = p.Modules.Contains("ProceduralFairingBase");
+            // the decoupler first: the names are read only for a part that could be a panel (most parts have no decoupler)
+            bool panel = false;
+            for (int i = 0; i < p.Modules.Count && !panel; i++)
+                if (p.Modules[i] is ModuleDecouplerBase decoupler)
+                    panel = !decoupler.isOmniDecoupler && decoupler.IsUnfiredDecoupler(out Part released) && released == p;
+            if (!panel || p.IsLaunchClamp())
+                return false;
+
             // stock parts' tags are a #autoLOC key
             string tags = !string.IsNullOrEmpty(info.tags) && info.tags[0] == '#' ? Localizer.Format(info.tags) : info.tags;
-
-            for (int i = 0; i < p.Modules.Count; i++)
-            {
-                if (!(p.Modules[i] is ModuleDecouplerBase decoupler))
-                    continue;
-                bool releasesItself = decoupler.IsUnfiredDecoupler(out Part released) && released == p;
-                if (PayloadFairings.IsFairingDecoupler(decoupler.isOmniDecoupler, releasesItself, fairingBase, info.name, info.title, tags))
-                    return true;
-            }
-
-            return false;
+            return PayloadFairings.IsFairingDecoupler(false, true, p.Modules.Contains("ProceduralFairingBase"), info.name, info.title, tags);
         }
 
         public static bool IsUnfiredDecoupler(this Part p, out Part decoupledPart)

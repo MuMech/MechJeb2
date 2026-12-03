@@ -27,8 +27,24 @@ namespace MechJebLibTest.StagingTests
         [Fact]
         public void AProceduralFairingOnAnAdapterBaseIsNotGuessed() => Assert.False(PayloadFairings.Guess(FairingKind.Procedural, true));
 
+        // an RSB payload fairing half, radially on the tank: it carries nothing
         [Fact]
-        public void ADecouplerIsNeverGuessed() => Assert.False(PayloadFairings.Guess(FairingKind.Decoupler, false));
+        public void AFairingDecouplerThatCarriesNothingIsGuessed() => Assert.True(PayloadFairings.Guess(FairingKind.Decoupler, false));
+
+        // a fairing adapter, or a stack decoupler named a fairing, in a rocket built from the top down: the stack below hangs from it
+        [Fact]
+        public void AFairingDecouplerThatCarriesPartsIsNotGuessed() => Assert.False(PayloadFairings.Guess(FairingKind.Decoupler, true));
+
+        [Fact]
+        public void ADecouplerThatCarriesPartsDropsThem() => Assert.True(PayloadFairings.DropsOtherParts(FairingKind.Decoupler, true));
+
+        [Fact]
+        public void AFairingDropsNoOtherPart()
+        {
+            Assert.False(PayloadFairings.DropsOtherParts(FairingKind.Decoupler, false));
+            Assert.False(PayloadFairings.DropsOtherParts(FairingKind.Stock, true));
+            Assert.False(PayloadFairings.DropsOtherParts(FairingKind.Procedural, true));
+        }
 
         [Fact]
         public void APanelTitledAFairingIsOffered() =>
@@ -128,12 +144,33 @@ namespace MechJebLibTest.StagingTests
         {
             var choice = new PayloadFairingChoice();
             string key = PayloadFairings.Key(10, "RSB.PLF.Atlas500");
-            choice.Choose(key, true);
+            choice.Choose(key, false);
 
             choice.Clear();
 
-            Assert.False(choice.IsChosen(key, FairingKind.Decoupler, false));
+            Assert.True(choice.IsChosen(key, FairingKind.Decoupler, false));
             Assert.False(choice.HasDecision(key));
+        }
+
+        // the symmetry changed in the editor: the new half comes first, its sibling keeps the player's decision
+        [Fact]
+        public void APartAddedToADecidedFairingTakesItsDecision()
+        {
+            var choice = new PayloadFairingChoice();
+            choice.Choose(PayloadFairings.Key(10, "KzProcFairingSide1"), false);
+
+            Assert.False(choice.IsChosen(new[] { PayloadFairings.Key(12, "KzProcFairingSide1"), PayloadFairings.Key(10, "KzProcFairingSide1") },
+                FairingKind.Procedural, false));
+        }
+
+        [Fact]
+        public void AFairingNobodyDecidedOnIsGuessed()
+        {
+            var choice = new PayloadFairingChoice();
+            choice.Choose(PayloadFairings.Key(30, "fairingSize1"), false);
+
+            Assert.True(choice.IsChosen(new[] { PayloadFairings.Key(10, "RSB.PLF.Atlas500"), PayloadFairings.Key(11, "RSB.PLF.Atlas500") },
+                FairingKind.Decoupler, false));
         }
 
         // a craftID from another design saved under the same vessel name

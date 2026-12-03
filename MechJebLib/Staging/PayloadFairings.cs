@@ -41,7 +41,8 @@ namespace MechJebLib.Staging
 
         /// <summary>
         ///     Used as an interstage: a stock fairing whose top closes onto a part above it, a Procedural Fairings side whose base
-        ///     isn't in Payload mode (or has no base).
+        ///     isn't in Payload mode (or has no base), a decoupler that carries other parts away with it (a fairing adapter, or a
+        ///     stack decoupler in a rocket built from the top down).
         /// </summary>
         public readonly bool Interstage;
 
@@ -60,16 +61,23 @@ namespace MechJebLib.Staging
     ///     Which parts of a rocket are its payload fairings, whose staging waits for the fairing conditions (dynamic pressure,
     ///     altitude, aerothermal flux).
     ///     <list type="bullet">
-    ///         <item>MechJeb guesses only fairings that say what they are: a stock fairing capped with a nose, a Procedural Fairings side on a Payload base.</item>
-    ///         <item>A decoupler is never guessed, since one that is a fairing panel looks like any other: the player picks it.</item>
+    ///         <item>MechJeb guesses every fairing that isn't an interstage: a stock fairing capped with a nose, a Procedural Fairings side on a Payload base, a fairing-like decoupler that carries no other part.</item>
     ///         <item>A decoupler is offered only when it is not omni, releases itself, is no fairing base, and says "fairing" or "PLF" in its name, title or tags.</item>
+    ///         <item>A decoupler that carries other parts is offered but not guessed: in a rocket built from the top down, a stack decoupler or a fairing adapter releases itself with the stack below it.</item>
     ///         <item>The parts of one fairing (its halves, a base's sides) are one choice: same parent, same part, same stage.</item>
     ///     </list>
     /// </summary>
     public static class PayloadFairings
     {
-        /// <summary>Whether MechJeb takes a part for a payload fairing when the player hasn't chosen.</summary>
-        public static bool Guess(FairingKind kind, bool interstage) => kind != FairingKind.Decoupler && !interstage;
+        /// <summary>Whether MechJeb takes a part for a payload fairing when the player hasn't chosen: any that isn't an interstage.</summary>
+        public static bool Guess(FairingKind kind, bool interstage) => !interstage;
+
+        /// <summary>
+        ///     Whether staging the part can drop other parts with it: a decoupler that carries other parts. A stock fairing keeps its
+        ///     base and a Procedural Fairings side releases itself alone, so neither does. A stage with such a part is never
+        ///     forced as a payload fairing stage, which could split the stack in a coast.
+        /// </summary>
+        public static bool DropsOtherParts(FairingKind kind, bool interstage) => kind == FairingKind.Decoupler && interstage;
 
         /// <summary>
         ///     Whether a part calls itself a fairing: "fairing" or "plf" in its name, title or tags, in any case. The tags count:
@@ -174,6 +182,19 @@ namespace MechJebLib.Staging
         /// <summary>Whether the part is a payload fairing: the player's decision, else the guess.</summary>
         public bool IsChosen(string key, FairingKind kind, bool interstage) =>
             _decisions.TryGetValue(key, out bool chosen) ? chosen : PayloadFairings.Guess(kind, interstage);
+
+        /// <summary>
+        ///     Whether the parts of one fairing are a payload fairing: the decision on the first of them the player decided on, else
+        ///     the guess. A part the editor added to a decided fairing (a symmetry changed) takes its siblings' decision.
+        /// </summary>
+        public bool IsChosen(IReadOnlyList<string> keys, FairingKind kind, bool interstage)
+        {
+            // by index: a view asks every frame, and an interface's enumerator is boxed
+            for (int i = 0; i < keys.Count; i++)
+                if (_decisions.TryGetValue(keys[i], out bool chosen))
+                    return chosen;
+            return PayloadFairings.Guess(kind, interstage);
+        }
 
         /// <summary>Whether the player decided on the part.</summary>
         public bool HasDecision(string key) => _decisions.ContainsKey(key);

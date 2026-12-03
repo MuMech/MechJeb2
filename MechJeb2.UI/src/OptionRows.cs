@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using KodeKit;
 using KodeUI;
 using KSP.Localization;
+using MechJebLib.Staging;
 using MechJebLibBindings;
 using Tone = KodeKit.KodeWindow.Tone;
 using static MuMech.MechJebModuleThrustController;
@@ -195,8 +196,11 @@ namespace MuMech.UI
         static void PayloadFairingRow(KodeWindow w, UIObject list, MechJebModuleStagingController s, PayloadFairingTexts texts, int i)
         {
             Layout row = KodeWindow.Row(list);
-            w.CheckBox(row, "", () => s.PayloadFairingChosen(i), v => s.ChoosePayloadFairing(i, v),
+            var box = w.CheckBox(row, "", () => s.PayloadFairingChosen(i), v => s.ChoosePayloadFairing(i, v),
                 name: Localizer.Format("#MechJeb_NewUI_Label_PayloadFairing", i + 1)); //Payload fairing 1
+            // the box's own row (with its empty label) keeps its size: the fairing's text follows the box, and the space beside
+            // the box toggles nothing
+            KodeWindow.RowOf(box).GetComponent<UIObject>().FlexibleLayout(false, false);
             w.BoundLabel(row, () => texts.Row(i), true);
             w.Visible(row.gameObject, () => i < s.PayloadFairingGroups.Count);
         }
@@ -253,7 +257,9 @@ namespace MuMech.UI
                     stages.Add(g.Stage);
 
                     string title = g.Parts.Count > 1 ? Localizer.Format("#MechJeb_NewUI_PayloadFairingCount", g.Title, g.Parts.Count) : g.Title;
-                    if (g.Interstage) title = Localizer.Format("#MechJeb_NewUI_PayloadFairingInterstage", title);
+                    if (g.Interstage)
+                        title = Localizer.Format(g.Kind == FairingKind.Decoupler ? "#MechJeb_NewUI_PayloadFairingCarries" //(carries parts)
+                            : "#MechJeb_NewUI_PayloadFairingInterstage", title); //(interstage)
                     rows.Add(Localizer.Format("#MechJeb_NewUI_PayloadFairingRow", g.Stage, title)); //S3  AE-FF2 Airstream Protective Shell
 
                     if (!s.PayloadFairingChosen(i)) continue;
