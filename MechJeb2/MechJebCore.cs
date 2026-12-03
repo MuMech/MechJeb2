@@ -655,6 +655,10 @@ namespace MuMech
                         if (user != module)
                             module.Users.Remove(user);
                     }
+
+                    // the RCS translation users too (smart RCS stays its own user, its translation stops)
+                    if (module is MechJebModuleRCSController rcs)
+                        rcs.VelocityUsers.Clear();
                 }
                 catch (Exception e)
                 {

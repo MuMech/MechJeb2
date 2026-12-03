@@ -1074,8 +1074,9 @@ namespace MuMech
 
             bool stableUllage = VesselState.LowestUllage >= 0.996;
 
-            // VesselState counts the RCS thrust with the group off too: these tests take it as zero then, as they always have
-            double rcsThrustUp = Vessel.ActionGroups[KSPActionGroup.RCS] ? VesselState.RCSThrustAvailable.Up : 0;
+            // the RCS thrust the ullage would give, whether the group is on or not: the ullage's own hold switches the group, so
+            // taking it as zero while the group is off would hold it one tick and release it the next, every other tick
+            double rcsThrustUp = VesselState.RCSThrustAvailable.Up;
 
             // ullage may dramatically drop below stable (by as much as to 0.76 in a single tick) so
             // we cannot "detect" low ullage and compensate, but must apply RCS until thrust has come
