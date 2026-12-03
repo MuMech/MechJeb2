@@ -750,6 +750,18 @@ namespace KodeKit
             return content;
         }
 
+        /// <summary>
+        /// A collapsible section made the first time it is open, whose header ends in a line of <paramref name="summary"/>: what
+        /// is inside, read while it is folded. The line takes the header's width after the title, never more, and is cut with
+        /// "…"; a click on it folds or unfolds as one on the title does. The getter is called every frame: return cached strings.
+        /// </summary>
+        public Layout Section(UIObject parent, string title, bool open, Action<Layout> build, string key, Func<string> summary)
+        {
+            Layout content = FoldSection(parent, title, open, key ?? title, true, summary);
+            BuildWhenShown(content, build);
+            return content;
+        }
+
         // a folded section's content is filled while active (TMP needs an active parent, FINDINGS rule 4) and folded in
         // the window's first sync, which runs before the window is first drawn
         void FoldInFirstSync(Layout content, Headless.FoldModel fold, Action folded)

@@ -1,4 +1,6 @@
 using System;
+using KSP.Localization;
+using MechJebLib.Staging;
 using MechJebLibBindings;
 using UnityEngine;
 
@@ -143,20 +145,46 @@ namespace MuMech
         }
 
         /// <summary>
-        ///     Determines if a given part is a ProceduralFairingDecoupler which is attached to a payload ProceduralFairingBase
+        ///     The mode of the ProceduralFairingBase a Procedural Fairings side hangs from ("Payload", "Adapter" or "Plate"); null
+        ///     when the part is no side, or its parent is no base.
         /// </summary>
-        /// <param name="p">the part to check</param>
-        /// <returns>if the part is a procfairing payload decoupler</returns>
-        public static bool IsProceduralFairingPayloadFairing(this Part p)
+        public static string ProceduralFairingMode(this Part p)
         {
-            if (!p.IsProceduralFairing()) return false;
-            Part basepart = p.parent;
-            if (basepart is null)
-                throw new Exception("ProceduralFairingDecoupler parent is null--fix your root staging?");
-            PartModule fairingbase = basepart.Modules.GetModule("ProceduralFairingBase");
-            if (fairingbase is null)
-                throw new Exception("ProceduralFairingBase not found in parent part, weird.");
-            return fairingbase.Fields["mode"].GetValue<string>(fairingbase) == "Payload";
+            if (!p.IsProceduralFairing() || p.parent == null) return null;
+            PartModule fairingBase = p.parent.Modules.GetModule("ProceduralFairingBase");
+            BaseField mode = fairingBase != null ? fairingBase.Fields["mode"] : null;
+            return mode?.GetValue<string>(fairingBase);
+        }
+
+        /// <summary>
+        ///     Whether a stock fairing is used as an interstage: KSP links its top to the part above it (by craftID, in the editor)
+        ///     when the panels close onto that part. A fairing capped with a nose has no such part.
+        /// </summary>
+        public static bool IsInterstage(this ModuleProceduralFairing fairing) => fairing.interstageCraftID != 0;
+
+        /// <summary>
+        ///     Whether a decoupler could be a payload fairing panel (PayloadFairings.IsFairingDecoupler): one of its decouplers
+        ///     releases the part itself and is not omni, and it says "fairing" or "PLF" in its name, title or tags.
+        /// </summary>
+        public static bool IsFairingDecoupler(this Part p)
+        {
+            AvailablePart info = p.partInfo;
+            if (info == null || p.IsLaunchClamp()) return false;
+
+            bool fairingBase = p.Modules.Contains("ProceduralFairingBase");
+            // stock parts' tags are a #autoLOC key
+            string tags = !string.IsNullOrEmpty(info.tags) && info.tags[0] == '#' ? Localizer.Format(info.tags) : info.tags;
+
+            for (int i = 0; i < p.Modules.Count; i++)
+            {
+                if (!(p.Modules[i] is ModuleDecouplerBase decoupler))
+                    continue;
+                bool releasesItself = decoupler.IsUnfiredDecoupler(out Part released) && released == p;
+                if (PayloadFairings.IsFairingDecoupler(decoupler.isOmniDecoupler, releasesItself, fairingBase, info.name, info.title, tags))
+                    return true;
+            }
+
+            return false;
         }
 
         public static bool IsUnfiredDecoupler(this Part p, out Part decoupledPart)

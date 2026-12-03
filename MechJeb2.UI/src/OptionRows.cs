@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using KodeKit;
 using KodeUI;
+using KSP.Localization;
 using MechJebLibBindings;
 using Tone = KodeKit.KodeWindow.Tone;
 using static MuMech.MechJebModuleThrustController;
@@ -117,7 +119,7 @@ namespace MuMech.UI
 
         /// <summary>
         /// StagingController.AutostageSettingsInfoItem on <paramref name="r"/> (the controller's general rules, or a module's own):
-        /// limit, delays, clamp, fairings, hot staging, solids.
+        /// limit, delays, clamp, hot staging, solids, fairings, and under the grid the vessel's payload fairings.
         /// </summary>
         public static KodeWindow.PropertyGrid AutostageSettings(KodeWindow w, UIObject parent, MechJebModuleStagingController s, IStagingRules r)
         {
@@ -128,6 +130,12 @@ namespace MuMech.UI
             g.Field(CachedLocalizer.Instance.MechJebAscentLabel44.Trim(), () => r.ClampAutoStageThrustPct.Text, x => SetClamp(r, x), 50, "%",
                 () => r.ClampAutoStageThrustPct.IsParsed, FieldKind.Number, EditUi.Range(r.ClampAutoStageThrustPct)); //"Clamp AutoStage Thrust "
 
+            Switch(g, "#MechJeb_Ascent_hotStaging", () => r.HotStaging, v => r.HotStaging = v); //"Support hotstaging"
+            Layout lead = Field(g, s._sLeadTime.TrimEnd(':', ' '), r.HotStagingLeadTime, "s", 50);
+            g.Dim(lead.gameObject, null, () => !r.HotStaging);
+            Switch(g, "#MechJeb_Ascent_dropSolids", () => r.DropSolids, v => r.DropSolids = v, r.DropSolidsTwrPct, "% rocket accel", 50); //"Drop solids early"
+
+            // last, so that the payload fairings below follow them
             g.Note("#MechJeb_Ascent_label38"); //"Stage fairings when:"
             Switch(g, s._sFairingMaxDynamicPressure.Trim(), () => r.FairingMaxDynamicPressureEnabled, v => r.FairingMaxDynamicPressureEnabled = v,
                 r.FairingMaxDynamicPressure, "kPa", 50);
@@ -136,11 +144,135 @@ namespace MuMech.UI
             Switch(g, s._sFairingMaxAerothermalFlux.Trim(), () => r.FairingMaxAerothermalFluxEnabled, v => r.FairingMaxAerothermalFluxEnabled = v,
                 r.FairingMaxAerothermalFlux, "W/m²", 50);
 
-            Switch(g, "#MechJeb_Ascent_hotStaging", () => r.HotStaging, v => r.HotStaging = v); //"Support hotstaging"
-            Layout lead = Field(g, s._sLeadTime.TrimEnd(':', ' '), r.HotStagingLeadTime, "s", 50);
-            g.Dim(lead.gameObject, null, () => !r.HotStaging);
-            Switch(g, "#MechJeb_Ascent_dropSolids", () => r.DropSolids, v => r.DropSolids = v, r.DropSolidsTwrPct, "% rocket accel", 50); //"Drop solids early"
+            PayloadFairings(w, parent, s);
             return g;
+        }
+
+        /// <summary>
+        /// The vessel's payload fairings, under the grid: a folded section whose header shows the first one chosen. Open, a check
+        /// box per fairing (StagingController.PayloadFairingGroups), whether MechJeb guessed them, and Guess again. The choice
+        /// is the vessel's, not a rule: it is outside the grid, so it isn't dimmed with the rules an autopilot overrides.
+        /// <code>
+        /// > Payload fairings  AE-FF2 Airstream Protective Sh…
+        ///
+        /// v Payload fairings  AE-FF2 Airstream Protective Sh…
+        ///   [x] S3  AE-FF2 Airstream Protective Shell
+        ///   [ ] S5  AE-FF2 Airstream Protective Shell (interstage)
+        ///   Guessed by MechJeb               [Guess again]
+        /// </code>
+        /// </summary>
+        static void PayloadFairings(KodeWindow w, UIObject parent, MechJebModuleStagingController s)
+        {
+            var texts = new PayloadFairingTexts(s);
+            w.Section(parent, "#MechJeb_NewUI_PayloadFairings", false, content => PayloadFairingRows(w, content, s, texts),
+                w.Root.name + "/PayloadFairings", texts.Summary); //Payload fairings
+        }
+
+        static void PayloadFairingRows(KodeWindow w, Layout content, MechJebModuleStagingController s, PayloadFairingTexts texts)
+        {
+            Layout list = KodeWindow.Panel(content);
+            UIText empty = KodeWindow.Label(content, "#MechJeb_NewUI_PayloadFairingsEmpty"); //No fairings on this vessel
+            w.Visible(empty, () => s.PayloadFairingGroups.Count == 0);
+
+            Layout bar = KodeWindow.Row(content);
+            w.BoundLabel(bar, Localizer.Format("#MechJeb_NewUI_PayloadFairingsGuessed"), texts.Status, true); //Guessed by MechJeb
+            UIButton again = null;
+            again = KodeWindow.Button(bar, "#MechJeb_NewUI_PayloadFairingsGuessAgain", () => Dialogs.Confirm(again.gameObject,
+                "#MechJeb_NewUI_PayloadFairingsGuessAgain", "#MechJeb_NewUI_PayloadFairingsGuessAgainAsk", "#MechJeb_NewUI_PayloadFairingsGuessAgain",
+                s.GuessPayloadFairings)); //Guess again
+            GuidanceUi.Enable(w, again, () => !s.PayloadFairingsGuessed);
+
+            // a row per fairing, from a pool: the fairings change with each staging and vessel switch. Row i shows fairing i.
+            int made = 0;
+            w.AddSync(() =>
+            {
+                int n = s.PayloadFairingGroups.Count;
+                for (; made < n && list.gameObject.activeInHierarchy; made++)
+                    PayloadFairingRow(w, list, s, texts, made);
+            });
+        }
+
+        static void PayloadFairingRow(KodeWindow w, UIObject list, MechJebModuleStagingController s, PayloadFairingTexts texts, int i)
+        {
+            Layout row = KodeWindow.Row(list);
+            w.CheckBox(row, "", () => s.PayloadFairingChosen(i), v => s.ChoosePayloadFairing(i, v),
+                name: Localizer.Format("#MechJeb_NewUI_Label_PayloadFairing", i + 1)); //Payload fairing 1
+            w.BoundLabel(row, () => texts.Row(i), true);
+            w.Visible(row.gameObject, () => i < s.PayloadFairingGroups.Count);
+        }
+
+        /// <summary>
+        /// The payload fairings' texts, made again only when the controller's version, a fairing's stage or the language changes:
+        /// the getters are called every frame.
+        /// </summary>
+        sealed class PayloadFairingTexts
+        {
+            readonly MechJebModuleStagingController s;
+            readonly List<string> rows = new List<string>();
+            readonly List<int> stages = new List<int>();
+            int version = -1;
+            string language;
+            string summary, status;
+
+            public PayloadFairingTexts(MechJebModuleStagingController s) => this.s = s;
+
+            public string Summary()
+            {
+                Refresh();
+                return summary;
+            }
+
+            public string Status()
+            {
+                Refresh();
+                return status;
+            }
+
+            public string Row(int i)
+            {
+                Refresh();
+                return i < rows.Count ? rows[i] : "";
+            }
+
+            void Refresh()
+            {
+                IReadOnlyList<MechJebModuleStagingController.PayloadFairingGroup> groups = s.PayloadFairingGroups;
+                if (version == s.PayloadFairingsVersion && ReferenceEquals(language, Localizer.CurrentLanguage) && SameStages(groups))
+                    return;
+
+                version  = s.PayloadFairingsVersion;
+                language = Localizer.CurrentLanguage;
+                rows.Clear();
+                stages.Clear();
+
+                int chosen = 0;
+                string first = null;
+                for (int i = 0; i < groups.Count; i++)
+                {
+                    MechJebModuleStagingController.PayloadFairingGroup g = groups[i];
+                    stages.Add(g.Stage);
+
+                    string title = g.Parts.Count > 1 ? Localizer.Format("#MechJeb_NewUI_PayloadFairingCount", g.Title, g.Parts.Count) : g.Title;
+                    if (g.Interstage) title = Localizer.Format("#MechJeb_NewUI_PayloadFairingInterstage", title);
+                    rows.Add(Localizer.Format("#MechJeb_NewUI_PayloadFairingRow", g.Stage, title)); //S3  AE-FF2 Airstream Protective Shell
+
+                    if (!s.PayloadFairingChosen(i)) continue;
+                    if (chosen++ == 0) first = Localizer.Format("#MechJeb_NewUI_PayloadFairingsSummary", g.Title, g.Stage); //AE-FF2 (S3)
+                }
+
+                summary = first == null ? Localizer.Format("#MechJeb_NewUI_PayloadFairingsNone") //none
+                    : chosen > 1 ? Localizer.Format("#MechJeb_NewUI_PayloadFairingsMore", first, chosen - 1) //AE-FF2 (S3) +1
+                    : first;
+                status = Localizer.Format(s.PayloadFairingsGuessed ? "#MechJeb_NewUI_PayloadFairingsGuessed" : "#MechJeb_NewUI_PayloadFairingsChosen");
+            }
+
+            bool SameStages(IReadOnlyList<MechJebModuleStagingController.PayloadFairingGroup> groups)
+            {
+                if (groups.Count != stages.Count) return false;
+                for (int i = 0; i < groups.Count; i++)
+                    if (groups[i].Stage != stages[i]) return false;
+                return true;
+            }
         }
     }
 }

@@ -304,8 +304,11 @@ namespace KodeKit
         public Layout Group(UIObject parent, string title, bool open = true) =>
             ShowHeaders ? FoldSection(parent, title, open, Root.name + "/" + title, false) : Panel(parent);
 
-        /// <summary>The look of <see cref="Section"/> and <see cref="Group"/>: a chevron (down: open, right: folded) and a header.</summary>
-        Layout FoldSection(UIObject parent, string title, bool open, string key, bool lazy)
+        /// <summary>
+        /// The look of <see cref="Section"/> and <see cref="Group"/>: a chevron (down: open, right: folded) and a header. With a
+        /// <paramref name="summary"/>, the header ends in that line, cut with "…" where the header ends.
+        /// </summary>
+        Layout FoldSection(UIObject parent, string title, bool open, string key, bool lazy, Func<string> summary = null)
         {
             var fold = new Headless.FoldModel(sectionState, key, open) { Label = ShownLabel(title) };
             // a localized title follows a language switch in the model too (the header's text is relocalized by Header)
@@ -317,6 +320,14 @@ namespace KodeKit
             chevron.sprite = Sprites.ChevronDown;
             var cle = chevGo.GetComponent<LayoutElement>();
             UIText label = Header(header, title, true);
+            UIText summaryText = null;
+            if (summary != null)
+            {
+                // the title keeps its width and the summary takes the rest, never widening the window
+                label.GetComponent<LayoutElement>().flexibleWidth = 0;
+                summaryText = BoundLabel(header, summary, true);
+                summaryText.tmpText.margin = label.tmpText.margin;
+            }
             Layout content = Panel(parent);
             content.gameObject.SetActive(open || !lazy);
 
@@ -348,6 +359,11 @@ namespace KodeKit
             label.tmpText.raycastTarget = true;
             label.gameObject.AddComponent<ClickHandler>().Click = Flip;
             chevGo.AddComponent<ClickHandler>().Click = Flip;
+            if (summaryText != null)
+            {
+                summaryText.tmpText.raycastTarget = true;
+                summaryText.gameObject.AddComponent<ClickHandler>().Click = Flip;
+            }
             return content;
         }
 

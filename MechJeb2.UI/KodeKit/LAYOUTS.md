@@ -862,6 +862,12 @@ A section made with a build callback (`w.Section(parent, title, open, build)`) a
 their contents the first time they are shown, once: `Headless.LazyBuild.Take(shown)` is that rule (the view asks it in the
 window's first sync, and at once when the panel is already on screen).
 
+A summary (`w.Section(parent, title, open, build, key, summary)`) ends the header in one line of what the section holds, read
+while it is folded (the payload fairings chosen, in the autostage settings). It is a bound label after the title: the title
+keeps its width, the line takes the rest of the header's and never widens the window, and a longer text is cut with "…". A
+click on it folds or unfolds, as on the title. Its getter is called every frame: return cached strings. The fold's model and
+parts are unchanged.
+
 ### Title bar icons
 
 ![](doc/Flat_Title_bar_icons.jpg)
