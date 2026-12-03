@@ -35,46 +35,84 @@ namespace MechJebLibTest.StagingTests
         [Fact]
         public void AFairingDecouplerThatCarriesPartsIsNotGuessed() => Assert.False(PayloadFairings.Guess(FairingKind.Decoupler, true));
 
+        // a mod's shroud halves, or a decoupler left with nothing on it: the player picks it
         [Fact]
-        public void ADecouplerThatCarriesPartsDropsThem() => Assert.True(PayloadFairings.DropsOtherParts(FairingKind.Decoupler, true));
+        public void ADecouplerThatSaysNothingOfAFairingIsNeverGuessed() => Assert.False(PayloadFairings.Guess(FairingKind.PlainDecoupler, false));
+
+        [Fact]
+        public void ADecouplerThatCarriesPartsDropsThem()
+        {
+            Assert.True(PayloadFairings.DropsOtherParts(FairingKind.Decoupler, true));
+            Assert.True(PayloadFairings.DropsOtherParts(FairingKind.PlainDecoupler, true));
+        }
 
         [Fact]
         public void AFairingDropsNoOtherPart()
         {
             Assert.False(PayloadFairings.DropsOtherParts(FairingKind.Decoupler, false));
+            Assert.False(PayloadFairings.DropsOtherParts(FairingKind.PlainDecoupler, false));
             Assert.False(PayloadFairings.DropsOtherParts(FairingKind.Stock, true));
             Assert.False(PayloadFairings.DropsOtherParts(FairingKind.Procedural, true));
         }
 
+        private static bool Offered(bool omni, bool releasesItself, bool isFairingBase, bool carriesParts, string name, string title, string tags,
+            out FairingKind kind) =>
+            PayloadFairings.DecouplerCandidate(omni, releasesItself, isFairingBase, carriesParts, name, title, tags, out kind);
+
         [Fact]
-        public void APanelTitledAFairingIsOffered() =>
-            Assert.True(PayloadFairings.IsFairingDecoupler(false, true, false, "rn.r7.soyuz.fairing", "Soyuz Payload Fairing", ""));
+        public void APanelTitledAFairingIsOffered()
+        {
+            Assert.True(Offered(false, true, false, false, "rn.r7.soyuz.fairing", "Soyuz Payload Fairing", "", out FairingKind kind));
+            Assert.Equal(FairingKind.Decoupler, kind);
+        }
 
         // RO retitles RSB's payload fairings ("Atlas V 500 Series SPLF"), and keeps "fairing" and "plf" in the tags
         [Fact]
-        public void APanelWhoseTagsSayFairingIsOffered() =>
-            Assert.True(PayloadFairings.IsFairingDecoupler(false, true, false, "RSB.Atlas500", "Atlas V 500 Series", "?rsb ?clamshell fairing shroud"));
+        public void APanelWhoseTagsSayFairingIsOffered()
+        {
+            Assert.True(Offered(false, true, false, false, "RSB.Atlas500", "Atlas V 500 Series", "?rsb ?clamshell fairing shroud", out FairingKind kind));
+            Assert.Equal(FairingKind.Decoupler, kind);
+        }
 
         [Fact]
-        public void APanelNamedAPlfIsOffered() =>
-            Assert.True(PayloadFairings.IsFairingDecoupler(false, true, false, "RSB.PLF.Atlas400", "Atlas V 400", ""));
+        public void APanelNamedAPlfIsOffered()
+        {
+            Assert.True(Offered(false, true, false, false, "RSB.PLF.Atlas400", "Atlas V 400", "", out FairingKind kind));
+            Assert.Equal(FairingKind.Decoupler, kind);
+        }
+
+        // a mod's shroud halves that never say "fairing": offered, so that the player can pick them
+        [Fact]
+        public void ADecouplerThatCarriesNothingIsOfferedWhateverItsName()
+        {
+            Assert.True(Offered(false, true, false, false, "acme.shroud.half", "Payload Shroud", "", out FairingKind kind));
+            Assert.Equal(FairingKind.PlainDecoupler, kind);
+        }
+
+        // a stack or radial decoupler in a rocket built from the top down releases itself with the stack or booster below it
+        [Fact]
+        public void ADecouplerThatCarriesPartsAndSaysNothingOfAFairingIsNotOffered() =>
+            Assert.False(Offered(false, true, false, true, "Decoupler.1", "TD-12 Decoupler", "separator stage", out _));
 
         [Fact]
-        public void ADecouplerThatSaysNothingOfAFairingIsNotOffered() =>
-            Assert.False(PayloadFairings.IsFairingDecoupler(false, true, false, "Decoupler.1", "TD-12 Decoupler", "separator stage"));
+        public void AnAdapterNamedAFairingIsOfferedThoughItCarriesParts()
+        {
+            Assert.True(Offered(false, true, false, true, "TE.F9.Fairing.Adapter", "Falcon 9 Fairing Adapter", "", out FairingKind kind));
+            Assert.Equal(FairingKind.Decoupler, kind);
+        }
 
         [Fact]
         public void AnOmniDecouplerIsNotOffered() =>
-            Assert.False(PayloadFairings.IsFairingDecoupler(true, true, false, "fairingSeparator", "Fairing Separator", ""));
+            Assert.False(Offered(true, true, false, false, "fairingSeparator", "Fairing Separator", "", out _));
 
-        // a fairing adapter or base releases the part above it
+        // in a rocket built from the bottom up, a stack decoupler releases the part above it
         [Fact]
         public void ADecouplerThatReleasesAnotherPartIsNotOffered() =>
-            Assert.False(PayloadFairings.IsFairingDecoupler(false, false, false, "TE.F9.Fairing.Adapter", "Falcon 9 Fairing Adapter", ""));
+            Assert.False(Offered(false, false, false, false, "TE.F9.Fairing.Adapter", "Falcon 9 Fairing Adapter", "", out _));
 
         [Fact]
         public void AProceduralFairingBaseIsNotOffered() =>
-            Assert.False(PayloadFairings.IsFairingDecoupler(false, true, true, "KzResizableFairingBase", "Fairing Base", ""));
+            Assert.False(Offered(false, true, true, false, "KzResizableFairingBase", "Fairing Base", "", out _));
 
         [Fact]
         public void ShroudAloneIsNoFairing() => Assert.False(PayloadFairings.NamesAFairing("restock-engineplate-25-1", "Engine Plate", "shroud"));
@@ -94,6 +132,18 @@ namespace MechJebLibTest.StagingTests
         public void PartsOnAnotherParentAreAnotherRow()
         {
             var candidates = new List<FairingCandidate> { Candidate(10, 1, "KzProcFairingSide1", 3), Candidate(11, 2, "KzProcFairingSide1", 3) };
+
+            Assert.Equal(2, PayloadFairings.Group(candidates).Count);
+        }
+
+        // one half has a part hanging from it: its row isn't guessed and drops parts, whichever half comes first
+        [Fact]
+        public void AHalfThatCarriesPartsIsAnotherRow()
+        {
+            var candidates = new List<FairingCandidate>
+            {
+                Candidate(10, 1, "RSB.PLF.Atlas500", 3), Candidate(11, 1, "RSB.PLF.Atlas500", 3, FairingKind.Decoupler, true)
+            };
 
             Assert.Equal(2, PayloadFairings.Group(candidates).Count);
         }

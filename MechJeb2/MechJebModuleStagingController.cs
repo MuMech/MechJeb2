@@ -949,10 +949,11 @@ namespace MuMech
         // ---- payload fairings ----
         //
         // The fairing conditions hold back a stage with a payload fairing in it. Which parts are payload fairings is the
-        // player's choice over MechJeb's guess (MechJebLib.Staging.PayloadFairings): a stock fairing capped with a nose and a
-        // Procedural Fairings side on a Payload base are guessed; a decoupler that looks like a fairing panel (RSB's PLFs) is
-        // offered, never guessed. The choice is saved in the file of the vessel's name (TYPE), so the next launch of the
-        // rocket keeps it, by the parts' craftIDs, which every launch of a craft keeps.
+        // player's choice over MechJeb's guess (MechJebLib.Staging.PayloadFairings): a stock fairing capped with a nose, a
+        // Procedural Fairings side on a Payload base, and a decoupler named a fairing that carries nothing (RSB's PLFs) are
+        // guessed. Any other decoupler that releases only itself and carries nothing (a mod's shroud halves) is offered,
+        // never guessed. The choice is saved in the file of the vessel's name (TYPE), so the next launch of the rocket keeps
+        // it, by the parts' craftIDs, which every launch of a craft keeps.
 
         private const string PAYLOAD_FAIRINGS_NODE  = "PayloadFairings";
         private const string PAYLOAD_FAIRINGS_VALUE = "part";
@@ -965,6 +966,9 @@ namespace MuMech
             public          FairingKind  Kind;
             public          bool         Interstage;
             public          string       Title;
+
+            /// <summary>A stock fairing left open (no nose, no part above it): not guessed, and no interstage either.</summary>
+            public bool Open;
 
             /// <summary>The stage that fires it, read now: the player may move it in the staging list.</summary>
             public int Stage => Parts.Count > 0 && Parts[0] != null ? Parts[0].inverseStage : -1;
@@ -1037,13 +1041,21 @@ namespace MuMech
         {
             get
             {
-                foreach (PayloadFairingGroup g in PayloadFairingGroups)
-                foreach (string key in g.Keys)
+                // by index: the view asks every frame, and an interface's enumerator is boxed
+                RefreshPayloadFairings();
+                for (int i = 0; i < _payloadFairingGroups.Count; i++)
+                foreach (string key in _payloadFairingGroups[i].Keys)
                     if (_payloadFairingChoice.HasDecision(key))
                         return false;
                 return true;
             }
         }
+
+        /// <summary>
+        ///     Whether the rocket has any decision of the player's saved, a jettisoned part's or an older design's of the same
+        ///     name included: Guess again forgets them all.
+        /// </summary>
+        internal bool PayloadFairingsDecided => _payloadFairingChoice.Count > 0;
 
         private bool GroupChosen(PayloadFairingGroup g) => _payloadFairingChoice.IsChosen(g.Keys, g.Kind, g.Interstage);
 
@@ -1145,7 +1157,10 @@ namespace MuMech
             foreach (List<int> members in PayloadFairings.Group(_fairingCandidates))
             {
                 FairingCandidate first = _fairingCandidates[members[0]];
-                var g = new PayloadFairingGroup { Kind = first.Kind, Interstage = first.Interstage, Title = _fairingCandidateParts[members[0]].partInfo.title };
+                Part firstPart = _fairingCandidateParts[members[0]];
+                var g = new PayloadFairingGroup { Kind = first.Kind, Interstage = first.Interstage, Title = firstPart.partInfo.title };
+                if (first.Kind == FairingKind.Stock && first.Interstage)
+                    g.Open = !firstPart.FindModuleImplementing<ModuleProceduralFairing>().IsInterstage();
                 foreach (int i in members)
                 {
                     g.Parts.Add(_fairingCandidateParts[i]);
@@ -1161,10 +1176,11 @@ namespace MuMech
             ModuleProceduralFairing stock = p.FindModuleImplementing<ModuleProceduralFairing>();
             if (stock != null)
             {
-                // CanMove: not deployed yet (by staging, or by hand), as staging it then jettisons nothing
+                // a base with no fairing built, or one deployed already (by staging, or by hand), jettisons nothing when staged.
+                // One closed onto a part above it, or left open, isn't guessed
                 kind       = FairingKind.Stock;
-                interstage = stock.IsInterstage();
-                return stock.CanMove;
+                interstage = !stock.ClosesOverAPayload();
+                return stock.CanMove && stock.HasPanels();
             }
 
             if (p.IsProceduralFairing())
@@ -1177,9 +1193,8 @@ namespace MuMech
 
             // a panel carries nothing; a decoupler that releases itself with parts hanging from it (a fairing adapter, or a stack
             // decoupler in a rocket built from the top down) drops them too
-            kind       = FairingKind.Decoupler;
             interstage = p.children.Count > 0;
-            return p.IsFairingDecoupler();
+            return p.IsFairingDecouplerCandidate(out kind);
         }
 
         // the chosen parts, which the stage checks read
@@ -1206,8 +1221,10 @@ namespace MuMech
 
         /// <summary>
         ///     Whether the stage fires a chosen payload fairing, which waits for the fairing conditions: the whole stage waits,
-        ///     whatever else it fires or drops. Only the no-active-engines rule in OnFixedUpdate runs before it. The player who
-        ///     wants a stage to go unhindered unchecks its fairing.
+        ///     whatever else it fires or drops. In OnFixedUpdate, the checks that hold a stage (engines or tanks still running,
+        ///     unstable ullage, staying parachutes) and the no-active-engines rule run before it; hot staging, the drop of dead
+        ///     engines and tanks, and clamp release wait with it. The player who wants a stage to go unhindered unchecks its
+        ///     fairing.
         /// </summary>
         private bool HasPayloadFairing(int inverseStage)
         {

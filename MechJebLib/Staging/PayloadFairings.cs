@@ -18,8 +18,17 @@ namespace MechJebLib.Staging
         /// <summary>A Procedural Fairings side (ProceduralFairingDecoupler) hanging from a ProceduralFairingBase.</summary>
         Procedural,
 
-        /// <summary>A decoupler that looks like a fairing panel: an RSB payload fairing half, an RN or a Tundra fairing.</summary>
-        Decoupler
+        /// <summary>
+        ///     A decoupler that says it is a fairing (its name, title or tags): an RSB payload fairing half, an RN or a Tundra
+        ///     fairing, or an adapter named a fairing.
+        /// </summary>
+        Decoupler,
+
+        /// <summary>
+        ///     A decoupler that releases only itself and says nothing of a fairing: a mod's shroud halves, or a decoupler left with
+        ///     nothing on it. Offered for the player to pick, never guessed.
+        /// </summary>
+        PlainDecoupler
     }
 
     /// <summary>One part of the vessel that could be a payload fairing, as the staging controller found it.</summary>
@@ -40,9 +49,9 @@ namespace MechJebLib.Staging
         public readonly FairingKind Kind;
 
         /// <summary>
-        ///     Used as an interstage: a stock fairing whose top closes onto a part above it, a Procedural Fairings side whose base
-        ///     isn't in Payload mode (or has no base), a decoupler that carries other parts away with it (a fairing adapter, or a
-        ///     stack decoupler in a rocket built from the top down).
+        ///     Used as an interstage: a stock fairing that isn't closed with a nose (its top closes onto a part above it, or it is
+        ///     left open), a Procedural Fairings side whose base isn't in Payload mode (or has no base), a decoupler that carries
+        ///     other parts away with it (a fairing adapter, or a stack decoupler in a rocket built from the top down).
         /// </summary>
         public readonly bool Interstage;
 
@@ -61,23 +70,27 @@ namespace MechJebLib.Staging
     ///     Which parts of a rocket are its payload fairings, whose staging waits for the fairing conditions (dynamic pressure,
     ///     altitude, aerothermal flux).
     ///     <list type="bullet">
-    ///         <item>MechJeb guesses every fairing that isn't an interstage: a stock fairing capped with a nose, a Procedural Fairings side on a Payload base, a fairing-like decoupler that carries no other part.</item>
-    ///         <item>A decoupler is offered only when it is not omni, releases itself, is no fairing base, and says "fairing" or "PLF" in its name, title or tags.</item>
-    ///         <item>A decoupler that carries other parts is offered but not guessed: in a rocket built from the top down, a stack decoupler or a fairing adapter releases itself with the stack below it.</item>
-    ///         <item>The parts of one fairing (its halves, a base's sides) are one choice: same parent, same part, same stage.</item>
+    ///         <item>MechJeb guesses every fairing that isn't an interstage: a stock fairing closed with a nose, a Procedural Fairings side on a Payload base, a decoupler named a fairing that carries no other part.</item>
+    ///         <item>A decoupler is offered when it is not omni, releases itself and is no fairing base, and it carries nothing or says "fairing" or "PLF" in its name, title or tags. Only one that says so is guessed.</item>
+    ///         <item>A decoupler that carries other parts is offered (when named a fairing) but not guessed: in a rocket built from the top down, a stack decoupler or a fairing adapter releases itself with the stack below it.</item>
+    ///         <item>The parts of one fairing (its halves, a base's sides) are one choice: same parent, same part, same stage, and alike (kind, interstage).</item>
     ///     </list>
     /// </summary>
     public static class PayloadFairings
     {
-        /// <summary>Whether MechJeb takes a part for a payload fairing when the player hasn't chosen: any that isn't an interstage.</summary>
-        public static bool Guess(FairingKind kind, bool interstage) => !interstage;
+        /// <summary>
+        ///     Whether MechJeb takes a part for a payload fairing when the player hasn't chosen: any that isn't an interstage, but
+        ///     a decoupler that says nothing of a fairing.
+        /// </summary>
+        public static bool Guess(FairingKind kind, bool interstage) => kind != FairingKind.PlainDecoupler && !interstage;
 
         /// <summary>
         ///     Whether staging the part can drop other parts with it: a decoupler that carries other parts. A stock fairing keeps its
         ///     base and a Procedural Fairings side releases itself alone, so neither does. A stage with such a part is never
         ///     forced as a payload fairing stage, which could split the stack in a coast.
         /// </summary>
-        public static bool DropsOtherParts(FairingKind kind, bool interstage) => kind == FairingKind.Decoupler && interstage;
+        public static bool DropsOtherParts(FairingKind kind, bool interstage) =>
+            (kind == FairingKind.Decoupler || kind == FairingKind.PlainDecoupler) && interstage;
 
         /// <summary>
         ///     Whether a part calls itself a fairing: "fairing" or "plf" in its name, title or tags, in any case. The tags count:
@@ -90,11 +103,23 @@ namespace MechJebLib.Staging
             s != null && (s.IndexOf("fairing", StringComparison.OrdinalIgnoreCase) >= 0 || s.IndexOf("plf", StringComparison.OrdinalIgnoreCase) >= 0);
 
         /// <summary>
-        ///     Whether a decoupler could be a payload fairing panel. A panel releases itself from the part it hangs from; a fairing
-        ///     base or an adapter with "fairing" in its name releases the part above it, and an omni decoupler is a separator.
+        ///     Whether a decoupler could be a payload fairing panel, and its kind: one that says it is a fairing is
+        ///     <see cref="FairingKind.Decoupler" />, one that carries nothing is <see cref="FairingKind.PlainDecoupler" />. A panel
+        ///     releases itself from the part it hangs from; a Procedural Fairings base releases the part above it, and an omni
+        ///     decoupler is a separator. A plain decoupler that carries parts is a stack or radial decoupler, which isn't offered.
         /// </summary>
-        public static bool IsFairingDecoupler(bool omni, bool releasesItself, bool isFairingBase, string? name, string? title, string? tags) =>
-            !omni && releasesItself && !isFairingBase && NamesAFairing(name, title, tags);
+        public static bool DecouplerCandidate(bool omni, bool releasesItself, bool isFairingBase, bool carriesParts, string? name, string? title,
+            string? tags, out FairingKind kind)
+        {
+            kind = FairingKind.Decoupler;
+            if (omni || !releasesItself || isFairingBase)
+                return false;
+            if (NamesAFairing(name, title, tags))
+                return true;
+
+            kind = FairingKind.PlainDecoupler;
+            return !carriesParts;
+        }
 
         /// <summary>
         ///     A part's key: its craftID, which every launch of a craft keeps (the persistentId changes when another vessel already
@@ -103,8 +128,9 @@ namespace MechJebLib.Staging
         public static string Key(uint craftID, string partName) => craftID.ToString(CultureInfo.InvariantCulture) + ":" + partName;
 
         /// <summary>
-        ///     The rows the player chooses from: the candidates with the same parent, part and stage are one row, in the order the
-        ///     stages fire (the highest stage first), then in the order given.
+        ///     The rows the player chooses from: the candidates with the same parent, part and stage, of the same kind and alike as
+        ///     interstages, are one row, in the order the stages fire (the highest stage first), then in the order given. A half
+        ///     that carries parts is a row of its own, so that a row's guess and what it drops don't hang on which half came first.
         /// </summary>
         public static List<List<int>> Group(IReadOnlyList<FairingCandidate> candidates)
         {
@@ -118,7 +144,8 @@ namespace MechJebLib.Staging
                 foreach (List<int> g in groups)
                 {
                     FairingCandidate first = candidates[g[0]];
-                    if (first.ParentId == c.ParentId && first.Stage == c.Stage && string.Equals(first.PartName, c.PartName, StringComparison.Ordinal))
+                    if (first.ParentId == c.ParentId && first.Stage == c.Stage && first.Kind == c.Kind && first.Interstage == c.Interstage &&
+                        string.Equals(first.PartName, c.PartName, StringComparison.Ordinal))
                     {
                         group = g;
                         break;

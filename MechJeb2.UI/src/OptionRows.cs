@@ -181,7 +181,7 @@ namespace MuMech.UI
             again = KodeWindow.Button(bar, "#MechJeb_NewUI_PayloadFairingsGuessAgain", () => Dialogs.Confirm(again.gameObject,
                 "#MechJeb_NewUI_PayloadFairingsGuessAgain", "#MechJeb_NewUI_PayloadFairingsGuessAgainAsk", "#MechJeb_NewUI_PayloadFairingsGuessAgain",
                 s.GuessPayloadFairings)); //Guess again
-            GuidanceUi.Enable(w, again, () => !s.PayloadFairingsGuessed);
+            GuidanceUi.Enable(w, again, () => s.PayloadFairingsDecided);
 
             // a row per fairing, from a pool: the fairings change with each staging and vessel switch. Row i shows fairing i.
             int made = 0;
@@ -258,8 +258,9 @@ namespace MuMech.UI
 
                     string title = g.Parts.Count > 1 ? Localizer.Format("#MechJeb_NewUI_PayloadFairingCount", g.Title, g.Parts.Count) : g.Title;
                     if (g.Interstage)
-                        title = Localizer.Format(g.Kind == FairingKind.Decoupler ? "#MechJeb_NewUI_PayloadFairingCarries" //(carries parts)
-                            : "#MechJeb_NewUI_PayloadFairingInterstage", title); //(interstage)
+                        title = Localizer.Format(g.Open ? "#MechJeb_NewUI_PayloadFairingOpen" //(open)
+                            : g.Kind == FairingKind.Stock || g.Kind == FairingKind.Procedural ? "#MechJeb_NewUI_PayloadFairingInterstage" //(interstage)
+                            : "#MechJeb_NewUI_PayloadFairingCarries", title); //(carries parts)
                     rows.Add(Localizer.Format("#MechJeb_NewUI_PayloadFairingRow", g.Stage, title)); //S3  AE-FF2 Airstream Protective Shell
 
                     if (!s.PayloadFairingChosen(i)) continue;
