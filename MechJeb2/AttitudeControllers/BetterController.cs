@@ -35,6 +35,7 @@ namespace MuMech.AttitudeControllers
 
         private const double MAX_STOPPING_TIME_DEFAULT = 2;
         private const double MIN_FLIP_TIME_DEFAULT = 120;
+        private const double MAX_STOPPING_ANGLE_DEFAULT = 13.5;
         private const double ROLL_CONTROL_RANGE_DEFAULT = 5;
         private const double SMOOTH_TORQUE_DEFAULT = 0.10;
         private const double SOFTEN_DEFAULT = 0.5;
@@ -48,6 +49,10 @@ namespace MuMech.AttitudeControllers
 
         [UsedImplicitly, Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
         public readonly EditableDouble MinFlipTime = EditableRanges.Min(new EditableDouble(MIN_FLIP_TIME_DEFAULT), 0.1); // divides PI
+
+        // degrees a stop at full torque may take from the fastest turn rate; 0 leaves the rate to the stopping time and the flip time
+        [UsedImplicitly, Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
+        public readonly EditableDouble MaxStoppingAngle = EditableRanges.Of(new EditableDouble(MAX_STOPPING_ANGLE_DEFAULT), 0, 90);
 
         [UsedImplicitly, Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
         public readonly EditableDouble PosDeadband = EditableRanges.Min(new EditableDouble(POS_DEADBAND_DEFAULT), 0);
@@ -182,6 +187,7 @@ namespace MuMech.AttitudeControllers
             // Miscellaneous defaults
             MaxStoppingTime.Val = MAX_STOPPING_TIME_DEFAULT;
             MinFlipTime.Val = MIN_FLIP_TIME_DEFAULT;
+            MaxStoppingAngle.Val = MAX_STOPPING_ANGLE_DEFAULT;
             RollControlRange.Val = ROLL_CONTROL_RANGE_DEFAULT;
             UseControlRange = true;
             UseFlipTime = true;
@@ -265,7 +271,9 @@ namespace MuMech.AttitudeControllers
 
                     if (UseStoppingTime)
                     {
-                        maxOmega = _maxAlpha[i] * MaxStoppingTime;
+                        // the higher of two rates: the one a full-torque stop ends from within the stopping time, and the one it
+                        // ends from within the stopping angle, which is the higher on a craft with little torque
+                        maxOmega = Max(_maxAlpha[i] * MaxStoppingTime, Sqrt(2 * _maxAlpha[i] * Deg2Rad(Max(MaxStoppingAngle, 0))));
                         if (UseFlipTime) maxOmega = Max(maxOmega, PI / MinFlipTime.Val);
                     }
 

@@ -395,6 +395,7 @@ namespace MuMech.UI
         static void BuildBetter(Panel<BetterController> p)
         {
             p.ToggleEdit("Maximum Stopping Time", c => c.UseStoppingTime, (c, v) => c.UseStoppingTime = v, c => c.MaxStoppingTime, 60);
+            p.Edit("Maximum Stopping Angle", c => c.MaxStoppingAngle, 60);
             p.ToggleEdit("Minimum Flip Time", c => c.UseFlipTime, (c, v) => c.UseFlipTime = v, c => c.MinFlipTime, 60);
             p.ToggleEdit("#MechJeb_HybridController_checkbox2", c => c.UseControlRange, (c, v) => c.UseControlRange = v, //"RollControlRange"
                 c => c.RollControlRange, 60);
