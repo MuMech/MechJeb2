@@ -142,7 +142,7 @@ namespace MuMech
             Core.Staging.Users.Remove(this);
             Core.Staging.AutoStageLimitRemove(this);
             Core.Spinup.Users.Remove(this);
-            Core.RCS?.HoldGroup(this, false);
+            Core.RCS?.Users.Remove(this);
             _countdown.Users.Remove(this);
             _countdown.SetLaunchHold(this, false);
             _ascentSettings.ReleaseOwnValues(this);
@@ -347,7 +347,7 @@ namespace MuMech
             // and the TERMINAL_RCS trim, and given back then. Held at the coast's start even when the group is already on
             // (RCSGroupOn is only set when it is off): another holder's release would turn it off mid-coast.
             if (cmd.RCSGroupOn || (cmd.Events & AscentEvents.COAST_STARTED) != 0)
-                Core.RCS.HoldGroup(this, true);
+                Core.RCS.Users.Add(this);
 
             // a solve in progress is of no use now
             if ((cmd.Events & AscentEvents.FINISHED) != 0)

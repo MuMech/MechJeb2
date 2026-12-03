@@ -323,7 +323,7 @@ namespace MuMech
         {
             AutostagingOnce = false;
             _autostageOnceUsers.Clear();
-            Core.RCS?.HoldGroup(this, false);
+            Core.RCS?.Users.Remove(this);
         }
 
         internal readonly string _sFairingMaxDynamicPressure = $"  {CachedLocalizer.Instance.MechJebAscentLabel39} <";
@@ -371,7 +371,8 @@ namespace MuMech
         {
             _ullageRcs = false;
             StageTick();
-            Core.RCS.HoldGroup(this, _ullageRcs);
+            if (_ullageRcs) Core.RCS.Users.Add(this);
+            else Core.RCS.Users.Remove(this);
         }
 
         private void StageTick()

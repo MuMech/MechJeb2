@@ -38,7 +38,7 @@ namespace MuMech
             Core.Attitude.SetActuationControl();
             Core.Staging.AutoStageLimitRemove(this);
             Core.Attitude.Users.Remove(this);
-            Core.RCS?.HoldGroup(this, false);
+            Core.RCS?.Users.Remove(this);
             base.OnModuleDisabled();
         }
 
@@ -70,7 +70,7 @@ namespace MuMech
             // kept on through the RCS controller until the spin-up ends (OnModuleDisabled, which has just given it back when
             // the line above disabled it)
             if (Enabled)
-                Core.RCS.HoldGroup(this, true);
+                Core.RCS.Users.Add(this);
 
             if (_state == SpinupState.STABILIZING && (Core.Attitude.AttitudeAngleFromTarget() > 1.0 || Core.vessel.angularVelocity.magnitude > 0.001))
                 return;

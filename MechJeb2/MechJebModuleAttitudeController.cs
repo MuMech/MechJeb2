@@ -147,7 +147,7 @@ namespace MuMech
         protected override void OnModuleDisabled()
         {
             Controller.OnModuleDisabled();
-            Core.RCS?.HoldGroup(this, false);
+            Core.RCS?.Users.Remove(this);
         }
 
         public override void OnLoad(ConfigNode local, ConfigNode type, ConfigNode global)
@@ -520,7 +520,7 @@ namespace MuMech
             // RCS auto keeps the group on through the RCS controller while far off the target, until aligned for 50 ticks: the
             // controller gives it back, or leaves it on while another module holds it
             if (!RCSAuto)
-                Core.RCS.HoldGroup(this, false);
+                Core.RCS.Users.Remove(this);
 
             if (absErr.x < 0.4 && absErr.y < 0.4 && absErr.z < 0.4)
             {
@@ -530,7 +530,7 @@ namespace MuMech
                 }
                 else
                 {
-                    Core.RCS.HoldGroup(this, false);
+                    Core.RCS.Users.Remove(this);
                 }
             }
             else if (absErr.x > 1.0 || absErr.y > 1.0 || absErr.z > 1.0)
@@ -538,7 +538,7 @@ namespace MuMech
                 _timeCount = 0;
                 if (RCSAuto && (absErr.x > 3.0 || absErr.y > 3.0 || absErr.z > 3.0) &&
                     Core.Thrust.Limiter != MechJebModuleThrustController.LimitMode.UNSTABLE_IGNITION && _attitudeRCSControl)
-                    Core.RCS.HoldGroup(this, true);
+                    Core.RCS.Users.Add(this);
             }
         } // end of SetFlightCtrlState
     }

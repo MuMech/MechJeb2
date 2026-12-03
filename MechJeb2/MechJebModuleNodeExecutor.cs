@@ -214,7 +214,7 @@ namespace MuMech
 
             _inControl = false;
             Core.Thrust.Users.Remove(this);
-            Core.RCS?.HoldGroup(this, false);
+            Core.RCS?.Users.Remove(this);
             State = States.IDLE;
             _dvLeft = 0;
         }
@@ -241,7 +241,8 @@ namespace MuMech
             // the RCS-only burn and the ullage keep the RCS group on through the RCS controller for the ticks they fire
             _rcsHeld = false;
             DoRCS(s);
-            Core.RCS.HoldGroup(this, _rcsHeld);
+            if (_rcsHeld) Core.RCS.Users.Add(this);
+            else Core.RCS.Users.Remove(this);
         }
 
         // DoRCS wants the RCS group this tick

@@ -567,7 +567,8 @@ namespace MuMech
             // the ullage keeps the RCS group on through the RCS controller for the ticks it fires, which gives it back after
             _ullageRcs = false;
             ProcessUllage(s);
-            Core.RCS.HoldGroup(this, _ullageRcs);
+            if (_ullageRcs) Core.RCS.Users.Add(this);
+            else Core.RCS.Users.Remove(this);
 
             /* prevent unstable ignitions */
             if (limits.LimitToPreventUnstableIgnition && s.mainThrottle > 0.0F && ThrottleLimit > 0.0F)
@@ -633,7 +634,7 @@ namespace MuMech
         protected override void OnModuleDisabled()
         {
             DisableDifferentialThrottle();
-            Core.RCS?.HoldGroup(this, false);
+            Core.RCS?.Users.Remove(this);
         }
 
         public override void OnDestroy()
