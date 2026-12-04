@@ -450,9 +450,9 @@ namespace MuMech
 
         /// <summary>
         ///     Keeps the logical plan current, then the flight plan built from it: the default plan follows the stage stats, an
-        ///     edited one stays as edited, and neither changes while the plan is locked. The Ascent window calls this every physics
-        ///     frame while it is open with PSG selected, and the PSG ascent autopilot until there is a flight plan, so launches
-        ///     don't depend on that window being open (kOS launches never open it). Returns whether there were stages to plan.
+        ///     edited one stays as edited, and neither changes while the plan is locked. MechJebModuleAscentLaunch calls this every
+        ///     physics frame while it has a user (the Ascent and PSG Stages windows, while open), and the PSG ascent autopilot
+        ///     until there is a flight plan, so launches don't depend on a window being open (kOS launches never open one). Returns whether there were stages to plan.
         /// </summary>
         public bool UpdateLogicalPlan()
         {
