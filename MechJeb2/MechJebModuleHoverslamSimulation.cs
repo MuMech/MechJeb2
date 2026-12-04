@@ -154,8 +154,8 @@ namespace MuMech
             IgnitionAttitude = new Vector3d(double.NaN, double.NaN, double.NaN);
             Lat = 0;
             Lng = 0;
-            Slope = double.NaN;
-            TerrainAltitude = double.NaN;
+            Slope = 0;
+            TerrainAltitude = 0;
             FinalThrustAccel = -1;
             // FinalDescentSpeed stays: the autopilot's burn steers by it after the simulation resets in the last metres
         }
