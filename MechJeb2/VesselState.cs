@@ -83,6 +83,60 @@ namespace MuMech
         // Torque from different components
         public readonly Vector6 TorqueReactionWheel = new Vector6(); // torque available from Reaction wheels
 
+        // AnalyzeParts runs every physics tick over every module of every part, and most modules
+        // (resources, science, animations, FX...) match none of its type checks. Which modules can
+        // match depends only on their types, so each part's list of those modules is kept here and
+        // rebuilt when the part's module list or the vessel's part count changes. The values
+        // (isEnabled, torque, thrust) are still read every tick from the modules themselves.
+        private sealed class AnalyzedModules
+        {
+            public          int              ModuleCount;
+            public          PartModule?      FirstModule;
+            public          bool             AllModules;
+            public readonly List<PartModule> Modules = new List<PartModule>();
+        }
+
+        private readonly Dictionary<Part, AnalyzedModules> _modulesToAnalyze = new Dictionary<Part, AnalyzedModules>();
+        private          Vessel?                           _modulesToAnalyzeVessel;
+        private          int                               _modulesToAnalyzePartCount = -1;
+
+        // The modules of p that AnalyzeParts acts on: every module when a mod has registered a
+        // per-module extension (it must see them all), otherwise only those of a type it handles.
+        private List<PartModule> ModulesToAnalyze(Part p)
+        {
+            bool all   = VesselStatePartModuleExtensions.Count > 0;
+            int  count = p.Modules.Count;
+            if (_modulesToAnalyze.TryGetValue(p, out AnalyzedModules? cached) && cached.ModuleCount == count && cached.AllModules == all &&
+                (count == 0 || cached.FirstModule == p.Modules[0]))
+                return cached.Modules;
+
+            if (cached == null)
+            {
+                cached               = new AnalyzedModules();
+                _modulesToAnalyze[p] = cached;
+            }
+
+            cached.ModuleCount = count;
+            cached.FirstModule = count > 0 ? p.Modules[0] : null;
+            cached.AllModules  = all;
+            cached.Modules.Clear();
+            for (int m = 0; m < count; m++)
+            {
+                PartModule pm = p.Modules[m];
+                if (all || IsAnalyzedModule(pm))
+                    cached.Modules.Add(pm);
+            }
+
+            return cached.Modules;
+        }
+
+        // Mirrors the type checks in AnalyzeParts' module loop. ModuleRCS is left out: the loop
+        // skips it on purpose (RCS is handled earlier), before the generic ITorqueProvider case.
+        private static bool IsAnalyzedModule(PartModule pm) =>
+            pm is ModuleLiftingSurface || pm is ModuleReactionWheel || pm is ModuleEngines || pm is ModuleResourceIntake ||
+            pm is ModuleParachute || pm is ModuleControlSurface || pm is ModuleGimbal ||
+            (!(pm is ModuleRCS) && pm is ITorqueProvider);
+
         public readonly List<VesselStatePartExtension> VesselStatePartExtensions = new List<VesselStatePartExtension>();
         public readonly List<VesselStatePartModuleExtension> VesselStatePartModuleExtensions = new List<VesselStatePartModuleExtension>();
         private double _altitudeBottom;
@@ -915,6 +969,13 @@ namespace MuMech
             CoTWeightSum = 0;
             ThrustForward = Vector3d.zero;
 
+            if (Vessel != _modulesToAnalyzeVessel || Vessel.parts.Count != _modulesToAnalyzePartCount)
+            {
+                _modulesToAnalyze.Clear();
+                _modulesToAnalyzeVessel    = Vessel;
+                _modulesToAnalyzePartCount = Vessel.parts.Count;
+            }
+
             foreach (Part p in Vessel.parts)
             {
                 Vector3d partPureLift = Vector3.zero;
@@ -956,7 +1017,7 @@ namespace MuMech
                 _engines.Clear();
                 _gimbals.Clear();
 
-                PartModuleList modules = p.Modules;
+                List<PartModule> modules = ModulesToAnalyze(p);
                 for (int mi = 0; mi < modules.Count; mi++)
                 {
                     PartModule pm = modules[mi];
