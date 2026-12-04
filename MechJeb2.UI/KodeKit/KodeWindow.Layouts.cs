@@ -401,8 +401,20 @@ namespace KodeKit
         public Layout Segmented(UIObject parent, string[] items, Func<int> get, Action<int> set, ChoiceStyle style, out Headless.ChoiceModel model,
             string label = null) => SegmentedCore(parent, items, get, set, style, out model, out _, label);
 
+        /// <summary>
+        /// A <see cref="Segmented"/> in <see cref="ChoiceStyle.Tabs"/> whose tabs can ask for attention: while
+        /// <paramref name="attention"/> is true for a tab, its text takes the warn tone (<see cref="Headless.StyleParts.TabAttention"/>),
+        /// as a page with something to fix. Read at every sync. Tabs only: the other styles have no attention look.
+        /// </summary>
+        public Layout Segmented(UIObject parent, string[] items, Func<int> get, Action<int> set, ChoiceStyle style, Func<int, bool> attention,
+            string label = null)
+        {
+            if (style != ChoiceStyle.Tabs) throw new ArgumentException("only Tabs have an attention look", nameof(style));
+            return SegmentedCore(parent, items, get, set, style, out _, out _, label, attention);
+        }
+
         Layout SegmentedCore(UIObject parent, string[] items, Func<int> get, Action<int> set, ChoiceStyle style, out Headless.ChoiceModel model,
-            out Headless.CommitTarget<int> commit, string label)
+            out Headless.CommitTarget<int> commit, string label, Func<int, bool> attention = null)
         {
             string rowLabel = label ?? LabelBefore(parent);
             ChoiceStyle s = style;
@@ -458,6 +470,7 @@ namespace KodeKit
             // the cells' On from the model's part props (and Disabled, with their buttons' interactable)
             var binder = new Headless.PartBinder(choice);
             var bars = new Image[items.Length];
+            StyledPart[] tabCells = attention != null ? new StyledPart[items.Length] : null;
             for (int i = 0; i < items.Length; i++)
             {
                 int k = i;
@@ -475,10 +488,18 @@ namespace KodeKit
                 if (bars[i] != null) cell.Follower(bars[i].gameObject, Headless.StyleParts.TabLine, bars[i]);
                 // the chosen cell is On: the skin's rules have its look (the selected role, the accent pill, the bold tab and its underline)
                 binder.Bind(Headless.ChoiceModel.ItemSlot, i, cell, b.GetComponent<Button>());
+                if (tabCells != null) tabCells[i] = cell;
             }
 
             // a pick (which syncs the model itself) and a change from outside both repaint at once, through the binder
             syncs.Add(() => choice.Sync());
+            // a tab asking for attention is its own part (the warn tone); a part name that doesn't change repaints nothing
+            if (tabCells != null)
+                syncs.Add(() =>
+                {
+                    for (int i = 0; i < tabCells.Length; i++)
+                        tabCells[i].Part = attention(i) ? Headless.StyleParts.TabAttention : Headless.StyleParts.Tab;
+                });
             return box;
         }
 

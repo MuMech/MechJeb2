@@ -167,6 +167,24 @@ namespace MechJebLibTest.KodeKitTests
             Assert.False(s.Resolve(StyleParts.TabLine, StyleFlags.On).Hidden);
         }
 
+        [Theory]
+        [InlineData("Classic")]
+        [InlineData("Flat")]
+        [InlineData("Glass")]
+        [InlineData("ZTheme")]
+        public void ATabAskingForAttentionIsATabInTheWarnToneChosenOrNot(string skin)
+        {
+            StyleSheet s = Skins.For(skin);
+            foreach (StyleFlags f in new[] { StyleFlags.None, StyleFlags.Hover, StyleFlags.On, StyleFlags.On | StyleFlags.Hover })
+            {
+                StyleLook tab = s.Resolve(StyleParts.Tab, f), warn = s.Resolve(StyleParts.TabAttention, f);
+                Assert.Equal(Skins.WarnText, warn.Text);
+                Assert.Equal(tab.Bold, warn.Bold);
+                Assert.Equal(tab.Tint, warn.Tint);
+                Assert.Equal(tab.Fill, warn.Fill);
+            }
+        }
+
         [Fact]
         public void TheFocusFrameIsOneSpriteInTheAccentShownOnlyWithFocus()
         {

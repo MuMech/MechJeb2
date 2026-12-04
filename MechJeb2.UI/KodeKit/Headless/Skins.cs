@@ -35,6 +35,9 @@ namespace KodeKit.Headless
         /// <summary>A tab of a segmented choice drawn as tabs (On: chosen).</summary>
         public const string Tab = "segmented-tab";
 
+        /// <summary>A tab whose page asks for attention (its text in the warn tone; On: chosen).</summary>
+        public const string TabAttention = "segmented-tab-attention";
+
         /// <summary>The chosen tab's underline (shown when On).</summary>
         public const string TabLine = "segmented-tab-line";
 
@@ -151,7 +154,7 @@ namespace KodeKit.Headless
         /// <summary>Every part a KodeKit widget paints through a sheet.</summary>
         public static readonly string[] All =
         {
-            ButtonNormal, ButtonPrimary, ButtonDanger, ButtonSelected, Switch, SwitchKnob, Segment, Tab, TabLine, Pill, StepperField,
+            ButtonNormal, ButtonPrimary, ButtonDanger, ButtonSelected, Switch, SwitchKnob, Segment, Tab, TabAttention, TabLine, Pill, StepperField,
             StepperButton, Chip, TitleIcon, TitleClose, ListRow, HeaderButton, TreeBranch, FocusFrame, ComboRow, PaletteRow, PaletteBar,
             RangeThumb, RangeSlider, ComboChip, ComboCheck, Kbd, HoldFill, ListStatus, MenuEntry, MenuBar, BusyBar, Spinner, Pip, PipFill, Swatch, SplitHandle,
             TreeCheck, TreeCheckTick, TreeCheckDash, Crumb, CanvasArea, CanvasNode, CanvasPort, CanvasLink
@@ -319,6 +322,9 @@ namespace KodeKit.Headless
         /// <summary>The text of an invalid status line: the bad tone of KodeKit's theme.</summary>
         public static readonly StyleColor BadText = new StyleColor(1f, 0.35f, 0.35f);
 
+        /// <summary>The text of a part that asks for attention (a tab): the warn tone of KodeKit's theme.</summary>
+        public static readonly StyleColor WarnText = new StyleColor(1f, 0.92f, 0.016f);
+
         /// <summary>The opacity of a disabled range slider.</summary>
         public const float DisabledSliderAlpha = 0.5f;
 
@@ -374,6 +380,10 @@ namespace KodeKit.Headless
             s.Rule(StyleParts.Tab).Sprite(null).Fill(white).Text(p.Dim).Bold(false);
             s.Rule(StyleParts.Tab, StyleFlags.On).Text(p.Text).Bold(true);
             Tints(s, StyleParts.Tab, StyleFlags.None, clear, clear, clear);
+            // a tab whose page asks for attention: the same, its text in the warn tone
+            s.Rule(StyleParts.TabAttention).Sprite(null).Fill(white).Text(WarnText).Bold(false);
+            s.Rule(StyleParts.TabAttention, StyleFlags.On).Bold(true);
+            Tints(s, StyleParts.TabAttention, StyleFlags.None, clear, clear, clear);
             s.Rule(StyleParts.TabLine).Fill(p.Accent).Hidden(true);
             s.Rule(StyleParts.TabLine, StyleFlags.On).Hidden(false);
 
