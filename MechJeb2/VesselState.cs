@@ -1241,6 +1241,12 @@ namespace MuMech
         // from pitch and yaw (radial engines at 60 degrees) that is up to 41 % too much, more on roll. Here the force of each thrust
         // transform the gimbal moves is turned by the deflection, from the gimbal at rest, and the change of its moment about the CoM
         // is taken.
+        //
+        // Each figure is for that axis commanded alone. A gimbal's deflection is clamped on each of its own two axes, a square in the
+        // gimbal's frame (ModuleGimbal.GimbalRotation), and roll is added into those same two axes on an engine off the roll axis.
+        // Where the square is lined up with pitch and yaw, pitch and yaw together reach its corner and keep their torque; where it is
+        // turned (an engine mounted at 60 degrees around a core), or roll is asked as well, the command is clipped and each axis
+        // gets less: on a core with six radial engines, about 0.9 of it for pitch with yaw, 0.67 to 0.8 with all three axes.
         private static readonly Vector3[] _gimbalCommands = { Vector3.right, Vector3.up, Vector3.forward };
 
         private void GimbalTorque(ModuleGimbal gimbal, out Vector3 pos, out Vector3 neg)
