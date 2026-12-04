@@ -40,6 +40,10 @@ namespace MechJebLib.PSG
         // the coast ended: PSGSimulation.CoastEnded and MarkCoastDone
         COAST_ENDED = 2,
 
+        // the vessel flew past a coast the Solution skips, which is no coast (no COAST_STARTED or COAST_ENDED, HasCoasted stays
+        // false): PSGSimulation.CoastEnded and MarkCoastDone, so the next solves don't start at it
+        COAST_SKIPPED = 16,
+
         // terminal guidance started: PSGSimulation.TerminalStarted
         TERMINAL_STARTED = 4,
 
@@ -362,6 +366,9 @@ namespace MechJebLib.PSG
         // the stage stats the Solution's flight plan was last reconciled with (NaN to reconcile again)
         private double _reconciledVacT = double.NaN;
 
+        // the vessel flew a burn after a coast the Solution skips (PassSkippedCoast)
+        private bool _passedSkippedCoast;
+
         private double _pitchStartTime;
 
         // the last stage has had no thrust to give since then (NaN while it has), and _terminalSpent once that has lasted a second
@@ -391,6 +398,7 @@ namespace MechJebLib.PSG
         {
             Solution = null;
             HasCoasted = false;
+            _passedSkippedCoast = false;
             _handedOff.Clear();
             _reconciledVacT = double.NaN;
             _spentSince = double.NaN;
@@ -417,7 +425,8 @@ namespace MechJebLib.PSG
 
         /// <summary>
         ///     Takes a DeNormalized() Solution to fly (guidance flies in SI units and MET seconds).  False if it was ignored: terminal
-        ///     guidance flies to the end of the Solution it started with.
+        ///     guidance flies to the end of the Solution it started with, and a Solution that flies a coast the vessel already passed
+        ///     skipped is stale.
         /// </summary>
         public bool SetSolution(Solution solution)
         {
@@ -431,6 +440,11 @@ namespace MechJebLib.PSG
             // terminal guidance flies to the end of the Solution it started with (PSGSimulation drops the solve in progress when
             // it starts, so this is only a solve that was done before)
             if (IsTerminal || IsFinished)
+                return false;
+
+            // a solve started before the vessel passed a skipped coast may plan that coast (PSGSimulation drops the solve in
+            // progress on COAST_SKIPPED, so this is only a solve that was done before)
+            if (_passedSkippedCoast && solution.CoastIndex() >= 0)
                 return false;
 
             Solution = solution;
@@ -452,6 +466,8 @@ namespace MechJebLib.PSG
             UpdateSpent();
 
             UpdateJettison();
+
+            PassSkippedCoast();
 
             MaybeRotateLaunchSite();
 
@@ -918,6 +934,30 @@ namespace MechJebLib.PSG
                 return false;
 
             return Reached(Solution.StartTime(coast)) || (OnStageOf(p) && NoThrust(_in.ThrustAvailable) && CurrentStageEmpty());
+        }
+
+        // A coast the Solution skips (shorter than SolutionBuilder.SKIP_TIME) is never flown, so nothing would mark it behind the
+        // vessel: PSGSimulation would keep its flight plan stage and start the next solves at it, ahead of the burn the vessel is
+        // flying, and once one gave it SKIP_TIME or more, CurrentPhase(false) would find no burn before it and CoastDue would cut
+        // the burning stage for a coast and a relight.  So once the stages before a skipped coast are gone and the vessel flies a
+        // burn after it, COAST_SKIPPED has PSGSimulation mark the coast done.  Not while a burn before it is still there (a
+        // coast-during, in that burn's stage), nor on the ground: the next solve may make the coast long enough to fly.
+        private void PassSkippedCoast()
+        {
+            if (Solution == null || _passedSkippedCoast || HasCoasted || IsCoasting || _in.Grounded || Solution.CoastIndex() >= 0)
+                return;
+
+            int skipped = Solution.Phases.FindIndex(ph => ph.Coast);
+            if (skipped < 0 || skipped > Solution.TerminalIndex() || CurrentPhase(false) <= skipped)
+                return;
+
+            for (int p = 0; p < skipped; p++)
+                if (!PhaseDone(p))
+                    return;
+
+            _passedSkippedCoast = true;
+            _cmd.Events |= AscentEvents.COAST_SKIPPED;
+            Print($"[AscentStateMachine] passed the coast of phase {skipped}, which the Solution skips, at MET {_in.Met:F2}");
         }
 
         private bool CoastOver()
