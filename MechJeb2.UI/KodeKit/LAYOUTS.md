@@ -304,7 +304,7 @@ void Format(int row, int key, CharBuffer into, ref string unit)   // the value i
   table (`Headless.MarkdownTable`: the headers, an alignment row with every column right-aligned `---:`, `|` written `\|`, a
   line break a space, units kept). A column with `Copied = false` (PSG Stages' buttons) and a hidden column are left out,
   and the rows are written in the model's order. `StageStatsTable.CopyButtons(parent,
-  () => model)` adds Copy and Copy as MD, each with a toast of the row count. The rule: a copy writes what the table draws, so
+  () => model)` adds Copy and Copy table as Markdown, each with a toast of the row count. The rule: a copy writes what the table draws, so
   a host whose lines are not its data's rows makes the model's rows its drawn lines (PSG Stages).
 - **Sorting and column resize:** opt-in per column and per table ("Panels: resizable splits, sorting and column resize").
 - **Hover cards and widths:** `TableGrid.RowCards((row, card) => …)` gives each row a hover card shared by its cells (Delta-V
@@ -317,7 +317,7 @@ tooltips and the Spin column's visibility come from a `TableModel` with fixed co
 TWR) are that model's formatted cells. The model's rows are the table's lines top-down as drawn (`PsgTableRows.TopDown`, tested
 in MechJebLibTest): the stage rows, the coast as its own line above its burn (after, during) or below it (before), a dedicated
 coast in place of its engine-less row, and no other engine-less row. Guided, Full and Spin are formatted "yes"/"no" for the
-copies (the table draws switches), and its Copy and Copy as MD buttons write every line (it draws no row check
+copies (the table draws switches), and its Copy and Copy table as Markdown buttons write every line (it draws no row check
 boxes).
 
 ### Several rows selected (SelectionSet, SelectionColumn)
@@ -2805,7 +2805,7 @@ KSP (the hover lock keeps it), so a key or a modifier held over a widget also fl
   down), so every entry also exists as a button or icon.
 - **Toasts under a dialog are dimmed, not hidden:** hiding would need the toasts to follow the dialogs, and a toast whose timer
   ran while hidden would be lost unseen.
-- **Copy and Copy as MD are two buttons**, not a format choice: each is one click, and neither hides a state that
+- **Copy and Copy table as Markdown are two buttons**, not a format choice: each is one click, and neither hides a state that
   changes the other.
 - **KodeUI's `TreeView` is not used:** it builds a row per item, takes its look from KodeUI skin styles KodeKit's themes don't
   set, and KodeUI compiles alone (it can't use `KodeKit.Headless`). `TreeList` draws a `TreeCollection` on a `VirtualList`.
