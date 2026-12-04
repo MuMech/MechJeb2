@@ -111,9 +111,9 @@ namespace MuMech
         private readonly HoverslamSimulation.HoverslamSimulationManager _manager = new HoverslamSimulation.HoverslamSimulationManager();
         private readonly HoverslamSimulation _hoverslam = new HoverslamSimulation();
 
-        public MechJebModuleHoverslamSimulation(MechJebCore core) : base(core)
-        {
-        }
+        // No prediction until a run publishes one. The fields' defaults (LandingUT 0, Lat/Lng 0) read as a finite
+        // prediction, and a module that is never enabled never resets them, so the map marker would show at 0°, 0°.
+        public MechJebModuleHoverslamSimulation(MechJebCore core) : base(core) => ClearResults();
 
         // Off until a user turns it on through Users: the Hoverslam window's prediction switch (also a custom window item), the
         // hoverslam autopilot while engaged, the Warp Helper while it warps to the hoverslam burn, and kOS.
