@@ -132,7 +132,12 @@ namespace MuMech
 
         protected override void OnModuleEnabled() => Reset();
 
-        protected override void OnModuleDisabled() => Reset();
+        // with no user left (the autopilot is one while engaged), the planned descent speed goes too
+        protected override void OnModuleDisabled()
+        {
+            Reset();
+            FinalDescentSpeed = 0;
+        }
 
         // the job running when Reset cancelled it: what it leaves when it stops belongs to the state before the reset
         private bool _discardResult;
@@ -149,7 +154,10 @@ namespace MuMech
             IgnitionAttitude = new Vector3d(double.NaN, double.NaN, double.NaN);
             Lat = 0;
             Lng = 0;
+            Slope = double.NaN;
+            TerrainAltitude = double.NaN;
             FinalThrustAccel = -1;
+            // FinalDescentSpeed stays: the autopilot's burn steers by it after the simulation resets in the last metres
         }
 
         private void Reset()
