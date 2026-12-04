@@ -1040,9 +1040,7 @@ namespace MuMech
                                     // main gimbal and roll verniers, so all of them are reset for the CoT calculation.
                                     _gimbals.Add(gimbal);
 
-                                    gimbal.GetPotentialTorque(out Vector3 pos, out Vector3 neg);
-
-                                    // GetPotentialTorque reports the same value for pos & neg on ModuleGimbal
+                                    GimbalTorque(gimbal, out Vector3 pos, out Vector3 neg);
 
                                     TorqueGimbal.Add(pos);
                                     TorqueGimbal.Add(-neg);
@@ -1235,6 +1233,78 @@ namespace MuMech
             }
 
             MaxEngineResponseTime = einfo.MaxResponseTime;
+        }
+
+        // The torque a full command on each axis gives through a gimbal (pitch x, roll y, yaw z, magnitudes, kN m), from the
+        // deflection the gimbal takes for that command. Stock's ModuleGimbal.GetPotentialTorque adds the sines of the deflections on
+        // the gimbal's own two axes and takes the whole distance to the CoM as the lever: on an engine whose gimbal axes are turned
+        // from pitch and yaw (radial engines at 60 degrees) that is up to 41 % too much, more on roll. Here the force of each thrust
+        // transform the gimbal moves is turned by the deflection, from the gimbal at rest, and the change of its moment about the CoM
+        // is taken.
+        private static readonly Vector3[] _gimbalCommands = { Vector3.right, Vector3.up, Vector3.forward };
+
+        private void GimbalTorque(ModuleGimbal gimbal, out Vector3 pos, out Vector3 neg)
+        {
+            pos = neg = Vector3.zero;
+            if (gimbal.gimbalLock || !gimbal.moduleIsEnabled || gimbal.gimbalTransforms == null || gimbal.initRots == null)
+                return;
+
+            Transform reference = Vessel.ReferenceTransform;
+            Vector3 com = Vessel.CurrentCoM;
+            Vector3 localCoM = reference.InverseTransformPoint(com);
+            Vector3 yAxis = gimbal.flipYZ ? Vector3.forward : Vector3.up;
+
+            for (int i = 0; i < gimbal.gimbalTransforms.Count && i < gimbal.initRots.Count; i++)
+            {
+                Transform t = gimbal.gimbalTransforms[i];
+                if (t == null)
+                    continue;
+
+                // the gimbal at rest, and the rotation that takes it from where it is now to rest
+                Quaternion rest = (t.parent != null ? t.parent.rotation : Quaternion.identity) * gimbal.initRots[i];
+                Quaternion toRest = rest * Quaternion.Inverse(t.rotation);
+
+                for (int m = 0; m < gimbal.part.Modules.Count; m++)
+                {
+                    if (!(gimbal.part.Modules[m] is ModuleEngines engine) || engine.finalThrust <= 0)
+                        continue;
+
+                    for (int j = 0; j < engine.thrustTransforms.Count && j < engine.thrustTransformMultipliers.Count; j++)
+                    {
+                        Transform thrustTransform = engine.thrustTransforms[j];
+                        if (thrustTransform == null || !thrustTransform.IsChildOf(t))
+                            continue;
+
+                        // KSP pushes along -forward of each thrust transform, at its position. The gimbal turns both about its
+                        // pivot, so the line of the force always passes through the pivot: the lever is the pivot's, not the
+                        // thrust transform's
+                        float thrust = engine.finalThrust * engine.thrustTransformMultipliers[j];
+                        Vector3 restForce = toRest * -thrustTransform.forward * thrust;
+                        Vector3 arm = toRest * (thrustTransform.position - t.position);
+                        Vector3 restMoment = Vector3.Cross(t.position + arm - com, restForce);
+
+                        for (int axis = 0; axis < 3; axis++)
+                        {
+                            bool enabled = axis == 0 ? gimbal.enablePitch : axis == 1 ? gimbal.enableRoll : gimbal.enableYaw;
+                            if (!enabled)
+                                continue;
+
+                            for (int sign = -1; sign <= 1; sign += 2)
+                            {
+                                Vector3 deflection = gimbal.GimbalRotation(t, sign * _gimbalCommands[axis], localCoM);
+                                Quaternion turned = rest * Quaternion.AngleAxis(deflection.x, gimbal.xMult * Vector3.right) *
+                                                    Quaternion.AngleAxis(deflection.y, gimbal.yMult * yAxis) * Quaternion.Inverse(rest);
+                                Vector3 moment = Vector3.Cross(t.position + turned * arm - com, turned * restForce);
+                                Vector3 torque = reference.InverseTransformDirection(moment - restMoment);
+                                if (sign > 0)
+                                    pos[axis] += Mathf.Abs(torque[axis]);
+                                else
+                                    neg[axis] += Mathf.Abs(torque[axis]);
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         [GeneralInfoItem("#MechJeb_Torque", InfoItem.Category.Vessel, showInEditor = true)] //Torque
