@@ -889,10 +889,22 @@ namespace MuMech
                         if (!countTorque)
                             continue;
 
-                        Vector3d thrusterTorque = Vector3.Cross(thrusterPosition, thrusterThrust);
+                        // Each axis gets the nozzle's torque at the throttle stock gives it for that axis commanded alone, in vessel
+                        // local coordinates: x pitch, y roll, z yaw
+                        Transform vesselTransform = Vessel.GetTransform();
+                        Vector3d localPosition = vesselTransform.InverseTransformDirection(thrusterPosition);
+                        Vector3d localDirection = vesselTransform.InverseTransformDirection(thrustDirection);
+                        Vector3d thrusterTorque = vesselTransform.InverseTransformDirection(Vector3.Cross(thrusterPosition, thrusterThrust));
 
-                        // Convert in vessel local coordinate
-                        RCSTorqueAvailable.Add(Vector3.Scale(Vessel.GetTransform().InverseTransformDirection(thrusterTorque), attitudeControl));
+                        for (int axis = 0; axis < 3; axis++)
+                        {
+                            if (attitudeControl[axis] == 0)
+                                continue;
+
+                            Vector3d torque = Vector3d.zero;
+                            torque[axis] = thrusterTorque[axis] * RCSRotationThrottle(rcs, localPosition, localDirection, axis);
+                            RCSTorqueAvailable.Add(torque);
+                        }
                     }
                 }
             }
@@ -1294,6 +1306,27 @@ namespace MuMech
             }
 
             MaxEngineResponseTime = einfo.MaxResponseTime;
+        }
+
+        // The throttle stock gives an RCS nozzle for a full command on one axis alone (ModuleRCS.FixedUpdate): the cosine between
+        // the nozzle's thrust and the way that rotation moves the nozzle, from the axis through the CoM, clamped to 0..1. A nozzle
+        // that fires for one sign of the command fires for the other with the same cosine reversed, so the absolute value serves
+        // both signs: the torque it gives goes to the side its sign says. With "full thrust" a nozzle at or above fullThrustMin
+        // fires at 1. The position and direction are in the vessel's frame (pitch x, roll y, yaw z), relative to the CoM.
+        private static double RCSRotationThrottle(ModuleRCS rcs, Vector3d position, Vector3d direction, int axis)
+        {
+            Vector3d lever = position;
+            lever[axis] = 0;
+            double distance = lever.magnitude;
+            if (distance < 1e-5)
+                return 0;
+
+            Vector3d rotationAxis = Vector3d.zero;
+            rotationAxis[axis] = 1;
+            double throttle = Math.Min(Math.Abs(Vector3d.Dot(direction, Vector3d.Cross(rotationAxis, lever / distance))), 1);
+            if (rcs.fullThrust && throttle >= rcs.fullThrustMin)
+                throttle = 1;
+            return throttle;
         }
 
         // The torque a full command on each axis gives through a gimbal (pitch x, roll y, yaw z, magnitudes, kN m), from the
