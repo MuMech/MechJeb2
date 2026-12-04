@@ -429,6 +429,13 @@ namespace MuMech.UI
             p.Edit("Soften", c => c.Soften, 50);
             p.Button("Reset tuning values", c => c.Defaults());
 
+            Layout options = p.W.Section(p.Parent, "Options", true, "BetterControllerOptions");
+            var s = new Panel<BetterController>(p.W, options, p.Att);
+            Tooltips.Add(s.Tog(options, "Nose first, roll blended in", c => c.UseNosePointing, (c, v) => c.UseNosePointing = v).gameObject,
+                "On by default. Pitch and yaw follow the shortest rotation of the nose and roll is the turn left about it. Roll comes " +
+                "in gradually between the roll fade angle and the roll control range, no faster than pitch and yaw can follow.");
+            s.Edit("Roll fade angle", c => c.RollFadeAngle, 50);
+
             Layout diag = Diagnostics(p, "BetterControllerDiagnostics");
             p.Vec("Pos P term", c => new Vector3d(c._posPID[0].PTerm, c._posPID[1].PTerm, c._posPID[2].PTerm), PlainSci, SciTemplate, diag);
             p.Vec("Pos I term", c => new Vector3d(c._posPID[0].ITerm, c._posPID[1].ITerm, c._posPID[2].ITerm), PlainSci, SciTemplate, diag);
@@ -451,6 +458,7 @@ namespace MuMech.UI
             p.Vec("Max alpha", c => c._maxAlpha, parent: state);
             p.Vec("MOI", c => Moi(c._vessel), parent: state);
             p.Vec("Response speed", c => p.Att.VesselState == null ? Vector3d.zero : p.Att.VesselState.TorqueResponseSpeed, parent: state);
+            p.Vec("Roll weight", c => new Vector3d(0, c._rollWeight, 0), parent: state);
         }
 
         /// <summary>A text in a cell of fixed width (or a flexible one), so the columns of a grid line up with its fields.</summary>
