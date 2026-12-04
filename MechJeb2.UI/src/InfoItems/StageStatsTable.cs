@@ -138,14 +138,14 @@ namespace MuMech.UI
         }
 
         /// <summary>
-        /// Copy and Copy table as Markdown: every row, the shown columns, as the table shows them, to
+        /// Copy and Copy as MD (Markdown): every row, the shown columns, as the table shows them, to
         /// the clipboard; a toast says how many rows. Two buttons rather than a format choice: each is one click, and neither hides a
         /// state that changes what the other does.
         /// </summary>
         internal static void CopyButtons(UIObject parent, System.Func<TableModel> model)
         {
             Tooltips.Add(KodeWindow.Button(parent, "#MechJeb_NewUI_CopyRows", () => CopyTable(model(), false)).gameObject, "#MechJeb_NewUI_CopyRows_tooltip"); //Copy
-            Tooltips.Add(KodeWindow.Button(parent, "#MechJeb_NewUI_CopyTableMarkdown", () => CopyTable(model(), true)).gameObject, "#MechJeb_NewUI_CopyMarkdown_tooltip"); //Copy table as Markdown
+            Tooltips.Add(KodeWindow.Button(parent, "#MechJeb_NewUI_CopyTableMarkdown", () => CopyTable(model(), true)).gameObject, "#MechJeb_NewUI_CopyMarkdown_tooltip"); //Copy as MD
         }
 
         /// <summary>The table's rows (its selected ones when a host or an agent selected some) to the clipboard, as tab-separated text or a Markdown table.</summary>

@@ -356,13 +356,16 @@ namespace MuMech.UI
             UIText status = w.BoundLabel(bar, () => menu.label26 ?? " ", true); //Guidance Status:
             w.ToneText(status, GuidanceTone);
 
-            UIText reach = w.Wrap(w.BoundLabel(r, () => menu.ReachWarning ?? " ", true));
+            // the warnings, each in a red status bar like the avionics one
+            Layout reachBar = w.StatusBar(r, () => Tone.Bad);
+            w.Visible(reachBar.gameObject, () => psg && menu.ReachWarning != null);
+            UIText reach = w.Wrap(w.BoundLabel(reachBar, () => menu.ReachWarning ?? " ", true));
             KodeWindow.ToneText(reach, Tone.Bad);
-            w.Visible(reach, () => psg && menu.ReachWarning != null);
 
-            UIText failure = w.Wrap(w.BoundLabel(r, () => menu.label30 ?? " ", true)); //LAST FAILURE:
+            Layout failureBar = w.StatusBar(r, () => Tone.Bad);
+            w.Visible(failureBar.gameObject, () => psg && Psgs.LastFailureMessage != null);
+            UIText failure = w.Wrap(w.BoundLabel(failureBar, () => menu.label30 ?? " ", true)); //LAST FAILURE:
             KodeWindow.ToneText(failure, Tone.Bad);
-            w.Visible(failure, () => psg && Psgs.LastFailureMessage != null);
         }
 
         // the windows of the ascent: Settings for both types, Stages and Solution for PSG, Path for Classic
