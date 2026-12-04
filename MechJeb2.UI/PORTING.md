@@ -115,7 +115,7 @@ A table of live numbers (stages, bodies, a list of values per row) is a `Headles
 (LAYOUTS.md, "Tables"): the view gives the row count, a formatter that writes a cell into its `CharBuffer`, and the columns'
 visibility and headers from MechJeb's state; it calls `model.Sync()` then `grid.Draw()` in its refresh. Don't build a grid of
 labels by hand: the model keeps the widths growing only, the cells' buffers, the highlighted row and the selection. To let
-players copy it, add `StageStatsTable.CopyButtons(parent, () => model)` (Copy and Copy table as Markdown: every row, the shown
+players copy it, add `StageStatsTable.CopyButtons(parent, () => model)` (Copy and Copy as MD: every row, the shown
 columns); a column of buttons gets `Copied = false`. A column gets `SortWith(...)` to sort on a press of its header, and the table
 `WithResizableColumns()` to let a header's edge resize it (LAYOUTS.md, "Panels"); rows are then in the shown order, so a card or
 a click that needs the owner's row asks `model.SourceRow(row)`.
