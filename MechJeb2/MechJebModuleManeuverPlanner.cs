@@ -175,7 +175,8 @@ namespace MuMech
             if (last == null)
                 return PlaceNodes(op, o, ut, false) != null;
 
-            List<ManeuverParameters> nodeList = op.MakeNodes(o, ut, Core.Target);
+            // the sum goes on the last node's patch: a burn after that orbit's change of sphere of influence can't be added to it
+            List<ManeuverParameters> nodeList = op.MakeNodes(o, ut, Core.Target, false);
             if (nodeList == null)
                 return false;
 

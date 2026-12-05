@@ -126,13 +126,13 @@ namespace MuMech
             _orbits.Clear();
             DeltaV = 0;
             Burns  = 0;
-            List<ManeuverParameters>? burns = Operation.PreviewNodes(o, ut, _planner.Core.Target, out string? error);
+            List<ManeuverParameters>? burns = Operation.PreviewNodes(o, ut, _planner.Core.Target, out string? error, out Orbit planned);
             Error = error;
             if (burns != null)
             {
                 try
                 {
-                    Orbit at = o;
+                    Orbit at = planned;
                     BurnUT = burns[0].UT;
                     foreach (ManeuverParameters b in burns)
                     {
