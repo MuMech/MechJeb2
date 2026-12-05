@@ -527,6 +527,18 @@ namespace MuMech
                 else if (sqrStartDist < 10000 * 10000)
                     nextDT = Math.Min(nextDT, 1);
 
+                // Braking to the descent speed policy in vacuum: LimitSpeed acts once per step, outside the error estimate, so the
+                // step grows to its cap and one step can cross the deceleration end from hundreds of meters above it, where the
+                // policy has no limit left: the rest of the descent then falls unbraked, and where that happens moves from run to
+                // run. Each step goes at most a tenth of the height left above the deceleration end.
+                if (_descentSpeedPolicy != null && !_bodyHasAtmosphere)
+                {
+                    double heightLeft = (_x + dx).magnitude - _decelRadius;
+                    double speed = (_v + dv).magnitude;
+                    if (heightLeft > 0 && speed > 0)
+                        nextDT = Math.Min(nextDT, Math.Max(MinDT, 0.1 * heightLeft / speed));
+                }
+
                 if ((errorMagnitude > TOL || willChutesOpen) && _dt > MinDT)
                 {
                     _dt = nextDT;
