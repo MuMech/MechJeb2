@@ -659,13 +659,13 @@ namespace MuMech
                     if (showTrajectory && drawnResult.Outcome != ReentrySimulation.Outcome.ERROR &&
                         drawnResult.Outcome != ReentrySimulation.Outcome.NO_REENTRY)
                     {
-                        double interval = Math.Max(Math.Min((drawnResult.EndUT - drawnResult.InputUT) / 1000, 10), 0.1);
-                        //using (var list = drawnResult.WorldTrajectory(interval, worldTrajectory && MapView.MapIsEnabled))
-                        using (Disposable<List<Vector3d>> list = drawnResult.WorldTrajectory(interval, worldTrajectory))
+                        // from the vessel now: the coast before the braking included, and a run made before the last burn moved to it
+                        double now = Planetarium.GetUniversalTime();
+                        double interval = Math.Max(Math.Min((drawnResult.EndUT - now) / 1000, 10), 0.1);
+                        using (Disposable<List<Vector3d>> list = drawnResult.TrajectoryFromNow(Orbit, VesselState.CoM, now, interval, worldTrajectory))
                         {
-                            if (!MapView.MapIsEnabled && (noSkipToFreefall || Vessel.staticPressurekPa > 0))
-                                list.value[0] = VesselState.CoM;
-                            GLUtils.DrawPath(drawnResult.Body, list.value, Color.red, MapView.MapIsEnabled);
+                            if (list.value.Count > 1)
+                                GLUtils.DrawPath(drawnResult.Body, list.value, Color.red, MapView.MapIsEnabled);
                         }
                     }
                 }
