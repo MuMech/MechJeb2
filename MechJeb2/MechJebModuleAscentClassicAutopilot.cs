@@ -349,8 +349,16 @@ namespace MuMech
                 //   (A better version of this should try to match inclination & LAN if target is specified)
                 // FIXME? this inclination correction is unlikely to be at tha AN/DN and will throw the LAN off with anything other than high
                 // TWR launches from equatorial launch sites -- should probably be made optional (or clip it if the correction is too large).
+                // The sign of the inclination picks a northbound or southbound heading at the burn point, but the apoapsis may be
+                // on the other half of the orbit from the launch: a polar ascent whose apoapsis is past the pole is going south
+                // there, and +90 would turn the orbit around.  Both signs give the same inclination, so take the cheaper one, as
+                // the launch heading does (Simple.DeltaVForLaunchInclination).
                 Vector3d inclinationCorrection =
                     OrbitalManeuverCalculator.DeltaVToChangeInclination(Orbit, ut, AscentSettings.DesiredInclination);
+                Vector3d otherWayCorrection =
+                    OrbitalManeuverCalculator.DeltaVToChangeInclination(Orbit, ut, -AscentSettings.DesiredInclination);
+                if (otherWayCorrection.magnitude < inclinationCorrection.magnitude)
+                    inclinationCorrection = otherWayCorrection;
                 // Circularize on the perturbed orbit rather than fixing the SMA to the desired altitude.  This
                 // avoids errors that creep in when the orbit at this point is inaccurate while still circularizing.
                 Vector3d circularizeCorrection =
