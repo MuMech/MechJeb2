@@ -30,6 +30,9 @@ namespace MuMech
 
         internal override TimeSelector Timing => _timeSelector;
 
+        // it corrects the course to the target from the orbit it is given, and keeps its warnings in ErrorMessage
+        internal override bool PlansOnLaterPatches => false;
+
         protected override List<ManeuverParameters> MakeNodesImpl(Orbit o, double ut, MechJebModuleTargetController target)
         {
             if (!target.NormalTargetExists)
