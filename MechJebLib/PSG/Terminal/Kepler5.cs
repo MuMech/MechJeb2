@@ -44,6 +44,8 @@ namespace MechJebLib.PSG.Terminal
         public double    TargetOrbitalEnergy() => -1.0 / (2.0 * _smaT);
         public double    IncT()                => _incT;
         public double    GuessRadius()         => Astro.PeriapsisFromKeplerian(_smaT, _eccT);
+        public double    GuessVelocity()       => Astro.VelocityFromRadiusSMA(1.0,  GuessRadius(), _smaT);
+        public double    GuessFPA()            => 0;
 
         public int NumConstraints { get; }
 
