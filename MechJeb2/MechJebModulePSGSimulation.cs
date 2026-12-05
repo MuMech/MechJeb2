@@ -30,7 +30,7 @@ namespace MuMech
         STAGE_ENDING,    // the current stage is about to end: the solution is frozen through staging
         AFTER_STAGING,   // a short wait after staging
         AFTER_PHASE,     // the same wait after a phase ended without staging (the start or end of a coast during a stage)
-        ON_PAD,          // a wait before liftoff: the stage not lit yet has no phase in the solution, so its time to go reads 0, and the vertical ascent from T-0 until the clamps let go
+        ON_PAD,          // a wait before liftoff: the stage not lit yet has no phase in the solution, so its time to go reads 0
         VERTICAL_ASCENT, // after liftoff, the vertical ascent to the pitch start height: no re-solve until guidance takes over
         PITCH_PROGRAM,   // the pitch program, pitching over to the guidance pitch of the solution it has: no re-solve until guidance takes over
         JETTISON,        // a jettison of a cut burn's engines: no re-solve until it is back in the burn

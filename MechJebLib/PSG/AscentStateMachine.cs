@@ -17,8 +17,8 @@ namespace MechJebLib.PSG
     /// <summary>What the PSG ascent autopilot is doing (MechJebModulePSGAutopilot.State, kOS STATE).</summary>
     public enum PSGState
     {
-        PRELAUNCH,       // the countdown and the solar panels, before the autopilot flies
-        VERTICAL_ASCENT, // on the pad awaiting liftoff, then straight up to the pitch start height
+        PRELAUNCH,       // the countdown, the solar panels and the wait for a Solution with the throttle off, then on the pad awaiting liftoff
+        VERTICAL_ASCENT, // from liftoff, straight up to the pitch start height
         PITCH_PROGRAM,   // pitching over at the pitch rate until it meets the guidance pitch
         BURNING,         // flying a burn of the Solution
         JETTISON,        // dropping a cut burn, before a fixed upper stack or after a COAST_AFTER coast: staged until its engines are gone
@@ -114,7 +114,8 @@ namespace MechJebLib.PSG
         // the vessel's current KSP stage
         public int CurrentStage;
 
-        // on the ground (the same test as PSGSimulation's, so guidance and the optimizer agree about the pad)
+        // on the ground (the same test as PSGSimulation's, so guidance and the optimizer agree about the pad): PRELAUNCH lasts until
+        // the vessel isn't, so the clamps hold it in PRELAUNCH too
         public bool Grounded;
 
         // off the pad and not landed
@@ -310,9 +311,9 @@ namespace MechJebLib.PSG
 
         /// <summary>
         ///     kOS GUIDANCESTATUS: State in the status names of the guidance controller this autopilot replaced, which launch scripts
-        ///     wait on.  ENABLED until there is a Solution and INITIALIZED while it holds on the pad with one (PRELAUNCH, through
-        ///     the countdown), then BURNING from the ignition on the pad on, through the vertical ascent and the pitch program.
-        ///     JETTISON was TERMINAL_STAGING.
+        ///     wait on.  ENABLED until there is a Solution and INITIALIZED while the launch holds with one (PRELAUNCH, through the
+        ///     countdown), then BURNING from its release on the pad (the ignition) on, through the vertical ascent and the pitch
+        ///     program.  JETTISON was TERMINAL_STAGING.
         /// </summary>
         public string GuidanceStatus
         {
@@ -320,14 +321,14 @@ namespace MechJebLib.PSG
             {
                 switch (_state)
                 {
-                    case PSGState.PRELAUNCH:    return Solution == null ? "ENABLED" : "INITIALIZED";
+                    case PSGState.PRELAUNCH:    return Solution == null ? "ENABLED" : LaunchHeld() ? "INITIALIZED" : "BURNING";
                     case PSGState.BURNING:      return "BURNING";
                     case PSGState.JETTISON:     return "TERMINAL_STAGING";
                     case PSGState.COASTING:     return "COASTING";
                     case PSGState.TERMINAL:     return "TERMINAL";
                     case PSGState.TERMINAL_RCS: return "TERMINAL_RCS";
                     case PSGState.FINISHED:     return "FINISHED";
-                    default:                    return Solution == null ? "ENABLED" : "BURNING";
+                    default:                    return "BURNING"; // the vertical ascent and the pitch program have a Solution
                 }
             }
         }
@@ -342,8 +343,9 @@ namespace MechJebLib.PSG
         public bool IsGuided => _state == PSGState.BURNING || _state == PSGState.JETTISON || IsCoasting || IsTerminal;
 
         /// <summary>
-        ///     Whether SetSolution takes a Solution now: on the pad, in a burn or in the coast.  A Solution that arrives in any other
-        ///     state is late: the vertical ascent and the pitch program fly the pad Solution to guidance (a new one would move the
+        ///     Whether SetSolution takes a Solution now: in PRELAUNCH (on the pad until liftoff, or waiting for one), in a burn or in
+        ///     the coast.  A Solution that arrives in any other state is late: the vertical ascent and the pitch program fly the pad
+        ///     Solution to guidance (a new one would move the
         ///     pitch the pitch program hands over at), a jettison drops the burn its Solution cut (one that ends that burn later
         ///     would take it back to BURNING and throttle the cut engines up again), and terminal guidance flies to the end of the
         ///     Solution it started with.  PSGSimulation starts no solve in them.
@@ -484,11 +486,13 @@ namespace MechJebLib.PSG
             if (desired == PSGState.FINISHED)
                 return desired;
 
-            // the vessel waits on the pad until the countdown is over and there is a Solution to fly, and waits again when a
-            // countdown started on the pad drops the Solution (PSGSimulation.FlushSolution)
-            if (desired == PSGState.PRELAUNCH && _in.PrelaunchDone && !LaunchHeld())
+            // Nothing flies without a Solution.  The vessel waits in PRELAUNCH until the launch is released (LaunchHeld), then until
+            // it leaves the ground: without a countdown the player stages, and the clamps hold it until they let go.  The vertical
+            // ascent starts as the optimizer stops solving from the pad (the same Grounded).  A countdown started on the pad drops
+            // the Solution (PSGSimulation.FlushSolution), which holds the launch again, and a climb that lost its Solution waits too.
+            if (desired == PSGState.PRELAUNCH && !LaunchHeld() && !_in.Grounded)
                 desired = PSGState.VERTICAL_ASCENT;
-            else if (desired == PSGState.VERTICAL_ASCENT && LaunchHeld())
+            else if ((desired == PSGState.VERTICAL_ASCENT || desired == PSGState.PITCH_PROGRAM) && Solution == null)
                 desired = PSGState.PRELAUNCH;
             if (desired == PSGState.VERTICAL_ASCENT && _in.LiftedOff && _in.AltitudeBottom > _in.PitchStartHeight)
                 desired = PSGState.PITCH_PROGRAM;
@@ -593,7 +597,8 @@ namespace MechJebLib.PSG
 
         private void TickState()
         {
-            if (_state != PSGState.PRELAUNCH && _state != PSGState.FINISHED)
+            // from the launch's release on the pad on: autostaging lets the clamps go
+            if (_state != PSGState.FINISHED && !(_state == PSGState.PRELAUNCH && LaunchHeld()))
             {
                 _cmd.DriveAscentParts = true;
                 UpdateAutostageLimit();
@@ -617,25 +622,33 @@ namespace MechJebLib.PSG
         private void OnEnterPrelaunch() { }
 
         // The countdown's prelaunch runs until it is done, then the vessel waits (LaunchHeld) with the throttle off and the axes
-        // let go, as the prelaunch has them.  Engaged in flight, the prelaunch is skipped and nothing is cut: a throttle cut for
-        // a tick could cost a RealFuels engine its ignition.
+        // let go, as the prelaunch has them, on the pad or off it (engaged in flight, or staged by hand before the first Solution).
+        // Released on the pad, it flies the vertical ascent's throttle and attitude until it leaves the ground, so the staging (the
+        // player's, or the countdown's at T-0) lights the engines at that throttle, and autostaging lets the clamps go once it is up.
         private void TickPrelaunch()
         {
             _cmd.DrivePrelaunch = !_in.PrelaunchDone;
 
-            if (!_in.Grounded)
+            if (!LaunchHeld())
+            {
+                FlyVertical();
                 return;
+            }
 
             _cmd.Throttle = AscentThrottle.OFF;
             _cmd.Attitude = AscentAttitude.OFF;
         }
 
-        // on the pad, the launch waits for the countdown, which stages at T-0, and for a Solution to fly
-        private bool LaunchHeld() => _in.Grounded && (_in.CountdownActive || Solution == null);
+        // The launch holds, with the throttle off, until the countdown's prelaunch is done and there is a Solution to fly, and on
+        // the pad until the countdown, which stages at T-0, is over.
+        private bool LaunchHeld() => !_in.PrelaunchDone || Solution == null || (_in.Grounded && _in.CountdownActive);
 
         private void OnEnterVerticalAscent() { }
 
-        private void TickVerticalAscent()
+        private void TickVerticalAscent() => FlyVertical();
+
+        // Straight up, rolled to the guidance heading, from the launch's release on the pad to the pitch start height.
+        private void FlyVertical()
         {
             _cmd.Attitude = AscentAttitude.VERTICAL;
             _cmd.Heading = Heading;
@@ -1307,7 +1320,7 @@ namespace MechJebLib.PSG
             double dt = _in.Met - _pitchStartTime;
             // a rate of 0 or less would hold the pitch at 90 and never hand over to guidance in an atmosphere
             double theta = dt * Math.Max(_in.PitchRate, MIN_PITCH_RATE);
-            // not below the horizon while waiting for guidance (no solution yet, or none at all)
+            // not below the horizon
             return Math.Max(90 - theta, 0);
         }
 
@@ -1365,8 +1378,8 @@ namespace MechJebLib.PSG
 
             _cmd.Throttle = AscentThrottle.GUIDED;
 
-            // full throttle with no burn left to fly (only the vertical ascent and the pitch program get here without one: the
-            // guided states finish)
+            // full throttle with no burn left to fly (only PRELAUNCH released on the pad, the vertical ascent and the pitch program
+            // get here without one: the guided states finish)
             if (p < 0)
             {
                 _cmd.ThrottleValue = 1.0;
