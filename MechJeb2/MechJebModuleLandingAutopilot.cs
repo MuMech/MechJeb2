@@ -76,6 +76,52 @@ namespace MuMech
         /// </summary>
         public bool CanCorrectCourse => VesselState.LimitedMaxThrustAcceleration > 0.05;
 
+        /// <summary>
+        ///     The hoverslam autopilot flies the braking: one burn at full thrust, as late as it can start, then its vertical descent.
+        ///     The landing aims with the hoverslam's touchdown point. Only on a body without an atmosphere: the hoverslam simulation
+        ///     has no drag.
+        /// </summary>
+        [Persistent(pass = (int)(Pass.LOCAL | Pass.TYPE | Pass.GLOBAL))]
+        public bool HoverslamDescent;
+
+        /// <summary>The hoverslam autopilot, which flies the braking when <see cref="UseHoverslamDescent" />.</summary>
+        internal MechJebModuleHoverslamAutopilot HoverslamAutopilot => _hoverslamAutopilot ??= Core.GetComputerModule<MechJebModuleHoverslamAutopilot>();
+
+        private MechJebModuleHoverslamAutopilot _hoverslamAutopilot;
+
+        /// <summary>The hoverslam can fly the braking here: no atmosphere, and its autopilot unlocked.</summary>
+        internal bool HoverslamDescentAvailable => Vessel != null && !MainBody.atmosphere && HoverslamAutopilot != null && !HoverslamAutopilot.TechLocked;
+
+        /// <summary>The braking is the hoverslam's: the option on, where it is available.</summary>
+        internal bool UseHoverslamDescent => HoverslamDescent && HoverslamDescentAvailable;
+
+        /// <summary>The hoverslam simulation has an ignition and a touchdown point to aim with.</summary>
+        internal bool HoverslamReady => UseHoverslamDescent && MechJebLib.Utils.Statics.IsFinite(Core.Hoverslam.IgnitionUT) &&
+            MechJebLib.Utils.Statics.IsFinite(Core.Hoverslam.LandingUT);
+
+        /// <summary>The hoverslam takes over this long before its ignition, to turn to the ignition attitude.</summary>
+        internal const double HOVERSLAM_HANDOVER_LEAD = 60;
+
+        /// <summary>The coast to the braking hands over to the hoverslam: it has an ignition, less than the turn's lead away.</summary>
+        internal bool HoverslamHandoverDue => HoverslamReady && Core.Hoverslam.IgnitionCountdown < HOVERSLAM_HANDOVER_LEAD;
+
+        // the simulation runs while the landing may hand over to it, so its touchdown point is there to aim with
+        private void UpdateHoverslamUser()
+        {
+            bool user = Enabled && UseHoverslamDescent;
+            if (user == Core.Hoverslam.Users.Contains(this)) return;
+            if (user) Core.Hoverslam.Users.Add(this);
+            else Core.Hoverslam.Users.Remove(this);
+        }
+
+        // the hoverslam the landing engaged goes off with it
+        private void ReleaseHoverslam()
+        {
+            if (CurrentStep is HoverslamDescent && HoverslamAutopilot != null)
+                HoverslamAutopilot.Enabled = false;
+            Core.Hoverslam.Users.Remove(this);
+        }
+
         /// <summary>An entry other than the steep, retrograde one the landing has always flown.</summary>
         public bool HasEntryProfile => CustomEntryPeriapsis || !EntryAttitudeIsDefault;
 
@@ -336,11 +382,18 @@ namespace MuMech
         // The altitude above sea level of the ground at the predicted landing site, 0 without a landing prediction
         public double LandingAltitude => _landingAltitude;
 
+        // The current position of the landing site: the hoverslam's touchdown when it flies the braking and has one
         public Vector3d LandingSite =>
-            MainBody.GetWorldSurfacePosition(Prediction.EndPosition.Latitude,
-                Prediction.EndPosition.Longitude, _landingAltitude) - MainBody.position; // The current position of the landing site
+            HoverslamReady
+                ? MainBody.GetWorldSurfacePosition(Core.Hoverslam.Lat, Core.Hoverslam.Lng, Core.Hoverslam.TerrainAltitude) - MainBody.position
+                : MainBody.GetWorldSurfacePosition(Prediction.EndPosition.Latitude,
+                    Prediction.EndPosition.Longitude, _landingAltitude) - MainBody.position;
 
-        private Vector3d _rotatedLandingSite => Prediction.WorldEndPosition(); // The position where the landing site will be when we land at it
+        // The position where the landing site will be when we land at it
+        private Vector3d _rotatedLandingSite => HoverslamReady ? Core.Hoverslam.LandingPosition + MainBody.position : Prediction.WorldEndPosition();
+
+        // when the landing happens, with the landing site above
+        private double _landingUT => HoverslamReady ? Core.Hoverslam.LandingUT : Prediction.EndUT;
 
         public IDescentSpeedPolicy DescentSpeedPolicy;
         private double _vesselAverageDrag;
@@ -432,6 +485,7 @@ namespace MuMech
 
         public void StopLanding()
         {
+            ReleaseHoverslam();
             Users.Clear();
             Core.Thrust.ThrustOff();
             Core.Thrust.Users.Remove(this);
@@ -447,6 +501,7 @@ namespace MuMech
                 return;
 
             DescentSpeedPolicy = PickDescentSpeedPolicy();
+            UpdateHoverslamUser();
 
             // a stage the player fires by hand since the engage ends the jettison: the next stage is another one now, and may hold the
             // heat shield or the chutes
@@ -495,6 +550,7 @@ namespace MuMech
 
         protected override void OnModuleDisabled()
         {
+            ReleaseHoverslam();
             Core.Attitude.AttitudeDeactivate();
             _predictor.Users.Remove(this);
             _predictor.descentSpeedPolicy = null;
@@ -583,7 +639,7 @@ namespace MuMech
             // rotate during the descent, so we have to account for that.
             Vector3d desiredLandingPosition =
                 MainBody.GetWorldSurfacePosition(Core.Target.targetLatitude, Core.Target.targetLongitude, 0) - MainBody.position;
-            desiredLandingPosition = MainBody.RotationOver(Prediction.EndUT - VesselState.Time) * desiredLandingPosition;
+            desiredLandingPosition = MainBody.RotationOver(_landingUT - VesselState.Time) * desiredLandingPosition;
 
             Vector3d desiredDelta = desiredLandingPosition - actualLandingPosition;
             desiredDelta = Vector3d.Exclude(actualLandingPosition, desiredDelta);

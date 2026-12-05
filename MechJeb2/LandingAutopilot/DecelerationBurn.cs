@@ -10,12 +10,21 @@ namespace MuMech
         {
             private bool _decelerationBurnTriggered;
 
-            public DecelerationBurn(MechJebCore core) : base(core)
+            // whether the hoverslam may still take the braking over: not after it handed it back
+            private readonly bool _allowHoverslam;
+
+            public DecelerationBurn(MechJebCore core, bool allowHoverslam = true) : base(core)
             {
+                _allowHoverslam = allowHoverslam;
             }
 
             public override AutopilotStep OnFixedUpdate()
             {
+                // every way to the braking comes here: the hoverslam takes it when it flies the braking and has a plan, unless this
+                // burn has started
+                if (_allowHoverslam && !_decelerationBurnTriggered && Core.Landing.HoverslamReady)
+                    return new HoverslamDescent(Core);
+
                 if (VesselState.AltitudeASL < Core.Landing.DecelerationEndAltitude() + 5)
                 {
                     Core.Warp.MinimumWarp();
