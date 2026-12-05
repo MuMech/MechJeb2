@@ -20,8 +20,8 @@ namespace MuMech
 
             public override AutopilotStep OnFixedUpdate()
             {
-                // every way to the braking comes here: the hoverslam takes it when it flies the braking and has a plan, unless this
-                // burn has started
+                // every way of a targeted landing to the braking comes here: the hoverslam takes it when it flies the braking and has a
+                // plan, unless this burn has started
                 if (_allowHoverslam && !_decelerationBurnTriggered && Core.Landing.HoverslamReady)
                     return new HoverslamDescent(Core);
 

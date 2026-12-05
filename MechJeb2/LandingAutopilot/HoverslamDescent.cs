@@ -1,4 +1,5 @@
 using KSP.Localization;
+using UnityEngine;
 using static MechJebLib.Utils.Statics;
 
 namespace MuMech
@@ -7,19 +8,28 @@ namespace MuMech
     {
         /// <summary>
         ///     The braking and the touchdown flown by the hoverslam autopilot, with its own settings: the landing engages it, waits
-        ///     until it disengages (landed, or stopped by the player), then ends. A hoverslam that loses its plan before its burn
-        ///     hands the braking back to the landing's own deceleration burn.
+        ///     until it disengages (landed, or stopped by the player), then ends. A hoverslam that can't engage, or has no plan for a
+        ///     while before its burn, hands the braking back to the landing's own descent.
         /// </summary>
         public class HoverslamDescent : AutopilotStep
         {
-            // how long the hoverslam may wait without a plan before its burn
-            private const double NO_PLAN_TIMEOUT = 3;
+            // how long, in real seconds, the hoverslam may wait without a plan before its burn: the simulation publishes about once
+            // a second, and the warp stops meanwhile
+            private const float NO_PLAN_TIMEOUT = 5;
 
-            private bool   _engaged;
-            private double _noPlanSince = double.NaN;
+            private bool  _engaged;
+            private float _noPlanSince = float.NaN;
 
             public HoverslamDescent(MechJebCore core) : base(core)
             {
+            }
+
+            // the landing's own descent: the deceleration burn for a targeted landing (not handed back to the hoverslam), the final
+            // descent for an untargeted one, as without the hoverslam
+            private AutopilotStep HandBack()
+            {
+                Core.Landing.HoverslamAutopilot.Enabled = false;
+                return Core.Landing.LandAtTarget ? new DecelerationBurn(Core, false) : new FinalDescent(Core);
             }
 
             public override AutopilotStep OnFixedUpdate()
@@ -34,28 +44,29 @@ namespace MuMech
                     if (Core.Warp.MechJebWarping)
                         Core.Warp.MinimumWarp();
                     hoverslam.Enabled = true;
-                    _engaged          = true;
+                    if (!hoverslam.Enabled) return HandBack();
+                    _engaged = true;
                 }
 
                 // landed (it disengages itself), or disengaged by the player: the landing is over too
                 if (!hoverslam.Enabled)
                 {
+                    // Hold upright: the hoverslam engaged SmartASS, which the landing's release of the attitude would drop
+                    bool holdUpright = hoverslam.HoldUpright;
                     Core.Landing.StopLanding();
+                    if (holdUpright) Core.SmartASS.Engage();
                     return null;
                 }
 
                 if (!hoverslam.Braking && !IsFinite(Core.Hoverslam.IgnitionUT))
                 {
-                    if (double.IsNaN(_noPlanSince)) _noPlanSince = VesselState.Time;
-                    if (VesselState.Time - _noPlanSince > NO_PLAN_TIMEOUT)
-                    {
-                        hoverslam.Enabled = false;
-                        return new DecelerationBurn(Core, false);
-                    }
+                    if (Core.Warp.MechJebWarping) Core.Warp.MinimumWarp();
+                    if (float.IsNaN(_noPlanSince)) _noPlanSince = Time.unscaledTime;
+                    if (Time.unscaledTime - _noPlanSince > NO_PLAN_TIMEOUT) return HandBack();
                 }
                 else
                 {
-                    _noPlanSince = double.NaN;
+                    _noPlanSince = float.NaN;
                 }
 
                 Status = Localizer.Format("#MechJeb_LandingGuidance_Status18", hoverslam.HoverslamState); //"Hoverslam: <<1>>"
