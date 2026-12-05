@@ -326,8 +326,9 @@ namespace MuMech
 
         private void ApplyTransition(in AscentCommand cmd)
         {
-            // a solve started during the coast still has it ahead, which would start it again
-            if ((cmd.Events & AscentEvents.COAST_ENDED) != 0)
+            // a solve started during the coast, or before the vessel passed a skipped coast, still has it ahead, which would start it
+            // again
+            if ((cmd.Events & (AscentEvents.COAST_ENDED | AscentEvents.COAST_SKIPPED)) != 0)
             {
                 Core.PSGSimulation.CoastEnded();
                 Core.PSGSimulation.MarkCoastDone();
