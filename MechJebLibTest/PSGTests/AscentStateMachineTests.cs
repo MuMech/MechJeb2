@@ -650,10 +650,11 @@ namespace MechJebLibTest.PSGTests
             Assert.All(flight.Log.Where(t => t.State != PSGState.FINISHED), t =>
                 Assert.Equal(t.Met < coastEnd ? 1 : 0, t.Command.AutostageLimit));
 
-            // out of time warp for the last 10 s before the coast starts, and before it ends
+            // out of time warp for the last 10 s before the coast starts, and before its ullage starts (RCS doesn't fire on rails)
             Assert.All(flight.In(PSGState.BURNING), t =>
                 Assert.Equal(t.Met < coastStart && coastStart - t.Met <= 10, t.Command.MinimumWarp));
-            Assert.All(flight.In(PSGState.COASTING), t => Assert.Equal(coastEnd - t.Met <= 10, t.Command.MinimumWarp));
+            Assert.All(flight.In(PSGState.COASTING), t =>
+                Assert.Equal(coastEnd - flight.UllageLeadTime - t.Met <= 10, t.Command.MinimumWarp));
             Assert.Contains(flight.In(PSGState.BURNING), t => t.Command.MinimumWarp);
             Assert.Contains(flight.In(PSGState.COASTING), t => t.Command.MinimumWarp);
         }
