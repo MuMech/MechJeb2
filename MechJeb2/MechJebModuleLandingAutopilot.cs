@@ -209,6 +209,19 @@ namespace MuMech
         public bool Autowarp = true;
 
         /// <summary>
+        ///     In vacuum, the deceleration burn brakes over the landing site to the final descent's speed instead of to a stop, and
+        ///     the final descent follows without the hover that kills the horizontal velocity.
+        /// </summary>
+        [Persistent(pass = (int)(Pass.LOCAL | Pass.TYPE | Pass.GLOBAL))]
+        public bool KeepDescending;
+
+        /// <summary>Keep descending applies here: a body with no atmosphere.</summary>
+        public bool KeepDescendingAvailable => MainBody != null && !MainBody.atmosphere;
+
+        /// <summary>The landing keeps descending through the end of the deceleration burn now: on, and on a body with no atmosphere.</summary>
+        public bool UseKeepDescending => KeepDescending && KeepDescendingAvailable && !UseAtmosphereToBrake();
+
+        /// <summary>
         ///     The landing's own "Keep limited throttle over": the thrust controller uses it while the landing is engaged, with the
         ///     general values of the other limits.
         /// </summary>
@@ -770,6 +783,16 @@ namespace MuMech
                     VesselState.LimitedMaxThrustAcceleration);
             }
 
+            if (KeepDescending && KeepDescendingAvailable)
+            {
+                // the speed FinalDescent descends at, at the height the deceleration burn ends above the landing site
+                double endHeight = DecelerationEndAltitude() - _landingAltitude;
+                double margin = Math.Max(VesselState.LimitedMaxThrustAcceleration - VesselState.LocalGravity, 0);
+                double endSpeed = 0.9 * Math.Sqrt(margin * 2 * FinalDescent.PROFILE_HEIGHT) * Math.Min(endHeight / FinalDescent.PROFILE_HEIGHT, 1);
+                return new SafeDescentSpeedPolicy(MainBody.Radius + DecelerationEndAltitude(), MainBody.GeeASL * 9.81,
+                    VesselState.LimitedMaxThrustAcceleration, endSpeed);
+            }
+
             return new SafeDescentSpeedPolicy(MainBody.Radius + DecelerationEndAltitude(), MainBody.GeeASL * 9.81, VesselState.LimitedMaxThrustAcceleration);
         }
 
@@ -922,18 +945,24 @@ namespace MuMech
         private readonly double _terrainRadius;
         private readonly double _g;
         private readonly double _thrust;
+        private readonly double _endSpeed;
 
-        public SafeDescentSpeedPolicy(double terrainRadius, double g, double thrust)
+        /// <param name="endSpeed">The speed left at terrainRadius, and kept below it; 0 brakes to a stop there.</param>
+        public SafeDescentSpeedPolicy(double terrainRadius, double g, double thrust, double endSpeed = 0)
         {
             _terrainRadius = terrainRadius;
             _g = g;
             _thrust = thrust;
+            _endSpeed = endSpeed;
         }
 
         public double MaxAllowedSpeed(Vector3d pos, Vector3d vel)
         {
             double altitude = pos.magnitude - _terrainRadius;
-            return 0.9 * Math.Sqrt(2 * (_thrust - _g) * altitude);
+            if (_endSpeed <= 0)
+                return 0.9 * Math.Sqrt(2 * (_thrust - _g) * altitude);
+            double endTerm = _endSpeed / 0.9;
+            return 0.9 * Math.Sqrt(2 * Math.Max(_thrust - _g, 0) * Math.Max(altitude, 0) + endTerm * endTerm);
         }
     }
 

@@ -8,6 +8,9 @@ namespace MuMech
     {
         public class FinalDescent : AutopilotStep
         {
+            /// <summary>The height of the last part of the descent, where the speed slows in proportion to the height left.</summary>
+            internal const double PROFILE_HEIGHT = 300;
+
             private IDescentSpeedPolicy _aggressivePolicy;
             private bool _finalThrottleUpTriggered;
 
@@ -54,7 +57,7 @@ namespace MuMech
                     Core.Thrust.TransKillH = true;
                     Core.Thrust.TransSpdAct = 0;
                 }
-                else if (minalt > 300)
+                else if (minalt > PROFILE_HEIGHT)
                 {
                     if (VesselState.SurfaceVelocity.magnitude > 5 && Vector3d.Angle(VesselState.SurfaceVelocity, VesselState.Up) < 80)
                     {
@@ -91,7 +94,9 @@ namespace MuMech
                 else
                 {
                     // last 300 meters:
-                    float desiredSpeed = -Mathf.Lerp(0, (float)Math.Sqrt((VesselState.LimitedMaxThrustAcceleration - VesselState.LocalGravity) * 2 * 300) * 0.90F, (float)minalt / 300);
+                    float desiredSpeed = -Mathf.Lerp(0,
+                        (float)Math.Sqrt((VesselState.LimitedMaxThrustAcceleration - VesselState.LocalGravity) * 2 * PROFILE_HEIGHT) * 0.90F,
+                        (float)(minalt / PROFILE_HEIGHT));
                     if (VesselState.SpeedSurfaceHorizontal < 5)
                     {
                         if (desiredSpeed < VesselState.SpeedVertical && !_finalThrottleUpTriggered)

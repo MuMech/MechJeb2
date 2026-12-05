@@ -259,6 +259,13 @@ namespace MuMech.UI
             {
                 if (Core.Landing != null) Core.Landing.RCSAdjustment = v;
             });
+            Layout keepDescending = g.Switch("#MechJeb_NewUI_KeepDescending", () => Core.Landing != null && Core.Landing.KeepDescending, v => //Keep descending
+            {
+                if (Core.Landing != null) Core.Landing.KeepDescending = v;
+            });
+            Tooltips.Add(keepDescending.gameObject, "#MechJeb_NewUI_KeepDescending_tooltip");
+            // faded where the landing brakes in an atmosphere
+            g.Dim(keepDescending.gameObject, null, () => Core.Landing == null || !Core.Landing.KeepDescendingAvailable);
             MechJebModuleThrustController t = Core.Thrust;
             // the landing's own minimum throttle, live while the landing is engaged
             if (Core.Landing != null)
