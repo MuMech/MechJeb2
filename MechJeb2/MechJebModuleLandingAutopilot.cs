@@ -108,10 +108,17 @@ namespace MuMech
         // The hoverslam's last touchdown point, which the landing aims with: kept while the simulation has none for a moment (a
         // failed run, a recalculation), so the aim doesn't jump to the standard descent's point, which is elsewhere by design.
         private bool   _hoverslamAimValid;
-        private double _hoverslamAimLat, _hoverslamAimLng, _hoverslamAimAlt, _hoverslamAimUT;
+        private double _hoverslamAimLat, _hoverslamAimLng, _hoverslamAimAlt, _hoverslamAimUT, _hoverslamAimIgnitionUT;
 
-        /// <summary>The landing aims with the hoverslam's touchdown point.</summary>
-        internal bool HoverslamAim => UseHoverslamBraking && _hoverslamAimValid;
+        /// <summary>
+        ///     The landing aims with the hoverslam's touchdown point only this long before its ignition. Earlier, a long coast makes it
+        ///     jump by kilometres from one run to the next (the ignition by seconds), more than the course corrections' tolerance, and
+        ///     they never settle: the landing's own prediction aims until then.
+        /// </summary>
+        internal const double HOVERSLAM_AIM_LEAD = 300;
+
+        /// <summary>The landing aims with the hoverslam's touchdown point: it has one, and the ignition is near.</summary>
+        internal bool HoverslamAim => UseHoverslamBraking && _hoverslamAimValid && _hoverslamAimIgnitionUT - VesselState.Time < HOVERSLAM_AIM_LEAD;
 
         // the simulation runs while the landing may hand over to it, so its touchdown point is there to aim with
         private void UpdateHoverslam()
@@ -129,6 +136,7 @@ namespace MuMech
             _hoverslamAimLng   = Core.Hoverslam.Lng;
             _hoverslamAimAlt   = Core.Hoverslam.TerrainAltitude;
             _hoverslamAimUT    = Core.Hoverslam.LandingUT;
+            _hoverslamAimIgnitionUT = Core.Hoverslam.IgnitionUT;
         }
 
         // the hoverslam the landing engaged goes off with it
