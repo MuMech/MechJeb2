@@ -122,6 +122,8 @@ namespace MuMech
             Core.Thrust.Users.Add(this);
             Core.Spinup.Users.Add(this);
             if (_ascentSettings.Autostage) Core.Staging.Users.Add(this);
+            // T-0 holds from now: the countdown may tick before this autopilot does (UpdateCountdownGate)
+            _countdown.SetLaunchHold(this, true);
             _countdown.Users.Add(this);
 
             Status.Set(Localizer.Format("#MechJeb_Ascent_status1")); //"Pre Launch"
@@ -404,8 +406,20 @@ namespace MuMech
             switch (State)
             {
                 case PSGState.PRELAUNCH:
-                    // the countdown's prelaunch says what it is doing until it is done, and is skipped off the pad
-                    if (!_prelaunchDone || !IsGrounded())
+                    // off the pad it waits with the throttle off until there is a Solution (engaged in flight, or staged by hand
+                    // before the first one): say what is missing
+                    if (!IsGrounded())
+                    {
+                        if (Solution == null)
+                            Status.Set("No guidance yet, throttle off. " +
+                                PSGFeedback.OptimizerStateText(Core.PSGSimulation.State, Core.PSGSimulation.StateSeconds, true, false,
+                                    Core.PSGSimulation.LastFailureMessage != null ? Core.PSGSimulation.Staleness : 0),
+                                AscentStatusLevel.WARNING);
+                        break;
+                    }
+
+                    // the countdown's prelaunch says what it is doing until it is done
+                    if (!_prelaunchDone)
                         break;
 
                     // the first solve can take minutes on a slow machine: say so, or the pad looks stuck (the optimizer only
@@ -416,28 +430,12 @@ namespace MuMech
                         Status.Set(Localizer.Format("#MechJeb_Ascent_status12")); //"Awaiting liftoff"
                     break;
                 case PSGState.VERTICAL_ASCENT:
-                    // on the pad from T-0 until the clamps let go
-                    if (!LiftedOff())
-                    {
-                        Status.Set(Localizer.Format("#MechJeb_Ascent_status12")); //"Awaiting liftoff"
-                        break;
-                    }
-
                     double dh = _ascentSettings.PitchStartHeight - VesselState.AltitudeBottom;
                     Status.Set($"Vertical ascent {dh:F2}m to go");
                     break;
                 case PSGState.PITCH_PROGRAM:
-                    double pitch = _machine.PitchProgramPitch();
-
-                    // without a solution the guidance pitch is 0, so "N° to guidance" would be the pitch itself: say what is missing
-                    // instead, since the pitch program goes on down to the horizon
-                    if (Solution == null)
-                        Status.Set($"No guidance yet, pitch program at {pitch:F0}°. " +
-                            PSGFeedback.OptimizerStateText(Core.PSGSimulation.State, Core.PSGSimulation.StateSeconds, true, false,
-                                Core.PSGSimulation.LastFailureMessage != null ? Core.PSGSimulation.Staleness : 0),
-                            AscentStatusLevel.WARNING);
-                    else
-                        Status.Set(Localizer.Format("#MechJeb_Ascent_status15", $"{pitch - Pitch:F}")); //Pitch program <<1>>° to guidance
+                    // the pitch program always has a Solution (AscentStateMachine.DetermineState)
+                    Status.Set(Localizer.Format("#MechJeb_Ascent_status15", $"{_machine.PitchProgramPitch() - Pitch:F}")); //Pitch program <<1>>° to guidance
                     break;
                 case PSGState.JETTISON:
                     if (Solution != null)
@@ -513,8 +511,8 @@ namespace MuMech
 
         /// <summary>
         ///     Drops a Solution that no longer applies and goes back to waiting for one, in PRELAUNCH with the throttle off, which
-        ///     runs the countdown's prelaunch again. Only for use on the ground, the timed launch buttons and kOS suffixes require a
-        ///     landed vessel. Does nothing while disabled.
+        ///     runs the countdown's prelaunch again and holds T-0 until there is one. Only for use on the ground, the timed launch
+        ///     buttons and kOS suffixes require a landed vessel. Does nothing while disabled.
         /// </summary>
         public void FlushSolution()
         {
@@ -522,6 +520,9 @@ namespace MuMech
                 return;
 
             ResetGuidance();
+
+            // T-0 holds from now: a countdown started this tick may tick before this autopilot does (UpdateCountdownGate)
+            _countdown.SetLaunchHold(this, true);
         }
 
         /*
