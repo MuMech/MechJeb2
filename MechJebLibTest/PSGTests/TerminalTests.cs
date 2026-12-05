@@ -30,8 +30,9 @@ namespace MechJebLibTest.PSGTests
                 _                              => throw new ArgumentOutOfRangeException(nameof(kind))
             };
 
-        // the number of rows ahead of the inclination rows
-        private static int OtherConstraints(Kind kind) => kind == Kind.FLIGHT_PATH_ANGLE4 ? 3 : 2;
+        // the number of rows ahead of the inclination rows, the circular Kepler3 inserts at the periapsis with the
+        // FlightPathAngle4 rows (CircularTargets)
+        private static int OtherConstraints(Kind kind) => kind == Kind.FLIGHT_PATH_ANGLE3_ENERGY ? 2 : 3;
 
         // the state at the ascending node of the circular orbit with inclination inc
         private static (V3 r, V3 v) StateAtInclination(double inc) => (new V3(1, 0, 0), new V3(0, Cos(inc), Sin(inc)));

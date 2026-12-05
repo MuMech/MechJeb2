@@ -157,7 +157,7 @@ namespace MechJebLib.PSG
 
             PrintDebug("*** PHASE 1: DOING INITIAL ALL-GUIDED ROCKET ***");
             StartPass("every stage guided");
-            var psg = NewOptimizer(problemNoQa, bootPhases, _problem.Terminal.GetFPA(), Optimizer.ObjectiveType.MIN_TIME);
+            var psg = NewOptimizer(problemNoQa, bootPhases, _problem.Terminal, Optimizer.ObjectiveType.MIN_TIME);
             psg.TranscribePreviousBootSolution(solution);
             solution = RunPass(psg);
 
@@ -168,7 +168,7 @@ namespace MechJebLib.PSG
             {
                 PrintDebug("*** PHASE 4: ADDING BACK UNGUIDED STAGES ***");
                 StartPass("adding the unguided stages");
-                psg = NewOptimizer(problemNoQa, _phases, _problem.Terminal.GetFPA(), Optimizer.ObjectiveType.MIN_TIME);
+                psg = NewOptimizer(problemNoQa, _phases, _problem.Terminal, Optimizer.ObjectiveType.MIN_TIME);
                 psg.TranscribePreviousBootSolution(solution);
                 solution = RunPass(psg);
 
@@ -176,34 +176,7 @@ namespace MechJebLib.PSG
                     throw Failed(psg, "Target unreachable (re-adding unguided stages)");
             }
 
-            if (_problem.Terminal.IsFPA())
-                return psg;
-
-            /*
-             * relaxing to free attachment
-             */
-
-            PrintDebug("*** PHASE 5: RELAXING TO FREE ATTACHMENT ***");
-            StartPass("freeing the orbit insertion point");
-            var psg2 = NewOptimizer(problemNoQa, _phases, _problem.Terminal, Optimizer.ObjectiveType.MIN_TIME);
-            psg2.TranscribePreviousBootSolution(solution);
-            Solution? solution2 = RunPass(psg2);
-
-            if (!psg2.Success() || solution2 == null)
-            {
-                PrintDebug("*** FREE ATTACHMENT FAILED, FALLING BACK TO PERIAPSIS ***");
-                return psg;
-            }
-
-            // this should catch if free attachment picked the apoapsis accidentally (both solutions are normalized with the same Scale)
-            if (solution.Vgo(solution2.T0) < solution2.Vgo(solution2.T0))
-            {
-                double vs = _problem.Scale.VelocityScale;
-                PrintDebug($"*** PERIAPSIS ATTACHMENT IS MORE OPTIMAL ({solution.Vgo(solution2.T0) * vs} < {solution2.Vgo(solution2.T0) * vs}) THAN FREE ATTACHMENT SOLUTION ***");
-                return psg;
-            }
-
-            return psg2;
+            return psg;
         }
 
         public static AscentBuilder Builder() => new AscentBuilder();
