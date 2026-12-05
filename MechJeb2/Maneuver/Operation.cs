@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using KSP.Localization;
 using MechJebLib.Utils;
@@ -46,9 +47,9 @@ namespace MuMech
             MakeNodes(o, universalTime, target, true);
 
         /// <summary>
-        /// The operation's burns from orbit <paramref name="o"/> at <paramref name="universalTime"/>, checked. When the first burn falls
-        /// after <paramref name="o"/> ends at a change of sphere of influence and <paramref name="laterPatches"/> is set, the burns are
-        /// planned again on the patches after it (see <see cref="PlanOnLaterPatch"/>), and the message names the body they are around.
+        /// The operation's burns from orbit <paramref name="o"/> at <paramref name="universalTime"/>, checked. With
+        /// <paramref name="laterPatches"/>, a burn after <paramref name="o"/>'s change of sphere of influence is planned on the next patch
+        /// (<see cref="PlanAfterSoiChange"/>).
         /// </summary>
         internal List<ManeuverParameters>? MakeNodes(Orbit o, double universalTime, MechJebModuleTargetController target, bool laterPatches)
         {
@@ -60,11 +61,10 @@ namespace MuMech
                 NodesProblem problem = Check(nodes, o, universalTime, out ManeuverParameters? culprit);
                 if (problem == NodesProblem.EndedPatch && laterPatches)
                 {
-                    List<ManeuverParameters>? later = PlanOnLaterPatch(o, universalTime, target, out Orbit? patch);
+                    List<ManeuverParameters>? later = PlanAfterSoiChange(o, universalTime, target, out Orbit? patch);
                     if (later != null)
                     {
-                        ErrorMessage = Localizer.Format("#MechJeb_Maneu_laterPatchNotice", patch!.referenceBody.displayName.LocalizeRemoveGender());
-                        //The burn is after the change of sphere of influence, on the orbit around <<1>>.
+                        ErrorMessage = AfterSoiNotice(patch!);
                         return later;
                     }
                 }
@@ -195,84 +195,45 @@ namespace MuMech
         }
 
         /// <summary>
-        /// Whether a burn that falls after the planning orbit's change of sphere of influence may be planned again on the patches after
-        /// it: only for a burn time the user picks from the orbit (an apsis, an altitude, a time from now), not one the operation computes.
+        /// Whether a burn after the planning orbit's change of sphere of influence may be planned on the next patch: only for a burn
+        /// time the user picks (an apsis, an altitude, a time from now), not one the operation computes.
         /// </summary>
         internal virtual bool PlansOnLaterPatches => Timing != null && Timing.TimeReference != TimeReference.COMPUTED;
 
         /// <summary>
-        /// The patch after <paramref name="o"/>'s change of sphere of influence, when the patched conics solver has computed it: the
-        /// last patch it shows at its patch limit has elements but no end, and a stale or missing next patch.
+        /// The burns planned again on the patch after <paramref name="o"/>'s change of sphere of influence, with the same settings: from
+        /// <paramref name="ut"/> first, so a time from now stays from now, then from the patch's start, for its next apsis. Null when
+        /// neither fits on that patch; it then throws nothing and leaves <see cref="ErrorMessage"/> as it was. <paramref name="p"/> is
+        /// that patch.
         /// </summary>
-        private static Orbit? NextPatch(Orbit o)
+        private List<ManeuverParameters>? PlanAfterSoiChange(Orbit o, double ut, MechJebModuleTargetController target, out Orbit? p)
         {
-            if (o.patchEndTransition != Orbit.PatchTransitionType.ENCOUNTER && o.patchEndTransition != Orbit.PatchTransitionType.ESCAPE)
-                return null;
-            Orbit? next = o.nextPatch;
-            if (next == null || !next.activePatch) return null;
-            Orbit.PatchTransitionType end = next.patchEndTransition;
-            return end == Orbit.PatchTransitionType.FINAL || end == Orbit.PatchTransitionType.ENCOUNTER || end == Orbit.PatchTransitionType.ESCAPE
-                ? next
-                : null;
-        }
+            p = o.nextPatch;
+            // the last patch drawn at the conic patch limit isn't computed (activePatch false): no end, a stale or missing next patch
+            if (!PlansOnLaterPatches || p == null || !p.activePatch) return null;
 
-        /// <summary>
-        /// The operation's burns planned on the first patch after <paramref name="o"/> whose time span holds the first burn, with the same
-        /// settings: from <paramref name="universalTime"/> (so a time from now stays from now), then, if the burn falls before that patch
-        /// starts, from its start (the next apsis or altitude on it). Null when no patch takes the burn; this logs nothing, throws nothing
-        /// and leaves <see cref="ErrorMessage"/> as it was then. <paramref name="patch"/> is the patch the burns were planned on.
-        /// </summary>
-        private List<ManeuverParameters>? PlanOnLaterPatch(Orbit o, double universalTime, MechJebModuleTargetController target, out Orbit? patch)
-        {
-            patch = null;
-            if (!PlansOnLaterPatches) return null;
             string? message = ErrorMessage;
-            for (Orbit? p = NextPatch(o); p != null; p = NextPatch(p))
+            foreach (double from in new[] { ut, p.StartUT })
             {
-                List<ManeuverParameters>? nodes = TryOnPatch(p, universalTime, target, out bool after);
-                if (nodes == null && !after && universalTime < p.StartUT)
-                    nodes = TryOnPatch(p, p.StartUT, target, out after);
-                if (nodes != null)
+                try
                 {
-                    patch = p;
-                    return nodes;
+                    List<ManeuverParameters>? nodes = MakeNodesImpl(p, from, target);
+                    if (nodes != null && nodes.Count > 0 && Check(nodes, p, from, out _) == NodesProblem.None && nodes.Min(n => n.UT) >= p.StartUT)
+                        return nodes;
                 }
-
-                // only a burn after this patch's end goes on to the next one
-                if (!after) break;
+                catch (Exception)
+                {
+                    // the first orbit's message is the one shown
+                }
             }
 
             ErrorMessage = message;
             return null;
         }
 
-        /// <summary>
-        /// The burns planned on <paramref name="p"/> from <paramref name="ut"/>, when they pass <see cref="Check"/> and the first is within
-        /// <paramref name="p"/>'s time span (its start included, its end not, as GetPatchAtUT places a node); otherwise null, with
-        /// <paramref name="after"/> set when the first burn is at or after <paramref name="p"/>'s end.
-        /// </summary>
-        private List<ManeuverParameters>? TryOnPatch(Orbit p, double ut, MechJebModuleTargetController target, out bool after)
-        {
-            after = false;
-            try
-            {
-                List<ManeuverParameters>? nodes = MakeNodesImpl(p, ut, target);
-                if (nodes == null || nodes.Count == 0) return null;
-                NodesProblem problem = Check(nodes, p, ut, out _);
-                if (problem == NodesProblem.EndedPatch) after = true;
-                if (problem != NodesProblem.None) return null;
-                double first = double.MaxValue;
-                foreach (ManeuverParameters n in nodes)
-                    first = Math.Min(first, n.UT);
-                if (first >= p.EndUT) after = true;
-                return first >= p.StartUT && first < p.EndUT ? nodes : null;
-            }
-            catch (Exception)
-            {
-                // the first orbit's message is the one shown
-                return null;
-            }
-        }
+        private static string AfterSoiNotice(Orbit p) =>
+            Localizer.Format("#MechJeb_Maneu_laterPatchNotice", p.referenceBody.displayName.LocalizeRemoveGender());
+        //The burn is after the change of sphere of influence, on the orbit around <<1>>.
 
         private static string ProblemMessage(NodesProblem problem)
         {
@@ -319,11 +280,11 @@ namespace MuMech
                 NodesProblem problem = Check(nodes, o, universalTime, out _);
                 if (problem == NodesProblem.EndedPatch)
                 {
-                    List<ManeuverParameters>? later = PlanOnLaterPatch(o, universalTime, target, out Orbit? patch);
+                    List<ManeuverParameters>? later = PlanAfterSoiChange(o, universalTime, target, out Orbit? patch);
                     if (later != null)
                     {
                         planned = patch!;
-                        error = Localizer.Format("#MechJeb_Maneu_laterPatchNotice", patch!.referenceBody.displayName.LocalizeRemoveGender());
+                        error = AfterSoiNotice(patch!);
                         return later;
                     }
                 }
