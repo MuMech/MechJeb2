@@ -15,7 +15,8 @@ namespace MuMech
                 if (Orbit.PeR < Core.Landing.EntryPeriapsisRadius())
                 {
                     Core.Thrust.ThrustOff();
-                    return Core.Landing.UseHoverslamBraking ? new HoverslamDescent(Core) : new FinalDescent(Core);
+                    if (Core.Landing.UseHoverslamBraking) return new HoverslamDescent(Core);
+                    return new FinalDescent(Core);
                 }
 
                 Core.Attitude.AttitudeTo(Vector3d.back, AttitudeReference.ORBIT_HORIZONTAL, Core.Landing);

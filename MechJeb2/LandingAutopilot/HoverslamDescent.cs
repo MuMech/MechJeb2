@@ -29,7 +29,8 @@ namespace MuMech
             private AutopilotStep HandBack()
             {
                 Core.Landing.HoverslamAutopilot.Enabled = false;
-                return Core.Landing.LandAtTarget ? new DecelerationBurn(Core, false) : new FinalDescent(Core);
+                if (Core.Landing.LandAtTarget) return new DecelerationBurn(Core, false);
+                return new FinalDescent(Core);
             }
 
             public override AutopilotStep OnFixedUpdate()
