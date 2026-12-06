@@ -247,12 +247,8 @@ namespace MuMech.UI
 
             LandButtons(w, p, true);
 
+            // the settings both braking modes use, then the mode and its own settings under it: switching modes moves nothing above
             KodeWindow.PropertyGrid g = w.Properties(p);
-            EditUi.Grid(g, "#MechJeb_LandingGuidance_label3", () => Core.Landing?.TouchdownSpeed, "m/s", 50); //Touchdown speed:
-            g.Switch("#MechJeb_LandingGuidance_checkbox1", () => Core.Landing != null && Core.Landing.Autowarp, v => //Auto-warp
-            {
-                if (Core.Landing != null) Core.Landing.Autowarp = v;
-            });
             g.Switch("#MechJeb_LandingGuidance_checkbox2", () => Core.Landing != null && Core.Landing.DeployGears, v => //Deploy Landing Gear
             {
                 if (Core.Landing != null) Core.Landing.DeployGears = v;
@@ -274,22 +270,52 @@ namespace MuMech.UI
             {
                 if (Core.Landing != null) Core.Landing.RCSAdjustment = v;
             });
-            Layout keepDescending = g.Switch("#MechJeb_NewUI_KeepDescending", () => Core.Landing != null && Core.Landing.KeepDescending, v => //Keep descending
-            {
-                if (Core.Landing != null) Core.Landing.KeepDescending = v;
-            });
-            Tooltips.Add(keepDescending.gameObject, "#MechJeb_NewUI_KeepDescending_tooltip");
-            // faded where the landing brakes in an atmosphere
-            g.Dim(keepDescending.gameObject, null, () => Core.Landing == null || !Core.Landing.KeepDescendingAvailable);
             MechJebModuleThrustController t = Core.Thrust;
             // the landing's own minimum throttle, live while the landing is engaged
             if (Core.Landing != null)
                 OptionRows.MinThrottle(g, t, Core.Landing.ThrustLimits, () => ReferenceEquals(t.LimitsOverrideUser, Core.Landing), 50); //"Keep limited throttle over"
 
+            Braking(w, p);
+
             // while landing: the autopilot's state in a status bar
             Layout running = w.StatusBar(p, () => KodeWindow.Tone.Normal);
             w.Visible(running.gameObject, () => Core.Landing != null && Core.Landing.Enabled);
             RunningLabels(w, running);
+        }
+
+        // [ Classic | Hoverslam ]: the braking mode the landing flies, and that mode's settings under it. It shows the mode in use: Classic
+        // where the hoverslam can't fly (an atmosphere, or its autopilot locked), where it fades and the player's choice stays saved.
+        void Braking(KodeWindow w, UIObject p)
+        {
+            KodeWindow.Header(p, "#MechJeb_NewUI_LandingBraking"); //Braking
+            string[] modes = { KodeWindow.Loc("#MechJeb_NewUI_LandingBrakingClassic"), KodeWindow.Loc("#MechJeb_NewUI_LandingBrakingHoverslam") }; //Classic, Hoverslam
+            Layout mode = w.Segmented(p, modes, () => Core.Landing != null && Core.Landing.UseHoverslamBraking ? 1 : 0, i =>
+            {
+                if (Core.Landing != null) Core.Landing.HoverslamBraking = i == 1;
+            }, label: "#MechJeb_NewUI_LandingBraking"); //Braking
+            Tooltips.Add(mode.gameObject, "#MechJeb_NewUI_LandingBraking_tooltip");
+
+            // Classic: the landing brakes and lands itself
+            KodeWindow.PropertyGrid classic = w.Properties(p);
+            classic.Dim(mode.gameObject, null, () => Core.Landing == null || !Core.Landing.HoverslamBrakingAvailable);
+            classic.Switch("#MechJeb_LandingGuidance_checkbox1", () => Core.Landing != null && Core.Landing.Autowarp, v => //Auto-warp
+            {
+                if (Core.Landing != null) Core.Landing.Autowarp = v;
+            });
+            EditUi.Grid(classic, "#MechJeb_LandingGuidance_label3", () => Core.Landing?.TouchdownSpeed, "m/s", 50); //Touchdown speed:
+            Layout keepDescending = classic.Switch("#MechJeb_NewUI_KeepDescending", () => Core.Landing != null && Core.Landing.KeepDescending, v => //Keep descending
+            {
+                if (Core.Landing != null) Core.Landing.KeepDescending = v;
+            });
+            Tooltips.Add(keepDescending.gameObject, "#MechJeb_NewUI_KeepDescending_tooltip");
+            // faded where the landing brakes in an atmosphere
+            classic.Dim(keepDescending.gameObject, null, () => Core.Landing == null || !Core.Landing.KeepDescendingAvailable);
+            w.Visible(classic.Table.gameObject, () => Core.Landing == null || !Core.Landing.UseHoverslamBraking);
+
+            // Hoverslam: the hoverslam autopilot's settings, the same rows as its own window
+            KodeWindow.PropertyGrid hoverslam = w.Properties(p);
+            OptionRows.HoverslamSettings(hoverslam, () => Core.Landing?.HoverslamAutopilot, () => Core.Hoverslam);
+            w.Visible(hoverslam.Table.gameObject, () => Core.Landing != null && Core.Landing.UseHoverslamBraking);
         }
 
         static Layout StageField(KodeWindow.PropertyGrid g, string key, Func<EditableInt> ed) => EditUi.Grid(g, key, ed, null, 50);

@@ -76,6 +76,78 @@ namespace MuMech
         /// </summary>
         public bool CanCorrectCourse => VesselState.LimitedMaxThrustAcceleration > 0.05;
 
+        /// <summary>
+        ///     The hoverslam autopilot flies the braking: one burn at full thrust, as late as it can start, then its vertical descent.
+        ///     The landing aims with the hoverslam's touchdown point. Only on a body without an atmosphere: the hoverslam simulation
+        ///     has no drag.
+        /// </summary>
+        [Persistent(pass = (int)(Pass.LOCAL | Pass.TYPE | Pass.GLOBAL))]
+        public bool HoverslamBraking;
+
+        /// <summary>The hoverslam autopilot, which flies the braking when <see cref="UseHoverslamBraking" />.</summary>
+        internal MechJebModuleHoverslamAutopilot HoverslamAutopilot => _hoverslamAutopilot ??= Core.GetComputerModule<MechJebModuleHoverslamAutopilot>();
+
+        private MechJebModuleHoverslamAutopilot _hoverslamAutopilot;
+
+        /// <summary>The hoverslam can fly the braking here: no atmosphere, and its autopilot unlocked.</summary>
+        internal bool HoverslamBrakingAvailable => Vessel != null && !MainBody.atmosphere && HoverslamAutopilot != null && !HoverslamAutopilot.TechLocked;
+
+        /// <summary>The braking is the hoverslam's: the option on, where it is available.</summary>
+        internal bool UseHoverslamBraking => HoverslamBraking && HoverslamBrakingAvailable;
+
+        /// <summary>The hoverslam simulation has an ignition and a touchdown point now.</summary>
+        internal bool HoverslamReady => UseHoverslamBraking && MechJebLib.Utils.Statics.IsFinite(Core.Hoverslam.IgnitionUT) &&
+            MechJebLib.Utils.Statics.IsFinite(Core.Hoverslam.LandingUT);
+
+        /// <summary>The hoverslam takes over this long before its ignition, to turn to the ignition attitude.</summary>
+        internal const double HOVERSLAM_HANDOVER_LEAD = 60;
+
+        /// <summary>The coast to the braking hands over to the hoverslam: it has an ignition, less than the turn's lead away.</summary>
+        internal bool HoverslamHandoverDue => HoverslamReady && Core.Hoverslam.IgnitionCountdown < HOVERSLAM_HANDOVER_LEAD;
+
+        // The hoverslam's last touchdown point, which the landing aims with: kept while the simulation has none for a moment (a
+        // failed run, a recalculation), so the aim doesn't jump to the standard descent's point, which is elsewhere by design.
+        private bool   _hoverslamAimValid;
+        private double _hoverslamAimLat, _hoverslamAimLng, _hoverslamAimAlt, _hoverslamAimUT, _hoverslamAimIgnitionUT;
+
+        /// <summary>
+        ///     The landing aims with the hoverslam's touchdown point only this long before its ignition. Earlier, a long coast makes it
+        ///     jump by kilometres from one run to the next (the ignition by seconds), more than the course corrections' tolerance, and
+        ///     they never settle: the landing's own prediction aims until then.
+        /// </summary>
+        internal const double HOVERSLAM_AIM_LEAD = 300;
+
+        /// <summary>The landing aims with the hoverslam's touchdown point: it has one, and the ignition is near.</summary>
+        internal bool HoverslamAim => UseHoverslamBraking && _hoverslamAimValid && _hoverslamAimIgnitionUT - VesselState.Time < HOVERSLAM_AIM_LEAD;
+
+        // the simulation runs while the landing may hand over to it, so its touchdown point is there to aim with
+        private void UpdateHoverslam()
+        {
+            bool user = UseHoverslamBraking;
+            if (user != Core.Hoverslam.Users.Contains(this))
+            {
+                if (user) Core.Hoverslam.Users.Add(this);
+                else Core.Hoverslam.Users.Remove(this);
+            }
+
+            if (!HoverslamReady) return;
+            _hoverslamAimValid = true;
+            _hoverslamAimLat   = Core.Hoverslam.Lat;
+            _hoverslamAimLng   = Core.Hoverslam.Lng;
+            _hoverslamAimAlt   = Core.Hoverslam.TerrainAltitude;
+            _hoverslamAimUT    = Core.Hoverslam.LandingUT;
+            _hoverslamAimIgnitionUT = Core.Hoverslam.IgnitionUT;
+        }
+
+        // the hoverslam the landing engaged goes off with it
+        private void ReleaseHoverslam()
+        {
+            if (CurrentStep is HoverslamDescent && HoverslamAutopilot != null)
+                HoverslamAutopilot.Enabled = false;
+            Core.Hoverslam.Users.Remove(this);
+            _hoverslamAimValid = false;
+        }
+
         /// <summary>An entry other than the steep, retrograde one the landing has always flown.</summary>
         public bool HasEntryProfile => CustomEntryPeriapsis || !EntryAttitudeIsDefault;
 
@@ -349,11 +421,20 @@ namespace MuMech
         // The altitude above sea level of the ground at the predicted landing site, 0 without a landing prediction
         public double LandingAltitude => _landingAltitude;
 
+        // The current position of the landing site: the hoverslam's touchdown when it flies the braking and has one
         public Vector3d LandingSite =>
-            MainBody.GetWorldSurfacePosition(Prediction.EndPosition.Latitude,
-                Prediction.EndPosition.Longitude, _landingAltitude) - MainBody.position; // The current position of the landing site
+            HoverslamAim
+                ? MainBody.GetWorldSurfacePosition(_hoverslamAimLat, _hoverslamAimLng, _hoverslamAimAlt) - MainBody.position
+                : MainBody.GetWorldSurfacePosition(Prediction.EndPosition.Latitude,
+                    Prediction.EndPosition.Longitude, _landingAltitude) - MainBody.position;
 
-        private Vector3d _rotatedLandingSite => Prediction.WorldEndPosition(); // The position where the landing site will be when we land at it
+        // The position where the landing site will be when we land at it: the hoverslam's turned by the body's rotation until then,
+        // as the target is in ComputeCourseCorrection
+        private Vector3d _rotatedLandingSite =>
+            HoverslamAim ? MainBody.position + MainBody.RotationOver(_landingUT - VesselState.Time) * LandingSite : Prediction.WorldEndPosition();
+
+        // when the landing happens, with the landing site above
+        private double _landingUT => HoverslamAim ? _hoverslamAimUT : Prediction.EndUT;
 
         public IDescentSpeedPolicy DescentSpeedPolicy;
         private double _vesselAverageDrag;
@@ -377,6 +458,7 @@ namespace MuMech
                     case CoastToDeceleration _:
                         return LandingPhase.Coast;
                     case DecelerationBurn _:
+                    case HoverslamDescent _:
                         return LandingPhase.Brake;
                     case KillHorizontalVelocity _:
                     case FinalDescent _:
@@ -496,6 +578,7 @@ namespace MuMech
                 return;
 
             DescentSpeedPolicy = PickDescentSpeedPolicy();
+            UpdateHoverslam();
 
             // a stage the player fires by hand since the engage ends the jettison: the next stage is another one now, and may hold the
             // heat shield or the chutes
@@ -544,6 +627,7 @@ namespace MuMech
 
         protected override void OnModuleDisabled()
         {
+            ReleaseHoverslam();
             Core.Attitude.AttitudeDeactivate();
             _predictor.Users.Remove(this);
             _predictor.descentSpeedPolicy = null;
@@ -633,7 +717,7 @@ namespace MuMech
             // rotate during the descent, so we have to account for that.
             Vector3d desiredLandingPosition =
                 MainBody.GetWorldSurfacePosition(Core.Target.targetLatitude, Core.Target.targetLongitude, 0) - MainBody.position;
-            desiredLandingPosition = MainBody.RotationOver(Prediction.EndUT - VesselState.Time) * desiredLandingPosition;
+            desiredLandingPosition = MainBody.RotationOver(_landingUT - VesselState.Time) * desiredLandingPosition;
 
             Vector3d desiredDelta = desiredLandingPosition - actualLandingPosition;
             desiredDelta = Vector3d.Exclude(actualLandingPosition, desiredDelta);
@@ -952,7 +1036,9 @@ namespace MuMech
 
         private bool UseLowDeorbitStrategy()
         {
-            if (MainBody.atmosphere) return false;
+            // the low deorbit burn brakes into the landing's own deceleration burn, with no coast where the course corrections aim
+            // with the hoverslam's touchdown point
+            if (MainBody.atmosphere || UseHoverslamBraking) return false;
 
             double periapsisSpeed = Orbit.WorldOrbitalVelocityAtUT(Orbit.NextPeriapsisTime(VesselState.Time)).magnitude;
             double stoppingDistance = Math.Pow(periapsisSpeed, 2) / (2 * VesselState.LimitedMaxThrustAcceleration);

@@ -136,6 +136,48 @@ namespace MechJebLibTest
             hoverslam.Dv.ShouldEqual(384.35183735858374, 1e-5);
         }
 
+        // the path of the reported trajectory runs from the start to the end of the burn, in time order, with no jump
+        [Fact]
+        private void MunLanderTwoStagePath()
+        {
+            var r0 = new V3(276714.567061612, 53069.6146485938, 0.00770833757526462);
+            var v0 = new V3(-116.600502880196, 177.393895536045, 7.72615181983542E-05);
+            double t0 = 104033.944130376;
+            double mu = 65138397520.7807;
+            var w = new V3(0, 0, 4.52078533000628E-05);
+            double height = 203079.078627833;
+            double descentSpeed = 111.496373594304;
+
+            var manager = new HoverslamSimulation.HoverslamSimulationManager(false);
+            var hoverslam = new HoverslamSimulation();
+
+            manager.Initial(r0, v0, t0, mu, w)
+               .TargetConditions(height, descentSpeed)
+               .AddStage(1631.71526258703, 1478.0574232488, 64000.011946753, 290.00005572948, 2, 2)
+               .AddStage(1041.14351191796, 733.827833241511, 64000.0112782489, 290.000052700321, 0, 0)
+               .Reconfigure(hoverslam);
+
+            hoverslam.Run();
+
+            int n = hoverslam.PathR.Count;
+            Assert.True(n > 60, $"{n} points");
+            Assert.Equal(n, hoverslam.PathUT.Count);
+
+            hoverslam.PathR[0].ShouldEqual(r0, 1e-9);
+            hoverslam.PathUT[0].ShouldEqual(t0, 1e-12);
+            hoverslam.PathR[n - 1].ShouldEqual(hoverslam.Rf, 1e-9);
+            hoverslam.PathUT[n - 1].ShouldEqual(hoverslam.LandingUT, 1e-12);
+
+            // no step longer than the fastest speed on the way could cover between the two points' times, with some slack
+            double vmax = Math.Max(v0.magnitude, Math.Sqrt(v0.sqrMagnitude + 2 * mu * (1 / height - 1 / r0.magnitude)));
+            for (int i = 1; i < n; i++)
+            {
+                double dt = hoverslam.PathUT[i] - hoverslam.PathUT[i - 1];
+                Assert.True(dt >= 0, $"time goes back at {i}");
+                Assert.True((hoverslam.PathR[i] - hoverslam.PathR[i - 1]).magnitude <= 1.01 * vmax * dt + 1e-6, $"jump at {i}");
+            }
+        }
+
         [Fact]
         private void MunLanderTwoStageWithCoast()
         {
