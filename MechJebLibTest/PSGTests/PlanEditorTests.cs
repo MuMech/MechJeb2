@@ -377,6 +377,17 @@ namespace MechJebLibTest.PSGTests
             Assert.Equal(new PlanEditor.CoastSlot(PlanEditor.CoastKind.AFTER, 2), editor.Coast);
             Assert.True(editor.CoastGuided);
             Assert.True(editor.CoastSpinup);
+
+            // stage 2 burned out with no coast (PSG gave it no length): the coast isn't moved onto stage 1
+            List<FuelStats> later = pad.Take(2).ToList();
+            flight.ReconcileStages(later, later, MIN_DV);
+            editor = new PlanEditor(plan, later, MIN_DV, flight);
+
+            Assert.True(editor.Fits);
+            Assert.Null(editor.Coast);
+            Assert.False(editor.CoastSpinup);
+            Assert.Equal("S1 u/f, S0 u/f",
+                string.Join(", ", editor.BurnRows.Select(r => $"S{r.KSPStage} {(r.Guided ? "g" : "u")}/{(r.FullBurn ? "f" : "o")}")));
         }
 
         [Fact]

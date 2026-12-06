@@ -170,6 +170,10 @@ namespace MechJebLib.PSG
                     continue;
                 }
 
+                // a coast after a burn that is over was never flown (PSG gave it no length): it isn't after the stages left
+                if (stage.StageType == StageType.COAST_AFTER && i + 1 < mapped.Stages.Count && mapped.Stages[i + 1].Done)
+                    continue;
+
                 Coast       = new CoastSlot(KindOf(stage.StageType), at.MJStage);
                 CoastGuided = !stage.Unguided;
                 CoastSpinup = stage.Spinup && CoastGuided;
