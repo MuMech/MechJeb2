@@ -137,6 +137,18 @@ namespace MuMech
         }
         // ReSharper restore MemberCanBePrivate.Global
 
+        /// <summary>
+        ///     The predicted path over the ground, from the run's start: the coast, the burn down to the vertical phase's altitude
+        ///     (<see cref="LandingUT" />), then the vertical phase down to the ground at <see cref="TouchdownUT" />. Empty with no
+        ///     prediction.
+        /// </summary>
+        public readonly List<AbsoluteVector> Path = new List<AbsoluteVector>();
+
+        /// <summary>When the vertical phase reaches the ground: it slows evenly from the final descent speed, over its altitude.</summary>
+        public double TouchdownUT;
+
+        private readonly ReferenceFrame _pathFrame = new ReferenceFrame();
+
         private double _lastCycleUT;
 
         private readonly HoverslamSimulation.HoverslamSimulationManager _manager = new HoverslamSimulation.HoverslamSimulationManager();
@@ -181,6 +193,8 @@ namespace MuMech
             LandingPosition = new Vector3d(double.NaN, double.NaN, double.NaN);
             IgnitionUT = double.NaN;
             LandingUT = double.NaN;
+            TouchdownUT = double.NaN;
+            Path.Clear();
             DeltaV = double.NaN;
             IgnitionAttitude = new Vector3d(double.NaN, double.NaN, double.NaN);
             Lat = 0;
@@ -297,6 +311,7 @@ namespace MuMech
                 DeltaV = CalculateDeltaV(LandingCountdown - (IgnitionUT < VesselState.Time ? 0 : IgnitionCountdown));
                 PlanLead = IgnitionUT - _runStartUT;
                 RunsPublished++;
+                PublishPath();
             }
 
             else if (!discard && _hoverslam.IsFaulted)
@@ -312,6 +327,22 @@ namespace MuMech
             }
 
             _hoverslam.TryMarkReady();
+        }
+
+        // The run's path, over the ground: its inertial positions turned into the world's axes now, then into latitude, longitude
+        // and radius at each point's time. The vertical phase ends it, straight down onto the ground.
+        private void PublishPath()
+        {
+            Path.Clear();
+            _pathFrame.UpdateAtCurrentTime(MainBody);
+
+            int n = Math.Min(_hoverslam.PathR.Count, _hoverslam.PathUT.Count);
+            for (int i = 0; i < n; i++)
+                Path.Add(_pathFrame.ToAbsolute(_hoverslam.PathR[i].V3ToWorldRotated(), _hoverslam.PathUT[i]));
+
+            TouchdownUT = FinalDescentSpeed > 0 ? LandingUT + 2 * VerticalAltitude / FinalDescentSpeed : LandingUT;
+            if (n > 0)
+                Path.Add(new AbsoluteVector { Latitude = Lat, Longitude = Lng, Radius = MainBody.Radius + TerrainAltitude, UT = TouchdownUT });
         }
 
         private void StartRun(double r)

@@ -17,7 +17,7 @@ namespace MuMech.UI
         MechJebCore Core => guidance.Core;
         MechJebModuleLandingPredictions Predictor => predictor ??= Core.GetComputerModule<MechJebModuleLandingPredictions>();
         CelestialBody Body => Core.vessel != null ? Core.vessel.mainBody : null;
-        ReentrySimulation.Result Result => Predictor?.Result;
+        ReentrySimulation.Result Result => Predictor?.DisplayResult;
 
         // the aerobrake orbit of the shown result: made once per prediction, not every frame
         ReentrySimulation.Result aeroResult;

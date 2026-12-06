@@ -6,6 +6,7 @@
 using System;
 using System.Collections.Generic;
 using MechJebLib.Functions;
+using MechJebLib.Interpolants;
 using MechJebLib.ODE;
 using MechJebLib.Primitives;
 using MechJebLib.PSG;
@@ -51,6 +52,8 @@ namespace MechJebLib.HoverslamSimulation
             IgnitionAttitude = V3.zero;
             FinalThrustAccel = 0;
             Dv = 0;
+            PathR.Clear();
+            PathUT.Clear();
         }
 
         private struct TrajectoryResult
@@ -77,7 +80,7 @@ namespace MechJebLib.HoverslamSimulation
 
         private readonly Action<Vec, double, Vec> _rhs;
 
-        private bool PropagatePhase(ref HoverslamLayout x, double t0, ref double tf, Phase phase)
+        private bool PropagatePhase(ref HoverslamLayout x, double t0, ref double tf, Phase phase, bool record = false)
         {
             _phase = phase;
 
@@ -85,27 +88,62 @@ namespace MechJebLib.HoverslamSimulation
             {
                 // stop because we're already past where the event would fire
                 tf = t0;
-                FinishBurn(ref x, ref tf, phase);
+                FinishBurn(ref x, ref tf, phase, record);
                 return true;
             }
 
             using var y0 = Vec.Rent(N);
             using var yf = Vec.Rent(N);
 
+            VecInterpolant? interpolant = record ? VecInterpolant.Rent() : null;
+
             x.CopyTo(y0);
             if (phase.Coast)
-                _solver.Solve(_rhs, y0, yf, t0, tf);
+                _solver.Solve(_rhs, y0, yf, t0, tf, interpolant);
             else
-                _solver.Solve(_rhs, y0, yf, t0, tf, events: _events);
+                _solver.Solve(_rhs, y0, yf, t0, tf, interpolant, _events);
             x.CopyFrom(yf);
 
             tf = _solver.T;
 
+            if (interpolant != null)
+            {
+                SamplePath(interpolant, t0, tf);
+                interpolant.Dispose();
+            }
+
             if (_solver.Status != AbstractIVP.IVPStatus.EventTerminated)
                 return false;
 
-            FinishBurn(ref x, ref tf, phase);
+            FinishBurn(ref x, ref tf, phase, record);
             return true;
+        }
+
+        // the points of the path each phase adds, whatever its length: a long coast and a short burn both show their shape
+        private const int PATH_POINTS_PER_PHASE = 30;
+
+        // The path of the reported trajectory, SI: the position relative to the body's centre in the simulation's inertial frame,
+        // and its UT.  Filled only for the trajectory that is reported.
+        public readonly List<V3> PathR = new List<V3>();
+        public readonly List<double> PathUT = new List<double>();
+
+        private void AddPathPoint(V3 r, double t)
+        {
+            PathR.Add(r * _problem.Scale.LengthScale);
+            PathUT.Add(_problem.T0 + t * _problem.Scale.TimeScale);
+        }
+
+        private void SamplePath(VecInterpolant interpolant, double t0, double tf)
+        {
+            if (interpolant.IsEmpty || !(tf > t0))
+                return;
+
+            for (int i = 1; i <= PATH_POINTS_PER_PHASE; i++)
+            {
+                double t = t0 + (tf - t0) * i / PATH_POINTS_PER_PHASE;
+                using Vec y = interpolant.Evaluate(Math.Min(Math.Max(t, interpolant.MinT), interpolant.MaxT));
+                AddPathPoint(HoverslamLayout.CreateFrom(y).R, t);
+            }
         }
 
         // The burn steers against the velocity error, so the steering flips from one step to the next as the error reaches zero and
@@ -130,7 +168,14 @@ namespace MechJebLib.HoverslamSimulation
         // Terminal phase analytical landing: the time dt that the thrust, burning mass as it goes, takes to null the velocity error
         // while the error drifts along itself at driftAlong, from ve ln(m / (m - mdot dt)) - driftAlong dt = |dv|.  Newton's
         // method from the constant-acceleration time, where the left side is already at least |dv|, steps down to the root.
-        private void FinishBurn(ref HoverslamLayout x, ref double t, Phase phase)
+        private void FinishBurn(ref HoverslamLayout x, ref double t, Phase phase, bool record = false)
+        {
+            FinishBurnState(ref x, ref t, phase);
+            if (record)
+                AddPathPoint(x.R, t);
+        }
+
+        private void FinishBurnState(ref HoverslamLayout x, ref double t, Phase phase)
         {
             V3 dv = VelocityError(x.R, x.V);
             double dvMag = dv.magnitude;
@@ -171,17 +216,24 @@ namespace MechJebLib.HoverslamSimulation
         // surface-relative velocity minus the target final velocity, the burn steers retrograde to this
         private V3 VelocityError(V3 r, V3 v) => v - V3.Cross(_problem.W, r) - r.normalized * _problem.Vfm;
 
-        private TrajectoryResult PropagateTrajectory(double t)
+        private TrajectoryResult PropagateTrajectory(double t, bool record = false)
         {
             var x = new HoverslamLayout { R = _problem.R0, V = _problem.V0, M = _phases[0].M0, DV = 0 };
 
             double t0 = 0;
             double tf = t;
 
+            if (record)
+            {
+                PathR.Clear();
+                PathUT.Clear();
+                AddPathPoint(x.R, 0);
+            }
+
             // the coast's times are normalized already, and it has no thrust or mass to rescale
             using var coastPhase = Phase.NewCoast(1.0, 1.0, t0, tf, 0, 0);
             coastPhase.Normalized = true;
-            PropagatePhase(ref x, t0, ref tf, coastPhase);
+            PropagatePhase(ref x, t0, ref tf, coastPhase, record);
 
             V3 uBurn = -VelocityError(x.R, x.V).normalized;
             double af = 0;
@@ -193,7 +245,7 @@ namespace MechJebLib.HoverslamSimulation
                 t0 = tf;
                 tf = p == _phases.Count - 1 ? t0 + phase.Tau : t0 + phase.Bt;
 
-                bool done = PropagatePhase(ref x, t0, ref tf, phase);
+                bool done = PropagatePhase(ref x, t0, ref tf, phase, record);
 
                 af = phase.VacThrust / x.M;
 
@@ -309,9 +361,11 @@ namespace MechJebLib.HoverslamSimulation
             Report(t1, PropagateTrajectory(t1));
         }
 
-        // the results, back in SI units
+        // the results, back in SI units, with the path of the trajectory at t: the search's propagations record none
         private void Report(double t, in TrajectoryResult result)
         {
+            PropagateTrajectory(t, true);
+
             Scale scale = _problem.Scale;
 
             IgnitionUT = _problem.T0 + t * scale.TimeScale;
