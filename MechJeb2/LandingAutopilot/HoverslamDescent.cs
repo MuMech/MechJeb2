@@ -59,6 +59,11 @@ namespace MuMech
                     return null;
                 }
 
+                // a targeted landing: the hoverslam's burn and vertical phase steer to the target the landing aims at (the hoverslam
+                // drops it when it disengages)
+                if (Core.Landing.LandAtTarget && Core.Target.PositionTargetExists)
+                    hoverslam.SetSteerTarget(Core.Target.targetLatitude, Core.Target.targetLongitude);
+
                 if (!hoverslam.Braking && !IsFinite(Core.Hoverslam.IgnitionUT))
                 {
                     if (Core.Warp.MechJebWarping) Core.Warp.MinimumWarp();

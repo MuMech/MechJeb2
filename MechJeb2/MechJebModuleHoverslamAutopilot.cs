@@ -64,6 +64,7 @@ namespace MuMech
         protected override void OnModuleDisabled()
         {
             Reset();
+            ClearSteerTarget();
             // only a warp the coast started: one the player started by hand goes on
             if (_warping && Core.Warp.MechJebWarping)
                 Core.Warp.MinimumWarp(true);
@@ -79,7 +80,27 @@ namespace MuMech
         {
             _lastAdjV = new Vector3d(double.NaN, double.NaN, double.NaN);
             _descended = false;
+            _steerAccel = Vector3d.zero;
+            SteerAlong = SteerCross = double.NaN;
         }
+
+        // The landing site the burn and the vertical phase steer to: Land at target sets it while the hoverslam brakes for it, and it
+        // goes when the hoverslam disengages. NaN: no steering, the burn flies its plan alone.
+        private double _targetLat = double.NaN, _targetLng = double.NaN;
+
+        internal bool HasSteerTarget => IsFinite(_targetLat) && IsFinite(_targetLng);
+
+        internal void SetSteerTarget(double lat, double lng)
+        {
+            _targetLat = lat;
+            _targetLng = lng;
+        }
+
+        internal void ClearSteerTarget() => _targetLat = _targetLng = double.NaN;
+
+        // the target's offset from the given world position, on the horizontal plane there
+        private Vector3d TargetOffsetFrom(Vector3d position) =>
+            Vector3d.Exclude(VesselState.Up, MainBody.GetWorldSurfacePosition(_targetLat, _targetLng, 0) - position);
 
         public override void OnFixedUpdate()
         {
@@ -264,41 +285,146 @@ namespace MuMech
         // the throttle stays as it was.
         private void TickBurn()
         {
-            Core.Attitude.AttitudeTo(-_adjV, AttitudeReference.INERTIAL_COT, this);
-
             double f = Core.Hoverslam.PlannedThrottle;
-            if (f >= 1)
-                _burnThrottle = 1;
-            else if (Core.Hoverslam.RunsPublished != _burnRuns)
+            if (Core.Hoverslam.RunsPublished != _burnRuns)
             {
                 _burnRuns = Core.Hoverslam.RunsPublished;
+                bool runsValid = VesselState.AltitudeTrue > 3 * Core.Hoverslam.VerticalAltitude;
                 double lead = Core.Hoverslam.PlanLead;
-                if (IsFinite(lead) && VesselState.AltitudeTrue > 3 * Core.Hoverslam.VerticalAltitude)
+                if (f < 1 && IsFinite(lead) && runsValid)
                     _burnThrottle = Clamp(f - BURN_LEAD_GAIN * lead, 2 * f - 1, 1);
+                UpdateBurnSteering(runsValid, f >= 1);
             }
 
+            if (f >= 1)
+                _burnThrottle = 1;
+
+            Core.Attitude.AttitudeTo(BurnDirection(), AttitudeReference.INERTIAL_COT, this);
             Core.Thrust.TargetThrottle = (float)_burnThrottle;
         }
+
+        // the most the burn's steering tilts the thrust off the velocity error
+        private const double BURN_STEER_MAX_TILT = 5;
+
+        // the shortest time to go the steering divides by: near the burn's end the runs plan too short a way to correct anything
+        private const double BURN_STEER_MIN_TGO = 3;
+
+        // the horizontal acceleration the burn adds to its thrust to bring the plan's end point onto the target, world frame
+        private Vector3d _steerAccel;
+
+        /// <summary>The last run's end point to the target, along the horizontal velocity and across it (left), in m; for logs.</summary>
+        internal double SteerAlong = double.NaN, SteerCross = double.NaN;
+
+        /// <summary>The horizontal acceleration the burn's steering adds now, in m/s²; for logs.</summary>
+        internal double SteerAccel => _steerAccel.magnitude * BurnSteerFade();
+
+        // Each run re-plans the burn from the vessel's state against the velocity error alone, so its end point is where the vessel
+        // lands if it stops steering now. The error e from there to the target is closed over the time left by a constant added
+        // horizontal acceleration 2 e / t_go². Without a thrust reserve the throttle has nothing left to make up a shallower burn,
+        // which ends lower: only the cross-track part and the along-track part that brakes less sideways (a steeper burn) are kept.
+        private void UpdateBurnSteering(bool runsValid, bool noReserve)
+        {
+            // too low for the runs: the last steering stays, and BurnSteerFade takes it out
+            if (!runsValid && HasSteerTarget) return;
+            _steerAccel = Vector3d.zero;
+            if (!HasSteerTarget || !IsFinite(Core.Hoverslam.LandingUT)) return;
+
+            double tGo = System.Math.Max(Core.Hoverslam.LandingUT - VesselState.Time, BURN_STEER_MIN_TGO);
+            Vector3d error = TargetOffsetFrom(MainBody.GetWorldSurfacePosition(Core.Hoverslam.Lat, Core.Hoverslam.Lng, 0));
+
+            Vector3d along = Vector3d.Exclude(VesselState.Up, VesselState.SurfaceVelocity);
+            along = along.sqrMagnitude > 1e-6 ? along.normalized : error.normalized;
+            Vector3d left = Vector3d.Cross(VesselState.Up, along);
+            SteerAlong = Vector3d.Dot(error, along);
+            SteerCross = Vector3d.Dot(error, left);
+
+            Vector3d accel = 2 * error / (tGo * tGo);
+            if (noReserve)
+            {
+                double alongAccel = Vector3d.Dot(accel, along);
+                if (alongAccel < 0) accel -= alongAccel * along;
+            }
+
+            double max = System.Math.Sin(Deg2Rad(BURN_STEER_MAX_TILT)) * _burnThrottle * VesselState.MaxThrustAcceleration;
+            if (accel.magnitude > max) accel = accel.normalized * max;
+            _steerAccel = accel;
+        }
+
+        // the steering fades out from 3 to 1.5 vertical phase heights: lower down the runs mean nothing (they no longer update it),
+        // and the burn has to end on its velocity error
+        private double BurnSteerFade()
+        {
+            double h = 3 * Core.Hoverslam.VerticalAltitude;
+            return h > 0 ? Clamp01((VesselState.AltitudeTrue - 0.5 * h) / (0.5 * h)) : 0;
+        }
+
+        private Vector3d BurnDirection()
+        {
+            double a = _burnThrottle * VesselState.MaxThrustAcceleration;
+            if (a <= 0 || _steerAccel == Vector3d.zero) return -_adjV;
+            return -_adjV.normalized * a + BurnSteerFade() * _steerAccel;
+        }
+
+        // the vertical phase turned upright (nearly stopped): it stays so to the ground
+        private bool _verticalUpright;
 
         private void OnEnterFinalDescent()
         {
             _pwm.Reset();
+            _verticalUpright = false;
             Core.Attitude.AttitudeTo(Vector3d.back, AttitudeReference.SURFACE_VELOCITY, this);
         }
 
         private readonly DeltaSigmaThrottleModulator _pwm = new DeltaSigmaThrottleModulator(0.02, DEFAULT_MIN_ON_TIME);
 
+        // the vertical phase's steering to the target: the horizontal velocity it asks for is at most this share of the descent speed
+        private const double VERTICAL_STEER_MAX = 0.3;
+
+        // and it fades out between these heights, so the touchdown is vertical
+        private const double VERTICAL_STEER_FADE_TOP    = 40;
+        private const double VERTICAL_STEER_FADE_BOTTOM = 20;
+
+        // nor does it steer while the braking needs more than this share of the most thrust: tilting would take from the braking
+        private const double VERTICAL_STEER_MAX_LOAD = 0.9;
+
+        // The horizontal velocity the vertical phase flies to reach the target as it lands: the offset over the time left at the
+        // descent speed, at most VERTICAL_STEER_MAX of it, faded out near the ground. Zero without a target.
+        private Vector3d VerticalSteerVelocity(double accel)
+        {
+            double down = -VesselState.SpeedVertical;
+            double alt = VesselState.AltitudeTrue;
+            if (!HasSteerTarget || down < 1 || alt <= VERTICAL_STEER_FADE_BOTTOM) return Vector3d.zero;
+            if (accel > VERTICAL_STEER_MAX_LOAD * VesselState.MaxThrustAcceleration) return Vector3d.zero;
+
+            Vector3d wanted = TargetOffsetFrom(VesselState.CoM) * (down / alt);
+            double max = VERTICAL_STEER_MAX * down;
+            if (wanted.magnitude > max) wanted = wanted.normalized * max;
+            return wanted * Clamp01((alt - VERTICAL_STEER_FADE_BOTTOM) / (VERTICAL_STEER_FADE_TOP - VERTICAL_STEER_FADE_BOTTOM));
+        }
+
         private void TickFinalDescent()
         {
-            if (Vector3d.Dot(VesselState.SurfaceVelocity, VesselState.Up) >= -1.0)
-                Core.Attitude.AttitudeTo(Vector3d.up, AttitudeReference.SURFACE_NORTH, this);
-
             double v2 = VesselState.SurfaceVelocity.sqrMagnitude;
             double g = Vessel.graviticAcceleration.magnitude;
             double h = VerticalBrakingHeight();
             double vf = TouchdownSpeed;
 
             double accel = g + 0.5 * (v2 - vf * vf) / h;
+
+            if (Vector3d.Dot(VesselState.SurfaceVelocity, VesselState.Up) >= -1.0)
+            {
+                Core.Attitude.AttitudeTo(Vector3d.up, AttitudeReference.SURFACE_NORTH, this);
+                _verticalUpright = true;
+            }
+            else if (!_verticalUpright)
+            {
+                // against the velocity error: against the surface velocity, as OnEnterFinalDescent set, when there is no steering
+                Vector3d steer = VerticalSteerVelocity(accel);
+                if (steer != Vector3d.zero)
+                    Core.Attitude.AttitudeTo(-(VesselState.SurfaceVelocity - steer), AttitudeReference.INERTIAL_COT, this);
+                else
+                    Core.Attitude.AttitudeTo(Vector3d.back, AttitudeReference.SURFACE_VELOCITY, this);
+            }
 
             _pwm.MinOnTime = PWMPulseWidth;
             _pwm.MinOffTime = TimeWarp.fixedDeltaTime;
