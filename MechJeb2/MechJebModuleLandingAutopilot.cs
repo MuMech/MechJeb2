@@ -123,7 +123,7 @@ namespace MuMech
         // the simulation runs while the landing may hand over to it, so its touchdown point is there to aim with
         private void UpdateHoverslam()
         {
-            bool user = Enabled && UseHoverslamBraking;
+            bool user = UseHoverslamBraking;
             if (user != Core.Hoverslam.Users.Contains(this))
             {
                 if (user) Core.Hoverslam.Users.Add(this);
@@ -513,7 +513,6 @@ namespace MuMech
 
         public void StopLanding()
         {
-            ReleaseHoverslam();
             Users.Clear();
             Core.Thrust.ThrustOff();
             Core.Thrust.Users.Remove(this);
