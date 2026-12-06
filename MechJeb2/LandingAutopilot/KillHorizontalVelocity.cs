@@ -1,3 +1,4 @@
+using System;
 using KSP.Localization;
 using UnityEngine;
 
@@ -11,7 +12,17 @@ namespace MuMech
             {
             }
 
-            // TODO I think that this function could be better rewritten to much more agressively kill the horizontal velocity. At present on low gravity bodies such as Bop, the craft will hover and slowly drift sideways, loosing the prescion of the landing. 
+            // the horizontal speed falls off with this time constant, as far as the lean allows
+            private const double HORIZONTAL_TIME_CONSTANT = 1.0;
+
+            // the least lean (horizontal part of the thrust direction over its vertical part), so the vessel always leans across the
+            // last of the horizontal speed and the step ends, and the most: 45°
+            private const double MIN_LEAN = 0.2;
+            private const double MAX_LEAN = 1.0;
+
+            // at the most lean, the thrust must still hold this many times the gravity vertically
+            private const double VERTICAL_MARGIN = 1.2;
+
             public override AutopilotStep Drive(FlightCtrlState s)
             {
                 Vector3d horizontalPointingDirection = Vector3d.Exclude(VesselState.Up, VesselState.Forward).normalized;
@@ -39,8 +50,22 @@ namespace MuMech
                     Core.Thrust.RequestActiveThrottle(0.0f);
                 }
 
-                //angle up and slightly away from vertical:
-                Vector3d desiredThrustVector = (VesselState.Up + 0.2 * horizontalPointingDirection).normalized;
+                // lean against the horizontal velocity, enough to kill it in about HORIZONTAL_TIME_CONSTANT while the throttle holds the
+                // vertical speed (a vertical thrust of about the gravity), so the vessel doesn't hover for long, losing Δv to gravity
+                double horizontalSpeed = VesselState.SpeedSurfaceHorizontal;
+                Vector3d leanDirection = horizontalSpeed > 1e-3 ? -VesselState.HorizontalSurface : horizontalPointingDirection;
+                double gravity = VesselState.LocalGravity;
+                double maxLean = MAX_LEAN;
+                if (VesselState.MaxThrustAcceleration > 0)
+                {
+                    // the lean whose vertical thrust is VERTICAL_MARGIN times the gravity, on a vessel that can't hold it at 45°
+                    double cosLean = Math.Min(1, VERTICAL_MARGIN * gravity / VesselState.MaxThrustAcceleration);
+                    maxLean = Math.Min(MAX_LEAN, Math.Sqrt(1 - cosLean * cosLean) / cosLean);
+                }
+
+                double lean = gravity > 0 ? horizontalSpeed / (HORIZONTAL_TIME_CONSTANT * gravity) : MIN_LEAN;
+                lean = Math.Min(Math.Max(lean, MIN_LEAN), maxLean);
+                Vector3d desiredThrustVector = (VesselState.Up + lean * leanDirection).normalized;
 
                 Core.Attitude.AttitudeTo(desiredThrustVector, AttitudeReference.INERTIAL, Core.Landing);
 
