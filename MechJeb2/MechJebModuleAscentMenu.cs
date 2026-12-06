@@ -41,6 +41,11 @@ namespace MuMech
         internal IAscentAutopilot                   _autopilot       => Core.Ascent;
 
         protected override bool AutopilotEngaged => Core.Ascent != null && Core.Ascent.Enabled;
+
+        // aborts the timed launches and keeps the PSG plan current: this window forwards to it
+        private MechJebModuleAscentLaunch _launch;
+        internal MechJebModuleAscentLaunch Launch => _launch ??= Core.GetComputerModule<MechJebModuleAscentLaunch>();
+
         internal MechJebModuleAscentSettings        _ascentSettings  => Core.AscentSettings;
         internal MechJebModuleAscentClassicPathMenu _classicPathMenu => Core.GetComputerModule<MechJebModuleAscentClassicPathMenu>();
         internal MechJebModuleAscentSettingsMenu    _settingsMenu    => Core.GetComputerModule<MechJebModuleAscentSettingsMenu>();
@@ -113,6 +118,8 @@ namespace MuMech
 
         protected override void OnModuleEnabled()
         {
+            // the PSG plan follows the vessel while this window is open, for a PSG ascent until the optimizer runs
+            Launch.Users.Add(this);
             _settingsMenu.Enabled = _lastSettingsMenuEnabled;
             // the saved state is global, the ascent type per vessel type: the PSG window only reopens for a PSG ascent
             _stagesMenu.Enabled = _lastStagesMenuEnabled && Core.AscentSettings.AscentType == AscentType.PSG;
@@ -121,22 +128,11 @@ namespace MuMech
         // a closed window leaves the launch mode alone: the countdown and the guidance still fly it
         protected override void OnModuleDisabled()
         {
+            Launch.Users.Remove(this);
             _lastSettingsMenuEnabled = _settingsMenu.Enabled;
             _settingsMenu.Enabled = false;
             _lastStagesMenuEnabled = _stagesMenu.Enabled;
             _stagesMenu.Enabled = false;
-        }
-
-        // Keeps the PSG LogicalPlan, and the FlightPlan built from it, current while this window is open with PSG selected,
-        // whichever UI draws it. Both are locked once the autopilot is engaged or the vessel leaves the ground (PSGSimulation.PlanLocked).
-        // Without this window, the PSG ascent autopilot builds them itself when it is engaged (kOS launches).
-        public override void OnFixedUpdate()
-        {
-            if (_ascentSettings.AscentType != AscentType.PSG || !Vessel.isActiveVessel || Core.PSGSimulation.Enabled)
-                return;
-
-            Core.StageStats.RequestUpdate();
-            Core.PSGSimulation.UpdateLogicalPlan();
         }
 
         internal const string InclinationCurrentTooltip =
@@ -159,14 +155,7 @@ namespace MuMech
 
         internal void LaunchToLan() => Core.LaunchCountdown.StartToLan();
 
-        // Abort cancels the launch, not only its timer: an autopilot left engaged would launch at once from a landed vessel, or
-        // after T-0 without the plane. Disengaging ends the countdown too.
-        internal void AbortTimedLaunch()
-        {
-            if (Core.Ascent is { Enabled: true } autopilot)
-                autopilot.Users.Clear();
-            Core.LaunchCountdown.Abort();
-        }
+        internal void AbortTimedLaunch() => Launch.AbortTimedLaunch();
 
         // Time.unscaledTime: the local clock can step back (a daylight saving change) and stop the refresh
         private float _lastRefresh = float.NegativeInfinity;

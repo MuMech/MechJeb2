@@ -191,7 +191,7 @@ namespace MuMech
                 SetLockStatus();
         }
 
-        // the guidance needs a flight plan, which nothing else makes unless the Ascent window is open
+        // the guidance needs a flight plan, which nothing else makes unless MechJebModuleAscentLaunch has a user (the Ascent or PSG Stages window open)
         private void UpdateFlightPlan()
         {
             if (Core.PSGSimulation.FlightPlan != null)
