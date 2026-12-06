@@ -25,32 +25,32 @@ namespace MuMech.UI
                 : g.Switch(label, get, set, () => ed.Text, s => ed.Text = s, width, unit, EditUi.Valid(ed), tone, range: EditUi.Range(ed));
 
         /// <summary>
-        /// The hoverslam autopilot's and simulation's settings (the Hoverslam window, and Landing Guidance with Hoverslam braking on,
-        /// which flies its braking with them), one row each; the rows, for a caller that shows them only sometimes.
+        /// The hoverslam autopilot's and simulation's settings, one row each: the Hoverslam window, and Landing Guidance's Hoverslam
+        /// braking mode, which flies its braking with them.
         /// </summary>
-        public static List<Layout> HoverslamSettings(KodeWindow.PropertyGrid g, Func<MechJebModuleHoverslamAutopilot> ap,
-            Func<MechJebModuleHoverslamSimulation> sim) => new List<Layout>
+        public static void HoverslamSettings(KodeWindow.PropertyGrid g, Func<MechJebModuleHoverslamAutopilot> ap,
+            Func<MechJebModuleHoverslamSimulation> sim)
         {
-            EditUi.Grid(g, "#MechJeb_HoverslamTouchdownSpeed", () => ap()?.TouchdownSpeed, "m/s", 50), //Touchdown speed
-            EditUi.Grid(g, "#MechJeb_HoverslamIgnitionLead", () => ap()?.IgnitionLead, "s", 50), //Ignition lead
-            EditUi.Grid(g, "#MechJeb_HoverslamVerticalAltitude", () => sim()?.VerticalAltitude, "m", 50), //Vertical phase altitude
-            EditUi.Grid(g, "#MechJeb_HoverslamVerticalAuthority", () => sim()?.VerticalAuthority, "%", 50), //Vertical phase authority
-            EditUi.Grid(g, "#MechJeb_HoverslamThrustReserve", () => sim()?.ThrustReserve, "%", 50), //Thrust reserve
-            EditUi.Grid(g, "#MechJeb_HoverslamPWMPulseWidth", () => ap()?.PWMPulseWidth, "s", 50), //PWM pulse width
-            EditUi.Grid(g, "#MechJeb_HoverslamSimRecalcInterval", () => sim()?.SimRecalcInterval, "s", 50), //Simulation recalc interval
-            g.Switch("#MechJeb_HoverslamAutoWarp", () => ap() != null && ap().AutoWarp, v => //Hoverslam auto-warp
+            g.Switch("#MechJeb_HoverslamAutoWarp", () => ap() != null && ap().AutoWarp, v => //Auto-warp
             {
                 if (ap() != null) ap().AutoWarp = v;
-            }),
+            });
+            EditUi.Grid(g, "#MechJeb_HoverslamTouchdownSpeed", () => ap()?.TouchdownSpeed, "m/s", 50); //Touchdown speed
+            EditUi.Grid(g, "#MechJeb_HoverslamIgnitionLead", () => ap()?.IgnitionLead, "s", 50); //Ignition lead
+            EditUi.Grid(g, "#MechJeb_HoverslamVerticalAltitude", () => sim()?.VerticalAltitude, "m", 50); //Vertical phase altitude
+            EditUi.Grid(g, "#MechJeb_HoverslamVerticalAuthority", () => sim()?.VerticalAuthority, "%", 50); //Vertical phase authority
+            EditUi.Grid(g, "#MechJeb_HoverslamThrustReserve", () => sim()?.ThrustReserve, "%", 50); //Thrust reserve
+            EditUi.Grid(g, "#MechJeb_HoverslamPWMPulseWidth", () => ap()?.PWMPulseWidth, "s", 50); //PWM pulse width
+            EditUi.Grid(g, "#MechJeb_HoverslamSimRecalcInterval", () => sim()?.SimRecalcInterval, "s", 50); //Simulation recalc interval
             g.Switch("#MechJeb_HoverslamAutostage", () => ap() != null && ap().Autostage, v => //Autostage
             {
                 if (ap() != null) ap().Autostage = v;
-            }),
+            });
             g.Switch("#MechJeb_HoverslamHoldUpright", () => ap() != null && ap().HoldUpright, v => //Hold upright after touchdown
             {
                 if (ap() != null) ap().HoldUpright = v;
-            })
-        };
+            });
+        }
 
         /// <summary>label [field] unit on an IEditable (MechJeb's labels often start with spaces: they are trimmed).</summary>
         public static Layout Field(KodeWindow.PropertyGrid g, string label, IEditable ed, string unit, float width = 60) =>
