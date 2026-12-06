@@ -599,8 +599,8 @@ namespace MuMech
         }
 
         // Below the deceleration end in vacuum the landing kills the horizontal speed (KillHorizontalVelocity, or FinalDescent with
-        // more than 5 m/s of it: full thrust retrograde), then comes down on FinalDescent's profile, a speed in proportion to the
-        // height over its last PROFILE_HEIGHT. Without this the simulation fell from the deceleration end with the speed it had, and
+        // more than 5 m/s of it: full thrust retrograde), then comes down on FinalDescent's profile (FinalDescent.ProfileSpeed).
+        // Without this the simulation fell from the deceleration end with the speed it had, and
         // its point lay downrange of where the landing comes down.
         private void FinalDescent(Vector3d surfaceVel, double thrustAccel)
         {
@@ -618,8 +618,7 @@ namespace MuMech
             {
                 double g = _gravParameter / _x.sqrMagnitude;
                 double height = Math.Max(_x.magnitude - _probableLandingSiteRadius, 0);
-                double profileSpeed = 0.9 * Math.Sqrt(2 * Math.Max(thrustAccel - g, 0) * Landing.FinalDescent.PROFILE_HEIGHT) *
-                                      Math.Min(height / Landing.FinalDescent.PROFILE_HEIGHT, 1);
+                double profileSpeed = Landing.FinalDescent.ProfileSpeed(height, thrustAccel - g, 0);
                 // the horizontal speed left goes first, then the vertical speed down to the profile's (none when slower)
                 double dH = Math.Min(horizontal.magnitude, _dt * thrustAccel);
                 double dVert = Math.Min(Math.Max(-vertical - profileSpeed, 0), _dt * thrustAccel - dH);

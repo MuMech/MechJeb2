@@ -788,7 +788,7 @@ namespace MuMech
                 // the speed FinalDescent descends at, at the height the deceleration burn ends above the landing site
                 double endHeight = DecelerationEndAltitude() - _landingAltitude;
                 double margin = Math.Max(VesselState.LimitedMaxThrustAcceleration - VesselState.LocalGravity, 0);
-                double endSpeed = 0.9 * Math.Sqrt(margin * 2 * FinalDescent.PROFILE_HEIGHT) * Math.Min(endHeight / FinalDescent.PROFILE_HEIGHT, 1);
+                double endSpeed = FinalDescent.ProfileSpeed(endHeight, margin, TouchdownSpeed);
                 return new SafeDescentSpeedPolicy(MainBody.Radius + DecelerationEndAltitude(), MainBody.GeeASL * 9.81,
                     VesselState.LimitedMaxThrustAcceleration, endSpeed);
             }
