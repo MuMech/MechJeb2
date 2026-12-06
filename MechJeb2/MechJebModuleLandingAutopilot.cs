@@ -213,7 +213,7 @@ namespace MuMech
         ///     the final descent follows without the hover that kills the horizontal velocity.
         /// </summary>
         [Persistent(pass = (int)(Pass.LOCAL | Pass.TYPE | Pass.GLOBAL))]
-        public bool KeepDescending;
+        public bool KeepDescending = true;
 
         /// <summary>Keep descending applies here: a body with no atmosphere.</summary>
         public bool KeepDescendingAvailable => MainBody != null && !MainBody.atmosphere;
