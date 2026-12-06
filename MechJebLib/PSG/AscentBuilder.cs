@@ -170,19 +170,10 @@ namespace MechJebLib.PSG
                     Check.Finite(_apR, "apR");
                     Check.True(_apR > 0 || _apR < -_peR, "hyperbolic target apR must be less than -peR");
 
-                    (double smaT, double eccT) = Astro.SmaEccFromApsides(_peR, _apR);
-
-                    // for nearly circular orbits, force periapsis attachment
-                    if (!_attachAltFlag && eccT < 1e-4)
-                    {
-                        _attachAltFlag = true;
-                        _attR = _peR;
-                    }
-
-                    (double vT, double gammaT) = Astro.FPATargetFromApsides(_peR, _apR, _attR, _mu);
-
                     if (_attachAltFlag)
                     {
+                        (double vT, double gammaT) = Astro.FPATargetFromApsides(_peR, _apR, _attR, _mu);
+
                         if (_lanflag)
                             terminal = new FlightPathAngle5(gammaT, _attR, vT, _incT, _lanT);
                         else
@@ -190,6 +181,13 @@ namespace MechJebLib.PSG
                     }
                     else
                     {
+                        // nearly circular targets insert at the periapsis, the Kepler terminals decide that (CircularTargets)
+                        (double smaT, double eccT) = Astro.SmaEccFromApsides(_peR, _apR);
+
+                        // Kepler5 is the only terminal with an argument of periapsis, and it fixes the LAN as well: there
+                        // is none for a fixed argument of periapsis with a free LAN (such as a Molniya orbit)
+                        Check.True(!_argpflag || _lanflag, "an argument of periapsis target needs a LAN target too");
+
                         if (_argpflag)
                             terminal = new Kepler5(smaT, eccT, _incT, _lanT, _argpT);
                         else if (_lanflag)

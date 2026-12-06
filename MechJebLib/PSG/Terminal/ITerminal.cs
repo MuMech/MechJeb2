@@ -22,9 +22,5 @@ namespace MechJebLib.PSG.Terminal
         double GuessRadius();
         double GuessVelocity();
         double GuessFPA();
-
-        ITerminal GetFPA();
-
-        bool IsFPA();
     }
 }

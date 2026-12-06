@@ -20,29 +20,39 @@ namespace MechJebLibTest.PSGTests
     {
         private const int SAMPLES = 64;
 
-        private static readonly V3 _tinCanR0 = new V3(365592.912061998, -475862.737003702, -1017.92554628857);
-        private static readonly V3 _tinCanV0 = new V3(138.749920001822, 106.593409136045, 5.05460467277035E-06);
-        private static readonly V3 _tinCanU0 = new V3(0.608250428397881, -0.793743408918215, -0.00172494351863861);
+        // the Titan2Tests launch site, 28.6 degrees north, where v0 is the Earth's turning (w × r0, about the pole on z)
+        private static readonly V3 _titan2R0 = new V3(5593203.65707947, 0, 3050526.81522927);
+        private static readonly V3 _titan2V0 = new V3(0, 407.862893197274, 0);
 
-        // KerbinTests.MainSailTinCanVacuum: a burn, a coast-during coast and the rest of the burn.  With a plan the three phases
-        // are built from its stages 2, 1 and 0 (see TinCanFlightPlan).  met0 is the MET of the initial state, and turn turns
-        // the initial state (the launch site turning with the planet when it turns about the pole).  The initial state is on
-        // the pad, so the solve starts at the top of a vertical rise of rise meters, as the PSG simulation's does on the
-        // ground, and with no rise it is a solve in flight.
-        private static Ascent.AscentBuilder TinCanBuilder(FlightPlan? plan = null, double met0 = 0, Q3? turn = null, double rise = RISE)
+        private const double EARTH_MU    = 3.986004418e+14;
+        private const double EARTH_RBODY = 6.371e+6;
+        private const double TITAN2_PE_R = EARTH_RBODY + 185e+3;
+
+        private static readonly double _titan2Inc = Deg2Rad(28.608);
+
+        // Titan2Tests.Circular: a booster and an optimized upper stage to a 185 km circular orbit, in vacuum, with the LAN
+        // free, so the problem is symmetric about the pole.  With coast it is Titan2Tests.CircularCoast, which coasts between
+        // the booster and the upper stage, and with a plan the phases are built from its stages 2, 1 and 0 (see
+        // Titan2FlightPlan).  met0 is the MET of the initial state, and turn turns the initial state (the launch site turning
+        // with the planet when it turns about the pole).  The initial state is on the pad, so the solve starts at the top of
+        // a vertical rise of rise meters, as the PSG simulation's does on the ground, and with no rise it is a solve in flight.
+        private static Ascent.AscentBuilder Titan2Builder(FlightPlan? plan = null, double met0 = 0, Q3? turn = null, double rise = RISE,
+            bool coast = false)
         {
             bool hasPlan = plan != null;
             Q3 q = turn ?? Q3.identity;
+            V3 r0 = q * _titan2R0;
 
             Ascent.AscentBuilder builder = Ascent.Builder()
-               .AddStage(79699.9986022711, 15700.0014199451, 1500000.09246676, 310.000018173591, 0, 0, allowShutdown: true, ispCurrent: 285.387620615011, minThrottle: 0.0,
-                    flightPlanIndex: hasPlan ? 2 : -1)
-               .AddCoast(79699.9986022711, 79699.9986022711, 0, 450, 0, 0, massContinuity: true, flightPlanIndex: hasPlan ? 1 : -1)
-               .AddStage(79699.9986022711, 15700.0014199451, 1500000.09246676, 310.000018173591, 0, 0, allowShutdown: true, ispCurrent: 285.387620615011, minThrottle: 0.0, massContinuity: true,
-                    flightPlanIndex: hasPlan ? 0 : -1)
-               .Initial(q * _tinCanR0, q * _tinCanV0, q * _tinCanU0, met0, 3531600000000, 600000)
+               .AddStage(157355.487476332, 40267.56108456338, 2340000, 301.817977905273, 4, 4, flightPlanIndex: hasPlan ? 2 : -1);
+
+            if (coast)
+                builder.AddCoast(32758.6353093992, 32758.6353093992, 0, 450, 3, 3, flightPlanIndex: hasPlan ? 1 : -1);
+
+            builder.AddStage(32758.6353093992, 6384.144733613521, 456100.006103516, 315.000112652779, 3, 3, flightPlanIndex: hasPlan ? 0 : -1)
+               .Initial(r0, q * _titan2V0, r0.normalized, met0, EARTH_MU, EARTH_RBODY)
                .VerticalRise(rise)
-               .SetTarget(700000, 700000, 700000, 0, 0, 0, 0, false, false, false);
+               .SetTarget(TITAN2_PE_R, TITAN2_PE_R, TITAN2_PE_R, _titan2Inc, Deg2Rad(270), 0, 0, false, false, false);
 
             if (plan != null)
                 builder.FlightPlan(plan);
@@ -50,16 +60,16 @@ namespace MechJebLibTest.PSGTests
             return builder;
         }
 
-        // The plan for TinCanBuilder, listed from the top of the rocket down as FlightPlan.FromLogicalPlan does.  Below the
-        // burn-coast-burn is a booster that has already burned out, so no phase is built from it and the phases don't line up
-        // with the plan's positions.
-        private static FlightPlan TinCanFlightPlan()
+        // The plan for Titan2Builder with its coast, listed from the top of the rocket down as FlightPlan.FromLogicalPlan does:
+        // the upper stage, the coast before it, and the booster.  Below the booster is a stage that has already burned out,
+        // so no phase is built from it and the phases don't line up with the plan's positions.
+        private static FlightPlan Titan2FlightPlan()
         {
             var plan = new FlightPlan();
-            plan.Stages.Add(new FlightPlanStage(0, new FuelStats(), false, true, StageType.BURN, 0, false, -1));
-            plan.Stages.Add(new FlightPlanStage(0, new FuelStats(), false, true, StageType.COAST_DURING, 0, false, -1));
-            plan.Stages.Add(new FlightPlanStage(0, new FuelStats(), false, true, StageType.BURN, 0, true, -1));
-            plan.Stages.Add(new FlightPlanStage(1, new FuelStats(), false, false, StageType.BURN, 1, true, -1) { Done = true });
+            plan.Stages.Add(new FlightPlanStage(0, new FuelStats(), false, true, StageType.BURN, 3, false, -1));
+            plan.Stages.Add(new FlightPlanStage(0, new FuelStats(), false, true, StageType.COAST_BEFORE, 3, false, -1));
+            plan.Stages.Add(new FlightPlanStage(1, new FuelStats(), false, true, StageType.BURN, 4, true, -1));
+            plan.Stages.Add(new FlightPlanStage(2, new FuelStats(), false, false, StageType.BURN, 5, true, -1) { Done = true });
             return plan;
         }
 
@@ -70,7 +80,7 @@ namespace MechJebLibTest.PSGTests
         {
             double t0 = 0;
 
-            Ascent ascent = TinCanBuilder().Build();
+            Ascent ascent = Titan2Builder().Build();
 
             ascent.Run();
 
@@ -159,9 +169,9 @@ namespace MechJebLibTest.PSGTests
         public void FlightPlanFollowsTheSolution()
         {
             int[] index = { 2, 1, 0 };
-            FlightPlan plan = TinCanFlightPlan();
+            FlightPlan plan = Titan2FlightPlan();
 
-            Ascent ascent = TinCanBuilder(plan).OptimizerTimeout(Timeout.Infinite).Build();
+            Ascent ascent = Titan2Builder(plan, coast: true).OptimizerTimeout(Timeout.Infinite).Build();
 
             // the main thread keeps changing its plan (ReconcileStages) while the job runs, which mustn't reach the solve
             plan.Stages[2].Done = true;
@@ -184,7 +194,7 @@ namespace MechJebLibTest.PSGTests
                 solution.FlightPlanIndex(p).ShouldEqual(index[p]);
                 FlightPlanStage stage = solution.FlightPlanStage(p) ?? throw new Exception("null flight plan stage");
                 Assert.Same(snapshot.Stages[index[p]], stage);
-                Assert.Equal(solution.CoastPhase(p), stage.StageType == StageType.COAST_DURING);
+                Assert.Equal(solution.CoastPhase(p), stage.StageType == StageType.COAST_BEFORE);
             }
 
             // a copy has its own deep copy of the plan, and its phases find their stages in it
@@ -219,8 +229,8 @@ namespace MechJebLibTest.PSGTests
 
             // a warm start is built with the current plan, and its solution has the snapshot of that plan rather than the old
             // solution's
-            FlightPlan plan2 = TinCanFlightPlan();
-            Ascent ascent2 = TinCanBuilder(plan2).OptimizerTimeout(Timeout.Infinite).OldSolution(solution).Build();
+            FlightPlan plan2 = Titan2FlightPlan();
+            Ascent ascent2 = Titan2Builder(plan2, coast: true).OptimizerTimeout(Timeout.Infinite).OldSolution(solution).Build();
             ascent2.Run();
 
             Optimizer psg2 = ascent2.GetOptimizer() ?? throw new Exception("null optimizer");
@@ -244,20 +254,13 @@ namespace MechJebLibTest.PSGTests
         [Fact]
         public void StagingAheadOfTheClock()
         {
-            var r0 = new V3(5593203.65707947, 0, 3050526.81522927);
-            var v0 = new V3(0, 407.862893197274, 0);
-            double t0 = 0;
-            double rbody = 6.371e+6;
-            double peR = rbody + 185e+3;
-            double mu = 3.986004418e+14;
-
             // Titan2Tests.FlightPathAngle4Elliptical with a fixed booster and an optimized upper stage
             Ascent ascent = Ascent.Builder()
                .AddStage(153180, 35248.993172173155, 2194400, 296, 4, 4, allowShutdown: false)
                .AddStage(31980, 6125.823788668185, 443700, 315, 2, 2)
-               .Initial(r0, v0, r0.normalized, t0, mu, rbody)
+               .Initial(_titan2R0, _titan2V0, _titan2R0.normalized, 0, EARTH_MU, EARTH_RBODY)
                .VerticalRise(RISE)
-               .SetTarget(peR, peR, peR, Deg2Rad(28.608), Deg2Rad(270), 0, 0, false, false, false)
+               .SetTarget(TITAN2_PE_R, TITAN2_PE_R, TITAN2_PE_R, _titan2Inc, Deg2Rad(270), 0, 0, false, false, false)
                .Build();
 
             ascent.Run();
@@ -291,17 +294,20 @@ namespace MechJebLibTest.PSGTests
 
         // The clock is MET, and a solve started after liftoff starts at the MET of its initial state, here on the ground with
         // its rise, as off a moon.  The optimizer and the rise don't depend on absolute time, so the same problem started at
-        // MET 100 is the MET 0 trajectory moved 100 s later.  The two only agree to the optimizer's convergence: this solve is
-        // flat enough that moving the start by 1e-9 s already moves the states by ~5e-6 (relative), while a clock that is off
-        // by even a fraction of a second fails by orders of magnitude.
+        // MET 100 is the MET 0 trajectory moved 100 s later.  Moving the clock only changes the round-off, and the two solves
+        // take the same iterations and agree to ~1e-12 (relative); the tolerance leaves room for the round-off tipping the
+        // optimizer onto another path to the same optimum, which only agrees to its convergence (~2e-7, see
+        // WarmStartFromATurnedLaunchSite), while a clock that is off by a millisecond already fails.  This needs a
+        // well-conditioned solve: on the Mainsail Tin Can's burn-coast-burn to a circular orbit the shift moved the end of the
+        // trajectory by up to 0.7 ms, and by more with the round-off of another platform.
         [Fact]
         public void StartMetShiftsTheTrajectory()
         {
             const double MET0      = 100;
-            const double SOLVE_TOL = 1e-4;
+            const double SOLVE_TOL = 1e-6;
 
-            Ascent ascent  = TinCanBuilder().OptimizerTimeout(Timeout.Infinite).Build();
-            Ascent shifted = TinCanBuilder(met0: MET0).OptimizerTimeout(Timeout.Infinite).Build();
+            Ascent ascent  = Titan2Builder().OptimizerTimeout(Timeout.Infinite).Build();
+            Ascent shifted = Titan2Builder(met0: MET0).OptimizerTimeout(Timeout.Infinite).Build();
             ascent.Run();
             shifted.Run();
 
@@ -312,8 +318,8 @@ namespace MechJebLibTest.PSGTests
             s0.TStart.ShouldBeZero();
             s1.TStart.ShouldEqual(MET0, 1e-12);
             s1.T0.ShouldEqual(s0.T0 + MET0, 1e-12);
-            s1.R(MET0).ShouldEqual(_tinCanR0, 1e-6);
-            s1.V(MET0).ShouldEqual(_tinCanV0, 1e-6);
+            s1.R(MET0).ShouldEqual(_titan2R0, 1e-6);
+            s1.V(MET0).ShouldEqual(_titan2V0, 1e-6);
 
             s1.Segments.ShouldEqual(s0.Segments);
             s1.Tf.ShouldEqual(s0.Tf + MET0, SOLVE_TOL);
@@ -343,7 +349,7 @@ namespace MechJebLibTest.PSGTests
             vf1.ShouldEqual(vf0, SOLVE_TOL);
         }
 
-        // how far the launch site turns about the pole in the RotateToLaunchSite tests, about 34 s of Kerbin's rotation
+        // how far the launch site turns about the pole in the RotateToLaunchSite tests, about 137 s of the Earth's rotation
         private const double TURN = 0.01;
 
         // A solution computed on the ground is turned about the pole to follow the launch site, which turns every vector it
@@ -353,9 +359,9 @@ namespace MechJebLibTest.PSGTests
         public void RotateToLaunchSiteTurnsAboutThePole()
         {
             Q3 turn = Q3.AngleAxis(TURN, V3.northpole);
-            V3 r0   = turn * _tinCanR0;
+            V3 r0   = turn * _titan2R0;
 
-            Ascent ascent = TinCanBuilder().Build();
+            Ascent ascent = Titan2Builder().Build();
             ascent.Run();
 
             Solution normalized = ascent.GetOptimizer()?.Solution ?? throw new Exception("null solution");
@@ -371,7 +377,7 @@ namespace MechJebLibTest.PSGTests
 
             turned.TStart.ShouldBeZero();
             turned.R(0).ShouldEqual(r0, 1e-6);
-            turned.V(0).ShouldEqual(turn * _tinCanV0, 1e-6);
+            turned.V(0).ShouldEqual(turn * _titan2V0, 1e-6);
 
             double tf = solution.Tf;
             for (int i = 0; i <= SAMPLES; i++)
@@ -430,7 +436,7 @@ namespace MechJebLibTest.PSGTests
                 turned.V(t).ShouldEqual(copy.V(t), 0);
             }
 
-            turned.RotateToLaunchSite(_tinCanR0);
+            turned.RotateToLaunchSite(_titan2R0);
             for (int i = 0; i <= SAMPLES; i++)
             {
                 double t = tf * i / SAMPLES;
@@ -446,13 +452,13 @@ namespace MechJebLibTest.PSGTests
         {
             const double MET0 = 100;
 
-            Ascent ascent = TinCanBuilder(met0: MET0, rise: 0).Build();
+            Ascent ascent = Titan2Builder(met0: MET0, rise: 0).Build();
             ascent.Run();
 
             using Solution solution = (ascent.GetOptimizer()?.Solution ?? throw new Exception("null solution")).DeNormalized();
             using Solution turned   = solution.DeepCopy();
 
-            turned.RotateToLaunchSite(Q3.AngleAxis(TURN, V3.northpole) * _tinCanR0);
+            turned.RotateToLaunchSite(Q3.AngleAxis(TURN, V3.northpole) * _titan2R0);
 
             for (int i = 0; i <= SAMPLES; i++)
             {
@@ -464,40 +470,35 @@ namespace MechJebLibTest.PSGTests
         }
 
         // Warm starting on the pad from a solution solved before the launch site turned, as the solver does between solves on
-        // the pad.  TinCan is in vacuum with an equatorial target, so it is symmetric about the pole: the old solution turned
+        // the pad.  Titan2Builder is in vacuum with the LAN free, so it is symmetric about the pole: the old solution turned
         // to the launch site warm starts the problem there as well as it does on the pad it was solved at, and the solve lands
-        // on the old trajectory turned.  The old solution is itself a warm start, as on the pad, since a warm start from the
-        // cold start changes the objective and takes many iterations wherever it is.  That warm start stops at a primal
-        // feasibility of 5e-8, so this solve takes 6 iterations to tighten it (a third warm start takes 1).  Without the turn
-        // the guess misses the box constraints pinning the initial state, so InitialPrimalFeasibility is 1e-2 instead of 3e-9,
-        // and the solve still lands on the turned trajectory, but takes 30 iterations instead of 6 to move the whole trajectory
-        // onto the launch site.
+        // on the old trajectory turned.  The warm start starts at a primal feasibility of 1.4e-6 and takes 3 iterations, and
+        // lands on the turned trajectory to its convergence (~2e-7, as it solves with MIN_TIME where the cold start finished
+        // with MIN_THRUST_ACCEL).  Without the turn the guess misses the box constraints pinning the initial state, so
+        // InitialPrimalFeasibility is 9e-3 instead, and the solve takes 24 iterations to move the whole trajectory onto the
+        // launch site.
         [Fact]
         public void WarmStartFromATurnedLaunchSite()
         {
-            const double SOLVE_TOL = 1e-4;
+            const double SOLVE_TOL = 1e-5;
 
             Q3 turn = Q3.AngleAxis(TURN, V3.northpole);
 
-            Ascent ascent = TinCanBuilder().OptimizerTimeout(Timeout.Infinite).Build();
+            Ascent ascent = Titan2Builder().OptimizerTimeout(Timeout.Infinite).Build();
             ascent.Run();
 
-            Ascent same = TinCanBuilder().OptimizerTimeout(Timeout.Infinite)
-               .OldSolution(ascent.GetOptimizer()?.Solution ?? throw new Exception("null solution")).Build();
-            same.Run();
-
-            Solution old = same.GetOptimizer()?.Solution ?? throw new Exception("null solution");
+            Solution old = ascent.GetOptimizer()?.Solution ?? throw new Exception("null solution");
             using Solution s0 = old.DeNormalized();
 
-            old.RotateToLaunchSite(turn * _tinCanR0);
+            old.RotateToLaunchSite(turn * _titan2R0);
 
-            Ascent warm = TinCanBuilder(turn: turn).OptimizerTimeout(Timeout.Infinite).OldSolution(old).Build();
+            Ascent warm = Titan2Builder(turn: turn).OptimizerTimeout(Timeout.Infinite).OldSolution(old).Build();
             warm.Run();
 
             Optimizer psg = warm.GetOptimizer() ?? throw new Exception("null optimizer");
             psg.Success().ShouldBeTrue();
-            psg.InitialPrimalFeasibility.ShouldBeZero(1e-3);
-            Assert.InRange(psg.Iterations, 0, 10);
+            psg.InitialPrimalFeasibility.ShouldBeZero(1e-5);
+            Assert.InRange(psg.Iterations, 0, 5);
             using Solution s1 = (psg.Solution ?? throw new Exception("null solution")).DeNormalized();
 
             // the rise from the turned launch site is the same, to the integrator's round-off

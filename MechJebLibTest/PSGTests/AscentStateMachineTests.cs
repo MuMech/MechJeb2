@@ -101,21 +101,25 @@ namespace MechJebLibTest.PSGTests
             Assert.Equal(AscentAttitude.OFF, cmd.Attitude);
             Assert.False(cmd.DriveAscentParts);
 
-            // straight up under the guidance throttle
+            // released, awaiting liftoff (the staging, then the clamps): straight up under the guidance throttle, still in PRELAUNCH
             flight.PrelaunchDone = true;
-            flight.Step();
-            Assert.Equal(PSGState.VERTICAL_ASCENT, flight.Machine.State);
+            flight.Run(1);
+            Assert.Equal(PSGState.PRELAUNCH, flight.Machine.State);
             cmd = flight.Log.Last().Command;
             Assert.Equal(AscentAttitude.VERTICAL, cmd.Attitude);
             Assert.Equal(AscentThrottle.GUIDED, cmd.Throttle);
             Assert.True(cmd.DriveAscentParts);
+            Assert.NotEqual(-1, cmd.AutostageLimit);
 
-            // off the pad, below the pitch start height
+            // off the pad, below the pitch start height: the vertical ascent starts as the vessel leaves the ground
             flight.Grounded = false;
             flight.LiftedOff = true;
             flight.AltitudeBottom = 50;
             flight.Run(1);
             Assert.Equal(PSGState.VERTICAL_ASCENT, flight.Machine.State);
+            cmd = flight.Log.Last().Command;
+            Assert.Equal(AscentAttitude.VERTICAL, cmd.Attitude);
+            Assert.Equal(AscentThrottle.GUIDED, cmd.Throttle);
 
             flight.AltitudeBottom = 150;
             flight.Step();
@@ -131,8 +135,8 @@ namespace MechJebLibTest.PSGTests
 
         // A solution computed on the ground starts its phases at the top of the vertical rise, which it planned at full
         // throttle (VerticalRise), so the vertical ascent flies full throttle whatever the first phase's throttle is, from the
-        // pad until the pitch program, which flies the planned throttle.  Without the rise the vertical ascent flies the
-        // first phase's throttle.
+        // pad (PRELAUNCH, awaiting liftoff) until the pitch program, which flies the planned throttle.  Without the rise the
+        // vertical ascent flies the first phase's throttle.
         [Fact]
         public void TheVerticalRiseIsFlownAtFullThrottle()
         {
@@ -141,7 +145,7 @@ namespace MechJebLibTest.PSGTests
             Assert.True(flight.Machine.Solution!.HasRise);
 
             flight.Step();
-            Assert.Equal(PSGState.VERTICAL_ASCENT, flight.Machine.State);
+            Assert.Equal(PSGState.PRELAUNCH, flight.Machine.State);
             AscentCommand cmd = flight.Log.Last().Command;
             Assert.Equal(AscentAttitude.VERTICAL, cmd.Attitude);
             Assert.Equal(AscentThrottle.GUIDED, cmd.Throttle);
@@ -166,6 +170,13 @@ namespace MechJebLibTest.PSGTests
             noRise.Engage(SolveWithRise(noRise.Plan(), double.NaN, MET0, 0.5, Fixed(60), Fixed(40), Fixed(30)));
             Assert.False(noRise.Machine.Solution!.HasRise);
 
+            noRise.Step();
+            Assert.Equal(PSGState.PRELAUNCH, noRise.Machine.State);
+            noRise.Log.Last().Command.ThrottleValue.ShouldEqual(0.5, 1e-12);
+
+            noRise.Grounded = false;
+            noRise.LiftedOff = true;
+            noRise.AltitudeBottom = 50;
             noRise.Step();
             Assert.Equal(PSGState.VERTICAL_ASCENT, noRise.Machine.State);
             noRise.Log.Last().Command.ThrottleValue.ShouldEqual(0.5, 1e-12);
@@ -197,11 +208,21 @@ namespace MechJebLibTest.PSGTests
             Assert.Equal(AscentAttitude.OFF, cmd.Attitude);
             Assert.Equal("ENABLED", flight.Machine.GuidanceStatus);
 
-            // the first solve arrives: straight up under the guidance throttle
+            // the first solve arrives: straight up under the guidance throttle, awaiting liftoff
             Assert.True(flight.Machine.SetSolution(Solve(flight.Plan(), MET0, Fixed(60), Fixed(40), Fixed(30))));
             flight.Step();
+            Assert.Equal(PSGState.PRELAUNCH, flight.Machine.State);
+            cmd = flight.Log.Last().Command;
+            Assert.Equal(AscentThrottle.GUIDED, cmd.Throttle);
+            Assert.Equal(AscentAttitude.VERTICAL, cmd.Attitude);
+            Assert.Equal("BURNING", flight.Machine.GuidanceStatus);
+
+            // liftoff
+            flight.Grounded = false;
+            flight.LiftedOff = true;
+            flight.AltitudeBottom = 1;
+            flight.Step();
             Assert.Equal(PSGState.VERTICAL_ASCENT, flight.Machine.State);
-            Assert.Equal(AscentThrottle.GUIDED, flight.Log.Last().Command.Throttle);
             Assert.Equal("BURNING", flight.Machine.GuidanceStatus);
         }
 
@@ -217,24 +238,93 @@ namespace MechJebLibTest.PSGTests
             Assert.Equal(PSGState.PRELAUNCH, flight.Machine.State);
             AscentCommand cmd = flight.Log.Last().Command;
             Assert.Equal(AscentThrottle.OFF, cmd.Throttle);
+            Assert.Equal(AscentAttitude.OFF, cmd.Attitude);
             Assert.Equal(-1, cmd.AutostageLimit);
             Assert.Equal("INITIALIZED", flight.Machine.GuidanceStatus);
 
-            // T-0 stages and ends the countdown
+            // T-0 stages and ends the countdown: the throttle up while the clamps hold the vessel
             flight.CountdownActive = false;
             flight.Step();
-            Assert.Equal(PSGState.VERTICAL_ASCENT, flight.Machine.State);
-            Assert.Equal(AscentThrottle.GUIDED, flight.Log.Last().Command.Throttle);
+            Assert.Equal(PSGState.PRELAUNCH, flight.Machine.State);
+            cmd = flight.Log.Last().Command;
+            Assert.Equal(AscentThrottle.GUIDED, cmd.Throttle);
+            Assert.Equal(AscentAttitude.VERTICAL, cmd.Attitude);
             Assert.Equal("BURNING", flight.Machine.GuidanceStatus);
+
+            // the clamps let go
+            flight.Grounded = false;
+            flight.LiftedOff = true;
+            flight.AltitudeBottom = 1;
+            flight.Step();
+            Assert.Equal(PSGState.VERTICAL_ASCENT, flight.Machine.State);
+        }
+
+        // Released on the pad (a Solution, and no countdown), the vessel waits in PRELAUNCH at full throttle and pointed up until
+        // it leaves the ground: for the player to stage, then for the clamps to let go.  It takes Solutions until then, so the one
+        // flown from liftoff is as new as the pad's last solve.
+        [Fact]
+        public void TheClampsHoldInPrelaunch()
+        {
+            AscentFlight flight = OnThePad();
+            flight.Engage(SolveWithRise(flight.Plan(), MET0, MET0 + 2, 0.5, Fixed(60), Fixed(40), Fixed(30)));
+
+            flight.Run(10);
+            Assert.All(flight.Log, t =>
+            {
+                Assert.Equal(PSGState.PRELAUNCH, t.State);
+                Assert.Equal(AscentAttitude.VERTICAL, t.Command.Attitude);
+                Assert.Equal(AscentThrottle.GUIDED, t.Command.Throttle);
+                Assert.Equal(1, t.Command.ThrottleValue);
+            });
+
+            Assert.True(flight.Machine.TakesSolution);
+            Solution resolved = SolveWithRise(flight.Plan(), MET0, MET0 + 2, 0.5, Fixed(60), Fixed(40), Fixed(30));
+            Assert.True(flight.Machine.SetSolution(resolved));
+
+            flight.Grounded = false;
+            flight.LiftedOff = true;
+            flight.AltitudeBottom = 1;
+            flight.Step();
+            Assert.Equal(PSGState.VERTICAL_ASCENT, flight.Machine.State);
+            Assert.False(flight.Machine.TakesSolution);
+            Assert.Same(resolved, flight.Machine.Solution);
+            Assert.Equal("PRELAUNCH VERTICAL_ASCENT", flight.Sequence());
+        }
+
+        // The player stages by hand (solid boosters) before the first solve arrives: nothing flies without a Solution, so the
+        // vessel waits in PRELAUNCH off the pad with the throttle off and the axes let go, and takes the Solution when it comes.
+        [Fact]
+        public void LiftoffWithoutASolutionHoldsInPrelaunch()
+        {
+            AscentFlight flight = OnThePad();
+            flight.Machine.Start();
+            flight.Run(1);
+            Assert.Equal(PSGState.PRELAUNCH, flight.Machine.State);
+
+            flight.Grounded = false;
+            flight.LiftedOff = true;
+            flight.AltitudeBottom = 50;
+            flight.Run(1);
+            Assert.Equal(PSGState.PRELAUNCH, flight.Machine.State);
+            AscentCommand cmd = flight.Log.Last().Command;
+            Assert.Equal(AscentThrottle.OFF, cmd.Throttle);
+            Assert.Equal(AscentAttitude.OFF, cmd.Attitude);
+            Assert.True(flight.Machine.TakesSolution);
+            Assert.Equal("ENABLED", flight.Machine.GuidanceStatus);
+
+            Assert.True(flight.Machine.SetSolution(Solve(flight.Plan(), MET0, Fixed(60), Fixed(40), Fixed(30))));
+            flight.Step();
+            Assert.Equal(PSGState.VERTICAL_ASCENT, flight.Machine.State);
+            Assert.Equal("PRELAUNCH VERTICAL_ASCENT", flight.Sequence());
         }
 
         [Fact]
-        public void ASolutionDroppedOnThePadGoesBackToPrelaunch()
+        public void ASolutionDroppedOnThePadHoldsTheLaunch()
         {
             AscentFlight flight = OnThePad();
             flight.Engage(Solve(flight.Plan(), MET0, Fixed(60), Fixed(40), Fixed(30)));
             flight.Step();
-            Assert.Equal(PSGState.VERTICAL_ASCENT, flight.Machine.State);
+            Assert.Equal(AscentThrottle.GUIDED, flight.Log.Last().Command.Throttle);
 
             // a countdown started on the pad (PSGSimulation.FlushSolution): the autopilot runs the prelaunch again
             flight.Machine.ResetGuidance();
@@ -245,48 +335,87 @@ namespace MechJebLibTest.PSGTests
             AscentCommand cmd = flight.Log.Last().Command;
             Assert.True(cmd.DrivePrelaunch);
             Assert.Equal(AscentThrottle.OFF, cmd.Throttle);
-            Assert.Equal("PRELAUNCH VERTICAL_ASCENT PRELAUNCH", flight.Sequence());
+            Assert.Equal(AscentAttitude.OFF, cmd.Attitude);
+            Assert.Equal("PRELAUNCH", flight.Sequence());
         }
 
+        // Only FlushSolution drops a Solution, which is for the ground, but a climb that lost its Solution goes back to waiting
+        // for one with the throttle off, as nothing flies without one.
         [Fact]
-        public void PrelaunchEngagedInFlightCutsNothing()
+        public void ASolutionDroppedInTheClimbGoesBackToPrelaunch()
+        {
+            AscentFlight flight = ThreeStages();
+            flight.HasAtmosphere = true;
+            flight.Engage(Solve(flight.Plan(), MET0, Fixed(60), Fixed(40), Fixed(30)));
+            flight.Step();
+            Assert.Equal(PSGState.PITCH_PROGRAM, flight.Machine.State);
+
+            flight.Machine.ResetGuidance();
+            flight.Step();
+            Assert.Equal(PSGState.PRELAUNCH, flight.Machine.State);
+            AscentCommand cmd = flight.Log.Last().Command;
+            Assert.Equal(AscentThrottle.OFF, cmd.Throttle);
+            Assert.Equal(AscentAttitude.OFF, cmd.Attitude);
+            Assert.Equal("PRELAUNCH PITCH_PROGRAM PRELAUNCH", flight.Sequence());
+        }
+
+        // In-flight engagement isn't supported, but it doesn't fly without a Solution: the countdown's prelaunch skips itself off
+        // the pad, and the vessel waits in PRELAUNCH with the throttle off and the axes let go until one arrives.
+        [Fact]
+        public void EngagedInFlightHoldsUntilASolution()
         {
             AscentFlight flight = OneStage();
             flight.PrelaunchDone = false;
             flight.Machine.Start();
 
-            // the countdown's prelaunch skips itself off the pad, and the throttle and attitude are left alone meanwhile
             flight.Step();
             Assert.Equal(PSGState.PRELAUNCH, flight.Machine.State);
             AscentCommand cmd = flight.Log.Last().Command;
             Assert.True(cmd.DrivePrelaunch);
-            Assert.Equal(AscentThrottle.NONE, cmd.Throttle);
-            Assert.Equal(AscentAttitude.NONE, cmd.Attitude);
+            Assert.Equal(AscentThrottle.OFF, cmd.Throttle);
+            Assert.Equal(AscentAttitude.OFF, cmd.Attitude);
 
-            // off the pad nothing holds for a Solution: the pitch program flies without one
             flight.PrelaunchDone = true;
+            flight.Run(1);
+            Assert.Equal(PSGState.PRELAUNCH, flight.Machine.State);
+            Assert.All(flight.Log, t =>
+            {
+                Assert.Equal(AscentThrottle.OFF, t.Command.Throttle);
+                Assert.Equal(AscentAttitude.OFF, t.Command.Attitude);
+            });
+            Assert.True(flight.Machine.TakesSolution);
+
+            // above the pitch start height, it goes on through the vertical ascent to the pitch program in one tick
+            Assert.True(flight.Machine.SetSolution(Solve(flight.Plan(), MET0, Fixed(100))));
             flight.Step();
-            Assert.Equal(PSGState.PITCH_PROGRAM, flight.Machine.State);
+            Assert.Equal("PRELAUNCH PITCH_PROGRAM", flight.Sequence());
         }
 
         // The vertical ascent and the pitch program fly the pad Solution to guidance, so a Solution that arrives in them (a solve
-        // still running at liftoff) is refused: it would move the pitch the pitch program hands over at.
+        // still running at liftoff) is refused: it would move the pitch the pitch program hands over at.  On the pad they are
+        // taken until liftoff.
         [Fact]
         public void ClimbRefusesALateSolution()
         {
             AscentFlight flight = OnThePad();
-            Solution pad = Solve(flight.Plan(), MET0, Fixed(60), Fixed(40), Fixed(30));
-            flight.Engage(pad);
-            Assert.True(flight.Machine.TakesSolution);
+            flight.Engage(Solve(flight.Plan(), MET0, Fixed(60), Fixed(40), Fixed(30)));
 
+            flight.Step();
+            Assert.Equal(PSGState.PRELAUNCH, flight.Machine.State);
+            Assert.True(flight.Machine.TakesSolution);
+            Solution pad = Solve(flight.Plan(), MET0, Fixed(60), Fixed(40), Fixed(30));
+            Assert.True(flight.Machine.SetSolution(pad));
+
+            // off the pad, below the pitch start height
+            flight.Grounded = false;
+            flight.LiftedOff = true;
+            flight.AltitudeBottom = 50;
             flight.Step();
             Assert.Equal(PSGState.VERTICAL_ASCENT, flight.Machine.State);
             Assert.False(flight.Machine.TakesSolution);
             Assert.False(flight.Machine.SetSolution(Solve(flight.Plan(), MET0, Fixed(60), Fixed(40), Fixed(30))));
 
-            // off the pad, above the pitch start height
-            flight.Grounded = false;
-            flight.LiftedOff = true;
+            // above it
             flight.AltitudeBottom = 150;
             flight.Step();
             Assert.Equal(PSGState.PITCH_PROGRAM, flight.Machine.State);

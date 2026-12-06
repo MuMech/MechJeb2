@@ -77,7 +77,6 @@ namespace MechJebLib.PSG
                 break;
             }
 
-            if (!_problem.Terminal.IsFPA()) count++;
             if (_problem.Rho0InvQAlphaMax > 0 || _problem.Rho0InvQMax > 0) count++;
 
             return count;

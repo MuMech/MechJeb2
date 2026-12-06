@@ -83,8 +83,9 @@ namespace MuMech
         [Persistent(pass = (int)Pass.GLOBAL)]
         public bool showTrajectory = false;
 
+        // true: the path drawn in space; false (the default): over the ground as it is now, ending on the landing marker
         [Persistent(pass = (int)Pass.GLOBAL)]
-        public bool worldTrajectory = true;
+        public bool worldTrajectory = false;
 
         [Persistent(pass = (int)Pass.GLOBAL)]
         public bool camTrajectory = false;

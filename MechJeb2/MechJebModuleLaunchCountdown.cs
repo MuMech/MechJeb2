@@ -38,7 +38,9 @@ namespace MuMech
         /// <summary>
         ///     Holds T-0, the staging, while user isn't ready to fly: the PSG autopilot until it has a Solution.  Starting a
         ///     countdown flushes the PSG solution and the optimizer restarts cold late in the countdown, which can take longer than
-        ///     the countdown does, and staging with no solution would release the rocket at zero throttle.
+        ///     the countdown does, and staging with no solution would release the rocket at zero throttle.  The PSG autopilot sets
+        ///     its hold as it engages and as its Solution is flushed, so this module ticking first never sees a gap, and refreshes
+        ///     it every tick.
         /// </summary>
         public void SetLaunchHold(object user, bool hold)
         {

@@ -80,8 +80,13 @@ namespace MuMech.UI
             w.Visible(on.gameObject, () => Predictor != null && Predictor.Enabled);
             w.Toggle(on, "#MechJeb_LandingGuidance_checkbox6", () => Predictor.makeAerobrakeNodes, v => Predictor.makeAerobrakeNodes = v); //Show aerobrake nodes
             w.Toggle(on, "#MechJeb_LandingGuidance_checkbox7", () => Predictor.showTrajectory, v => Predictor.showTrajectory = v); //Show trajectory
-            w.Toggle(on, "#MechJeb_LandingGuidance_checkbox8", () => Predictor.worldTrajectory, v => Predictor.worldTrajectory = v); //World trajectory
-            w.Toggle(on, "#MechJeb_LandingGuidance_checkbox9", () => Predictor.camTrajectory, v => Predictor.camTrajectory = v); //Camera trajectory (WIP)
+            // In space | Over the ground: the path the vessel flies through space, or over the ground as it is now (worldTrajectory)
+            Layout frame = KodeWindow.Row(on);
+            KodeWindow.Label(frame, "#MechJeb_NewUI_TrajectoryFrame"); //Trajectory
+            string[] frames = { KodeWindow.Loc("#MechJeb_NewUI_TrajectoryInSpace"), KodeWindow.Loc("#MechJeb_NewUI_TrajectoryOverGround") }; //In space, Over the ground
+            w.Segmented(frame, frames, () => Predictor.worldTrajectory ? 0 : 1, i => Predictor.worldTrajectory = i == 0);
+            Tooltips.Add(frame.gameObject, "#MechJeb_NewUI_TrajectoryFrame_tooltip");
+            w.Toggle(on, "#MechJeb_LandingGuidance_checkbox9", () => Predictor.camTrajectory, v => Predictor.camTrajectory = v); //Camera trajectory
 
             // DrawGUIPrediction, one block per outcome
             Layout landed = KodeWindow.Panel(on);
