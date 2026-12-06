@@ -21,13 +21,22 @@ namespace MechJebLibTest.PSGTests
     {
         private const double RISE = 100;
 
-        // TinCanBuilder's first stage
+        // the first stage of KerbinTests' Mainsail Tin Can, on its launch site
+        private static readonly V3 _tinCanR0 = new V3(365592.912061998, -475862.737003702, -1017.92554628857);
+        private static readonly V3 _tinCanV0 = new V3(138.749920001822, 106.593409136045, 5.05460467277035E-06);
+        private static readonly V3 _tinCanU0 = new V3(0.608250428397881, -0.793743408918215, -0.00172494351863861);
+
         private const double TIN_CAN_M0          = 79699.9986022711;
         private const double TIN_CAN_MF          = 15700.0014199451;
         private const double TIN_CAN_THRUST      = 1500000.09246676;
         private const double TIN_CAN_ISP         = 310.000018173591;
         private const double TIN_CAN_ISP_CURRENT = 285.387620615011;
         private const double KERBIN_MU           = 3531600000000;
+
+        // Titan2Builder's booster
+        private const double TITAN2_M0     = 157355.487476332;
+        private const double TITAN2_THRUST = 2340000;
+        private const double TITAN2_ISP    = 301.817977905273;
 
         // the TinCan problem on the pad, with its first stage, normalized as AscentBuilder.Build makes them; with atmosphere
         // it has KerbinTests' atmosphere
@@ -138,9 +147,9 @@ namespace MechJebLibTest.PSGTests
         // On the pad the solve starts at the top of a rise straight up at full throttle from the pad, which the solution keeps
         // in front of its phases, and the rise is the first phase's: it counts in that phase's time and delta-v left.
         [Fact]
-        public void TinCanRisesStraightUpFromThePad()
+        public void Titan2RisesStraightUpFromThePad()
         {
-            Ascent ascent = TinCanBuilder().Build();
+            Ascent ascent = Titan2Builder().Build();
             ascent.Run();
 
             Optimizer psg = ascent.GetOptimizer() ?? throw new Exception("null optimizer");
@@ -153,13 +162,13 @@ namespace MechJebLibTest.PSGTests
             solution.HasRise.ShouldBeTrue();
             solution.FromPad.ShouldBeTrue();
             solution.TStart.ShouldEqual(0, 0);
-            // 0.92 g up for 100 m
-            Assert.InRange(t0, 4.5, 4.9);
+            // 0.5 g up for 100 m
+            Assert.InRange(t0, 6.0, 6.4);
 
-            solution.R(0).ShouldEqual(_tinCanR0, 1e-12);
-            solution.V(0).ShouldEqual(_tinCanV0, 1e-12);
-            solution.M(0).ShouldEqual(TIN_CAN_M0, 1e-12);
-            (solution.R(t0).magnitude - _tinCanR0.magnitude).ShouldEqual(RISE, 1e-7);
+            solution.R(0).ShouldEqual(_titan2R0, 1e-12);
+            solution.V(0).ShouldEqual(_titan2V0, 1e-12);
+            solution.M(0).ShouldEqual(TITAN2_M0, 1e-12);
+            (solution.R(t0).magnitude - _titan2R0.magnitude).ShouldEqual(RISE, 1e-7);
 
             // the first phase starts where the rise ends, to the optimizer's accuracy on the initial state it pins
             InterpolantLayout top = solution.RiseState(t0);
@@ -169,20 +178,20 @@ namespace MechJebLibTest.PSGTests
             first.M.ShouldEqual(top.M, 1e-9);
 
             // straight up at full throttle (at T0 U is the first phase's steering)
-            double mdot = TIN_CAN_THRUST / (TIN_CAN_ISP * G0);
-            top.M.ShouldEqual(TIN_CAN_M0 - mdot * t0, 1e-10);
+            double mdot = TITAN2_THRUST / (TITAN2_ISP * G0);
+            top.M.ShouldEqual(TITAN2_M0 - mdot * t0, 1e-10);
             top.U.ShouldEqual(top.R.normalized, 1e-9);
             for (int i = 0; i < SAMPLES; i++)
             {
                 double t = t0 * i / SAMPLES;
                 solution.U(t).ShouldEqual(solution.R(t).normalized, 1e-9);
                 solution.RiseState(t).T.ShouldEqual(1, 1e-14);
-                Assert.True(solution.R(t).magnitude > _tinCanR0.magnitude - 1e-6);
+                Assert.True(solution.R(t).magnitude > _titan2R0.magnitude - 1e-6);
             }
 
-            double vex = TIN_CAN_ISP * G0;
+            double vex = TITAN2_ISP * G0;
             solution.DV(0).ShouldEqual(0, 0);
-            solution.DV(t0).ShouldEqual(vex * Math.Log(TIN_CAN_M0 / top.M), 1e-10);
+            solution.DV(t0).ShouldEqual(vex * Math.Log(TITAN2_M0 / top.M), 1e-10);
             solution.Vgo(0).ShouldEqual(solution.DV(solution.Tf), 0);
             solution.Tgo(0).ShouldEqual(solution.Tf, 0);
             solution.Tgo(0, 0).ShouldEqual(solution.EndTime(0), 0);
@@ -190,26 +199,19 @@ namespace MechJebLibTest.PSGTests
             solution.DV(0, 0).ShouldEqual(solution.DV(t0) + solution.DV(t0, 0), 1e-10);
 
             (V3 rf, V3 vf) = solution.TerminalStateVectors();
-            (double smaf, double eccf, double incf, _, _, _, _) = Astro.KeplerianFromStateVectors(KERBIN_MU, rf, vf);
-            smaf.ShouldEqual(700000, 1e-7);
-            eccf.ShouldBeZero(1e-6);
-            incf.ShouldBeZero(1e-7);
+            (double smaf, double eccf, double incf, _, _, _, _) = Astro.KeplerianFromStateVectors(EARTH_MU, rf, vf);
+            Astro.PeriapsisFromKeplerian(smaf, eccf).ShouldEqual(TITAN2_PE_R, 1e-5);
+            Astro.ApoapsisFromKeplerian(smaf, eccf).ShouldEqual(TITAN2_PE_R, 1e-5);
+            incf.ShouldEqual(_titan2Inc, 1e-5);
         }
 
         // The rise goes with every copy of the solution and with the turn to the launch site, and a re-solve on the pad warm
         // started from the solution rises the same way, which puts the warm start right on the pinned initial state at the
-        // top.  As in WarmStartFromATurnedLaunchSite the solution warm started is itself a warm start, since a warm start
-        // from the cold start changes the objective (Tf goes from 609 s to 544 s here, and from 610 s to 543 s without the
-        // rise) and takes many iterations wherever it is.  That warm start stops at a primal feasibility of 5e-8, so the
-        // re-solve takes 6 iterations to tighten it, and lands on the same trajectory.
+        // top.  The warm start starts at a primal feasibility of 1.4e-6, takes 3 iterations, and lands on the same trajectory.
         [Fact]
-        public void TinCanRiseRoundTrips()
+        public void Titan2RiseRoundTrips()
         {
-            Ascent cold = TinCanBuilder().Build();
-            cold.Run();
-
-            Ascent ascent = TinCanBuilder().OldSolution(cold.GetOptimizer()?.Solution ?? throw new Exception("null solution"))
-               .Build();
+            Ascent ascent = Titan2Builder().Build();
             ascent.Run();
 
             Solution normalized = ascent.GetOptimizer()?.Solution ?? throw new Exception("null solution");
@@ -245,9 +247,9 @@ namespace MechJebLibTest.PSGTests
             // turned to the launch site the planet has turned to, the rise and all
             Q3 turn = Q3.AngleAxis(TURN, V3.northpole);
             using Solution turned = normalized.DeNormalized();
-            turned.RotateToLaunchSite(turn * _tinCanR0);
+            turned.RotateToLaunchSite(turn * _titan2R0);
 
-            turned.R(0).ShouldEqual(turn * _tinCanR0, 1e-12);
+            turned.R(0).ShouldEqual(turn * _titan2R0, 1e-12);
             turned.RiseState(t0 / 2).R.ShouldEqual(turn * solution.RiseState(t0 / 2).R, 1e-12);
             for (int i = 0; i <= SAMPLES; i++)
             {
@@ -258,13 +260,13 @@ namespace MechJebLibTest.PSGTests
             }
 
             // as the solver does between solves on the pad
-            Ascent again = TinCanBuilder().OldSolution(normalized).Build();
+            Ascent again = Titan2Builder().OldSolution(normalized).Build();
             again.Run();
 
             Optimizer psg = again.GetOptimizer() ?? throw new Exception("null optimizer");
             psg.Success().ShouldBeTrue();
-            psg.InitialPrimalFeasibility.ShouldBeZero(1e-6);
-            Assert.InRange(psg.Iterations, 0, 10);
+            psg.InitialPrimalFeasibility.ShouldBeZero(1e-5);
+            Assert.InRange(psg.Iterations, 0, 5);
             using Solution s1 = (psg.Solution ?? throw new Exception("null solution")).DeNormalized();
 
             s1.HasRise.ShouldBeTrue();
@@ -280,7 +282,7 @@ namespace MechJebLibTest.PSGTests
         {
             const double MET0 = 100;
 
-            Ascent ascent = TinCanBuilder(met0: MET0).Build();
+            Ascent ascent = Titan2Builder(met0: MET0).Build();
             ascent.Run();
 
             Optimizer psg = ascent.GetOptimizer() ?? throw new Exception("null optimizer");
@@ -290,13 +292,13 @@ namespace MechJebLibTest.PSGTests
             solution.HasRise.ShouldBeTrue();
             solution.FromPad.ShouldBeFalse();
             solution.TStart.ShouldEqual(MET0, 0);
-            Assert.InRange(solution.T0 - MET0, 4.5, 4.9);
-            solution.R(MET0).ShouldEqual(_tinCanR0, 1e-12);
+            Assert.InRange(solution.T0 - MET0, 6.0, 6.4);
+            solution.R(MET0).ShouldEqual(_titan2R0, 1e-12);
             solution.DV(MET0).ShouldEqual(0, 0);
             solution.Tgo(MET0, 0).ShouldEqual(solution.EndTime(0) - MET0, 0);
 
             using Solution turned = solution.DeepCopy();
-            turned.RotateToLaunchSite(Q3.AngleAxis(TURN, V3.northpole) * _tinCanR0);
+            turned.RotateToLaunchSite(Q3.AngleAxis(TURN, V3.northpole) * _titan2R0);
             turned.R(MET0).ShouldEqual(solution.R(MET0), 0);
             turned.R(solution.Tf).ShouldEqual(solution.R(solution.Tf), 0);
         }

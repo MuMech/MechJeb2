@@ -122,6 +122,8 @@ namespace MuMech
             Core.Thrust.Users.Add(this);
             Core.Spinup.Users.Add(this);
             if (_ascentSettings.Autostage) Core.Staging.Users.Add(this);
+            // T-0 holds from now: the countdown may tick before this autopilot does (UpdateCountdownGate)
+            _countdown.SetLaunchHold(this, true);
             _countdown.Users.Add(this);
 
             Status.Set(Localizer.Format("#MechJeb_Ascent_status1")); //"Pre Launch"
@@ -140,6 +142,7 @@ namespace MuMech
             Core.Staging.Users.Remove(this);
             Core.Staging.AutoStageLimitRemove(this);
             Core.Spinup.Users.Remove(this);
+            Core.RCS?.Users.Remove(this);
             _countdown.Users.Remove(this);
             _countdown.SetLaunchHold(this, false);
             _ascentSettings.ReleaseOwnValues(this);
@@ -233,7 +236,8 @@ namespace MuMech
                 MinThrottle      = VesselState.MinThrottle,
                 RCSThrustUp      = VesselState.RCSThrustAvailable.Up,
                 ForwardRCS       = HasForwardRCS(),
-                RCSGroup         = Vessel.ActionGroups[KSPActionGroup.RCS],
+                // a switch-off the RCS controller undid earlier in this tick still counts: it ends the TERMINAL_RCS trim
+                RCSGroup         = Vessel.ActionGroups[KSPActionGroup.RCS] && !Core.RCS.GroupSwitchedOffThisTick,
                 R                = VesselState.OrbitalPosition.WorldToV3Rotated(),
                 V                = VesselState.OrbitalVelocity.WorldToV3Rotated(),
                 A                = Vessel.acceleration_immediate.WorldToV3Rotated(),
@@ -339,8 +343,11 @@ namespace MuMech
             if ((cmd.Messages & AscentMessages.RCS_OFF) != 0)
                 ScreenMessages.PostScreenMessage(_rcsOffMessage);
 
-            if (cmd.RCSGroupOn && !Vessel.ActionGroups[KSPActionGroup.RCS])
-                Vessel.ActionGroups.SetGroup(KSPActionGroup.RCS, true);
+            // kept on through the RCS controller from the coast to the end of guidance (OnModuleDisabled), for the coast's ullage
+            // and the TERMINAL_RCS trim, and given back then. Held at the coast's start even when the group is already on
+            // (RCSGroupOn is only set when it is off): another holder's release would turn it off mid-coast.
+            if (cmd.RCSGroupOn || (cmd.Events & AscentEvents.COAST_STARTED) != 0)
+                Core.RCS.Users.Add(this);
 
             // a solve in progress is of no use now
             if ((cmd.Events & AscentEvents.FINISHED) != 0)
@@ -404,8 +411,20 @@ namespace MuMech
             switch (State)
             {
                 case PSGState.PRELAUNCH:
-                    // the countdown's prelaunch says what it is doing until it is done, and is skipped off the pad
-                    if (!_prelaunchDone || !IsGrounded())
+                    // off the pad it waits with the throttle off until there is a Solution (engaged in flight, or staged by hand
+                    // before the first one): say what is missing
+                    if (!IsGrounded())
+                    {
+                        if (Solution == null)
+                            Status.Set("No guidance yet, throttle off. " +
+                                PSGFeedback.OptimizerStateText(Core.PSGSimulation.State, Core.PSGSimulation.StateSeconds, true, false,
+                                    Core.PSGSimulation.LastFailureMessage != null ? Core.PSGSimulation.Staleness : 0),
+                                AscentStatusLevel.WARNING);
+                        break;
+                    }
+
+                    // the countdown's prelaunch says what it is doing until it is done
+                    if (!_prelaunchDone)
                         break;
 
                     // the first solve can take minutes on a slow machine: say so, or the pad looks stuck (the optimizer only
@@ -416,28 +435,12 @@ namespace MuMech
                         Status.Set(Localizer.Format("#MechJeb_Ascent_status12")); //"Awaiting liftoff"
                     break;
                 case PSGState.VERTICAL_ASCENT:
-                    // on the pad from T-0 until the clamps let go
-                    if (!LiftedOff())
-                    {
-                        Status.Set(Localizer.Format("#MechJeb_Ascent_status12")); //"Awaiting liftoff"
-                        break;
-                    }
-
                     double dh = _ascentSettings.PitchStartHeight - VesselState.AltitudeBottom;
                     Status.Set($"Vertical ascent {dh:F2}m to go");
                     break;
                 case PSGState.PITCH_PROGRAM:
-                    double pitch = _machine.PitchProgramPitch();
-
-                    // without a solution the guidance pitch is 0, so "N° to guidance" would be the pitch itself: say what is missing
-                    // instead, since the pitch program goes on down to the horizon
-                    if (Solution == null)
-                        Status.Set($"No guidance yet, pitch program at {pitch:F0}°. " +
-                            PSGFeedback.OptimizerStateText(Core.PSGSimulation.State, Core.PSGSimulation.StateSeconds, true, false,
-                                Core.PSGSimulation.LastFailureMessage != null ? Core.PSGSimulation.Staleness : 0),
-                            AscentStatusLevel.WARNING);
-                    else
-                        Status.Set(Localizer.Format("#MechJeb_Ascent_status15", $"{pitch - Pitch:F}")); //Pitch program <<1>>° to guidance
+                    // the pitch program always has a Solution (AscentStateMachine.DetermineState)
+                    Status.Set(Localizer.Format("#MechJeb_Ascent_status15", $"{_machine.PitchProgramPitch() - Pitch:F}")); //Pitch program <<1>>° to guidance
                     break;
                 case PSGState.JETTISON:
                     if (Solution != null)
@@ -513,8 +516,8 @@ namespace MuMech
 
         /// <summary>
         ///     Drops a Solution that no longer applies and goes back to waiting for one, in PRELAUNCH with the throttle off, which
-        ///     runs the countdown's prelaunch again. Only for use on the ground, the timed launch buttons and kOS suffixes require a
-        ///     landed vessel. Does nothing while disabled.
+        ///     runs the countdown's prelaunch again and holds T-0 until there is one. Only for use on the ground, the timed launch
+        ///     buttons and kOS suffixes require a landed vessel. Does nothing while disabled.
         /// </summary>
         public void FlushSolution()
         {
@@ -522,6 +525,9 @@ namespace MuMech
                 return;
 
             ResetGuidance();
+
+            // T-0 holds from now: a countdown started this tick may tick before this autopilot does (UpdateCountdownGate)
+            _countdown.SetLaunchHold(this, true);
         }
 
         /*

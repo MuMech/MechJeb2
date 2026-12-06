@@ -17,14 +17,28 @@ namespace MechJebLib.PSG.Terminal
         private readonly double _hTm;
         private readonly double _energyT;
 
+        // nearly circular targets insert at the periapsis with these rows instead, see CircularTargets
+        private readonly FlightPathAngle4? _periapsis;
+
         public Kepler3(double smaT, double eccT, double incT)
         {
-            NumConstraints = 2 + InclinationConstraints.NumConstraints(incT);
             _smaT = smaT;
             _eccT = eccT;
             _incT = incT;
             _hTm = Astro.HmagFromKeplerian(1.0, _smaT, _eccT);
             _energyT = -1.0 / (2.0 * _smaT);
+
+            if (CircularTargets.IsCircular(eccT))
+            {
+                double rT = Astro.PeriapsisFromKeplerian(smaT, eccT);
+                _periapsis = new FlightPathAngle4(0, rT, Astro.VelocityFromRadiusSMA(1.0, rT, smaT), incT);
+                NumConstraints = _periapsis.Value.NumConstraints;
+            }
+            else
+            {
+                _periapsis = null;
+                NumConstraints = 2 + InclinationConstraints.NumConstraints(incT);
+            }
         }
 
         public ITerminal Rescale(Scale scale)  => new Kepler3(_smaT / scale.LengthScale, _eccT, _incT);
@@ -38,6 +52,12 @@ namespace MechJebLib.PSG.Terminal
 
         public void Constraints(double[] x, (int, int, int) ri, (int, int, int) vi, double[] f, alglib.sparsematrix j, ref int ci)
         {
+            if (_periapsis is { } periapsis)
+            {
+                periapsis.Constraints(x, ri, vi, f, j, ref ci);
+                return;
+            }
+
             double hTm = _hTm;
             double energyT = _energyT;
 
@@ -59,14 +79,5 @@ namespace MechJebLib.PSG.Terminal
 
             Dual OrbitalEnergyConstraint(DualV3[] p) => 0.5 * DualV3.Dot(p[1], p[1]) - 1.0 / p[0].magnitude - energyT;
         }
-
-        public ITerminal GetFPA()
-        {
-            double attR = Astro.PeriapsisFromKeplerian(_smaT, _eccT);
-            (double vT, double gammaT) = Astro.FPATargetFromKeplerian(_smaT, _eccT, attR, 1.0);
-            return new FlightPathAngle4(gammaT, attR, vT, _incT);
-        }
-
-        public bool IsFPA() => false;
     }
 }

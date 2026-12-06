@@ -120,7 +120,6 @@ namespace MuMech
         private double sideReach;
         private int retries;
         private double timeInAcquireRange;
-        private bool rcsWasOn;
         private bool sasWasOn;
         private double acquireRange;
         private double captureRange;
@@ -180,7 +179,8 @@ namespace MuMech
 
         protected override void OnModuleEnabled()
         {
-            Core.RCS.Users.Add(this);
+            // the RCS controller gives the group back as it was when its last user leaves
+            Core.RCS.VelocityUsers.Add(this);
             Core.Attitude.Users.Add(this);
             dockingStep = DockingStep.INIT;
             status = "";
@@ -192,16 +192,14 @@ namespace MuMech
             retries = 0;
             timeInAcquireRange = 0;
             wantedPort = Core.GetComputerModule<MechJebModuleDockingGuidance>().selectedTargetPort;
-            rcsWasOn = Vessel.ActionGroups[KSPActionGroup.RCS];
             sasWasOn = Vessel.ActionGroups[KSPActionGroup.SAS];
             stuck.Reset();
         }
 
         protected override void OnModuleDisabled()
         {
-            Core.RCS.Users.Remove(this);
+            Core.RCS.VelocityUsers.Remove(this);
             Core.Attitude.Users.Remove(this);
-            Vessel.ActionGroups.SetGroup(KSPActionGroup.RCS, rcsWasOn);
             Vessel.ActionGroups.SetGroup(KSPActionGroup.SAS, sasWasOn);
             dockingStep = DockingStep.OFF;
 

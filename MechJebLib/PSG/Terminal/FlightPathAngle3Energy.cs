@@ -56,9 +56,5 @@ namespace MechJebLib.PSG.Terminal
 
             Dual RadiusConstraint(DualV3[] p) => DualV3.Dot(p[0], p[0]) / (rT * rT) - 1.0;
         }
-
-        public ITerminal GetFPA() => this;
-
-        public bool IsFPA() => true;
     }
 }

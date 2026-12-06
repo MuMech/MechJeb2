@@ -23,6 +23,9 @@ namespace MechJebLib.PSG.Terminal
         private readonly double _epT;
         private readonly double _eqT;
 
+        // nearly circular targets insert at the periapsis with these rows instead, see CircularTargets
+        private readonly FlightPathAngle5? _periapsis;
+
         public Kepler5(double smaT, double eccT, double incT, double lanT, double argpT)
         {
             NumConstraints = 5;
@@ -38,6 +41,16 @@ namespace MechJebLib.PSG.Terminal
             (_pT, _qT) = _hT.nullspace;
             _epT = V3.Dot(eT, _pT);
             _eqT = V3.Dot(eT, _qT);
+
+            if (CircularTargets.IsCircular(eccT))
+            {
+                double rT = Astro.PeriapsisFromKeplerian(smaT, eccT);
+                _periapsis = new FlightPathAngle5(0, rT, Astro.VelocityFromRadiusSMA(1.0, rT, smaT), incT, lanT);
+            }
+            else
+            {
+                _periapsis = null;
+            }
         }
 
         public ITerminal Rescale(Scale scale)  => new Kepler5(_smaT / scale.LengthScale, _eccT, _incT, _lanT, _argpT);
@@ -51,6 +64,12 @@ namespace MechJebLib.PSG.Terminal
 
         public void Constraints(double[] x, (int, int, int) ri, (int, int, int) vi, double[] f, alglib.sparsematrix j, ref int ci)
         {
+            if (_periapsis is { } periapsis)
+            {
+                periapsis.Constraints(x, ri, vi, f, j, ref ci);
+                return;
+            }
+
             V3 hT = _hT;
             V3 pT = _pT;
             V3 qT = _qT;
@@ -74,10 +93,5 @@ namespace MechJebLib.PSG.Terminal
 
             static DualV3 EccVec(DualV3[] p) => DualV3.Cross(p[1], DualV3.Cross(p[0], p[1])) - p[0].normalized;
         }
-
-        /* doing FPA attachment on Kepler5 doesn't work since you wind up with a very different argp */
-        public ITerminal GetFPA() => this;
-
-        public bool IsFPA() => true;
     }
 }

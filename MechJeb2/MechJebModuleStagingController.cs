@@ -323,6 +323,7 @@ namespace MuMech
         {
             AutostagingOnce = false;
             _autostageOnceUsers.Clear();
+            Core.RCS?.Users.Remove(this);
         }
 
         internal readonly string _sFairingMaxDynamicPressure = $"  {CachedLocalizer.Instance.MechJebAscentLabel39} <";
@@ -363,7 +364,18 @@ namespace MuMech
         private Vessel _currentActiveVessel;
         private bool _initializedOnce;
 
+        // StageTick has many exits: the RCS group it holds for the ullage is held only on the ticks it asks for it
+        private bool _ullageRcs;
+
         public override void OnFixedUpdate()
+        {
+            _ullageRcs = false;
+            StageTick();
+            if (_ullageRcs) Core.RCS.Users.Add(this);
+            else Core.RCS.Users.Remove(this);
+        }
+
+        private void StageTick()
         {
             if (!_initializedOnce)
             {
@@ -413,8 +425,7 @@ namespace MuMech
             if (InverseStageHasUnstableEngines(Vessel.currentStage - 1) && Core.Thrust.Limits.AutoRCSUllaging && Vessel.hasEnabledRCSModules() &&
                 Core.Thrust.LastThrottle > 0)
             {
-                if (!Vessel.ActionGroups[KSPActionGroup.RCS])
-                    Vessel.ActionGroups.SetGroup(KSPActionGroup.RCS, true);
+                _ullageRcs = true;
                 return;
             }
 
