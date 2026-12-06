@@ -112,8 +112,8 @@ namespace MuMech
             System.Math.Max(VesselState.AltitudeBottom - VERTICAL_REACTION_TIME * System.Math.Abs(VesselState.SpeedVertical), 0.1);
 
         // The burn is over, by the plan or by the state, before its velocity error turns over: the vessel is down to the vertical
-        // phase's height, or it is falling nearly straight down and the vertical braking already needs the thrust the plan gives
-        // the vertical phase (g + VerticalAuthority of the planned thrust over g, from which FinalDescentSpeed is made).
+        // phase's height, or it is falling nearly straight down and the vertical braking already needs the deceleration the plan
+        // gives the vertical phase (from which FinalDescentSpeed is made); gravity is in both and cancels.
         private bool VerticalPhaseDue()
         {
             double vs = VesselState.SpeedVertical;
@@ -122,10 +122,8 @@ namespace MuMech
 
             double vfm = Core.Hoverslam.FinalDescentSpeed;
             if (vfm <= 0 || VesselState.SpeedSurfaceHorizontal > 0.2 * -vs) return false;
-            double g = Vessel.graviticAcceleration.magnitude;
-            double planned = g + vfm * vfm / (2 * Core.Hoverslam.VerticalAltitude);
             double vf = TouchdownSpeed;
-            return g + 0.5 * (vs * vs - vf * vf) / VerticalBrakingHeight() >= planned;
+            return (vs * vs - vf * vf) / VerticalBrakingHeight() >= vfm * vfm / Core.Hoverslam.VerticalAltitude;
         }
 
         private State DetermineState(State desired)
