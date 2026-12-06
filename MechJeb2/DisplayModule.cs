@@ -224,6 +224,10 @@ namespace MuMech
 
                 if (active |= m.Users.RecursiveUser(ActiveUser))
                     break;
+
+                // the RCS controller's translation users (docking, SmartRcs) are in its second pool
+                if (m is MechJebModuleRCSController rcs && (active |= rcs.VelocityUsers.RecursiveUser(ActiveUser)))
+                    break;
             }
 
             return active;

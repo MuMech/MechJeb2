@@ -29,16 +29,16 @@ namespace MuMech
                 // the landing is one of the RCS controller's users while it corrects with RCS, and leaves it on for the others
                 if (!Core.Landing.RCSAdjustment)
                 {
-                    Core.RCS.Users.Remove(Core.Landing);
+                    Core.RCS.VelocityUsers.Remove(Core.Landing);
                     return this;
                 }
 
                 if (deltaV.magnitude > 3)
-                    Core.RCS.Users.Add(Core.Landing);
+                    Core.RCS.VelocityUsers.Add(Core.Landing);
                 else if (deltaV.magnitude < 0.01)
-                    Core.RCS.Users.Remove(Core.Landing);
+                    Core.RCS.VelocityUsers.Remove(Core.Landing);
 
-                if (Core.RCS.Users.Contains(Core.Landing))
+                if (Core.RCS.VelocityUsers.Contains(Core.Landing))
                     Core.RCS.SetWorldVelocityError(deltaV);
 
                 return this;
@@ -63,7 +63,7 @@ namespace MuMech
                 if (VesselState.SpeedSurface > 0.9 * maxAllowedSpeed)
                 {
                     Core.Warp.MinimumWarp();
-                    Core.RCS.Users.Remove(Core.Landing);
+                    Core.RCS.VelocityUsers.Remove(Core.Landing);
                     return new DecelerationBurn(Core);
                 }
 
@@ -80,7 +80,7 @@ namespace MuMech
                             0.1) // However if there is already a parachute deployed or drag is high, then do not bother trying to correct the course as we will not have any attitude control anyway.
                         {
                             Core.Warp.MinimumWarp();
-                            Core.RCS.Users.Remove(Core.Landing);
+                            Core.RCS.VelocityUsers.Remove(Core.Landing);
                             return new CourseCorrection(Core);
                         }
                     }
@@ -95,7 +95,7 @@ namespace MuMech
                 if (VesselState.AltitudeASL < Core.Landing.DecelerationEndAltitude() + 5)
                 {
                     Core.Warp.MinimumWarp();
-                    Core.RCS.Users.Remove(Core.Landing);
+                    Core.RCS.VelocityUsers.Remove(Core.Landing);
                     return new DecelerationBurn(Core);
                 }
 

@@ -36,9 +36,6 @@ namespace MuMech
 
         public bool RCSAuto = false;
 
-        // RCS auto turns the RCS group off only when it turned it on itself: the player, the node executor's RCS burn, the ullage
-        // or the spin-up may need it on
-        private bool _rcsAutoTurnedOn;
         private readonly bool _attitudeRCSControl = true;
 
         [Persistent(pass = (int)Pass.GLOBAL)]
@@ -147,7 +144,11 @@ namespace MuMech
             Controller = _controllers[ActiveController];
         }
 
-        protected override void OnModuleDisabled() => Controller.OnModuleDisabled();
+        protected override void OnModuleDisabled()
+        {
+            Controller.OnModuleDisabled();
+            Core.RCS?.Users.Remove(this);
+        }
 
         public override void OnLoad(ConfigNode local, ConfigNode type, ConfigNode global)
         {
@@ -516,6 +517,11 @@ namespace MuMech
             absErr.y = Math.Abs(deltaEuler.y);
             absErr.z = Math.Abs(deltaEuler.z);
 
+            // RCS auto keeps the group on through the RCS controller while far off the target, until aligned for 50 ticks: the
+            // controller gives it back, or leaves it on while another module holds it
+            if (!RCSAuto)
+                Core.RCS.Users.Remove(this);
+
             if (absErr.x < 0.4 && absErr.y < 0.4 && absErr.z < 0.4)
             {
                 if (_timeCount < 50)
@@ -524,24 +530,15 @@ namespace MuMech
                 }
                 else
                 {
-                    if (RCSAuto && _rcsAutoTurnedOn)
-                        if (_attitudeRCSControl && Core.RCS.Users.Count == 0)
-                        {
-                            Part.vessel.ActionGroups.SetGroup(KSPActionGroup.RCS, false);
-                            _rcsAutoTurnedOn = false;
-                        }
+                    Core.RCS.Users.Remove(this);
                 }
             }
             else if (absErr.x > 1.0 || absErr.y > 1.0 || absErr.z > 1.0)
             {
                 _timeCount = 0;
                 if (RCSAuto && (absErr.x > 3.0 || absErr.y > 3.0 || absErr.z > 3.0) &&
-                    Core.Thrust.Limiter != MechJebModuleThrustController.LimitMode.UNSTABLE_IGNITION)
-                    if (_attitudeRCSControl && !Part.vessel.ActionGroups[KSPActionGroup.RCS])
-                    {
-                        Part.vessel.ActionGroups.SetGroup(KSPActionGroup.RCS, true);
-                        _rcsAutoTurnedOn = true;
-                    }
+                    Core.Thrust.Limiter != MechJebModuleThrustController.LimitMode.UNSTABLE_IGNITION && _attitudeRCSControl)
+                    Core.RCS.Users.Add(this);
             }
         } // end of SetFlightCtrlState
     }

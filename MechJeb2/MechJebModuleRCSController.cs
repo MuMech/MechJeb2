@@ -65,25 +65,81 @@ namespace MuMech
         {
             Priority = 600;
             pid = new PIDControllerV2(Kp, Ki, 1, -1);
+            VelocityUsers = new UserPool(this);
         }
 
-        // the RCS group as it was when the controller was engaged, given back when it disengages
-        private bool rcsGroupWasOn;
+        // Two pools keep the controller enabled, each user joining the one or ones it needs:
+        // - Users keep the RCS group on: ullage, RCS burns, the spin-up, PSG's coast and trim, the attitude RCS auto. A module that
+        //   wants it for some ticks Adds itself on those ticks and Removes itself on the others.
+        // - VelocityUsers also translate with the velocity PID (SetTargetRelative and the like): docking, SmartRcs, the landing's
+        //   RCS course correction. The group is on for them too.
+        // When the last user of both leaves, the group goes back to how it was when the first one came (groupOnAtRelease), unless
+        // the RCS toggle was used meanwhile.
+        public readonly UserPool VelocityUsers;
+
+        public override bool HasUsers => Users.Count > 0 || VelocityUsers.Count > 0;
+
+        // the RCS group's state given back when the controller disengages: as it was when it was engaged, flipped by each toggle
+        // while held
+        private bool groupOnAtRelease;
+
+        // the group has been kept on since the controller was engaged: finding it off after that is someone switching it off
+        private bool groupKept;
+
+        // the UT of the tick the group was found switched off while held, and switched back on
+        private double groupSwitchedOffUT = double.NaN;
+
+        /// <summary>
+        ///     The RCS group was switched off this tick while held (by the player or another mod), and switched back on. A module
+        ///     that ends on a switch-off reads it with the group: whether it runs before or after Drive in a tick is the script
+        ///     order, so it may find the group already back on.
+        /// </summary>
+        public bool GroupSwitchedOffThisTick => groupSwitchedOffUT == Planetarium.GetUniversalTime();
 
         protected override void OnModuleEnabled()
         {
-            rcsGroupWasOn = Vessel != null && Vessel.ActionGroups[KSPActionGroup.RCS];
+            groupOnAtRelease = Vessel != null && Vessel.ActionGroups[KSPActionGroup.RCS];
+            groupKept = false;
+            ResetVelocity();
+            KeepGroupOn();
+            base.OnModuleEnabled();
+        }
+
+        // the velocity loop starts from nothing: the last user's error and integrator are not the next one's
+        private void ResetVelocity()
+        {
             setPIDParameters();
             pid.Reset();
             lastAct = Vector3d.zero;
             worldVelocityDelta = Vector3d.zero;
             controlType = ControlType.VELOCITY_ERROR;
-            base.OnModuleEnabled();
         }
 
+        // Switched off while held, it is switched back on, and the state given back at release flips. The RCS toggle (R key or
+        // toolbar button) can only switch a held group off, so a toggle while held sets the state the group is left in afterwards.
+        private void KeepGroupOn()
+        {
+            if (Vessel == null)
+                return;
+
+            if (!Vessel.ActionGroups[KSPActionGroup.RCS])
+            {
+                if (groupKept)
+                {
+                    groupSwitchedOffUT = Planetarium.GetUniversalTime();
+                    groupOnAtRelease   = !groupOnAtRelease;
+                }
+
+                Vessel.ActionGroups.SetGroup(KSPActionGroup.RCS, true);
+            }
+
+            groupKept = true;
+        }
+
+        // the translation users only: the holders of the group keep it
         public bool rcsDeactivate()
         {
-            Users.Clear();
+            VelocityUsers.Clear();
             return true;
         }
 
@@ -127,7 +183,7 @@ namespace MuMech
 
         protected override void OnModuleDisabled()
         {
-            if (!rcsGroupWasOn)
+            if (!groupOnAtRelease)
                 Vessel.ActionGroups.SetGroup(KSPActionGroup.RCS, false);
             base.OnModuleDisabled();
         }
@@ -152,6 +208,17 @@ namespace MuMech
 
         public override void Drive(FlightCtrlState s)
         {
+            // Inside the conserve threshold too: turning the group off would take RCS attitude control with it.
+            KeepGroupOn();
+
+            // Only holding the group: no translation command, so the ullage's or a burn's s.Z stays as written, and the next
+            // velocity user starts from nothing.
+            if (VelocityUsers.Count == 0)
+            {
+                ResetVelocity();
+                return;
+            }
+
             setPIDParameters();
 
             switch (controlType)
@@ -182,12 +249,6 @@ namespace MuMech
 
             // We work in local vessel coordinate
             Vector3d velocityDelta = Quaternion.Inverse(Vessel.GetTransform().rotation) * worldVelocityDelta;
-
-            // Inside the threshold the group stays on and gets no command: turning it off would take RCS attitude control with it.
-            if (!Vessel.ActionGroups[KSPActionGroup.RCS])
-            {
-                Vessel.ActionGroups.SetGroup(KSPActionGroup.RCS, true);
-            }
 
             if (!conserveFuel || velocityDelta.magnitude > conserveThreshold)
             {

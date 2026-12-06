@@ -412,6 +412,9 @@ namespace MuMech
             {
                 try
                 {
+                    // the RCS controller's second pool keeps it enabled until it is empty too
+                    if (module is MechJebModuleRCSController rcs)
+                        rcs.VelocityUsers.Clear();
                     module.Users.Clear();
                 }
                 catch (Exception e)
@@ -652,6 +655,10 @@ namespace MuMech
                         if (user != module)
                             module.Users.Remove(user);
                     }
+
+                    // the RCS translation users too (smart RCS stays its own user, its translation stops)
+                    if (module is MechJebModuleRCSController rcs)
+                        rcs.VelocityUsers.Clear();
                 }
                 catch (Exception e)
                 {
