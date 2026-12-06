@@ -108,12 +108,28 @@ namespace MuMech
                 ? PlanetariumCamera.Camera.WorldToScreenPoint(ScaledSpace.LocalToScaledSpace(worldPosition))
                 : FlightCamera.fetch.mainCamera.WorldToScreenPoint(worldPosition);
 
+        // The screen points of a segment, the part behind the camera cut off just in front of its near plane; false when all of it is
+        // behind. A segment with one end behind the camera was dropped whole: a path of long segments (a landing trajectory, a few
+        // km apart while coasting) vanished as soon as the camera looked away from where it goes.
+        private static bool ScreenSegment(Vector3d worldPosition1, Vector3d worldPosition2, bool map, out Vector3 screenPoint1,
+            out Vector3 screenPoint2)
+        {
+            screenPoint1 = ScreenPoint(worldPosition1, map);
+            screenPoint2 = ScreenPoint(worldPosition2, map);
+            // WorldToScreenPoint's z is the depth along the camera's forward, linear in the position
+            float near = 2 * (map ? PlanetariumCamera.Camera.nearClipPlane : FlightCamera.fetch.mainCamera.nearClipPlane);
+            if (screenPoint1.z < near && screenPoint2.z < near)
+                return false;
+            if (screenPoint1.z < near)
+                screenPoint1 = ScreenPoint(worldPosition1 + (worldPosition2 - worldPosition1) * ((near - screenPoint1.z) / (screenPoint2.z - screenPoint1.z)), map);
+            else if (screenPoint2.z < near)
+                screenPoint2 = ScreenPoint(worldPosition2 + (worldPosition1 - worldPosition2) * ((near - screenPoint2.z) / (screenPoint1.z - screenPoint2.z)), map);
+            return true;
+        }
+
         private static void GLPixelLine(Vector3d worldPosition1, Vector3d worldPosition2, bool map)
         {
-            Vector3 screenPoint1 = ScreenPoint(worldPosition1, map);
-            Vector3 screenPoint2 = ScreenPoint(worldPosition2, map);
-
-            if (screenPoint1.z > 0 && screenPoint2.z > 0)
+            if (ScreenSegment(worldPosition1, worldPosition2, map, out Vector3 screenPoint1, out Vector3 screenPoint2))
             {
                 GL.Vertex3(screenPoint1.x, screenPoint1.y, 0);
                 GL.Vertex3(screenPoint2.x, screenPoint2.y, 0);
@@ -123,9 +139,7 @@ namespace MuMech
         // An edge as a quad width pixels wide, for GL.QUADS in LoadPixelMatrix: GL.LINES are always 1 px
         private static void GLPixelQuad(Vector3d worldPosition1, Vector3d worldPosition2, float width, bool map)
         {
-            Vector3 screenPoint1 = ScreenPoint(worldPosition1, map);
-            Vector3 screenPoint2 = ScreenPoint(worldPosition2, map);
-            if (screenPoint1.z <= 0 || screenPoint2.z <= 0)
+            if (!ScreenSegment(worldPosition1, worldPosition2, map, out Vector3 screenPoint1, out Vector3 screenPoint2))
                 return;
 
             var along = new Vector2(screenPoint2.x - screenPoint1.x, screenPoint2.y - screenPoint1.y);
