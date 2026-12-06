@@ -94,5 +94,8 @@ namespace MuMech
         public virtual AutopilotStep Drive(FlightCtrlState s) => this;
         public virtual AutopilotStep OnFixedUpdate()          => this;
         public         string        Status                   { get; protected set; }
+
+        /// <summary>What the step does now, in the player's words, with its live numbers; null where the step has none.</summary>
+        public string Detail { get; protected set; }
     }
 }

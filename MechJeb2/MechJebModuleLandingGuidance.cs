@@ -34,6 +34,34 @@ namespace MuMech
             angle += distance * UtilMath.Rad2Deg / radius;
         }
 
+        /// <summary>
+        ///     How far a prediction lands from the target, in metres over the ground; NaN when there is no target to measure from: the
+        ///     distance is for a position target, or a landed vessel, on the body the prediction lands on. Otherwise the target
+        ///     coordinates are 0/0, those of an earlier target or of another body, and the distance means nothing.
+        /// </summary>
+        internal double DistanceToTarget(ReentrySimulation.Result res)
+        {
+            // the prediction lands on its own body, which is not the vessel's for a return from a moon
+            CelestialBody body = res.Body != null ? res.Body : MainBody;
+            double targetLat, targetLon;
+            if (Core.Target.Target is PositionTarget && Core.Target.targetBody == body)
+            {
+                targetLat = Core.Target.targetLatitude;
+                targetLon = Core.Target.targetLongitude;
+            }
+            else if (Core.Target.Target is Vessel target && target.LandedOrSplashed && target.mainBody == body)
+            {
+                targetLat = target.latitude;
+                targetLon = target.longitude;
+            }
+            else
+                return double.NaN;
+
+            return Vector3d.Distance(
+                body.GetWorldSurfacePosition(res.EndPosition.Latitude, res.EndPosition.Longitude, 0) - body.position,
+                body.GetWorldSurfacePosition(targetLat, targetLon, 0) - body.position);
+        }
+
         /// <summary>Forwards to the landing autopilot's LandAtKsc.</summary>
         public void SetAndLandTargetKSC() => Core.Landing?.LandAtKsc(this);
 

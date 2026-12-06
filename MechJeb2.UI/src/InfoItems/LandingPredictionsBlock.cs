@@ -6,8 +6,8 @@ namespace MuMech.UI
 {
     /// <summary>
     /// MechJebModuleLandingGuidance.DrawGUITogglePredictions (the "Landing predictions" general info item) in KodeKit:
-    /// "Show landing predictions" with its options and one block per prediction outcome (DrawGUIPrediction).
-    /// Used by the Landing Guidance window and by custom windows showing the item.
+    /// "Show landing predictions" with its options and one block per prediction outcome (DrawGUIPrediction), each a table of
+    /// labelled rows. Used by the Landing Guidance window and by custom windows showing the item.
     /// </summary>
     internal sealed class LandingPredictionsBlock
     {
@@ -67,6 +67,28 @@ namespace MuMech.UI
             Build(w, parent);
         }
 
+        /// <summary>
+        /// One row of an outcome's table: a label, and a value refilled every frame without allocating. <paramref name="shown"/>
+        /// both shows the row and lets its value be filled.
+        /// </summary>
+        static UIText Row(KodeWindow w, KodeWindow.PropertyGrid g, string labelKey, string template, Action<CharText> fill, Func<bool> shown)
+        {
+            Layout row = g.Row();
+            row.Add<UIEmpty>("Empty").Finish(); // the grid's switch column
+            KodeWindow.Label(row, labelKey);
+            UIText value = GuidanceUi.Live(w, row, template, true, fill, shown);
+            w.Visible(row.gameObject, shown);
+            return value;
+        }
+
+        /// <summary>A distance over the ground: one decimal under 10 m, whole metres under 1 km, then km.</summary>
+        static void AppendDistance(CharText ct, double meters)
+        {
+            if (meters < 10) ct.Append(meters, 1).Append(" m");
+            else if (meters < 1000) ct.Append(meters, 0).Append(" m");
+            else ct.Append(meters / 1000, 1).Append(" km");
+        }
+
         void Build(KodeWindow w, UIObject parent)
         {
             Layout p = KodeWindow.Panel(parent);
@@ -83,99 +105,63 @@ namespace MuMech.UI
             w.Toggle(on, "#MechJeb_LandingGuidance_checkbox8", () => Predictor.worldTrajectory, v => Predictor.worldTrajectory = v); //World trajectory
             w.Toggle(on, "#MechJeb_LandingGuidance_checkbox9", () => Predictor.camTrajectory, v => Predictor.camTrajectory = v); //Camera trajectory (WIP)
 
-            // DrawGUIPrediction, one block per outcome
-            Layout landed = KodeWindow.Panel(on);
-            w.Visible(landed.gameObject, () => PredictionIs(ReentrySimulation.Outcome.LANDED));
+            // DrawGUIPrediction: one table per outcome
             Func<bool> isLanded = () => PredictionIs(ReentrySimulation.Outcome.LANDED);
-            KodeWindow.Label(landed, "#MechJeb_LandingGuidance_label9"); //Landing Predictions:
-            GuidanceUi.Live(w, landed, "00° 00' 00\" N, 000° 00' 00\" W\nASL:-1.234 km", false, ct =>
+            KodeWindow.PropertyGrid landed = w.Properties(on);
+            Row(w, landed, "#MechJeb_NewUI_PredLandsAt", "00°00'00\" N  000°00'00\" W", ct => //Lands at
             {
                 ReentrySimulation.Result res = Result;
                 double lat = res.EndPosition.Latitude;
                 double lon = MechJebLib.Utils.Statics.Clamp180(res.EndPosition.Longitude);
-                ct.AppendDMS(lat).Append(lat > 0 ? " N" : " S").Append(", ").AppendDMS(lon).Append(lon > 0 ? " E" : " W")
-                    .Append("\nASL:").AppendSI(res.EndASL).Append('m');
+                ct.AppendDMS(lat).Append(lat > 0 ? " N  " : " S  ").AppendDMS(lon).Append(lon > 0 ? " E" : " W");
             }, isLanded);
-            GuidanceUi.Live(w, landed, "Shores of the Northern Sea", false, ct => ct.Append(ResultBiome(Result)), isLanded);
-
-            var p10 = new GuidanceUi.Parts("#MechJeb_LandingGuidance_Label10");
-            var p11 = new GuidanceUi.Parts("#MechJeb_LandingGuidance_Label11");
-            var p12 = new GuidanceUi.Parts("#MechJeb_LandingGuidance_Label12");
-            var p13 = new GuidanceUi.Parts("#MechJeb_LandingGuidance_Label13");
-            // the second part's text starts with the line break that follows the target difference
-            string p11First = null;
-            GuidanceUi.Live(w, landed, p10.Pre + "1234 km" + p11.Pre + "12.3g" + p12.Pre + "1234.5m/s" + p13.Pre + "123d 12h 12m 12.3s", false, ct =>
+            UIText place = Row(w, landed, "", "Shores of the Northern Sea · -1.234 km", ct =>
             {
                 ReentrySimulation.Result res = Result;
-                // the prediction lands on its own body, which is not the vessel's for a return from a moon
-                CelestialBody body = res.Body != null ? res.Body : Body;
-                // the distance to the target is for a position target, or a landed vessel, on the body the prediction lands on:
-                // otherwise the target coordinates are 0/0, those of an earlier target or of another body, and the distance
-                // means nothing
-                bool hasTarget = false;
-                double targetLat = 0, targetLon = 0;
-                if (Core.Target.Target is PositionTarget && Core.Target.targetBody == body)
-                {
-                    hasTarget = true;
-                    targetLat = Core.Target.targetLatitude;
-                    targetLon = Core.Target.targetLongitude;
-                }
-                else if (Core.Target.Target is Vessel target && target.LandedOrSplashed && target.mainBody == body)
-                {
-                    hasTarget = true;
-                    targetLat = target.latitude;
-                    targetLon = target.longitude;
-                }
-
-                if (hasTarget)
-                {
-                    double error = Vector3d.Distance(
-                        body.GetWorldSurfacePosition(res.EndPosition.Latitude, res.EndPosition.Longitude, 0) - body.position,
-                        body.GetWorldSurfacePosition(targetLat, targetLon, 0) - body.position);
-                    ct.Append(p10.Pre).AppendSI(error).Append('m').Append(p11.Pre);
-                }
-                else
-                    ct.Append(p11First ??= p11.Pre.TrimStart('\n'));
-
-                ct.Append(res.MaxDragGees, 1).Append('g')
-                    .Append(p12.Pre).Append(res.DeltaVExpended, 1).Append("m/s")
-                    .Append(p13.Pre);
-                if (Core.vessel.Landed) ct.Append("0.0s");
-                else ct.AppendDHMS(res.EndUT - Planetarium.GetUniversalTime(), 1);
+                string biome = ResultBiome(res);
+                if (biome.Length > 0) ct.Append(biome).Append(" · ");
+                ct.AppendSI(res.EndASL).Append('m');
             }, isLanded);
+            KodeWindow.ToneText(place, KodeWindow.Tone.Dim);
+            // only with a target to measure from (DistanceToTarget is NaN without one)
+            Row(w, landed, "#MechJeb_NewUI_PredOffTarget", "123.4 km", ct => AppendDistance(ct, guidance.DistanceToTarget(Result)), //Off target
+                () => isLanded() && !double.IsNaN(guidance.DistanceToTarget(Result)));
+            var dv = new GuidanceUi.Parts("#MechJeb_NewUI_PredDeltaV"); //Δv <<1>> m/s
+            Row(w, landed, "#MechJeb_NewUI_PredLandsIn", "123d 12h 12m 12s  " + dv.Pre + "12345" + dv.Post, ct => //Lands in
+            {
+                ReentrySimulation.Result res = Result;
+                if (Core.vessel.Landed) ct.Append("0s");
+                else ct.AppendDHMS(res.EndUT - Planetarium.GetUniversalTime(), 0);
+                ct.Append("  ").Append(dv.Pre).Append(res.DeltaVExpended, 0).Append(dv.Post);
+            }, isLanded);
+            // drag only where there is some: in vacuum it is always 0
+            Row(w, landed, "#MechJeb_NewUI_PredMaxDrag", "12.3 g", ct => ct.Append(Result.MaxDragGees, 1).Append(" g"), //Max drag
+                () => isLanded() && Result.MaxDragGees >= 0.05);
 
-            Layout aero = KodeWindow.Panel(on);
-            w.Visible(aero.gameObject, () => PredictionIs(ReentrySimulation.Outcome.AEROBRAKED));
             Func<bool> isAero = () => PredictionIs(ReentrySimulation.Outcome.AEROBRAKED);
-            KodeWindow.Label(aero, "#MechJeb_LandingGuidance_Label14"); //Predicted orbit after aerobraking:
-            var p15 = new GuidanceUi.Parts("#MechJeb_LandingGuidance_Label15");
-            GuidanceUi.Live(w, aero, p15.Pre + "1.23", false, ct =>
+            KodeWindow.PropertyGrid aero = w.Properties(on);
+            var hyperbolic = new GuidanceUi.Parts("#MechJeb_NewUI_PredHyperbolic"); //hyperbolic, e <<1>>
+            Row(w, aero, "#MechJeb_NewUI_PredAfterAerobraking", "-1.234 Mm × 12.345 Mm", ct => //After aerobraking
             {
                 Orbit o = AeroBrakeOrbit(Result);
-                if (o.eccentricity > 1) ct.Append(p15.Pre).Append(o.eccentricity, 2);
-                else ct.AppendSI(o.PeA, 3).Append("m x ").AppendSI(o.ApA, 3).Append('m');
+                if (o.eccentricity > 1) ct.Append(hyperbolic.Pre).Append(o.eccentricity, 2).Append(hyperbolic.Post);
+                else ct.AppendSI(o.PeA, 3).Append("m × ").AppendSI(o.ApA, 3).Append('m');
             }, isAero);
-            var p16 = new GuidanceUi.Parts("#MechJeb_LandingGuidance_Label16");
-            var p17 = new GuidanceUi.Parts("#MechJeb_LandingGuidance_Label17");
-            GuidanceUi.Live(w, aero, p16.Pre + "12.3" + p16.Post + p17.Pre + "123d 12h 12m 12.3s" + p17.Post, false, ct =>
-            {
-                ReentrySimulation.Result res = Result;
-                ct.Append(p16.Pre).Append(res.MaxDragGees, 1).Append(p16.Post)
-                    .Append(p17.Pre).AppendDHMS(res.AeroBrakeUT - Planetarium.GetUniversalTime(), 1)
-                    .Append(p17.Post);
-            }, isAero);
+            Row(w, aero, "#MechJeb_NewUI_PredMaxDrag", "12.3 g", ct => ct.Append(Result.MaxDragGees, 1).Append(" g"), isAero); //Max drag
+            Row(w, aero, "#MechJeb_NewUI_PredLeavesAirIn", "123d 12h 12m 12s", //Leaves the air in
+                ct => ct.AppendDHMS(Result.AeroBrakeUT - Planetarium.GetUniversalTime(), 0), isAero);
 
-            Layout noReentry = KodeWindow.Panel(on);
-            w.Visible(noReentry.gameObject, () => PredictionIs(ReentrySimulation.Outcome.NO_REENTRY));
-            var p18a = new GuidanceUi.Parts("#MechJeb_LandingGuidance_Label18_1");
-            var p18b = new GuidanceUi.Parts("#MechJeb_LandingGuidance_Label18_2");
-            var p18c = new GuidanceUi.Parts("#MechJeb_LandingGuidance_Label18_3");
-            GuidanceUi.Live(w, noReentry, p18a.Pre + "-1.23 Mm Pe > 123 km" + p18b.Pre, false, ct =>
+            // no landing: one sentence with the periapsis and what it stays above
+            var aboveGround = new GuidanceUi.Parts("#MechJeb_NewUI_PredNoLandingGround"); //No landing: periapsis <<1>>, above the ground
+            var aboveAir = new GuidanceUi.Parts("#MechJeb_NewUI_PredNoLandingAir"); //No landing: periapsis <<1>>, above the atmosphere
+            Func<bool> noReentry = () => PredictionIs(ReentrySimulation.Outcome.NO_REENTRY);
+            UIText none = GuidanceUi.Live(w, on, aboveAir.Pre + "-1.234 Mm" + aboveAir.Post, false, ct =>
             {
-                CelestialBody body = Body;
-                ct.Append(p18a.Pre).AppendSI(guidance.Orbit.PeA, 3).Append("m Pe > ").AppendSI(body.RealMaxAtmosphereAltitude(), 3)
-                    .Append(body.atmosphere ? p18b.Pre : p18c.Pre);
-            }, () => PredictionIs(ReentrySimulation.Outcome.NO_REENTRY));
+                GuidanceUi.Parts parts = Body.atmosphere ? aboveAir : aboveGround;
+                ct.Append(parts.Pre).AppendSI(guidance.Orbit.PeA, 3).Append('m').Append(parts.Post);
+            }, noReentry);
+            KodeWindow.WrapToWidth(none);
+            w.Visible(none.gameObject, noReentry);
 
             UIText timedOut = KodeWindow.Label(on, "#MechJeb_LandingGuidance_Label19"); //Reentry simulation timed out.
             w.Visible(timedOut.gameObject, () => PredictionIs(ReentrySimulation.Outcome.TIMED_OUT));

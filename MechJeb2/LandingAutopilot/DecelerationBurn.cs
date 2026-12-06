@@ -32,6 +32,7 @@ namespace MuMech
                     Core.Thrust.ThrustOff();
 
                     Status = Localizer.Format("#MechJeb_LandingGuidance_Status4"); //"Warping to start of braking burn."
+                    Detail = Localizer.Format("#MechJeb_NewUI_LandingBrakingIn", GuiUtils.TimeToDHMS(decelerationStartTime - VesselState.Time)); //Braking starts in <<1>>
 
                     //warp to deceleration start
                     Vector3d decelerationStartAttitude = -Orbit.WorldOrbitalVelocityAtUT(decelerationStartTime);
@@ -67,6 +68,7 @@ namespace MuMech
                 {
                     Core.Thrust.RequestActiveThrottle(0.0f);
                     Status = Localizer.Format("#MechJeb_LandingGuidance_Status5"); //"Braking"
+                    Detail = Localizer.Format("#MechJeb_NewUI_LandingTurningToBrake"); //Turning to brake
                 }
                 else
                 {
@@ -86,6 +88,10 @@ namespace MuMech
                     else Core.Thrust.RequestActiveThrottle(0);
                     Status = Localizer.Format("#MechJeb_LandingGuidance_Status6",
                         Math.Abs(desiredSpeed) >= double.MaxValue ? "∞" : Math.Abs(desiredSpeed).ToString("F1")); //"Braking: target speed = " +  + " m/s"
+                    Detail = Math.Abs(desiredSpeed) >= double.MaxValue
+                        ? Localizer.Format("#MechJeb_NewUI_LandingBraking") //Braking
+                        : Localizer.Format("#MechJeb_NewUI_LandingBrakingTo", Math.Abs(desiredSpeed).ToString("F0"),
+                            VesselState.SpeedSurface.ToString("F0")); //Braking to <<1>> m/s (now <<2>> m/s)
                 }
 
                 Core.Attitude.AttitudeTo(desiredThrustVector, AttitudeReference.INERTIAL, Core.Landing);

@@ -68,6 +68,14 @@ namespace MuMech
                 }
 
                 Status = Localizer.Format("#MechJeb_LandingGuidance_Status1"); //"Coasting toward deceleration burn"
+                // in vacuum the prediction's first point is the braking burn's start; in the air it is now
+                if (!MainBody.atmosphere && Core.Landing.PredictionReady && Core.Landing.Prediction.Trajectory.Count > 0)
+                    Detail = Localizer.Format("#MechJeb_NewUI_LandingBrakingIn", //Braking starts in <<1>>
+                        GuiUtils.TimeToDHMS(Math.Max(Core.Landing.Prediction.Trajectory[0].UT - VesselState.Time, 0)));
+                else
+                    Detail = Localizer.Format(VesselState.DragAcceleration >= 0.01
+                        ? "#MechJeb_NewUI_LandingInTheAir" //Slowing down in the air
+                        : "#MechJeb_NewUI_LandingCoasting"); //Coasting toward the landing
 
                 // without a landing prediction there is nothing to correct towards
                 if (Core.Landing.LandAtTarget && Core.Landing.PredictionReady)
