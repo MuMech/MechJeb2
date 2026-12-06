@@ -142,6 +142,7 @@ namespace MuMech
             Core.Staging.Users.Remove(this);
             Core.Staging.AutoStageLimitRemove(this);
             Core.Spinup.Users.Remove(this);
+            Core.RCS?.Users.Remove(this);
             _countdown.Users.Remove(this);
             _countdown.SetLaunchHold(this, false);
             _ascentSettings.ReleaseOwnValues(this);
@@ -235,7 +236,8 @@ namespace MuMech
                 MinThrottle      = VesselState.MinThrottle,
                 RCSThrustUp      = VesselState.RCSThrustAvailable.Up,
                 ForwardRCS       = HasForwardRCS(),
-                RCSGroup         = Vessel.ActionGroups[KSPActionGroup.RCS],
+                // a switch-off the RCS controller undid earlier in this tick still counts: it ends the TERMINAL_RCS trim
+                RCSGroup         = Vessel.ActionGroups[KSPActionGroup.RCS] && !Core.RCS.GroupSwitchedOffThisTick,
                 R                = VesselState.OrbitalPosition.WorldToV3Rotated(),
                 V                = VesselState.OrbitalVelocity.WorldToV3Rotated(),
                 A                = Vessel.acceleration_immediate.WorldToV3Rotated(),
@@ -341,8 +343,11 @@ namespace MuMech
             if ((cmd.Messages & AscentMessages.RCS_OFF) != 0)
                 ScreenMessages.PostScreenMessage(_rcsOffMessage);
 
-            if (cmd.RCSGroupOn && !Vessel.ActionGroups[KSPActionGroup.RCS])
-                Vessel.ActionGroups.SetGroup(KSPActionGroup.RCS, true);
+            // kept on through the RCS controller from the coast to the end of guidance (OnModuleDisabled), for the coast's ullage
+            // and the TERMINAL_RCS trim, and given back then. Held at the coast's start even when the group is already on
+            // (RCSGroupOn is only set when it is off): another holder's release would turn it off mid-coast.
+            if (cmd.RCSGroupOn || (cmd.Events & AscentEvents.COAST_STARTED) != 0)
+                Core.RCS.Users.Add(this);
 
             // a solve in progress is of no use now
             if ((cmd.Events & AscentEvents.FINISHED) != 0)

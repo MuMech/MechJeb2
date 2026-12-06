@@ -1021,8 +1021,9 @@ namespace MuMech
             // the frame the coast's points are made in, now: an absolute vector names a point on the body and a time, whatever frame made it
             private readonly ReferenceFrame _nowFrame = new ReferenceFrame();
 
-            private Vector3d Position(AbsoluteVector absolute, bool world) =>
-                world ? ReferenceFrame.WorldPositionAtCurrentTime(absolute) : ReferenceFrame.BodyPositionAtCurrentTime(absolute);
+            // in space, ending on the landing point (see ReferenceFrame.WorldPositionToDraw); otherwise over the ground as it is now
+            private Vector3d Position(AbsoluteVector absolute, bool world, double now) =>
+                world ? ReferenceFrame.WorldPositionToDraw(absolute, now, EndUT) : ReferenceFrame.BodyPositionAtCurrentTime(absolute);
 
             /// <summary>
             ///     The path to draw, in world coordinates, from the vessel at <paramref name="now" /> to the end, a point every
@@ -1031,7 +1032,8 @@ namespace MuMech
             ///     from now on (what the vessel has flown since the run started is left out). The run started from the state of its
             ///     start, so the vessel can be elsewhere now (it burned since): the gap between the vessel and the path at now is spread
             ///     over the path, all of it at the vessel and none at the end, so the line leaves from the vessel and still ends on the
-            ///     landing point. <paramref name="world" />: the inertial path; otherwise the path over the turning ground.
+            ///     landing point. <paramref name="world" />: the path in space, which also ends on the landing point (see
+            ///     <see cref="ReferenceFrame.WorldPositionToDraw" />); otherwise the path over the ground as it is now.
             /// </summary>
             public Disposable<List<Vector3d>> TrajectoryFromNow(Orbit orbit, Vector3d vesselPosition, double now, double timeStep, bool world = true)
             {
@@ -1048,7 +1050,7 @@ namespace MuMech
                 {
                     _nowFrame.UpdateAtCurrentTime(Body);
                     for (double t = now + timeStep; t < pathStart; t += timeStep)
-                        points.Add(Position(_nowFrame.ToAbsolute(orbit.WorldBCIPositionAtUT(t), t), world));
+                        points.Add(Position(_nowFrame.ToAbsolute(orbit.WorldBCIPositionAtUT(t), t), world, now));
                 }
 
                 // the first point of the path at or after now, and where the path puts the vessel now
@@ -1061,7 +1063,7 @@ namespace MuMech
                 {
                     AbsoluteVector a = Trajectory[first - 1], b = Trajectory[first];
                     double f = b.UT > a.UT ? (now - a.UT) / (b.UT - a.UT) : 1;
-                    gap = vesselPosition - Vector3d.Lerp(Position(a, world), Position(b, world), f);
+                    gap = vesselPosition - Vector3d.Lerp(Position(a, world, now), Position(b, world, now), f);
                 }
 
                 double span = EndUT - now;
@@ -1071,7 +1073,7 @@ namespace MuMech
                     AbsoluteVector absolute = Trajectory[i];
                     if (absolute.UT < lastTime + timeStep && i != Trajectory.Count - 1) continue;
                     double weight = span > 0 ? Math.Max(0, Math.Min(1, (EndUT - absolute.UT) / span)) : 0;
-                    points.Add(Position(absolute, world) + weight * gap);
+                    points.Add(Position(absolute, world, now) + weight * gap);
                     lastTime = absolute.UT;
                 }
 
@@ -1236,6 +1238,20 @@ namespace MuMech
         //Interprets a given AbsoluteVector as a position, and returns the corresponding Vector3d position
         //in world coordinates.
         public Vector3d WorldPositionAtCurrentTime(AbsoluteVector absolute) => _referenceBody.position + WorldVelocityAtCurrentTime(absolute);
+
+        /// <summary>
+        ///     Where to draw a point of a path that ends on the ground at <paramref name="endUT" />, in space: the point is where it will be
+        ///     in space at its time, as <see cref="WorldPositionAtCurrentTime" /> puts it, turned back with the body by a share of the
+        ///     body's rotation from <paramref name="now" /> to its time that falls from all of it at now to none at the end. Far out the
+        ///     path keeps its shape in space; the end sits on the landing point under the ground as it is now, as the path over the
+        ///     ground ends, instead of the ground's rotation over the time left away from it (16 m/s on a slow moon near the ground).
+        /// </summary>
+        public Vector3d WorldPositionToDraw(AbsoluteVector absolute, double now, double endUT)
+        {
+            double share = endUT > now ? UtilMath.Clamp((endUT - absolute.UT) / (endUT - now), 0, 1) : 0;
+            double longitude = Clamp360(absolute.Longitude - share * 360 * (now - absolute.UT) / _referenceBody.rotationPeriod);
+            return _referenceBody.position + absolute.Radius * _referenceBody.GetSurfaceNVector(absolute.Latitude, longitude);
+        }
 
         public Vector3d BodyPositionAtCurrentTime(AbsoluteVector absolute) => _referenceBody.position +
             absolute.Radius * _referenceBody.GetSurfaceNVector(absolute.Latitude,

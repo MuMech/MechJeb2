@@ -36,23 +36,22 @@ namespace MuMech
             base.OnFixedUpdate();
 
             // a lost target, or another module, cleared the RCS controller's users: SmartRcs no longer holds anything, so it shows OFF
-            if (target != Target.OFF && !Core.RCS.Users.Contains(this))
+            if (target != Target.OFF && !Core.RCS.VelocityUsers.Contains(this))
                 target = Target.OFF;
 
             RcsUsedByOtherModule = CheckOtherUsers();
         }
 
-        // with autoDisableSmartRCS, SmartRcs steps aside as soon as another module takes the RCS controller, so it doesn't
-        // suddenly turn on when that autopilot finishes
+        // with autoDisableSmartRCS, SmartRcs steps aside as soon as another module translates with the RCS controller, so it
+        // doesn't suddenly turn on when that autopilot finishes (a module that only keeps the RCS group on doesn't count)
         private bool CheckOtherUsers()
         {
-            if (!Core.RCS.Enabled)
-                return false;
+            UserPool velocityUsers = Core.RCS.VelocityUsers;
 
             bool other = false;
-            for (int i = 0; i < Core.RCS.Users.Count; i++)
+            for (int i = 0; i < velocityUsers.Count; i++)
             {
-                if (!Equals(Core.RCS.Users[i]))
+                if (!Equals(velocityUsers[i]))
                 {
                     other = true;
                     break;
@@ -65,8 +64,8 @@ namespace MuMech
             if (autoDisableSmartRCS)
             {
                 target = Target.OFF;
-                if (Core.RCS.Users.Contains(this))
-                    Core.RCS.Users.Remove(this);
+                if (velocityUsers.Contains(this))
+                    velocityUsers.Remove(this);
             }
 
             return true;
@@ -77,10 +76,10 @@ namespace MuMech
             switch (target)
             {
                 case Target.OFF:
-                    Core.RCS.Users.Remove(this);
+                    Core.RCS.VelocityUsers.Remove(this);
                     return;
                 case Target.ZERO_RVEL:
-                    Core.RCS.Users.Add(this);
+                    Core.RCS.VelocityUsers.Add(this);
                     Core.RCS.SetTargetRelative(Vector3d.zero);
                     break;
             }
