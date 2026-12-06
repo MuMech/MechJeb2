@@ -160,12 +160,13 @@ namespace MuMech.UI
             var aboveGround = new GuidanceUi.Parts("#MechJeb_NewUI_PredNoLandingGround"); //No landing: periapsis <<1>>, above the ground
             var aboveAir = new GuidanceUi.Parts("#MechJeb_NewUI_PredNoLandingAir"); //No landing: periapsis <<1>>, above the atmosphere
             Func<bool> noReentry = () => PredictionIs(ReentrySimulation.Outcome.NO_REENTRY);
-            UIText none = GuidanceUi.Live(w, on, aboveAir.Pre + "-1.234 Mm" + aboveAir.Post, false, ct =>
+            // flexible: the sentence takes the window's width and never widens it
+            UIText none = GuidanceUi.Live(w, on, aboveAir.Pre + "-1.234 Mm" + aboveAir.Post, true, ct =>
             {
                 GuidanceUi.Parts parts = Body.atmosphere ? aboveAir : aboveGround;
                 ct.Append(parts.Pre).AppendSI(guidance.Orbit.PeA, 3).Append('m').Append(parts.Post);
             }, noReentry);
-            KodeWindow.WrapToWidth(none);
+            w.Wrap(none);
             w.Visible(KodeWindow.CellOf(none), noReentry); // the cell, not the text: an empty cell keeps its height
 
             UIText timedOut = KodeWindow.Label(on, "#MechJeb_LandingGuidance_Label19"); //Reentry simulation timed out.
