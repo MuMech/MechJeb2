@@ -623,19 +623,16 @@ namespace MechJebLib.PSG
             _cmd.Spinup = SpinWanted();
         }
 
-        // The plan's spin-up rides on its coast: the coast steers the vessel to the next burn, then in its last SpinupLeadTime
-        // seconds in the coast's KSP stage the vessel spins up, and staging waits for the spin.  A spin-stabilised stack keeps its
-        // spin after the coast, through the unguided burns after it: a guided burn, or the end of the ascent, ends it.
+        // The plan's spin-up rides on its coast: in its last SpinupLeadTime seconds in the coast's KSP stage the vessel turns to the
+        // burn after it (SpinupLead), spins up there, and staging waits for the spin.  A spin-stabilised stack keeps its spin after
+        // the coast, through the unguided burns after it: a guided burn, or the end of the ascent, ends it.
         private bool SpinWanted()
         {
             if (_in.SpinupStage < 0 || Solution == null)
                 return false;
 
             if (IsCoasting)
-            {
-                int coast = CurrentPhase(true);
-                return _in.CurrentStage == _in.SpinupStage && coast >= 0 && Solution.Tgo(_in.Met, coast) <= _in.SpinupLeadTime;
-            }
+                return SpinupLead(CurrentPhase(true));
 
             if (!HasCoasted || !(_state == PSGState.BURNING || _state == PSGState.JETTISON))
                 return false;
@@ -643,6 +640,10 @@ namespace MechJebLib.PSG
             int p = CurrentPhase(false);
             return p >= 0 && Solution.Phases[p].Unguided;
         }
+
+        // coast phase p is in its last SpinupLeadTime seconds, in the KSP stage of the plan's spin-up
+        private bool SpinupLead(int p) =>
+            IsCoasting && p >= 0 && _in.SpinupStage >= 0 && _in.CurrentStage == _in.SpinupStage && Solution!.Tgo(_in.Met, p) <= _in.SpinupLeadTime;
 
         // the autopilot keeps PrelaunchDone, which it clears as it engages and when the Solution is dropped on the pad
         private void OnEnterPrelaunch() { }
@@ -1371,6 +1372,19 @@ namespace MechJebLib.PSG
                 return;
 
             int p = CurrentPhase(IsCoasting);
+
+            // A spin-up coast's lead time points the vessel along the burn after it, from its start: the spin-up needs a still
+            // target, and once spinning the vessel keeps the attitude it spun up in (pitch and yaw are let go)
+            if (SpinupLead(p))
+            {
+                int next = Solution.NextPhase(p);
+                if (next >= 0)
+                {
+                    (_inertial, _) = Solution.InertialGuidance(next, Solution.StartTime(next), _in.MinThrottle);
+                    return;
+                }
+            }
+
             if (p >= 0 && (_in.Grounded || _inertial == V3.zero || Solution.Tgo(_in.Met, p) > STEERING_LOCK_TIME))
                 (_inertial, _) = Solution.InertialGuidance(p, _in.Met, _in.MinThrottle);
         }

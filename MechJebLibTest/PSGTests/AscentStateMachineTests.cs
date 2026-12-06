@@ -1026,6 +1026,30 @@ namespace MechJebLibTest.PSGTests
             Assert.All(flight.In(PSGState.FINISHED), t => Assert.False(t.Command.Spinup));
         }
 
+        // two unguided burns after the spin-up coast (a spin-stabilised upper stack): the spin is asked for every tick through
+        // both, and the staging between them
+        [Fact]
+        public void SpinupHeldThroughTwoUnguidedBurns()
+        {
+            var flight = new AscentFlight(2);
+            flight.AddEngine(1, 0, -1, 30);
+            flight.AddEngine(2, 1, 0, 30);
+            flight.AddEngine(3, 2, 1, 40);
+            flight.SpinupStage    = 2;
+            flight.SpinupLeadTime = 5;
+            // BURN:0 BURN:1 COAST_AFTER:2 BURN:2
+            Solution solution = Solve(flight.Plan(AFTER, 2), MET0, Cut(30), Coast(20), Fixed(30), Fixed(30));
+            solution.Phases[2].Unguided = true;
+            solution.Phases[3].Unguided = true;
+            flight.Engage(solution);
+
+            flight.Fly();
+
+            double after = flight.EnteredAt(PSGState.JETTISON);
+            Assert.All(flight.Log.Where(t => t.Met >= after && t.State != PSGState.FINISHED), t => Assert.True(t.Command.Spinup));
+            Assert.Equal(2, flight.Log.Where(t => t.Met >= after).Select(t => t.Stage).Distinct().Count(s => s < 2));
+        }
+
         [Fact]
         public void CoastAfterJettisonsTheCarriedBurn()
         {

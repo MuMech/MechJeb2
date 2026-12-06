@@ -52,18 +52,19 @@ namespace MuMech
             // but on the first tick we may think we are stable
             _startTime = VesselState.Time + 1.0;
 
-        // AssertStart was called since the last Drive
-        private bool _asked;
+        // when AssertStart was last called
+        private double _askedAt;
+
+        // how long the spin outlasts its last request: a tick or two without one (between two unguided burns) doesn't stop it
+        private const double REQUEST_GRACE = 0.5;
 
         public override void Drive(FlightCtrlState s)
         {
             if (_state == SpinupState.INITIALIZED)
                 return;
 
-            // the spin lasts as long as it is asked for, each tick: a tick without it gives the attitude and the staging back
-            bool asked = _asked;
-            _asked = false;
-            if (!asked)
+            // the spin lasts as long as it is asked for, each tick: without it the attitude and the staging go back
+            if (VesselState.Time - _askedAt > REQUEST_GRACE)
             {
                 Stop();
                 return;
@@ -114,7 +115,7 @@ namespace MuMech
         /// <summary>Spins the vessel up, then holds the spin. Asked each tick the spin is wanted.</summary>
         public void AssertStart()
         {
-            _asked = true;
+            _askedAt = VesselState.Time;
             if (_state == SpinupState.INITIALIZED)
                 _state = SpinupState.STARTING;
         }
