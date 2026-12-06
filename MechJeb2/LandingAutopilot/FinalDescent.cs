@@ -151,13 +151,15 @@ namespace MuMech
                     // last 300 meters:
                     float desiredSpeed = -(float)ProfileSpeed(minalt, VesselState.LimitedMaxThrustAcceleration - VesselState.LocalGravity,
                         Core.Landing.TouchdownSpeed);
-                    // Steering to the target (Keep descending): Kill H/S toward the steering velocity all the way down, which
-                    // tilts off the horizontal speed while the vertical speed keeps to the profile. Without it, a horizontal speed
-                    // over 5 m/s is braked by a burn against the whole velocity, which also stops the fall, and the coast that
-                    // follows has no thrust to steer with.
+                    // Steering to the target (Keep descending): Kill H/S toward the steering velocity, which tilts off the
+                    // horizontal speed while the vertical speed keeps to the profile, with no coast: a coast has no thrust to steer
+                    // with. Kill H/S tilts only a little, so a horizontal speed over 5 m/s off the steering velocity is first
+                    // braked by a burn against the whole velocity, as without steering.
                     bool steering = Steers;
-                    Core.Thrust.TransHorizontalTarget = steering ? SteerToTarget(minalt) : Vector3d.zero;
-                    if (steering || VesselState.SpeedSurfaceHorizontal < 5)
+                    Vector3d steer = steering ? SteerToTarget(minalt) : Vector3d.zero;
+                    Core.Thrust.TransHorizontalTarget = steer;
+                    double horizontalOff = Vector3d.Exclude(VesselState.Up, VesselState.SurfaceVelocity - steer).magnitude;
+                    if (horizontalOff < 5)
                     {
                         if (!steering && desiredSpeed < VesselState.SpeedVertical && !_finalThrottleUpTriggered)
                         {
