@@ -189,7 +189,7 @@ namespace MuMech.UI
                 });
             }
 
-            w.Wrap(w.BoundLabel(running, Memo.Of(() => Core.Landing?.Detail ?? "", s => s), true));
+            w.Wrap(w.BoundLabel(running, () => Core.Landing?.Detail ?? "", true));
             // UseAtmosphereToBrake walks every chute's drag cubes: only while the tooltip shows
             Tooltips.Add(running.gameObject, () => Core.Landing == null ? "" : Core.Landing.Status + "\n" + Core.Landing.Diagnostics);
         }

@@ -86,11 +86,13 @@ namespace MuMech
                     if (maxAccel - minAccel > 0)
                         Core.Thrust.RequestActiveThrottle(Mathf.Clamp((float)((desiredAccel - minAccel) / (maxAccel - minAccel)), 0.0f, 1.0f));
                     else Core.Thrust.RequestActiveThrottle(0);
+                    double speed = Math.Abs(desiredSpeed);
+                    bool noLimit = speed >= double.MaxValue;
                     Status = Localizer.Format("#MechJeb_LandingGuidance_Status6",
-                        Math.Abs(desiredSpeed) >= double.MaxValue ? "∞" : Math.Abs(desiredSpeed).ToString("F1")); //"Braking: target speed = " +  + " m/s"
-                    Detail = Math.Abs(desiredSpeed) >= double.MaxValue
+                        noLimit ? "∞" : speed.ToString("F1")); //"Braking: target speed = " +  + " m/s"
+                    Detail = noLimit
                         ? Localizer.Format("#MechJeb_NewUI_LandingBraking") //Braking
-                        : Localizer.Format("#MechJeb_NewUI_LandingBrakingTo", Math.Abs(desiredSpeed).ToString("F0"),
+                        : Localizer.Format("#MechJeb_NewUI_LandingBrakingTo", speed.ToString("F0"),
                             VesselState.SpeedSurface.ToString("F0")); //Braking to <<1>> m/s (now <<2>> m/s)
                 }
 
