@@ -46,12 +46,11 @@ namespace MuMech
 
         private int _hoverslamResultFrame = -1;
         private bool _hoverslamShown;
-        private MechJebModuleHoverslamAutopilot _hoverslamAutopilot;
 
         private bool FillHoverslamResult()
         {
-            _hoverslamAutopilot ??= Core.GetComputerModule<MechJebModuleHoverslamAutopilot>();
-            if (_hoverslamAutopilot == null || !_hoverslamAutopilot.Enabled || Vessel == null || Vessel.LandedOrSplashed) return false;
+            MechJebModuleHoverslamAutopilot hoverslamAutopilot = Core.Landing?.HoverslamAutopilot;
+            if (hoverslamAutopilot == null || !hoverslamAutopilot.Enabled || Vessel == null || Vessel.LandedOrSplashed) return false;
 
             MechJebModuleHoverslamSimulation sim = Core.Hoverslam;
             ReentrySimulation.Result res = _hoverslamResult;
@@ -61,29 +60,24 @@ namespace MuMech
             res.Trajectory.Clear();
 
             // the simulation plans down to the vertical phase: below its height its last plan is no longer this descent
-            if (sim.Path.Count > 1 && MechJebLib.Utils.Statics.IsFinite(sim.TouchdownUT) && sim.TouchdownUT > VesselState.Time &&
-                VesselState.AltitudeBottom > sim.VerticalAltitude)
+            if (sim.Path.Count > 0 && sim.Path[sim.Path.Count - 1].UT > VesselState.Time && VesselState.AltitudeBottom > sim.VerticalAltitude)
             {
                 res.Trajectory.AddRange(sim.Path);
-                res.EndPosition = sim.Path[sim.Path.Count - 1];
-                res.EndUT = sim.TouchdownUT;
                 res.EndASL = sim.TerrainAltitude;
                 res.DeltaVExpended = sim.DeltaV;
             }
-            else if (_hoverslamAutopilot.Braking)
+            else if (hoverslamAutopilot.Braking)
             {
                 // the last metres: down from the vessel, slowing evenly from its speed to the touchdown speed over its height, with the
                 // horizontal speed it has
                 double height = Math.Max(VesselState.AltitudeBottom, 0);
                 double down = Math.Max(-VesselState.SpeedVertical, 0.1);
-                double time = 2 * height / (down + _hoverslamAutopilot.TouchdownSpeed);
+                double time = 2 * height / (down + hoverslamAutopilot.TouchdownSpeed);
                 double now = VesselState.Time;
                 Vector3d start = VesselState.CoM - MainBody.position;
                 Vector3d end = start + Vector3d.Exclude(VesselState.Up, VesselState.SurfaceVelocity) * (time / 2) - VesselState.Up * height;
                 res.Trajectory.Add(res.ReferenceFrame.ToAbsolute(start, now));
-                res.EndPosition = res.ReferenceFrame.ToAbsolute(end, now + time);
-                res.Trajectory.Add(res.EndPosition);
-                res.EndUT = now + time;
+                res.Trajectory.Add(res.ReferenceFrame.ToAbsolute(end, now + time));
                 res.EndASL = VesselState.AltitudeASL - VesselState.AltitudeBottom;
                 res.DeltaVExpended = VesselState.SpeedSurface + VesselState.LocalGravity * time;
             }
@@ -91,6 +85,8 @@ namespace MuMech
                 return false;
 
             res.StartPosition = res.Trajectory[0];
+            res.EndPosition = res.Trajectory[res.Trajectory.Count - 1];
+            res.EndUT = res.EndPosition.UT;
             return true;
         }
 

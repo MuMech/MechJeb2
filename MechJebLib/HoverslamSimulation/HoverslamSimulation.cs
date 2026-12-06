@@ -88,7 +88,7 @@ namespace MechJebLib.HoverslamSimulation
             {
                 // stop because we're already past where the event would fire
                 tf = t0;
-                FinishBurn(ref x, ref tf, phase, record);
+                FinishBurn(ref x, ref tf, phase);
                 return true;
             }
 
@@ -115,7 +115,7 @@ namespace MechJebLib.HoverslamSimulation
             if (_solver.Status != AbstractIVP.IVPStatus.EventTerminated)
                 return false;
 
-            FinishBurn(ref x, ref tf, phase, record);
+            FinishBurn(ref x, ref tf, phase);
             return true;
         }
 
@@ -168,14 +168,7 @@ namespace MechJebLib.HoverslamSimulation
         // Terminal phase analytical landing: the time dt that the thrust, burning mass as it goes, takes to null the velocity error
         // while the error drifts along itself at driftAlong, from ve ln(m / (m - mdot dt)) - driftAlong dt = |dv|.  Newton's
         // method from the constant-acceleration time, where the left side is already at least |dv|, steps down to the root.
-        private void FinishBurn(ref HoverslamLayout x, ref double t, Phase phase, bool record = false)
-        {
-            FinishBurnState(ref x, ref t, phase);
-            if (record)
-                AddPathPoint(x.R, t);
-        }
-
-        private void FinishBurnState(ref HoverslamLayout x, ref double t, Phase phase)
+        private void FinishBurn(ref HoverslamLayout x, ref double t, Phase phase)
         {
             V3 dv = VelocityError(x.R, x.V);
             double dvMag = dv.magnitude;
@@ -246,6 +239,9 @@ namespace MechJebLib.HoverslamSimulation
                 tf = p == _phases.Count - 1 ? t0 + phase.Tau : t0 + phase.Bt;
 
                 bool done = PropagatePhase(ref x, t0, ref tf, phase, record);
+
+                if (record && done)
+                    AddPathPoint(x.R, tf);
 
                 af = phase.VacThrust / x.M;
 
@@ -330,7 +326,7 @@ namespace MechJebLib.HoverslamSimulation
 
                 if (fNow < 0)
                 {
-                    Report(0, now);
+                    Report(0);
                     return;
                 }
 
@@ -338,7 +334,7 @@ namespace MechJebLib.HoverslamSimulation
             }
             else if (fMin < 0)
             {
-                Report(0, PropagateTrajectory(0));
+                Report(0);
                 return;
             }
             else
@@ -349,7 +345,7 @@ namespace MechJebLib.HoverslamSimulation
                 // the coast reaches the target radius already at the target velocity, any later ignition starts below it
                 if (fMax >= 0)
                 {
-                    Report(maxT, late);
+                    Report(maxT);
                     return;
                 }
             }
@@ -358,13 +354,13 @@ namespace MechJebLib.HoverslamSimulation
             // time scale keeps the floor at the 2e-6 s it was in seconds, for an ignition near now.
             double t1 = BrentRoot.Solve(_eventFunc, minT, maxT, fMin, fMax, null, rtol: 1e-6 / _problem.Scale.TimeScale);
 
-            Report(t1, PropagateTrajectory(t1));
+            Report(t1);
         }
 
         // the results, back in SI units, with the path of the trajectory at t: the search's propagations record none
-        private void Report(double t, in TrajectoryResult result)
+        private void Report(double t)
         {
-            PropagateTrajectory(t, true);
+            TrajectoryResult result = PropagateTrajectory(t, true);
 
             Scale scale = _problem.Scale;
 
