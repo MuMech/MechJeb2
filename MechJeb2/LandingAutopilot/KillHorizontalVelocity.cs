@@ -52,8 +52,8 @@ namespace MuMech
 
                 // lean against the horizontal velocity, enough to kill it in about HORIZONTAL_TIME_CONSTANT while the throttle holds the
                 // vertical speed (a vertical thrust of about the gravity), so the vessel doesn't hover for long, losing Δv to gravity
-                Vector3d horizontalVelocity = Vector3d.Exclude(VesselState.Up, VesselState.SurfaceVelocity);
-                Vector3d leanDirection = horizontalVelocity.magnitude > 1e-3 ? -horizontalVelocity.normalized : horizontalPointingDirection;
+                double horizontalSpeed = VesselState.SpeedSurfaceHorizontal;
+                Vector3d leanDirection = horizontalSpeed > 1e-3 ? -VesselState.HorizontalSurface : horizontalPointingDirection;
                 double gravity = VesselState.LocalGravity;
                 double maxLean = MAX_LEAN;
                 if (VesselState.MaxThrustAcceleration > 0)
@@ -63,8 +63,8 @@ namespace MuMech
                     maxLean = Math.Min(MAX_LEAN, Math.Sqrt(1 - cosLean * cosLean) / cosLean);
                 }
 
-                double lean = gravity > 0 ? horizontalVelocity.magnitude / (HORIZONTAL_TIME_CONSTANT * gravity) : MIN_LEAN;
-                lean = Math.Min(Math.Max(lean, MIN_LEAN), Math.Max(maxLean, 0));
+                double lean = gravity > 0 ? horizontalSpeed / (HORIZONTAL_TIME_CONSTANT * gravity) : MIN_LEAN;
+                lean = Math.Min(Math.Max(lean, MIN_LEAN), maxLean);
                 Vector3d desiredThrustVector = (VesselState.Up + lean * leanDirection).normalized;
 
                 Core.Attitude.AttitudeTo(desiredThrustVector, AttitudeReference.INERTIAL, Core.Landing);
