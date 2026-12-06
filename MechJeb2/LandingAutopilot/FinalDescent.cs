@@ -55,13 +55,10 @@ namespace MuMech
             private Vector3d SteerToTarget(double height)
             {
                 double fade = UtilMath.Clamp((height - STEER_FADE_HEIGHT) / STEER_FADE_HEIGHT, 0, 1);
-                if (fade <= 0) return Vector3d.zero;
                 double down = Math.Max(-VesselState.SpeedVertical, 1);
                 Vector3d offset = Vector3d.Exclude(VesselState.Up, Core.Target.GetPositionTargetPosition() - VesselState.CoM);
-                Vector3d velocity = offset * (down / Math.Max(height, 1));
-                double cap = STEER_SHARE * down;
-                if (velocity.magnitude > cap) velocity = velocity.normalized * cap;
-                return velocity * fade;
+                double share = Math.Min(offset.magnitude / Math.Max(height, 1), STEER_SHARE);
+                return offset.normalized * (share * down * fade);
             }
 
             private IDescentSpeedPolicy _aggressivePolicy;
