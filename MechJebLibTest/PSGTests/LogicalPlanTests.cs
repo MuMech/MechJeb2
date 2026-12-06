@@ -74,6 +74,18 @@ namespace MechJebLibTest.PSGTests
         private static string Describe(LogicalPlan plan) =>
             string.Join(" ", plan.Stages.Select(s => $"{s.StageType}:{(s.SkipToNextBurn ? "T" : "F")}"));
 
+        // a plan of these stages, every one unguided
+        private static LogicalPlan Unguided(params StageType[] types)
+        {
+            LogicalPlan plan = Plan(types);
+            foreach (LogicalPlanStage s in plan.Stages)
+                s.Unguided = true;
+            return plan;
+        }
+
+        // the plan's stages, top-down: g guided, u unguided
+        private static string Guidance(LogicalPlan plan) => string.Join(" ", plan.Stages.Select(s => s.Unguided ? "u" : "g"));
+
         private static string Describe(FlightPlan plan) =>
             string.Join(" ", plan.Stages.Select(s => s.Done ? $"{s.StageType}:Done" : $"{s.StageType}:{s.MJStage}"));
 
@@ -218,6 +230,39 @@ namespace MechJebLibTest.PSGTests
             plan = Plan(StageType.BURN, StageType.COAST_DEDICATED, StageType.BURN);
             plan.Sanitize();
             Assert.Equal("BURN:T COAST_DEDICATED:F BURN:T", Describe(plan));
+        }
+
+        // PSG always steers the first burn, the bottom of the list, and only it
+        [Fact]
+        public void SanitizeGuidesTheFirstBurn()
+        {
+            LogicalPlan plan = Unguided(StageType.BURN, StageType.BURN, StageType.BURN);
+            plan.Sanitize();
+            Assert.Equal("u u g", Guidance(plan));
+
+            // a coast during the first burn splits it: both parts guided, the coast as it was
+            plan = Unguided(StageType.BURN, StageType.BURN, StageType.COAST_DURING, StageType.BURN);
+            plan.Sanitize();
+            Assert.Equal("u g u g", Guidance(plan));
+
+            // a coast during a later burn: only the first burn
+            plan = Unguided(StageType.BURN, StageType.COAST_DURING, StageType.BURN, StageType.BURN);
+            plan.Sanitize();
+            Assert.Equal("u u u g", Guidance(plan));
+
+            // a coast after the first burn, or before the next: the burn above it is the next one
+            plan = Unguided(StageType.BURN, StageType.COAST_AFTER, StageType.BURN);
+            plan.Sanitize();
+            Assert.Equal("u u g", Guidance(plan));
+
+            plan = Unguided(StageType.BURN, StageType.COAST_BEFORE, StageType.BURN);
+            plan.Sanitize();
+            Assert.Equal("u u g", Guidance(plan));
+
+            // a coast left at the bottom is dropped first: the burn above it is the first
+            plan = Unguided(StageType.BURN, StageType.BURN, StageType.COAST_BEFORE);
+            plan.Sanitize();
+            Assert.Equal("u g", Guidance(plan));
         }
 
         [Fact]

@@ -67,16 +67,17 @@ namespace MechJebLibTest.PSGTests
             return plan;
         }
 
-        // the plans of RoundTrip, top-down (the top stage, KSP stage 0, first), with stage 2 unguided and stage 1 a full burn
+        // the plans of RoundTrip, top-down (the top stage, KSP stage 0, first), with stage 0 unguided and stage 1 a full burn
+        // (split by a coast during it, unguided too); stage 2, the first burn, is always guided
         private static LogicalPlan RoundTripPlan(string name) =>
             name switch
             {
-                "before 1"           => Sanitized(Burn(), Burn(full: true), Coast(StageType.COAST_BEFORE, full: true), Burn(true)),
-                "during 1"           => Sanitized(Burn(), Burn(full: true), Coast(StageType.COAST_DURING, full: true), Burn(full: true), Burn(true)),
-                "after 1, spin-up"   => Sanitized(Burn(), Coast(StageType.COAST_AFTER, spinup: true, full: true), Burn(full: true), Burn(true)),
-                "before 1, unguided" => Sanitized(Burn(), Burn(full: true), Coast(StageType.COAST_BEFORE, unguided: true, full: true), Burn(true)),
-                "during 2"           => Sanitized(Burn(), Burn(full: true), Burn(true), Coast(StageType.COAST_DURING), Burn(true)),
-                _                    => Sanitized(Burn(), Burn(full: true), Burn(true))
+                "before 1"           => Sanitized(Burn(true), Burn(full: true), Coast(StageType.COAST_BEFORE, full: true), Burn()),
+                "during 1"           => Sanitized(Burn(true), Burn(true, full: true), Coast(StageType.COAST_DURING, full: true), Burn(true, full: true), Burn()),
+                "after 1, spin-up"   => Sanitized(Burn(true), Coast(StageType.COAST_AFTER, spinup: true, full: true), Burn(full: true), Burn()),
+                "before 1, unguided" => Sanitized(Burn(true), Burn(full: true), Coast(StageType.COAST_BEFORE, unguided: true, full: true), Burn()),
+                "during 2"           => Sanitized(Burn(true), Burn(full: true), Burn(), Coast(StageType.COAST_DURING), Burn()),
+                _                    => Sanitized(Burn(true), Burn(full: true), Burn())
             };
 
         // reading a plan into the editor and writing it back gives the same plan, flags included
@@ -176,10 +177,35 @@ namespace MechJebLibTest.PSGTests
             List<FuelStats> rows = ThreeStages();
             PlanEditor editor = Editor(rows);
 
-            editor.SetGuided(0, false);
+            editor.SetGuided(2, false);
             editor.SetFullBurn(1, true);
 
-            Assert.Equal("BURN:T BURN/f:T BURN/u:T", Describe(editor.Plan()));
+            Assert.Equal("BURN/u:T BURN/f:T BURN:T", Describe(editor.Plan()));
+        }
+
+        [Fact]
+        public void TheFirstBurnIsAlwaysGuided()
+        {
+            List<FuelStats> rows = ThreeStages();
+            PlanEditor editor = Editor(rows);
+
+            Assert.False(PlanEditor.CanUnguide(0));
+            Assert.True(PlanEditor.CanUnguide(1));
+
+            // turning the first burn's Guided off is refused, a later burn's isn't
+            editor.SetGuided(0, false);
+            editor.SetGuided(1, false);
+            Assert.True(editor.BurnRows[0].Guided);
+            Assert.Equal("BURN:T BURN/u:T BURN:T", Describe(editor.Plan()));
+
+            // a coast during the first burn splits it: both parts stay guided
+            Assert.True(editor.SetCoast(new PlanEditor.CoastSlot(PlanEditor.CoastKind.DURING, 2)));
+            Assert.Equal("BURN:T BURN/u:T BURN:T COAST_DURING:F BURN:F", Describe(editor.Plan()));
+
+            // a saved or hand-edited plan with the first burn unguided reads back guided
+            LogicalPlan saved = Sanitized(Burn(), Burn(), Burn(true));
+            Assert.False(saved.Stages[2].Unguided);
+            Assert.True(new PlanEditor(saved, rows, MIN_DV).BurnRows[0].Guided);
         }
 
         [Fact]

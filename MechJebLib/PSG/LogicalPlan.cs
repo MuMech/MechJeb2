@@ -55,6 +55,7 @@ namespace MechJebLib.PSG
 
             RemoveInvalidCoasts();
             ComputeSkipToNextBurn();
+            GuideFirstBurn();
 
             // the spin-up rides on a guided coast only
             foreach (LogicalPlanStage stage in Stages)
@@ -69,6 +70,20 @@ namespace MechJebLib.PSG
 
             if (Stages.Count > 0 && Stages[Stages.Count - 1].StageType != StageType.BURN)
                 Stages.RemoveAt(Stages.Count - 1);
+        }
+
+        // PSG always steers the first burn, the ascent from the pad: the PSG Stages window has no Guided switch for it, and a
+        // plan saved or hand-edited with it unguided is made guided here.  The first burn is the bottom of the list (a coast at
+        // either end is already gone); a coast during it splits it in two, and both parts are guided.
+        private void GuideFirstBurn()
+        {
+            int last = Stages.Count - 1;
+            if (last < 0)
+                return;
+
+            Stages[last].Unguided = false;
+            if (last >= 2 && Stages[last - 1].StageType == StageType.COAST_DURING)
+                Stages[last - 2].Unguided = false;
         }
 
         private void ComputeSkipToNextBurn()

@@ -234,7 +234,15 @@ namespace MechJebLib.PSG
             Fits = true;
         }
 
-        public void SetGuided(int burnIndex, bool guided) => BurnRows[burnIndex].Guided = guided;
+        /// <summary>Whether burn row burnIndex (in flight order) can be made unguided: not the first burn, which PSG always steers.</summary>
+        public static bool CanUnguide(int burnIndex) => burnIndex > 0;
+
+        /// <summary>Sets burn row burnIndex's Guided flag; making the first burn unguided is refused (CanUnguide).</summary>
+        public void SetGuided(int burnIndex, bool guided)
+        {
+            if (!guided && !CanUnguide(burnIndex)) return;
+            BurnRows[burnIndex].Guided = guided;
+        }
 
         public void SetFullBurn(int burnIndex, bool fullBurn) => BurnRows[burnIndex].FullBurn = fullBurn;
 

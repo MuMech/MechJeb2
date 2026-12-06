@@ -13,10 +13,11 @@ namespace MuMech.UI
     /// <summary>
     /// The PSG Stages window, mockup A: the stage table. The vessel's stages top-down like KSP's staging list (the first burn at
     /// the bottom), one row per stage stats row, in fixed-width columns: ΔV, burn time and TWR, then a checkbox column for each
-    /// option (Guided, Full burn, and the coast's Spin), then the row's button: "End here" on a planned burn, "Plan up to here"
-    /// on one above the plan's end (dimmed). A stage under Min ΔV is a dimmed line. The coast is a row of its own where it
-    /// falls, its Guided in the Guided column and its spin-up in the Spin column, with up and down arrows to move it through
-    /// the places a coast can go and a cross to remove it; without one, "Add coast". Every plan change goes through PlanEditor.
+    /// option (Guided, a plain "yes" on the first burn, which is always guided; Full burn; and the coast's Spin), then the
+    /// row's button: "End here" on a planned burn, "Plan up to here" on one above the plan's end (dimmed). A stage under Min
+    /// ΔV is a dimmed line. The coast is a row of its own where it falls, its Guided in the Guided column and its spin-up in
+    /// the Spin column, with up and down arrows to move it through the places a coast can go and a cross to remove it; without
+    /// one, "Add coast". Every plan change goes through PlanEditor.
     /// </summary>
     [KodeViewFor(typeof(MechJebModuleAscentPSGStagesMenu))]
     public class PSGStagesTableView : KodeView
@@ -137,7 +138,8 @@ namespace MuMech.UI
             Add(t, Col.Time, "Time", NumberWidth, " s", "How long the burn lasts at full thrust.");
             Add(t, Col.Twr, "TWR", NumberWidth, null, "Thrust-to-weight ratio at the start of the burn, at 1 g (9.81 m/s²).");
             Add(t, Col.Guided, "Guided", OptionWidth, null, "PSG steers the burn. Off (unguided): the burn holds one fixed inertial attitude, " +
-                "which PSG picks, e.g. for a spin-stabilised stage. The coast row has its own: off, the coast holds its attitude too.");
+                "which PSG picks, e.g. for a spin-stabilised stage. The first burn is always guided. The coast row has its own: off, " +
+                "the coast holds its attitude too.");
             Add(t, Col.Full, "Full", OptionWidth, null, "Full burn: the stage burns until it's empty, a fixed burn time, for solids or engines " +
                 "that can't be shut down. Off: PSG may cut it off early to reach the orbit.");
             Add(t, Col.Spin, "Spin", OptionWidth, null, "On the coast: spin the vessel up while it coasts, at the spin-up rate (ω under Plan " +
@@ -227,6 +229,8 @@ namespace MuMech.UI
         }
 
         public const string ResetTooltip = "Forget the edits: the default plan, every burn guided, with no coast.";
+
+        const string FirstBurnGuidedTooltip = "The first burn is always guided: PSG steers the ascent from the pad.";
 
         const string RelightNote = "An engine of the coast stage can't light again after the coast (no restart, or no ignitions left).";
 
@@ -323,7 +327,15 @@ namespace MuMech.UI
 
             // a twin stage's two rows have one KSP stage: the part tells their options apart ("Guided (stage 3, boosters)")
             string where = row.Kind == PlanEditor.RowKind.BURN && Twin(row) ? $"stage {row.KSPStage}, {Part(row)}" : $"stage {row.KSPStage}";
-            Option(w, line, Col.Guided, where, () => ed.BurnRows.Count > burn && ed.BurnRows[burn].Guided, v => Edit(e => e.SetGuided(burn, v)));
+            // the first burn is always guided: its cell says so, with no check box to turn it off
+            if (PlanEditor.CanUnguide(burn))
+                Option(w, line, Col.Guided, where, () => ed.BurnRows.Count > burn && ed.BurnRows[burn].Guided, v => Edit(e => e.SetGuided(burn, v)));
+            else
+            {
+                UIText always = Cell(line, Shown(at, Col.Guided), OptionWidth);
+                KodeWindow.ToneText(always, Tone.Dim);
+                Tooltips.Add(always.gameObject, FirstBurnGuidedTooltip);
+            }
             Option(w, line, Col.Full, where, () => ed.BurnRows.Count > burn && ed.BurnRows[burn].FullBurn, v => Edit(e => e.SetFullBurn(burn, v)));
             if (spinColumn) Blank(line, 1);
 
