@@ -70,6 +70,11 @@ namespace MuMech
         [Persistent(pass = (int)(Pass.GLOBAL | Pass.TYPE))]
         public readonly EditableDouble VerticalAltitude = new EditableDouble(100);
 
+        // the share of the thrust the burn's plan leaves spare, for the autopilot's throttle to make up a late burn; only when the
+        // engines can throttle down that far (PlannedThrottle)
+        [Persistent(pass = (int)(Pass.GLOBAL | Pass.TYPE))]
+        public readonly EditableDoubleMult ThrustReserve = EditableRanges.Of(new EditableDoubleMult(0.1, 0.01), 0, 0.5);
+
         // TODO: push throttle limiters into simulation:  minthrottle, maxthrottle, maxaccel
         // TODO: disable maxQ throttle limiter -- you want more throttle to reduce dynamic pressure on landing (sse issue #706)
         //       (might be a fix in the thrustcontroller to not limit due to maxQ if we're burning to slow down, not speed up)
@@ -104,6 +109,32 @@ namespace MuMech
         public double DeltaV;
         public double FinalDescentSpeed; // should be positive
         public Vector3d IgnitionAttitude;
+
+        /// <summary>
+        ///     The throttle the plan burns at: 1 less the thrust reserve, or 1 when the active engines can't throttle down that far
+        ///     (throttle-locked engines, or none active yet).
+        /// </summary>
+        public double PlannedThrottle = 1;
+
+        /// <summary>
+        ///     The last published run's ignition less the time of the state it started from: during the burn, how far the vessel is
+        ///     ahead of the plan (positive: it could coast that long) or behind it (negative). NaN with no run.
+        /// </summary>
+        internal double PlanLead = double.NaN;
+
+        /// <summary>Counts the runs published, for a user that acts once per run.</summary>
+        internal int RunsPublished;
+
+        // the time of the state the running job started from
+        private double _runStartUT = double.NaN;
+
+        // the throttle a plan burns at now: 1 less the reserve, when the active engines reach down to it
+        private double ReachableThrottle()
+        {
+            double f = 1 - Clamp(ThrustReserve.Val, 0, 0.5);
+            double max = VesselState.MaxThrustAcceleration;
+            return max > 0 && VesselState.MinThrustAcceleration <= f * max + 1e-9 ? f : 1;
+        }
         // ReSharper restore MemberCanBePrivate.Global
 
         private double _lastCycleUT;
@@ -157,7 +188,8 @@ namespace MuMech
             Slope = 0;
             TerrainAltitude = 0;
             FinalThrustAccel = -1;
-            // FinalDescentSpeed stays: the autopilot's burn steers by it after the simulation resets in the last metres
+            PlanLead = double.NaN;
+            // FinalDescentSpeed and PlannedThrottle stay: the autopilot's burn steers by it after the simulation resets in the last metres
         }
 
         private void Reset()
@@ -185,9 +217,11 @@ namespace MuMech
                     continue;
 
                 lastNonZeroIndex = mjPhase;
-                double bt = stage.DeltaTime < burnTime ? stage.DeltaTime : burnTime;
+                // the plan burns the stage at PlannedThrottle, so for longer
+                double stageTime = stage.DeltaTime / PlannedThrottle;
+                double bt = stageTime < burnTime ? stageTime : burnTime;
 
-                dv += Astro.DeltaVFromMassThrustIspBurntime(stage.StartMass, stage.Thrust, stage.Isp, bt);
+                dv += Astro.DeltaVFromMassThrustIspBurntime(stage.StartMass, stage.Thrust * PlannedThrottle, stage.Isp, bt);
                 burnTime -= bt;
             }
 
@@ -197,7 +231,7 @@ namespace MuMech
             {
                 FuelStats stage = _vacStats[lastNonZeroIndex];
 
-                dv += stage.Thrust / stage.EndMass * burnTime;
+                dv += stage.Thrust * PlannedThrottle / stage.EndMass * burnTime;
             }
 
             return dv;
@@ -261,6 +295,8 @@ namespace MuMech
                 TerrainAltitude = MainBody.TerrainAltitude(Lat, Lng, !MainBody.ocean);
                 Slope = MainBody.GetPQSSlopeDegrees(Lat, Lng);
                 DeltaV = CalculateDeltaV(LandingCountdown - (IgnitionUT < VesselState.Time ? 0 : IgnitionCountdown));
+                PlanLead = IgnitionUT - _runStartUT;
+                RunsPublished++;
             }
 
             else if (!discard && _hoverslam.IsFaulted)
@@ -281,6 +317,9 @@ namespace MuMech
         private void StartRun(double r)
         {
             _manager.Reset();
+
+            // the plan's stages burn at PlannedThrottle: the same propellant over a longer time
+            PlannedThrottle = ReachableThrottle();
 
             V3 w = 2 * PI / MainBody.rotationPeriod * V3.northpole;
 
@@ -331,7 +370,7 @@ namespace MuMech
                     _manager.AddCoast(fuelStats.StartMass * 1000, fuelStats.StartMass * 1000, stagingDelay, fuelStats.KSPStage, mjPhase);
                 }
 
-                _manager.AddStage(fuelStats.StartMass * 1000, fuelStats.EndMass * 1000, fuelStats.Thrust * 1000, fuelStats.Isp,
+                _manager.AddStage(fuelStats.StartMass * 1000, fuelStats.EndMass * 1000, fuelStats.Thrust * 1000 * PlannedThrottle, fuelStats.Isp,
                     fuelStats.KSPStage, mjPhase);
 
                 lastKSPStage = fuelStats.KSPStage;
@@ -347,6 +386,7 @@ namespace MuMech
             FinalDescentSpeed = FinalThrustAccel < 0 ? 0 : Sqrt(Max(2.0 * (a - g) * VerticalAltitude, 0));
 
             _manager.Initial(Core.StageStats.VacR, Core.StageStats.VacV, Core.StageStats.VacT, MainBody.gravParameter, w);
+            _runStartUT = Core.StageStats.VacT;
             _manager.TargetConditions(r + VerticalAltitude, FinalDescentSpeed);
 
             _manager.Reconfigure(_hoverslam);
