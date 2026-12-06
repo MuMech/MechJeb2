@@ -904,6 +904,9 @@ namespace MuMech
             return addedDragArea * PhysicsGlobals.DragCubeMultiplier;
         }
 
+        // where the two routes cost the same delta-v: a 150 km orbit of the 3.2x Mun at a TWR of about 2.6
+        private const double LOW_ROUTE_STOPPING_RATIO = 1.5;
+
         private bool UseLowDeorbitStrategy()
         {
             if (MainBody.atmosphere) return false;
@@ -911,7 +914,9 @@ namespace MuMech
             double periapsisSpeed = Orbit.WorldOrbitalVelocityAtUT(Orbit.NextPeriapsisTime(VesselState.Time)).magnitude;
             double stoppingDistance = Math.Pow(periapsisSpeed, 2) / (2 * VesselState.LimitedMaxThrustAcceleration);
 
-            return Orbit.PeA < 2 * stoppingDistance + MainBody.Radius / 4;
+            // the low route pays a plane change and a long burn near the ground; it is the cheaper one only when braking from the
+            // orbit would take a long way compared with its height (a low thrust)
+            return Orbit.PeA < LOW_ROUTE_STOPPING_RATIO * stoppingDistance;
         }
 
         public double MaxAllowedSpeed() => DescentSpeedPolicy.MaxAllowedSpeed(VesselState.CoM - MainBody.position, VesselState.SurfaceVelocity);
