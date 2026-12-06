@@ -13,7 +13,8 @@ namespace MuMech
 {
     public class MechJebModuleSpinupController : ComputerModule
     {
-        private enum SpinupState { INITIALIZED, STARTING, STABILIZING, SPINUP, FINISHED }
+        // SPUN: at the rate, held there with the staging released
+        private enum SpinupState { INITIALIZED, STARTING, STABILIZING, SPINUP, SPUN, FINISHED }
 
         public double RollAngularVelocity = 0;
 
@@ -51,38 +52,69 @@ namespace MuMech
             // but on the first tick we may think we are stable
             _startTime = VesselState.Time + 1.0;
 
+        // AssertStart was called since the last Drive
+        private bool _asked;
+
         public override void Drive(FlightCtrlState s)
         {
             if (_state == SpinupState.INITIALIZED)
                 return;
 
-            Core.Staging.AutoStageLimitRequest(Vessel.currentStage, this);
-
-            if (VesselState.Time < _startTime)
+            // the spin lasts as long as it is asked for, each tick: a tick without it gives the attitude and the staging back
+            bool asked = _asked;
+            _asked = false;
+            if (!asked)
+            {
+                Stop();
                 return;
+            }
 
-            if (_state == SpinupState.STARTING)
-                _state = SpinupState.STABILIZING;
+            // The spin is held, whatever the steering asks (the attitude target resets the roll rate each tick): stopping at the
+            // rate would let the steering damp the spin out again before the stage it is for.  Only the staging waits for it.
+            if (_state != SpinupState.SPUN)
+            {
+                Core.Staging.AutoStageLimitRequest(Vessel.currentStage, this);
 
-            if (Vessel.angularVelocityD.y / RollAngularVelocity >= 0.99)
-                Enabled = false;
+                if (VesselState.Time < _startTime)
+                    return;
 
-            // kept on through the RCS controller until the spin-up ends (OnModuleDisabled, which has just given it back when
-            // the line above disabled it)
-            if (Enabled)
-                Core.RCS.Users.Add(this);
+                if (_state == SpinupState.STARTING)
+                    _state = SpinupState.STABILIZING;
+
+                if (_state == SpinupState.SPINUP && Vessel.angularVelocityD.y / RollAngularVelocity >= 0.99)
+                {
+                    _state = SpinupState.SPUN;
+                    Core.Staging.AutoStageLimitRemove(this);
+                }
+            }
+
+            // kept on through the RCS controller until the spin ends (Stop, or OnModuleDisabled)
+            Core.RCS.Users.Add(this);
 
             if (_state == SpinupState.STABILIZING && (Core.Attitude.AttitudeAngleFromTarget() > 1.0 || Core.vessel.angularVelocity.magnitude > 0.001))
                 return;
 
-            _state = SpinupState.SPINUP;
+            if (_state != SpinupState.SPUN)
+                _state = SpinupState.SPINUP;
 
             Core.Attitude.SetOmegaTarget(roll: RollAngularVelocity);
             Core.Attitude.SetActuationControl(false, false);
         }
 
+        // the spin is no longer asked for: the attitude, the RCS and the staging go back, and the next request starts again
+        private void Stop()
+        {
+            _state = SpinupState.INITIALIZED;
+            Core.Attitude.SetOmegaTarget(roll: double.NaN);
+            Core.Attitude.SetActuationControl();
+            Core.Staging.AutoStageLimitRemove(this);
+            Core.RCS.Users.Remove(this);
+        }
+
+        /// <summary>Spins the vessel up, then holds the spin. Asked each tick the spin is wanted.</summary>
         public void AssertStart()
         {
+            _asked = true;
             if (_state == SpinupState.INITIALIZED)
                 _state = SpinupState.STARTING;
         }

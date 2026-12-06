@@ -250,7 +250,8 @@ namespace MuMech
                 PitchStartHeight = _ascentSettings.PitchStartHeight,
                 PitchRate        = _ascentSettings.PitchRate,
                 UllageLeadTime   = UllageLeadTime,
-                SpinupStage      = Core.PSGSimulation.PlannedSpinupStage()
+                SpinupStage      = Core.PSGSimulation.PlannedSpinupStage(),
+                SpinupLeadTime   = _ascentSettings.SpinupLeadTime
             };
         }
 

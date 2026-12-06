@@ -170,6 +170,9 @@ namespace MechJebLib.PSG
 
         // the KSP stage the plan's spin-up is done in, -1 without one
         public int SpinupStage;
+
+        // how long before the end of the coast the spin-up starts: until then the coast steers the vessel to the next burn
+        public double SpinupLeadTime;
     }
 
     /// <summary>
@@ -211,7 +214,7 @@ namespace MechJebLib.PSG
         // drop out of time warp
         public bool MinimumWarp;
 
-        // spin up for the coast's staging
+        // spin up for the coast's staging, then hold the spin through the unguided burns after it (asked each tick it is wanted)
         public bool Spinup;
 
         public static AscentCommand None => new AscentCommand { AutostageLimit = -1 };
@@ -616,6 +619,29 @@ namespace MechJebLib.PSG
                 case PSGState.TERMINAL_RCS:    TickTerminalRCS(); break;
                 case PSGState.FINISHED:        TickFinished(); break;
             }
+
+            _cmd.Spinup = SpinWanted();
+        }
+
+        // The plan's spin-up rides on its coast: the coast steers the vessel to the next burn, then in its last SpinupLeadTime
+        // seconds in the coast's KSP stage the vessel spins up, and staging waits for the spin.  A spin-stabilised stack keeps its
+        // spin after the coast, through the unguided burns after it: a guided burn, or the end of the ascent, ends it.
+        private bool SpinWanted()
+        {
+            if (_in.SpinupStage < 0 || Solution == null)
+                return false;
+
+            if (IsCoasting)
+            {
+                int coast = CurrentPhase(true);
+                return _in.CurrentStage == _in.SpinupStage && coast >= 0 && Solution.Tgo(_in.Met, coast) <= _in.SpinupLeadTime;
+            }
+
+            if (!HasCoasted || !(_state == PSGState.BURNING || _state == PSGState.JETTISON))
+                return false;
+
+            int p = CurrentPhase(false);
+            return p >= 0 && Solution.Phases[p].Unguided;
         }
 
         // the autopilot keeps PrelaunchDone, which it clears as it engages and when the Solution is dropped on the pad
@@ -774,10 +800,6 @@ namespace MechJebLib.PSG
 
             if (Solution.Tgo(_in.Met, coast) < _in.UllageLeadTime)
                 _cmd.Throttle = AscentThrottle.RCS_FORWARD;
-
-            // the plan's spin-up rides on its coast: the vessel spins up while it coasts, and staging waits for the spin
-            if (_in.CurrentStage == _in.SpinupStage)
-                _cmd.Spinup = true;
         }
 
         private void OnExitCoasting()
