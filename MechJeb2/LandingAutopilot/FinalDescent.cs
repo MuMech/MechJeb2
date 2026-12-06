@@ -193,6 +193,8 @@ namespace MuMech
 
                 Status = Localizer.Format("#MechJeb_LandingGuidance_Status9",
                     VesselState.AltitudeBottom.ToString("F0")); //"Final descent: " +  + "m above terrain"
+                Detail = Localizer.Format("#MechJeb_NewUI_LandingAboveGround", VesselState.AltitudeBottom.ToString("F0"),
+                    Math.Max(-VesselState.SpeedVertical, 0).ToString("F1")); //<<1>> m above the ground, <<2>> m/s down
 
                 // ComputeCourseCorrection doesn't work close to the ground
                 /* if (core.landing.landAtTarget)

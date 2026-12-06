@@ -358,6 +358,42 @@ namespace MuMech
         public IDescentSpeedPolicy DescentSpeedPolicy;
         private double _vesselAverageDrag;
 
+        /// <summary>The landing's phases, in the order it flies them.</summary>
+        internal enum LandingPhase { None, Deorbit, Coast, Brake, Descend }
+
+        /// <summary>The phase the current step belongs to: the course corrections are part of the coast.</summary>
+        internal LandingPhase Phase
+        {
+            get
+            {
+                switch (CurrentStep)
+                {
+                    case DeorbitBurn _:
+                    case LowDeorbitBurn _:
+                    case PlaneChange _:
+                    case UntargetedDeorbit _:
+                        return LandingPhase.Deorbit;
+                    case CourseCorrection _:
+                    case CoastToDeceleration _:
+                        return LandingPhase.Coast;
+                    case DecelerationBurn _:
+                        return LandingPhase.Brake;
+                    case KillHorizontalVelocity _:
+                    case FinalDescent _:
+                        return LandingPhase.Descend;
+                    default:
+                        return LandingPhase.None;
+                }
+            }
+        }
+
+        /// <summary>What the landing does now, in the player's words: the step's detail, or its status where it has none.</summary>
+        internal string Detail => CurrentStep?.Detail ?? Status;
+
+        /// <summary>The step and the descent speed policy, for a bug report.</summary>
+        internal string Diagnostics =>
+            (CurrentStep?.GetType().Name ?? "-") + ", " + (DescentSpeedPolicy?.GetType().Name ?? "-") + (UseAtmosphereToBrake() ? ", air braking" : "");
+
         public MechJebModuleLandingAutopilot(MechJebCore core)
             : base(core)
         {
