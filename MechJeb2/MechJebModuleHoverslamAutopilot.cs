@@ -103,6 +103,31 @@ namespace MuMech
             SafeAcos(Vector3d.Dot(Core.Thrust.DifferentialThrottle ? VesselState.Forward : VesselState.ThrustAxis, Core.Hoverslam.IgnitionAttitude)) < Deg2Rad(1) &&
             Vessel.angularVelocity.magnitude < 0.001;
 
+        // how long the vertical phase's braking law allows for the throttle and the engines to respond: it brakes as if the ground
+        // were that many seconds of descent nearer
+        private const double VERTICAL_REACTION_TIME = 0.3;
+
+        // the vertical phase's height for its braking law: the bottom of the vessel above the ground, less the reaction distance
+        private double VerticalBrakingHeight() =>
+            System.Math.Max(VesselState.AltitudeBottom - VERTICAL_REACTION_TIME * System.Math.Abs(VesselState.SpeedVertical), 0.1);
+
+        // The burn is over, by the plan or by the state, before its velocity error turns over: the vessel is down to the vertical
+        // phase's height, or it is falling nearly straight down and the vertical braking already needs the thrust the plan gives
+        // the vertical phase (g + VerticalAuthority of the planned thrust over g, from which FinalDescentSpeed is made).
+        private bool VerticalPhaseDue()
+        {
+            double vs = VesselState.SpeedVertical;
+            if (vs >= 0) return false;
+            if (VesselState.AltitudeTrue <= Core.Hoverslam.VerticalAltitude) return true;
+
+            double vfm = Core.Hoverslam.FinalDescentSpeed;
+            if (vfm <= 0 || VesselState.SpeedSurfaceHorizontal > 0.2 * -vs) return false;
+            double g = Vessel.graviticAcceleration.magnitude;
+            double planned = g + vfm * vfm / (2 * Core.Hoverslam.VerticalAltitude);
+            double vf = TouchdownSpeed;
+            return g + 0.5 * (vs * vs - vf * vf) / VerticalBrakingHeight() >= planned;
+        }
+
         private State DetermineState(State desired)
         {
             // Once burning, the autopilot flies without the simulation. The simulation stops and resets IgnitionUT when the
@@ -118,7 +143,7 @@ namespace MuMech
             double countdown = Core.Hoverslam.IgnitionCountdown;
             if ((desired == State.Coast || desired == State.Align) && IsFinite(countdown) && countdown <= Time.fixedDeltaTime + IgnitionLead)
                 desired = State.Burn;
-            if (desired == State.Burn && !double.IsNaN(_lastAdjV[0]) && Vector3d.Angle(_lastAdjV, _adjV) > 10.0)
+            if (desired == State.Burn && (!double.IsNaN(_lastAdjV[0]) && Vector3d.Angle(_lastAdjV, _adjV) > 10.0 || VerticalPhaseDue()))
                 desired = State.Vertical;
             if (desired == State.Burn || desired == State.Vertical)
             {
@@ -220,10 +245,40 @@ namespace MuMech
             if (_warping || !MuUtils.PhysicsRunning())
                 Core.Warp.MinimumWarp(true);
             _warping = false;
-            Core.Thrust.TargetThrottle = 1.0f;
+            _burnThrottle = Core.Hoverslam.PlannedThrottle;
+            _burnRuns = Core.Hoverslam.RunsPublished;
+            Core.Thrust.TargetThrottle = (float)_burnThrottle;
         }
 
-        private void TickBurn() => Core.Attitude.AttitudeTo(-_adjV, AttitudeReference.INERTIAL_COT, this);
+        // how much the burn's throttle changes per second the vessel is ahead of (down) or behind (up) the plan: with the plan's
+        // runs about a second apart, a lead closes in about 5 s
+        private const double BURN_LEAD_GAIN = 0.2;
+
+        private double _burnThrottle = 1;
+        private int    _burnRuns;
+
+        // The plan burns at PlannedThrottle. Each run the simulation publishes during the burn re-plans from the vessel's state: its
+        // ignition against that state's time says how far the vessel is ahead of the plan or behind it, and the throttle follows
+        // that, between 1 and as far below the plan as the reserve is above it. With no reserve (throttle-locked engines, or
+        // the reserve set to 0) the burn is at full throttle. Low down the runs plan less than the vertical phase's height away, so
+        // the throttle stays as it was.
+        private void TickBurn()
+        {
+            Core.Attitude.AttitudeTo(-_adjV, AttitudeReference.INERTIAL_COT, this);
+
+            double f = Core.Hoverslam.PlannedThrottle;
+            if (f >= 1)
+                _burnThrottle = 1;
+            else if (Core.Hoverslam.RunsPublished != _burnRuns)
+            {
+                _burnRuns = Core.Hoverslam.RunsPublished;
+                double lead = Core.Hoverslam.PlanLead;
+                if (IsFinite(lead) && VesselState.AltitudeTrue > 3 * Core.Hoverslam.VerticalAltitude)
+                    _burnThrottle = Clamp(f - BURN_LEAD_GAIN * lead, 2 * f - 1, 1);
+            }
+
+            Core.Thrust.TargetThrottle = (float)_burnThrottle;
+        }
 
         private void OnEnterFinalDescent()
         {
@@ -240,7 +295,7 @@ namespace MuMech
 
             double v2 = VesselState.SurfaceVelocity.sqrMagnitude;
             double g = Vessel.graviticAcceleration.magnitude;
-            double h = VesselState.AltitudeBottom;
+            double h = VerticalBrakingHeight();
             double vf = TouchdownSpeed;
 
             double accel = g + 0.5 * (v2 - vf * vf) / h;

@@ -132,6 +132,7 @@ namespace MuMech.UI
             EditUi.Grid(g, "#MechJeb_HoverslamIgnitionLead", () => Ap?.IgnitionLead, "s", 50); //Ignition lead
             EditUi.Grid(g, "#MechJeb_HoverslamVerticalAltitude", () => Sim?.VerticalAltitude, "m", 50); //Vertical phase altitude
             EditUi.Grid(g, "#MechJeb_HoverslamVerticalAuthority", () => Sim?.VerticalAuthority, "%", 50); //Vertical phase authority
+            EditUi.Grid(g, "#MechJeb_HoverslamThrustReserve", () => Sim?.ThrustReserve, "%", 50); //Thrust reserve
             EditUi.Grid(g, "#MechJeb_HoverslamPWMPulseWidth", () => Ap?.PWMPulseWidth, "s", 50); //PWM pulse width
             EditUi.Grid(g, "#MechJeb_HoverslamSimRecalcInterval", () => Sim?.SimRecalcInterval, "s", 50); //Simulation recalc interval
             g.Switch("#MechJeb_HoverslamAutoWarp", () => Ap != null && Ap.AutoWarp, v => //Hoverslam auto-warp
