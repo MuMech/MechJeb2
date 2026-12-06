@@ -543,11 +543,9 @@ namespace MuMech
                 {
                     double heightLeft = (_x + dx).magnitude - _decelRadius;
                     double speed = (_v + dv).magnitude;
-                    if (heightLeft > 0 && speed > 0)
-                        nextDT = Math.Min(nextDT, Math.Max(MinDT, 0.1 * heightLeft / speed));
-                    // below it the final descent brakes once per step too (FinalDescent below)
-                    else if (heightLeft <= 0)
-                        nextDT = Math.Min(nextDT, Math.Max(MinDT, 0.2));
+                    // below it the final descent brakes once per step too (FinalDescent below); without speed there is no cap
+                    double cap = heightLeft > 0 ? 0.1 * heightLeft / speed : 0.2;
+                    nextDT = Math.Min(nextDT, Math.Max(MinDT, cap));
                 }
 
                 if ((errorMagnitude > TOL || willChutesOpen) && _dt > MinDT)
@@ -591,11 +589,16 @@ namespace MuMech
             if (surfaceVel.magnitude > maxAllowedSpeed)
             {
                 double dV = Math.Min(surfaceVel.magnitude - maxAllowedSpeed, _dt * thrustAccel);
-                _entryPhase = false; // the deceleration burn: the landing turns retrograde
-                surfaceVel -= dV * surfaceVel.normalized;
-                _deltaVExpended += dV;
-                _v = surfaceVel + Vector3d.Cross(_bodyAngularVelocity, _x);
+                Brake(surfaceVel - dV * surfaceVel.normalized, dV);
             }
+        }
+
+        // Applies a burn of dV that left the surface velocity at surfaceVel: the landing turns retrograde.
+        private void Brake(Vector3d surfaceVel, double dV)
+        {
+            _entryPhase = false;
+            _deltaVExpended += dV;
+            _v = surfaceVel + Vector3d.Cross(_bodyAngularVelocity, _x);
         }
 
         // Below the deceleration end in vacuum the landing kills the horizontal speed (KillHorizontalVelocity, or FinalDescent with
@@ -607,11 +610,12 @@ namespace MuMech
             Vector3d up = _x.normalized;
             double vertical = Vector3d.Dot(surfaceVel, up);
             Vector3d horizontal = surfaceVel - vertical * up;
+            double burn = _dt * thrustAccel;
             double dV;
 
             if (horizontal.magnitude > 5)
             {
-                dV = Math.Min(surfaceVel.magnitude, _dt * thrustAccel);
+                dV = Math.Min(surfaceVel.magnitude, burn);
                 surfaceVel -= dV * surfaceVel.normalized;
             }
             else
@@ -621,23 +625,20 @@ namespace MuMech
                 double profileSpeed = 0.9 * Math.Sqrt(2 * Math.Max(thrustAccel - g, 0) * Landing.FinalDescent.PROFILE_HEIGHT) *
                                       Math.Min(height / Landing.FinalDescent.PROFILE_HEIGHT, 1);
                 // the horizontal speed left goes first, then the vertical speed down to the profile's (none when slower)
-                double dH = Math.Min(horizontal.magnitude, _dt * thrustAccel);
-                double dVert = Math.Min(Math.Max(-vertical - profileSpeed, 0), _dt * thrustAccel - dH);
-                if (dH > 0)
-                    surfaceVel -= dH * horizontal.normalized;
+                double dH = Math.Min(horizontal.magnitude, burn);
+                double dVert = Math.Min(Math.Max(-vertical - profileSpeed, 0), burn - dH);
+                surfaceVel -= dH * horizontal.normalized;
                 surfaceVel += dVert * up;
                 dV = dH + dVert;
             }
 
             if (dV <= 0) return;
-            _entryPhase = false;
-            _deltaVExpended += dV;
-            _v = surfaceVel + Vector3d.Cross(_bodyAngularVelocity, _x);
+            Brake(surfaceVel, dV);
         }
 
         private double ThrustAccelNow() =>
             _exhaustVelocity > 0
-                ? _maxThrustAccel * Math.Exp(Math.Min(_deltaVExpended, Math.Max(_stageDeltaV, 0)) / _exhaustVelocity)
+                ? _maxThrustAccel * Math.Exp(Math.Min(_deltaVExpended, _stageDeltaV) / _exhaustVelocity)
                 : _maxThrustAccel;
 
         private void RecordTrajectory() => _trajectory.Add(_referenceFrame.ToAbsolute(_x, _t));
