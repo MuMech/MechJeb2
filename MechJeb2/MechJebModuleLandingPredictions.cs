@@ -660,10 +660,11 @@ namespace MuMech
                     if (showTrajectory && drawnResult.Outcome != ReentrySimulation.Outcome.ERROR &&
                         drawnResult.Outcome != ReentrySimulation.Outcome.NO_REENTRY)
                     {
-                        // from the vessel now: the coast before the braking included, and a run made before the last burn moved to it
+                        // from the vessel now: the coast before the braking included, and a run made before the last burn moved to it.
+                        // The vessel's position as drawn: on rails in warp, VesselState.CoM (from FixedUpdate) is off by the step it moved
                         double now = Planetarium.GetUniversalTime();
                         double interval = Math.Max(Math.Min((drawnResult.EndUT - now) / 1000, 10), 0.1);
-                        using (Disposable<List<Vector3d>> list = drawnResult.TrajectoryFromNow(Orbit, VesselState.CoM, now, interval, worldTrajectory))
+                        using (Disposable<List<Vector3d>> list = drawnResult.TrajectoryFromNow(Orbit, Vessel.CoMD, now, interval, worldTrajectory))
                         {
                             GLUtils.DrawPath(drawnResult.Body, list.value, Color.red, MapView.MapIsEnabled);
                         }
