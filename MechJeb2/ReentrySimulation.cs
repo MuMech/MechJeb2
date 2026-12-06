@@ -1018,23 +1018,28 @@ namespace MuMech
 
             public Orbit AeroBrakeOrbit() => MuUtils.OrbitFromStateVectors(WorldAeroBrakePosition(), WorldAeroBrakeVelocity(), Body, EndUT);
 
+            /// <summary>
+            ///     The path to draw, a point every <paramref name="timeStep" /> seconds and the end. <paramref name="world" />: in space,
+            ///     ending on the landing point (see <see cref="ReferenceFrame.WorldPositionToDraw" />); otherwise over the ground as it is now.
+            /// </summary>
             public Disposable<List<Vector3d>> WorldTrajectory(double timeStep, bool world = true)
             {
                 Disposable<List<Vector3d>> ret = ListPool<Vector3d>.Instance.BorrowDisposable();
 
                 if (Trajectory.Count == 0) return ret;
 
+                double now = Planetarium.GetUniversalTime();
                 ret.value.Add(world
-                    ? ReferenceFrame.WorldPositionAtCurrentTime(Trajectory[0])
+                    ? ReferenceFrame.WorldPositionToDraw(Trajectory[0], now, EndUT)
                     : ReferenceFrame.BodyPositionAtCurrentTime(Trajectory[0]));
                 double lastTime = Trajectory[0].UT;
                 for (int i = 0; i < Trajectory.Count; i++)
                 {
                     AbsoluteVector absolute = Trajectory[i];
-                    if (absolute.UT > lastTime + timeStep)
+                    if (absolute.UT > lastTime + timeStep || (i == Trajectory.Count - 1 && i > 0))
                     {
                         ret.value.Add(
-                            world ? ReferenceFrame.WorldPositionAtCurrentTime(absolute) : ReferenceFrame.BodyPositionAtCurrentTime(absolute));
+                            world ? ReferenceFrame.WorldPositionToDraw(absolute, now, EndUT) : ReferenceFrame.BodyPositionAtCurrentTime(absolute));
                         lastTime = absolute.UT;
                     }
                 }
@@ -1200,6 +1205,20 @@ namespace MuMech
         //Interprets a given AbsoluteVector as a position, and returns the corresponding Vector3d position
         //in world coordinates.
         public Vector3d WorldPositionAtCurrentTime(AbsoluteVector absolute) => _referenceBody.position + WorldVelocityAtCurrentTime(absolute);
+
+        /// <summary>
+        ///     Where to draw a point of a path that ends on the ground at <paramref name="endUT" />, in space: the point is where it will be
+        ///     in space at its time, as <see cref="WorldPositionAtCurrentTime" /> puts it, turned back with the body by a share of the
+        ///     body's rotation from <paramref name="now" /> to its time that falls from all of it at now to none at the end. Far out the
+        ///     path keeps its shape in space; the end sits on the landing point under the ground as it is now, as the path over the
+        ///     ground ends, instead of the ground's rotation over the time left away from it (16 m/s on a slow moon near the ground).
+        /// </summary>
+        public Vector3d WorldPositionToDraw(AbsoluteVector absolute, double now, double endUT)
+        {
+            double share = endUT > now ? UtilMath.Clamp((endUT - absolute.UT) / (endUT - now), 0, 1) : 0;
+            double longitude = Clamp360(absolute.Longitude - share * 360 * (now - absolute.UT) / _referenceBody.rotationPeriod);
+            return _referenceBody.position + absolute.Radius * _referenceBody.GetSurfaceNVector(absolute.Latitude, longitude);
+        }
 
         public Vector3d BodyPositionAtCurrentTime(AbsoluteVector absolute) => _referenceBody.position +
             absolute.Radius * _referenceBody.GetSurfaceNVector(absolute.Latitude,
