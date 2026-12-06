@@ -97,15 +97,16 @@ namespace MuMech.UI
             else guidance.MoveByMeter(ref Core.Target.targetLongitude, meters, alt, true);
         }
 
-        /// <summary>ASL and biome of the target, filled every frame without allocating; returns both labels.</summary>
+        /// <summary>ASL, ground slope and biome of the target, filled every frame without allocating; returns the labels.</summary>
         UIText[] TargetReadouts(KodeWindow w, UIObject target)
         {
             Layout asl = KodeWindow.Row(target);
-            return new[]
-            {
-                GuidanceUi.Live(w, asl, "ASL: -1.234 km", true, ct => ct.Append("ASL: ").AppendSI(TargetAsl()).Append('m'), () => HasPositionTarget),
-                GuidanceUi.Live(w, asl, "Shores of the Northern Sea", true, ct => ct.Append(TargetBiome()), () => HasPositionTarget)
-            };
+            UIText height = GuidanceUi.Live(w, asl, "ASL: -1.234 km", true, ct => ct.Append("ASL: ").AppendSI(TargetAsl()).Append('m'),
+                () => HasPositionTarget);
+            UIText slope = GuidanceUi.Live(w, asl, "88.8°", false, ct => ct.Append(Core.Target.TargetSlope, 1).Append('°'), () => HasPositionTarget);
+            Tooltips.Add(slope.gameObject, "#MechJeb_NewUI_TargetSlope_tooltip"); //Steepest slope of the ground at the target.
+            UIText biome = GuidanceUi.Live(w, asl, "Shores of the Northern Sea", true, ct => ct.Append(TargetBiome()), () => HasPositionTarget);
+            return new[] { height, slope, biome };
         }
 
         /// <summary>Pick on map, then Enter coordinates (no target yet) or Clear target, on one row.</summary>
