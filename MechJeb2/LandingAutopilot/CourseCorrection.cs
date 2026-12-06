@@ -30,6 +30,7 @@ namespace MuMech
                     if (VesselState.DragAcceleration > 0.1 || VesselState.ParachuteDeployed)
                         return new CoastToDeceleration(Core);
                     Status = Localizer.Format("#MechJeb_LandingGuidance_Status17"); //"Waiting for a landing prediction"
+                    Detail = null;
                     return this;
                 }
 
@@ -86,6 +87,7 @@ namespace MuMech
 
                 Status = Localizer.Format("#MechJeb_LandingGuidance_Status3",
                     deltaV.magnitude.ToString("F1")); //"Performing course correction of about " +  + " m/s"
+                Detail = Localizer.Format("#MechJeb_NewUI_LandingCorrecting", deltaV.magnitude.ToString("F1")); //Correcting the course, <<1>> m/s
 
                 Core.Attitude.AttitudeTo(deltaV.normalized, AttitudeReference.INERTIAL, Core.Landing);
 

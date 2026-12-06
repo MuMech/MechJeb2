@@ -164,19 +164,34 @@ namespace MuMech.UI
 
         bool CanLandAtTarget => HasPositionTarget && !LandedOrSplashed;
 
-        /// <summary>Status, step and descent mode while landing; each text is made when what it shows changes.</summary>
+        static readonly string[] phaseKeys =
+        {
+            "#MechJeb_NewUI_LandingPhaseDeorbit", "#MechJeb_NewUI_LandingPhaseCoast", "#MechJeb_NewUI_LandingPhaseBrake",
+            "#MechJeb_NewUI_LandingPhaseDescend"
+        }; //Deorbit, Coast, Brake, Descend
+
+        /// <summary>
+        /// While landing: the phases as a strip (the one flown now stands out, those done plain, those to come dim) and what the
+        /// landing does now in one line. The status, step and descent speed policy, for a bug report, are in the bar's tooltip.
+        /// </summary>
         void RunningLabels(KodeWindow w, UIObject running)
         {
-            string status = Localizer.Format("#MechJeb_LandingGuidance_label6");
-            string step = Localizer.Format("#MechJeb_LandingGuidance_label7");
-            string mode = Localizer.Format("#MechJeb_LandingGuidance_label8");
-            w.Wrap(w.BoundLabel(running, Memo.Of(() => Core.Landing?.Status ?? "", s => status + s), true)); //Status:
-            w.BoundLabel(running, Memo.Of(() => Core.Landing?.CurrentStep?.GetType(), t => step + (t != null ? t.Name : "N/A")), true); //Step:
-            // UseAtmosphereToBrake walks every chute's drag cubes: only while landing, when this panel shows
-            w.BoundLabel(running, Memo.Of(() => Core.Landing != null && Core.Landing.Enabled
-                    ? (Core.Landing.DescentSpeedPolicy?.GetType(), Core.Landing.UseAtmosphereToBrake())
-                    : (null, false),
-                k => mode + (k.Item1 != null ? k.Item1.Name : "N/A") + " (" + k.Item2 + ")"), true); //Mode
+            Layout strip = KodeWindow.Row(running);
+            for (int i = 0; i < phaseKeys.Length; i++)
+            {
+                var phase = (MechJebModuleLandingAutopilot.LandingPhase)(i + 1);
+                UIText t = KodeWindow.Label(strip, phaseKeys[i], true);
+                t.tmpText.alignment = TextAlignmentOptions.Center;
+                w.ToneText(t, () =>
+                {
+                    MechJebModuleLandingAutopilot.LandingPhase now = Core.Landing?.Phase ?? MechJebModuleLandingAutopilot.LandingPhase.None;
+                    return now == phase ? KodeWindow.Tone.Good : now > phase ? KodeWindow.Tone.Normal : KodeWindow.Tone.Dim;
+                });
+            }
+
+            w.Wrap(w.BoundLabel(running, () => Core.Landing?.Detail ?? "", true));
+            // UseAtmosphereToBrake walks every chute's drag cubes: only while the tooltip shows
+            Tooltips.Add(running.gameObject, () => Core.Landing == null ? "" : Core.Landing.Status + "\n" + Core.Landing.Diagnostics);
         }
 
         // D-M-S fields with the hemisphere as a choice, one nudge pad, the options in a property grid

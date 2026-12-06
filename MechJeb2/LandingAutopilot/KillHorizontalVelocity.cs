@@ -70,6 +70,7 @@ namespace MuMech
                 Core.Attitude.AttitudeTo(desiredThrustVector, AttitudeReference.INERTIAL, Core.Landing);
 
                 Status = Localizer.Format("#MechJeb_LandingGuidance_Status10"); //"Killing horizontal velocity before final descent"
+                Detail = Localizer.Format("#MechJeb_NewUI_LandingStoppingDrift", VesselState.SpeedSurfaceHorizontal.ToString("F1")); //Stopping the sideways drift, <<1>> m/s
 
                 return this;
             }
