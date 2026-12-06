@@ -8,8 +8,35 @@ namespace MuMech
     {
         public class FinalDescent : AutopilotStep
         {
-            /// <summary>The height of the last part of the descent, where the speed slows in proportion to the height left.</summary>
+            /// <summary>The height of the last part of the descent, where the speed follows <see cref="ProfileSpeed" />.</summary>
             internal const double PROFILE_HEIGHT = 300;
+
+            /// <summary>The share of the thrust acceleration left over gravity that the last part of the descent brakes with.</summary>
+            private const double PROFILE_DECELERATION = 0.5;
+
+            /// <summary>The height above the ground where the descent reaches the touchdown speed, and keeps it below.</summary>
+            private const double PROFILE_FLOOR_HEIGHT = 1;
+
+            /// <summary>
+            ///     The time the thrust controller takes to brake fully from a coast: the throttle ramps up over about half a second.
+            ///     A vessel at the profile's speed can wait that long before braking and still stop by the floor height.
+            /// </summary>
+            private const double PROFILE_REACTION_TIME = 1;
+
+            /// <summary>
+            ///     The speed the last part of the descent comes down at, at a height above the ground: the speed from which a vessel
+            ///     that waits <see cref="PROFILE_REACTION_TIME" />, then brakes at <see cref="PROFILE_DECELERATION" /> of the thrust
+            ///     acceleration left over gravity, stops at <see cref="PROFILE_FLOOR_HEIGHT" />; plus the touchdown speed. Near the
+            ///     ground it is about the height over the reaction time, higher up a constant deceleration.
+            /// </summary>
+            internal static double ProfileSpeed(double height, double spareAccel, double touchdownSpeed)
+            {
+                double decel = PROFILE_DECELERATION * Math.Max(spareAccel, 0);
+                double h = Math.Max(height - PROFILE_FLOOR_HEIGHT, 0);
+                if (decel <= 0) return touchdownSpeed;
+                // v * t + v² / (2 d) = h, for v
+                return touchdownSpeed + decel * (Math.Sqrt(PROFILE_REACTION_TIME * PROFILE_REACTION_TIME + 2 * h / decel) - PROFILE_REACTION_TIME);
+            }
 
             private IDescentSpeedPolicy _aggressivePolicy;
             private bool _finalThrottleUpTriggered;
@@ -94,9 +121,8 @@ namespace MuMech
                 else
                 {
                     // last 300 meters:
-                    float desiredSpeed = -Mathf.Lerp(0,
-                        (float)Math.Sqrt((VesselState.LimitedMaxThrustAcceleration - VesselState.LocalGravity) * 2 * PROFILE_HEIGHT) * 0.90F,
-                        (float)(minalt / PROFILE_HEIGHT));
+                    float desiredSpeed = -(float)ProfileSpeed(minalt, VesselState.LimitedMaxThrustAcceleration - VesselState.LocalGravity,
+                        Core.Landing.TouchdownSpeed);
                     if (VesselState.SpeedSurfaceHorizontal < 5)
                     {
                         if (desiredSpeed < VesselState.SpeedVertical && !_finalThrottleUpTriggered)
