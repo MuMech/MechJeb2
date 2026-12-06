@@ -218,8 +218,8 @@ namespace MuMech
         /// <summary>Keep descending applies here: a body with no atmosphere.</summary>
         public bool KeepDescendingAvailable => MainBody != null && !MainBody.atmosphere;
 
-        /// <summary>The landing keeps descending through the end of the deceleration burn now: on, and on a body with no atmosphere.</summary>
-        public bool UseKeepDescending => KeepDescending && KeepDescendingAvailable && !UseAtmosphereToBrake();
+        /// <summary>The landing keeps descending through the end of the deceleration burn: on, and on a body with no atmosphere.</summary>
+        public bool UseKeepDescending => KeepDescending && KeepDescendingAvailable;
 
         /// <summary>
         ///     The landing's own "Keep limited throttle over": the thrust controller uses it while the landing is engaged, with the
@@ -783,17 +783,13 @@ namespace MuMech
                     VesselState.LimitedMaxThrustAcceleration);
             }
 
-            if (KeepDescending && KeepDescendingAvailable)
-            {
-                // the speed FinalDescent descends at, at the height the deceleration burn ends above the landing site
-                double endHeight = DecelerationEndAltitude() - _landingAltitude;
-                double margin = Math.Max(VesselState.LimitedMaxThrustAcceleration - VesselState.LocalGravity, 0);
-                double endSpeed = FinalDescent.ProfileSpeed(endHeight, margin, TouchdownSpeed);
-                return new SafeDescentSpeedPolicy(MainBody.Radius + DecelerationEndAltitude(), MainBody.GeeASL * 9.81,
-                    VesselState.LimitedMaxThrustAcceleration, endSpeed);
-            }
-
-            return new SafeDescentSpeedPolicy(MainBody.Radius + DecelerationEndAltitude(), MainBody.GeeASL * 9.81, VesselState.LimitedMaxThrustAcceleration);
+            // with keep descending, the speed FinalDescent descends at, at the height the deceleration burn ends above the landing site
+            double endSpeed = UseKeepDescending
+                ? FinalDescent.ProfileSpeed(DecelerationEndAltitude() - _landingAltitude,
+                    VesselState.LimitedMaxThrustAcceleration - VesselState.LocalGravity, TouchdownSpeed)
+                : 0;
+            return new SafeDescentSpeedPolicy(MainBody.Radius + DecelerationEndAltitude(), MainBody.GeeASL * 9.81,
+                VesselState.LimitedMaxThrustAcceleration, endSpeed);
         }
 
         private const double MIN_ATMOSPHERE_DECELERATION_END = 50;
