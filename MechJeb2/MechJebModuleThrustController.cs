@@ -30,6 +30,10 @@ namespace MuMech
         private float _transPrevThrust;
         public bool TransKillH = false;
 
+        // Kill H/S brings the horizontal surface velocity to this instead of to 0: the landing's final descent steers to its target
+        // with it. Its user puts it back to zero.
+        public Vector3d TransHorizontalTarget = Vector3d.zero;
+
         // Set by the PANIC abort from its engage until its decouplers have fired: the throttle stays at 0 whatever another
         // autopilot asks for
         public bool PanicCut;
@@ -388,7 +392,8 @@ namespace MuMech
                         spd = VesselState.SpeedVertical;
                         if (TransKillH)
                         {
-                            var hsdir = Vector3.ProjectOnPlane(VesselState.SurfaceVelocity, VesselState.Up);
+                            // the horizontal velocity still to cancel: all of it, or what is past TransHorizontalTarget
+                            var hsdir = Vector3.ProjectOnPlane(VesselState.SurfaceVelocity - TransHorizontalTarget, VesselState.Up);
                             Vector3 dir = -hsdir + VesselState.Up * Math.Max(Math.Abs(spd), 20 * MainBody.GeeASL);
                             Vector3d rot;
                             // High and fast: full throttle straight against the horizontal velocity. Decided every tick, so once the horizontal

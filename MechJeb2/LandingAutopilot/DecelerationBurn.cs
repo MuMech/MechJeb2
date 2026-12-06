@@ -20,7 +20,8 @@ namespace MuMech
                 {
                     Core.Warp.MinimumWarp();
 
-                    if (Core.Landing.UseAtmosphereToBrake())
+                    // keeping on descending: the final descent kills the horizontal velocity on the way down, with no hover first
+                    if (Core.Landing.UseAtmosphereToBrake() || Core.Landing.UseKeepDescending)
                         return new FinalDescent(Core);
                     return new KillHorizontalVelocity(Core);
                 }
