@@ -73,13 +73,15 @@ namespace MuMech
         //   wants it for some ticks Adds itself on those ticks and Removes itself on the others.
         // - VelocityUsers also translate with the velocity PID (SetTargetRelative and the like): docking, SmartRcs, the landing's
         //   RCS course correction. The group is on for them too.
-        // When the last user of both leaves, the group goes back to how it was when the first one came (rcsGroupWasOn).
+        // When the last user of both leaves, the group goes back to how it was when the first one came (groupOnAtRelease), unless
+        // the RCS toggle was used meanwhile.
         public readonly UserPool VelocityUsers;
 
         public override bool HasUsers => Users.Count > 0 || VelocityUsers.Count > 0;
 
-        // the RCS group as it was when the controller was engaged, given back when it disengages
-        private bool rcsGroupWasOn;
+        // the RCS group's state given back when the controller disengages: as it was when it was engaged, flipped by each toggle
+        // while held
+        private bool groupOnAtRelease;
 
         // the group has been kept on since the controller was engaged: finding it off after that is someone switching it off
         private bool groupKept;
@@ -96,7 +98,7 @@ namespace MuMech
 
         protected override void OnModuleEnabled()
         {
-            rcsGroupWasOn = Vessel != null && Vessel.ActionGroups[KSPActionGroup.RCS];
+            groupOnAtRelease = Vessel != null && Vessel.ActionGroups[KSPActionGroup.RCS];
             groupKept = false;
             ResetVelocity();
             KeepGroupOn();
@@ -113,7 +115,8 @@ namespace MuMech
             controlType = ControlType.VELOCITY_ERROR;
         }
 
-        // switched off while held, it is switched back on
+        // Switched off while held, it is switched back on, and the state given back at release flips. The RCS toggle (R key or
+        // toolbar button) can only switch a held group off, so a toggle while held sets the state the group is left in afterwards.
         private void KeepGroupOn()
         {
             if (Vessel == null)
@@ -122,7 +125,11 @@ namespace MuMech
             if (!Vessel.ActionGroups[KSPActionGroup.RCS])
             {
                 if (groupKept)
+                {
                     groupSwitchedOffUT = Planetarium.GetUniversalTime();
+                    groupOnAtRelease   = !groupOnAtRelease;
+                }
+
                 Vessel.ActionGroups.SetGroup(KSPActionGroup.RCS, true);
             }
 
@@ -176,7 +183,7 @@ namespace MuMech
 
         protected override void OnModuleDisabled()
         {
-            if (!rcsGroupWasOn)
+            if (!groupOnAtRelease)
                 Vessel.ActionGroups.SetGroup(KSPActionGroup.RCS, false);
             base.OnModuleDisabled();
         }
