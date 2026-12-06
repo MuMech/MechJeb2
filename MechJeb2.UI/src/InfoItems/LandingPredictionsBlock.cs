@@ -166,7 +166,7 @@ namespace MuMech.UI
                 ct.Append(parts.Pre).AppendSI(guidance.Orbit.PeA, 3).Append('m').Append(parts.Post);
             }, noReentry);
             KodeWindow.WrapToWidth(none);
-            w.Visible(none.gameObject, noReentry);
+            w.Visible(KodeWindow.CellOf(none), noReentry); // the cell, not the text: an empty cell keeps its height
 
             UIText timedOut = KodeWindow.Label(on, "#MechJeb_LandingGuidance_Label19"); //Reentry simulation timed out.
             w.Visible(timedOut.gameObject, () => PredictionIs(ReentrySimulation.Outcome.TIMED_OUT));
