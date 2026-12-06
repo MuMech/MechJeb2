@@ -81,7 +81,9 @@ namespace MuMech
             _lastAdjV = new Vector3d(double.NaN, double.NaN, double.NaN);
             _descended = false;
             _steerAccel = Vector3d.zero;
-            SteerAlong = SteerCross = double.NaN;
+            _errorRate = Vector3d.zero;
+            _lastErrorUT = double.NaN;
+            SteerAlong = SteerCross = SteerRateAlong = double.NaN;
         }
 
         // The landing site the burn and the vertical phase steer to: Land at target sets it while the hoverslam brakes for it, and it
@@ -315,13 +317,30 @@ namespace MuMech
         /// <summary>The last run's end point to the target, along the horizontal velocity and across it (left), in m; for logs.</summary>
         internal double SteerAlong = double.NaN, SteerCross = double.NaN;
 
+        /// <summary>How fast that error changes along the horizontal velocity, smoothed, in m/s; for logs.</summary>
+        internal double SteerRateAlong = double.NaN;
+
         /// <summary>The horizontal acceleration the burn's steering adds now, in m/s²; for logs.</summary>
         internal double SteerAccel => _steerAccel.magnitude * BurnSteerFade();
 
+        // the burn's steering gain on the miss it predicts at the burn's end: the added acceleration is this many times the miss over
+        // t_go². 2 would close it with a constant acceleration; the burn takes back part of the horizontal velocity it adds
+        private const double BURN_STEER_GAIN = 3;
+
+        // how much of each new rate of the error the smoothed rate takes
+        private const double BURN_STEER_RATE_SMOOTHING = 1.0 / 3;
+
+        // the last run's error, its time, and the error's smoothed rate, world frame
+        private Vector3d _lastError;
+        private double   _lastErrorUT = double.NaN;
+        private Vector3d _errorRate;
+
         // Each run re-plans the burn from the vessel's state against the velocity error alone, so its end point is where the vessel
-        // lands if it stops steering now. The error e from there to the target is closed over the time left by a constant added
-        // horizontal acceleration 2 e / t_go². Without a thrust reserve the throttle has nothing left to make up a shallower burn,
-        // which ends lower: only the cross-track part and the along-track part that brakes less sideways (a steeper burn) are kept.
+        // lands if it stops steering now. That point keeps drifting during the burn (whatever the plan and the flight differ by,
+        // with the throttle holding the timing), so the error is carried on at its smoothed rate to the burn's end, and that
+        // predicted miss is closed over the time left by an added horizontal acceleration BURN_STEER_GAIN miss / t_go². Without a
+        // thrust reserve the throttle has nothing left to make up a shallower burn, which ends lower: only the cross-track part and
+        // the along-track part that brakes less sideways (a steeper burn) are kept.
         private void UpdateBurnSteering(bool runsValid, bool noReserve)
         {
             // too low for the runs: the last steering stays, and BurnSteerFade takes it out
@@ -332,13 +351,21 @@ namespace MuMech
             double tGo = System.Math.Max(Core.Hoverslam.LandingUT - VesselState.Time, BURN_STEER_MIN_TGO);
             Vector3d error = TargetOffsetFrom(MainBody.GetWorldSurfacePosition(Core.Hoverslam.Lat, Core.Hoverslam.Lng, 0));
 
+            double dt = VesselState.Time - _lastErrorUT;
+            if (dt > 0.1)
+                _errorRate = Vector3d.Lerp(_errorRate, (error - _lastError) / dt, BURN_STEER_RATE_SMOOTHING);
+            _lastError = error;
+            _lastErrorUT = VesselState.Time;
+
             Vector3d along = Vector3d.Exclude(VesselState.Up, VesselState.SurfaceVelocity);
             along = along.sqrMagnitude > 1e-6 ? along.normalized : error.normalized;
             Vector3d left = Vector3d.Cross(VesselState.Up, along);
             SteerAlong = Vector3d.Dot(error, along);
             SteerCross = Vector3d.Dot(error, left);
+            SteerRateAlong = Vector3d.Dot(_errorRate, along);
 
-            Vector3d accel = 2 * error / (tGo * tGo);
+            Vector3d miss = Vector3d.Exclude(VesselState.Up, error + _errorRate * tGo);
+            Vector3d accel = BURN_STEER_GAIN * miss / (tGo * tGo);
             if (noReserve)
             {
                 double alongAccel = Vector3d.Dot(accel, along);
