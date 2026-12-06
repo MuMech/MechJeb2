@@ -1023,7 +1023,10 @@ namespace MuMech
 
             // in space, ending on the landing point (see ReferenceFrame.WorldPositionToDraw); otherwise over the ground as it is now
             private Vector3d Position(AbsoluteVector absolute, bool world, double now) =>
-                world ? ReferenceFrame.WorldPositionToDraw(absolute, now, EndUT) : ReferenceFrame.BodyPositionAtCurrentTime(absolute);
+                world ? ReferenceFrame.WorldPositionToDraw(absolute, now, Share(absolute.UT, now)) : ReferenceFrame.BodyPositionAtCurrentTime(absolute);
+
+            // the share of the time from now to the end that is left at ut: 1 at now, 0 at the end
+            private double Share(double ut, double now) => EndUT > now ? UtilMath.Clamp((EndUT - ut) / (EndUT - now), 0, 1) : 0;
 
             /// <summary>
             ///     The path to draw, in world coordinates, from the vessel at <paramref name="now" /> to the end, a point every
@@ -1035,7 +1038,7 @@ namespace MuMech
             ///     landing point. <paramref name="world" />: the path in space, which also ends on the landing point (see
             ///     <see cref="ReferenceFrame.WorldPositionToDraw" />); otherwise the path over the ground as it is now.
             /// </summary>
-            public Disposable<List<Vector3d>> TrajectoryFromNow(Orbit orbit, Vector3d vesselPosition, double now, double timeStep, bool world = true)
+            public Disposable<List<Vector3d>> TrajectoryFromNow(Orbit orbit, Vector3d vesselPosition, double now, double timeStep, bool world)
             {
                 Disposable<List<Vector3d>> ret = ListPool<Vector3d>.Instance.BorrowDisposable();
                 List<Vector3d> points = ret.value;
@@ -1062,18 +1065,16 @@ namespace MuMech
                 if (first > 0)
                 {
                     AbsoluteVector a = Trajectory[first - 1], b = Trajectory[first];
-                    double f = b.UT > a.UT ? (now - a.UT) / (b.UT - a.UT) : 1;
+                    double f = (now - a.UT) / (b.UT - a.UT);
                     gap = vesselPosition - Vector3d.Lerp(Position(a, world, now), Position(b, world, now), f);
                 }
 
-                double span = EndUT - now;
                 double lastTime = double.NegativeInfinity;
                 for (int i = first; i < Trajectory.Count; i++)
                 {
                     AbsoluteVector absolute = Trajectory[i];
                     if (absolute.UT < lastTime + timeStep && i != Trajectory.Count - 1) continue;
-                    double weight = span > 0 ? Math.Max(0, Math.Min(1, (EndUT - absolute.UT) / span)) : 0;
-                    points.Add(Position(absolute, world, now) + weight * gap);
+                    points.Add(Position(absolute, world, now) + Share(absolute.UT, now) * gap);
                     lastTime = absolute.UT;
                 }
 
@@ -1242,13 +1243,12 @@ namespace MuMech
         /// <summary>
         ///     Where to draw a point of a path that ends on the ground at <paramref name="endUT" />, in space: the point is where it will be
         ///     in space at its time, as <see cref="WorldPositionAtCurrentTime" /> puts it, turned back with the body by a share of the
-        ///     body's rotation from <paramref name="now" /> to its time that falls from all of it at now to none at the end. Far out the
+        ///     body's rotation from <paramref name="now" /> to its time, <paramref name="share" />: 1 at now, falling to 0 at the end. Far out the
         ///     path keeps its shape in space; the end sits on the landing point under the ground as it is now, as the path over the
         ///     ground ends, instead of the ground's rotation over the time left away from it (16 m/s on a slow moon near the ground).
         /// </summary>
-        public Vector3d WorldPositionToDraw(AbsoluteVector absolute, double now, double endUT)
+        public Vector3d WorldPositionToDraw(AbsoluteVector absolute, double now, double share)
         {
-            double share = endUT > now ? UtilMath.Clamp((endUT - absolute.UT) / (endUT - now), 0, 1) : 0;
             double longitude = Clamp360(absolute.Longitude - share * 360 * (now - absolute.UT) / _referenceBody.rotationPeriod);
             return _referenceBody.position + absolute.Radius * _referenceBody.GetSurfaceNVector(absolute.Latitude, longitude);
         }

@@ -121,10 +121,14 @@ namespace MuMech
             if (screenPoint1.z < near && screenPoint2.z < near)
                 return false;
             if (screenPoint1.z < near)
-                screenPoint1 = ScreenPoint(worldPosition1 + (worldPosition2 - worldPosition1) * ((near - screenPoint1.z) / (screenPoint2.z - screenPoint1.z)), map);
+                screenPoint1 = Clip(worldPosition1, worldPosition2, screenPoint1.z, screenPoint2.z);
             else if (screenPoint2.z < near)
-                screenPoint2 = ScreenPoint(worldPosition2 + (worldPosition1 - worldPosition2) * ((near - screenPoint2.z) / (screenPoint1.z - screenPoint2.z)), map);
+                screenPoint2 = Clip(worldPosition2, worldPosition1, screenPoint2.z, screenPoint1.z);
             return true;
+
+            // the screen point where the segment from the end behind the camera to the one in front crosses the near plane
+            Vector3 Clip(Vector3d behind, Vector3d front, float zBehind, float zFront) =>
+                ScreenPoint(behind + (front - behind) * ((near - zBehind) / (zFront - zBehind)), map);
         }
 
         private static void GLPixelLine(Vector3d worldPosition1, Vector3d worldPosition2, bool map)

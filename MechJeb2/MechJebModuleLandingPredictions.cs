@@ -665,8 +665,7 @@ namespace MuMech
                         double interval = Math.Max(Math.Min((drawnResult.EndUT - now) / 1000, 10), 0.1);
                         using (Disposable<List<Vector3d>> list = drawnResult.TrajectoryFromNow(Orbit, VesselState.CoM, now, interval, worldTrajectory))
                         {
-                            if (list.value.Count > 1)
-                                GLUtils.DrawPath(drawnResult.Body, list.value, Color.red, MapView.MapIsEnabled);
+                            GLUtils.DrawPath(drawnResult.Body, list.value, Color.red, MapView.MapIsEnabled);
                         }
                     }
                 }
