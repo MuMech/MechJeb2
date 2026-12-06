@@ -150,9 +150,7 @@ namespace MuMech
                             // The braking starts at the predicted deceleration start at the latest: a coast does not move the predicted
                             // site, so it may never pass the target. Until then the vessel points where retrograde will be at that time,
                             // which holds through a warp, and warps there once settled.
-                            double decelerationStartTime = Core.Landing.Prediction.Trajectory.Count > 0
-                                ? Core.Landing.Prediction.Trajectory[0].UT
-                                : VesselState.Time;
+                            double decelerationStartTime = Core.Landing.DecelerationStartTime();
                             if ((_lowDeorbitEndConditionSet && _lowDeorbitEndOnLandingSiteNearer) ||
                                 decelerationStartTime - VesselState.Time < WARP_MARGIN)
                             {
@@ -164,9 +162,7 @@ namespace MuMech
                             Status = Localizer.Format(
                                 "#MechJeb_LandingGuidance_Status13"); //"Deorbit burn complete: waiting for the right moment to start braking"
 
-                            Vector3d decelerationStartAttitude = -Orbit.WorldOrbitalVelocityAtUT(decelerationStartTime) +
-                                MainBody.getRFrmVel(Orbit.WorldPositionAtUT(decelerationStartTime));
-                            thrustDirection = decelerationStartAttitude.normalized;
+                            thrustDirection = Core.Landing.SurfaceRetrogradeAtUT(decelerationStartTime);
                             if (Core.Landing.Autowarp && TurningWithOrbit())
                                 Core.Warp.AutopilotWarpToUT(decelerationStartTime - WARP_MARGIN);
                         }
