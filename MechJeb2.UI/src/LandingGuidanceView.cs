@@ -233,11 +233,16 @@ namespace MuMech.UI
             LandButtons(w, p, true);
 
             KodeWindow.PropertyGrid g = w.Properties(p);
-            EditUi.Grid(g, "#MechJeb_LandingGuidance_label3", () => Core.Landing?.TouchdownSpeed, "m/s", 50); //Touchdown speed:
-            g.Switch("#MechJeb_LandingGuidance_checkbox1", () => Core.Landing != null && Core.Landing.Autowarp, v => //Auto-warp
+            // with Hoverslam braking, the hoverslam's own touchdown speed and auto-warp fly the braking: these two hide, and its
+            // rows show under the switch
+            Func<bool> ownDescent = () => Core.Landing == null || !Core.Landing.UseHoverslamBraking;
+            Layout touchdown = EditUi.Grid(g, "#MechJeb_LandingGuidance_label3", () => Core.Landing?.TouchdownSpeed, "m/s", 50); //Touchdown speed:
+            w.Visible(touchdown.gameObject, ownDescent);
+            Layout autowarp = g.Switch("#MechJeb_LandingGuidance_checkbox1", () => Core.Landing != null && Core.Landing.Autowarp, v => //Auto-warp
             {
                 if (Core.Landing != null) Core.Landing.Autowarp = v;
             });
+            w.Visible(autowarp.gameObject, ownDescent);
             g.Switch("#MechJeb_LandingGuidance_checkbox2", () => Core.Landing != null && Core.Landing.DeployGears, v => //Deploy Landing Gear
             {
                 if (Core.Landing != null) Core.Landing.DeployGears = v;
@@ -266,6 +271,8 @@ namespace MuMech.UI
             Tooltips.Add(hoverslam.gameObject, "#MechJeb_NewUI_HoverslamBraking_tooltip");
             // faded where the landing brakes its own way: in an atmosphere, or with the hoverslam autopilot locked
             g.Dim(hoverslam.gameObject, null, () => Core.Landing == null || !Core.Landing.HoverslamBrakingAvailable);
+            foreach (Layout row in OptionRows.HoverslamSettings(g, () => Core.Landing?.HoverslamAutopilot, () => Core.Hoverslam))
+                w.Visible(row.gameObject, () => Core.Landing != null && Core.Landing.UseHoverslamBraking);
             MechJebModuleThrustController t = Core.Thrust;
             // the landing's own minimum throttle, live while the landing is engaged
             if (Core.Landing != null)

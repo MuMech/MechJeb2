@@ -128,25 +128,7 @@ namespace MuMech.UI
         void Settings(KodeWindow w, UIObject s)
         {
             KodeWindow.PropertyGrid g = w.Properties(s);
-            EditUi.Grid(g, "#MechJeb_HoverslamTouchdownSpeed", () => Ap?.TouchdownSpeed, "m/s", 50); //Touchdown speed
-            EditUi.Grid(g, "#MechJeb_HoverslamIgnitionLead", () => Ap?.IgnitionLead, "s", 50); //Ignition lead
-            EditUi.Grid(g, "#MechJeb_HoverslamVerticalAltitude", () => Sim?.VerticalAltitude, "m", 50); //Vertical phase altitude
-            EditUi.Grid(g, "#MechJeb_HoverslamVerticalAuthority", () => Sim?.VerticalAuthority, "%", 50); //Vertical phase authority
-            EditUi.Grid(g, "#MechJeb_HoverslamThrustReserve", () => Sim?.ThrustReserve, "%", 50); //Thrust reserve
-            EditUi.Grid(g, "#MechJeb_HoverslamPWMPulseWidth", () => Ap?.PWMPulseWidth, "s", 50); //PWM pulse width
-            EditUi.Grid(g, "#MechJeb_HoverslamSimRecalcInterval", () => Sim?.SimRecalcInterval, "s", 50); //Simulation recalc interval
-            g.Switch("#MechJeb_HoverslamAutoWarp", () => Ap != null && Ap.AutoWarp, v => //Hoverslam auto-warp
-            {
-                if (Ap != null) Ap.AutoWarp = v;
-            });
-            g.Switch("#MechJeb_HoverslamAutostage", () => Ap != null && Ap.Autostage, v => //Autostage
-            {
-                if (Ap != null) Ap.Autostage = v;
-            });
-            g.Switch("#MechJeb_HoverslamHoldUpright", () => Ap != null && Ap.HoldUpright, v => //Hold upright after touchdown
-            {
-                if (Ap != null) Ap.HoldUpright = v;
-            });
+            OptionRows.HoverslamSettings(g, () => Ap, () => Sim);
         }
     }
 }
