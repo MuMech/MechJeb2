@@ -38,6 +38,29 @@ namespace MuMech
                 return touchdownSpeed + decel * (Math.Sqrt(PROFILE_REACTION_TIME * PROFILE_REACTION_TIME + 2 * h / decel) - PROFILE_REACTION_TIME);
             }
 
+            /// <summary>Below this height the descent no longer steers: the touchdown is vertical.</summary>
+            private const double STEER_FADE_HEIGHT = 20;
+
+            /// <summary>The steering's horizontal speed at most, as a share of the descent speed: the vessel tilts only a little.</summary>
+            private const double STEER_SHARE = 0.3;
+
+            /// <summary>Whether the descent steers to the target: with Keep descending, landing at a target. Otherwise it kills all horizontal speed.</summary>
+            private bool Steers => Core.Landing.UseKeepDescending && Core.Landing.LandAtTarget && Core.Target.PositionTargetExists;
+
+            /// <summary>
+            ///     The horizontal velocity that reaches the target at the touchdown: the horizontal distance to it over the time left (the
+            ///     height over the descent speed), at most <see cref="STEER_SHARE" /> of the descent speed, fading to none from twice
+            ///     <see cref="STEER_FADE_HEIGHT" /> down to it.
+            /// </summary>
+            private Vector3d SteerToTarget(double height)
+            {
+                double fade = UtilMath.Clamp((height - STEER_FADE_HEIGHT) / STEER_FADE_HEIGHT, 0, 1);
+                double down = Math.Max(-VesselState.SpeedVertical, 1);
+                Vector3d offset = Vector3d.Exclude(VesselState.Up, Core.Target.GetPositionTargetPosition() - VesselState.CoM);
+                double share = Math.Min(offset.magnitude / Math.Max(height, 1), STEER_SHARE);
+                return offset.normalized * (share * down * fade);
+            }
+
             private IDescentSpeedPolicy _aggressivePolicy;
             private bool _finalThrottleUpTriggered;
 
@@ -75,6 +98,8 @@ namespace MuMech
                 // TODO perhaps we should pop the parachutes at this point, or at least consider it depending on the altitude.
 
                 double minalt = Math.Min(VesselState.AltitudeBottom, Math.Min(VesselState.AltitudeASL, VesselState.AltitudeTrue));
+                // only the last 300 m steer (below)
+                Core.Thrust.TransHorizontalTarget = Vector3d.zero;
 
                 if (VesselState.LimitedMaxThrustAcceleration < VesselState.GravityForce.magnitude)
                 {
@@ -123,9 +148,17 @@ namespace MuMech
                     // last 300 meters:
                     float desiredSpeed = -(float)ProfileSpeed(minalt, VesselState.LimitedMaxThrustAcceleration - VesselState.LocalGravity,
                         Core.Landing.TouchdownSpeed);
-                    if (VesselState.SpeedSurfaceHorizontal < 5)
+                    // Steering to the target (Keep descending): Kill H/S toward the steering velocity, which tilts off the
+                    // horizontal speed while the vertical speed keeps to the profile, with no coast: a coast has no thrust to steer
+                    // with. Kill H/S tilts only a little, so a horizontal speed over 5 m/s off the steering velocity is first
+                    // braked by a burn against the whole velocity, as without steering.
+                    bool steering = Steers;
+                    Vector3d steer = steering ? SteerToTarget(minalt) : Vector3d.zero;
+                    Core.Thrust.TransHorizontalTarget = steer;
+                    double horizontalOff = Vector3d.Exclude(VesselState.Up, VesselState.SurfaceVelocity - steer).magnitude;
+                    if (horizontalOff < 5)
                     {
-                        if (desiredSpeed < VesselState.SpeedVertical && !_finalThrottleUpTriggered)
+                        if (!steering && desiredSpeed < VesselState.SpeedVertical && !_finalThrottleUpTriggered)
                         {
                             // if we're not facing approximately retrograde, turn to point retrograde and follow min thrust limiter.
                             // Kill H/S goes off first: a switch to OFF with it on makes the thrust controller drop every attitude user,
