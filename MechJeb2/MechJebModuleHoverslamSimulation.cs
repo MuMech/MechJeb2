@@ -129,7 +129,7 @@ namespace MuMech
         private double _runStartUT = double.NaN;
 
         // the throttle a plan burns at now: 1 less the reserve, when the active engines reach down to it
-        private double PlanThrottle()
+        private double ReachableThrottle()
         {
             double f = 1 - Clamp(ThrustReserve.Val, 0, 0.5);
             double max = VesselState.MaxThrustAcceleration;
@@ -319,7 +319,7 @@ namespace MuMech
             _manager.Reset();
 
             // the plan's stages burn at PlannedThrottle: the same propellant over a longer time
-            PlannedThrottle = PlanThrottle();
+            PlannedThrottle = ReachableThrottle();
 
             V3 w = 2 * PI / MainBody.rotationPeriod * V3.northpole;
 
