@@ -26,8 +26,7 @@ namespace MuMech
                     return new KillHorizontalVelocity(Core);
                 }
 
-                double decelerationStartTime =
-                    Core.Landing.Prediction.Trajectory.Count > 0 ? Core.Landing.Prediction.Trajectory[0].UT : VesselState.Time;
+                double decelerationStartTime = Core.Landing.DecelerationStartTime();
                 if (decelerationStartTime - VesselState.Time > 5 && !_decelerationBurnTriggered)
                 {
                     Core.Thrust.ThrustOff();
@@ -35,10 +34,7 @@ namespace MuMech
                     Status = Localizer.Format("#MechJeb_LandingGuidance_Status4"); //"Warping to start of braking burn."
 
                     //warp to deceleration start
-                    Vector3d decelerationStartAttitude = -Orbit.WorldOrbitalVelocityAtUT(decelerationStartTime);
-                    decelerationStartAttitude += MainBody.getRFrmVel(Orbit.WorldPositionAtUT(decelerationStartTime));
-                    decelerationStartAttitude = decelerationStartAttitude.normalized;
-                    Core.Attitude.AttitudeTo(decelerationStartAttitude, AttitudeReference.INERTIAL, Core.Landing);
+                    Core.Attitude.AttitudeTo(Core.Landing.SurfaceRetrogradeAtUT(decelerationStartTime), AttitudeReference.INERTIAL, Core.Landing);
                     bool warpReady = Core.Attitude.AttitudeAngleFromTarget() < 5 && Core.vessel.angularVelocity.magnitude < 0.001;
 
                     if (warpReady && Core.Landing.Autowarp)

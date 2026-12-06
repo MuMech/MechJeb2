@@ -1,6 +1,7 @@
 using System;
 using KSP.Localization;
 using UnityEngine;
+using static MechJebLib.Utils.Statics;
 
 // FIXME: use a maneuver node
 
@@ -17,6 +18,17 @@ namespace MuMech
             private bool _lowDeorbitEndOnLandingSiteNearer;
 
             private const double LOW_DEORBIT_BURN_TRIGGER_FACTOR = 2;
+
+            /// <summary>The warp to the deorbit burn point ends this many seconds short of it, for the vessel to come out of the warp.</summary>
+            private const double WARP_MARGIN = 10;
+
+            /// <summary>
+            ///     The vessel counts as settled for the warp when it turns within this of the orbit's rate, in rad/s (about 0.6 deg/s),
+            ///     and points within <see cref="SETTLED_ANGLE" /> degrees of its attitude target.
+            /// </summary>
+            private const double SETTLED_RATE = 0.01;
+
+            private const double SETTLED_ANGLE = 5;
 
             public LowDeorbitBurn(MechJebCore core) : base(core)
             {
@@ -68,9 +80,18 @@ namespace MuMech
                     : //"Executing low deorbit burn"
                     "#MechJeb_LandingGuidance_Status12"); //"Moving to low deorbit burn point"
 
-                //Warp toward deorbit burn if it hasn't been triggerd yet:
-                if (!_deorbitBurnTriggered && Core.Landing.Autowarp && rangeToTarget > 2 * triggerDistance && TurningWithOrbit())
-                    Core.Warp.WarpRegularAtRate((float)(Orbit.period / 6));
+                // Warp to the deorbit burn point, a few seconds short of it: the angle around the body to the target, less the angle at
+                // which the range falls to the trigger distance, over the vessel's angular speed over the ground
+                if (!_deorbitBurnTriggered && Core.Landing.Autowarp && TurningWithOrbit())
+                {
+                    Vector3d targetPosition = Core.Target.GetPositionTargetPosition();
+                    double angleToTarget = Vector3d.Angle(vesselPosition, targetPosition) * UtilMath.Deg2Rad;
+                    double angleAtTrigger = SafeAsin(triggerDistance / targetPosition.magnitude);
+                    double angularSpeed = VesselState.SpeedSurfaceHorizontal / vesselPosition.magnitude;
+                    double timeToTrigger = (angleToTarget - angleAtTrigger) / angularSpeed;
+                    if (timeToTrigger > WARP_MARGIN)
+                        Core.Warp.AutopilotWarpToUT(VesselState.Time + timeToTrigger - WARP_MARGIN);
+                }
                 if (rangeToTarget < triggerDistance && !MuUtils.PhysicsRunning()) Core.Warp.MinimumWarp();
 
                 //By default, thrust straight back at max throttle
@@ -126,7 +147,12 @@ namespace MuMech
                         }
                         else
                         {
-                            if (_lowDeorbitEndConditionSet && _lowDeorbitEndOnLandingSiteNearer)
+                            // The braking starts at the predicted deceleration start at the latest: a coast does not move the predicted
+                            // site, so it may never pass the target. Until then the vessel points where retrograde will be at that time,
+                            // which holds through a warp, and warps there once settled.
+                            double decelerationStartTime = Core.Landing.DecelerationStartTime();
+                            if ((_lowDeorbitEndConditionSet && _lowDeorbitEndOnLandingSiteNearer) ||
+                                decelerationStartTime - VesselState.Time < WARP_MARGIN)
                             {
                                 Core.Thrust.ThrustOff();
                                 return new DecelerationBurn(Core);
@@ -135,6 +161,10 @@ namespace MuMech
                             _lowDeorbitBurnMaxThrottle = 0.0f;
                             Status = Localizer.Format(
                                 "#MechJeb_LandingGuidance_Status13"); //"Deorbit burn complete: waiting for the right moment to start braking"
+
+                            thrustDirection = Core.Landing.SurfaceRetrogradeAtUT(decelerationStartTime);
+                            if (Core.Landing.Autowarp && TurningWithOrbit())
+                                Core.Warp.AutopilotWarpToUT(decelerationStartTime - WARP_MARGIN);
                         }
                     }
                 }
@@ -144,9 +174,9 @@ namespace MuMech
                 return this;
             }
 
-            // The vessel holds surface retrograde, which turns with the orbit: on a low orbit of a small body that is faster
-            // than the settle threshold, so the vessel counts as settled when it turns at the orbit's rate. On rails the
-            // vessel does not turn at all, and the warp it is in carries on.
+            // The vessel holds surface retrograde, which turns with the orbit, so it counts as settled when it turns at the orbit's
+            // rate and points where the attitude controller aims. On rails the vessel does not turn at all, and the warp it is in
+            // carries on.
             private bool TurningWithOrbit()
             {
                 if (Vessel.packed)
@@ -155,7 +185,7 @@ namespace MuMech
                 Vector3d radius = VesselState.CoM - MainBody.position;
                 Vector3d orbitRate = Vector3d.Cross(radius, VesselState.OrbitalVelocity) / radius.sqrMagnitude;
                 Vector3d vesselRate = Vessel.ReferenceTransform.rotation * Vessel.angularVelocity;
-                return (vesselRate - orbitRate).magnitude < 0.001;
+                return (vesselRate - orbitRate).magnitude < SETTLED_RATE && Core.Attitude.AttitudeAngleFromTarget() < SETTLED_ANGLE;
             }
         }
     }

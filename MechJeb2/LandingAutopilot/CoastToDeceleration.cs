@@ -108,13 +108,9 @@ namespace MuMech
                 {
                     if (VesselState.DragAcceleration < 0.01)
                     {
-                        double decelerationStartTime = Core.Landing.Prediction.Trajectory.Count > 0
-                            ? Core.Landing.Prediction.Trajectory[0].UT
-                            : VesselState.Time;
+                        double decelerationStartTime = Core.Landing.DecelerationStartTime();
                         Vector3d entryPosition = Orbit.WorldPositionAtUT(decelerationStartTime);
-                        Vector3d decelerationStartAttitude = -Orbit.WorldOrbitalVelocityAtUT(decelerationStartTime);
-                        decelerationStartAttitude += MainBody.getRFrmVel(entryPosition);
-                        decelerationStartAttitude = decelerationStartAttitude.normalized;
+                        Vector3d decelerationStartAttitude = Core.Landing.SurfaceRetrogradeAtUT(decelerationStartTime);
                         // turned in vacuum to the attitude it will meet the air with
                         if (Core.Landing.EntryAttitudeIsDefault)
                             Core.Attitude.AttitudeTo(decelerationStartAttitude, AttitudeReference.INERTIAL, Core.Landing);

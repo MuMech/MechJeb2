@@ -795,6 +795,13 @@ namespace MuMech
 
         private const double MIN_ATMOSPHERE_DECELERATION_END = 50;
 
+        // the predicted start of the deceleration burn: the first point of the predicted trajectory, or now without one
+        public double DecelerationStartTime() => Prediction.Trajectory.Count > 0 ? Prediction.Trajectory[0].UT : VesselState.Time;
+
+        // surface retrograde, as a unit vector in world space, where the orbit is at the given time
+        public Vector3d SurfaceRetrogradeAtUT(double ut) =>
+            (-Orbit.WorldOrbitalVelocityAtUT(ut) + MainBody.getRFrmVel(Orbit.WorldPositionAtUT(ut))).normalized;
+
         public double DecelerationEndAltitude()
         {
             // ReSharper disable once CompareOfFloatsByEqualityOperator
