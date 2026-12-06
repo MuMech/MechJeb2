@@ -53,6 +53,13 @@ namespace MuMech
                     return new CoastToDeceleration(Core);
                 }
 
+                // Off course, but the hoverslam's ignition is near: it has to turn to its attitude
+                if (Core.Landing.HoverslamHandoverDue)
+                {
+                    Core.Thrust.ThrustOff();
+                    return new HoverslamDescent(Core);
+                }
+
                 // If we're off course, but already too low, skip the course correction
                 if (VesselState.AltitudeASL < Core.Landing.DecelerationEndAltitude() + 5)
                 {

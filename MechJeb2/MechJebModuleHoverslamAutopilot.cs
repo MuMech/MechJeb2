@@ -37,6 +37,9 @@ namespace MuMech
         // what HoverslamState shows, as a number: a view remakes the text only when it changes
         internal int StateKey => TechLocked ? -2 : !Enabled ? -1 : (int)_state;
 
+        /// <summary>Engaged and burning: the burn or the vertical descent, which fly on without the simulation.</summary>
+        internal bool Braking => Enabled && (_state == State.Burn || _state == State.Vertical);
+
         // tech-gated (unlockTechs in the part cfgs) and gated on the tracking station the same as MechJebModuleLandingGuidance
         protected override bool IsSpaceCenterUpgradeUnlocked() => Vessel.patchedConicsUnlocked();
 

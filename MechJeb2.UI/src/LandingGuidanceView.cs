@@ -281,6 +281,13 @@ namespace MuMech.UI
             Tooltips.Add(keepDescending.gameObject, "#MechJeb_NewUI_KeepDescending_tooltip");
             // faded where the landing brakes in an atmosphere
             g.Dim(keepDescending.gameObject, null, () => Core.Landing == null || !Core.Landing.KeepDescendingAvailable);
+            Layout hoverslam = g.Switch("#MechJeb_NewUI_HoverslamBraking", () => Core.Landing != null && Core.Landing.HoverslamBraking, v => //Hoverslam braking
+            {
+                if (Core.Landing != null) Core.Landing.HoverslamBraking = v;
+            });
+            Tooltips.Add(hoverslam.gameObject, "#MechJeb_NewUI_HoverslamBraking_tooltip");
+            // faded where the landing brakes its own way: in an atmosphere, or with the hoverslam autopilot locked
+            g.Dim(hoverslam.gameObject, null, () => Core.Landing == null || !Core.Landing.HoverslamBrakingAvailable);
             MechJebModuleThrustController t = Core.Thrust;
             // the landing's own minimum throttle, live while the landing is engaged
             if (Core.Landing != null)

@@ -59,8 +59,11 @@ namespace MuMech
                     }
                 }
 
-                double maxAllowedSpeed = Core.Landing.MaxAllowedSpeed();
-                if (VesselState.SpeedSurface > 0.9 * maxAllowedSpeed)
+                // the hoverslam starts braking much later than the landing's own burn: the course corrections go on until it takes over
+                bool brakingDue = Core.Landing.HoverslamReady
+                    ? Core.Landing.HoverslamHandoverDue
+                    : VesselState.SpeedSurface > 0.9 * Core.Landing.MaxAllowedSpeed();
+                if (brakingDue)
                 {
                     Core.Warp.MinimumWarp();
                     Core.RCS.VelocityUsers.Remove(Core.Landing);
