@@ -4,6 +4,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
+using MechJebLib.FuelFlowSimulation;
 using Smooth.Dispose;
 using UnityEngine;
 using UnityToolbag;
@@ -83,8 +84,9 @@ namespace MuMech
         [Persistent(pass = (int)Pass.GLOBAL)]
         public bool showTrajectory = false;
 
+        // true: the path drawn in space; false (the default): over the ground as it is now, ending on the landing marker
         [Persistent(pass = (int)Pass.GLOBAL)]
-        public bool worldTrajectory = true;
+        public bool worldTrajectory = false;
 
         [Persistent(pass = (int)Pass.GLOBAL)]
         public bool camTrajectory = false;
@@ -310,11 +312,12 @@ namespace MuMech
                 : null;
             // the entry attitude the landing will hold (CoastToDeceleration): only while it is engaged, and not under open parachutes
             bool entryAttitude = Core.Landing.Enabled && !Core.Landing.EntryAttitudeIsDefault && !VesselState.ParachuteDeployed;
+            BrakingStage(patch.referenceBody, out double exhaustVelocity, out double stageDeltaV);
             var sim = ReentrySimulation.Borrow(patch, patch.StartUT, simVessel, simCurves, descentSpeedPolicy, decelEndAltitudeASL,
                 dropStage >= 0 ? 0 : VesselState.LimitedMaxThrustAcceleration, parachuteMultiplierForThisSimulation, altitudeOfPreviousPrediction, addParachuteError, dt,
                 Time.fixedDeltaTime, maxOrbits, noSkipToFreefall,
                 entryAttitude && Core.Landing.EntryPrograde, entryAttitude ? Core.Landing.EntryAoADegrees : 0,
-                VesselState.TorqueAvailable.x);
+                VesselState.TorqueAvailable.x, exhaustVelocity, stageDeltaV);
             //MechJebCore.print("Sim ran with dt=" + dt.ToString("F3"));
 
             // running only once it is queued: an exception above (a part mid-decouple, a degenerate orbit) used to leave the
@@ -330,6 +333,32 @@ namespace MuMech
             //Run the simulation in a separate thread
             ThreadPool.QueueUserWorkItem(RunSimulation, sim);
             //RunSimulation(sim);
+        }
+
+        // The vacuum exhaust velocity and the Δv left of the stage that will brake (the current one, the last stage with Δv), so the
+        // simulation can grow the thrust acceleration as the burn spends mass. Both 0, no growth, on a body with an atmosphere (its
+        // braking policy doesn't use it), with a stage to drop first, or before the stage stats exist.
+        private void BrakingStage(CelestialBody body, out double exhaustVelocity, out double stageDeltaV)
+        {
+            exhaustVelocity = 0;
+            stageDeltaV     = 0;
+            if (descentSpeedPolicy == null || body.atmosphere || dropStage >= 0)
+                return;
+
+            Core.StageStats.RequestUpdate();
+            List<FuelStats> stats = Core.StageStats.VacStats;
+            for (int i = stats.Count - 1; i >= 0; i--)
+            {
+                if (stats[i].DeltaV <= 0)
+                    continue;
+                if (stats[i].Isp > 0)
+                {
+                    exhaustVelocity = stats[i].Isp * MechJebLib.Utils.Statics.G0;
+                    stageDeltaV     = stats[i].DeltaV;
+                }
+
+                return;
+            }
         }
 
         private readonly object _plannedOrbitLock = new object();
@@ -353,10 +382,11 @@ namespace MuMech
             var simCurves = ReentrySimulation.SimCurves.Borrow(orbit.referenceBody);
             var simVessel = SimulatedVessel.Borrow(Vessel, simCurves, ut, Core.Landing.Enabled && deployChutes ? limitChutesStage : -1, dropStage);
             bool entryAttitude = Core.Landing.Enabled && !Core.Landing.EntryAttitudeIsDefault && !VesselState.ParachuteDeployed;
+            BrakingStage(orbit.referenceBody, out double exhaustVelocity, out double stageDeltaV);
             var sim = ReentrySimulation.Borrow(orbit, ut, simVessel, simCurves, descentSpeedPolicy, decelEndAltitudeASL,
                 dropStage >= 0 ? 0 : VesselState.LimitedMaxThrustAcceleration, parachuteSemiDeployMultiplier, landingASL, false, dt,
                 Time.fixedDeltaTime, maxOrbits, false, entryAttitude && Core.Landing.EntryPrograde, entryAttitude ? Core.Landing.EntryAoADegrees : 0,
-                VesselState.TorqueAvailable.x);
+                VesselState.TorqueAvailable.x, exhaustVelocity, stageDeltaV);
 
             ThreadPool.QueueUserWorkItem(o =>
             {
@@ -659,12 +689,12 @@ namespace MuMech
                     if (showTrajectory && drawnResult.Outcome != ReentrySimulation.Outcome.ERROR &&
                         drawnResult.Outcome != ReentrySimulation.Outcome.NO_REENTRY)
                     {
-                        double interval = Math.Max(Math.Min((drawnResult.EndUT - drawnResult.InputUT) / 1000, 10), 0.1);
-                        //using (var list = drawnResult.WorldTrajectory(interval, worldTrajectory && MapView.MapIsEnabled))
-                        using (Disposable<List<Vector3d>> list = drawnResult.WorldTrajectory(interval, worldTrajectory))
+                        // from the vessel now: the coast before the braking included, and a run made before the last burn moved to it.
+                        // The vessel's position as drawn: on rails in warp, VesselState.CoM (from FixedUpdate) is off by the step it moved
+                        double now = Planetarium.GetUniversalTime();
+                        double interval = Math.Max(Math.Min((drawnResult.EndUT - now) / 1000, 10), 0.1);
+                        using (Disposable<List<Vector3d>> list = drawnResult.TrajectoryFromNow(Orbit, Vessel.CoMD, now, interval, worldTrajectory))
                         {
-                            if (!MapView.MapIsEnabled && (noSkipToFreefall || Vessel.staticPressurekPa > 0))
-                                list.value[0] = VesselState.CoM;
                             GLUtils.DrawPath(drawnResult.Body, list.value, Color.red, MapView.MapIsEnabled);
                         }
                     }
