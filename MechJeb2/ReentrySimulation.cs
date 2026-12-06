@@ -64,6 +64,11 @@ namespace MuMech
 
         private double _maxThrustAccel;
 
+        // The braking stage's exhaust velocity (vacuum Isp * g0) and its Δv left: the thrust acceleration grows as the burn spends
+        // mass, a0 * exp(dv / ve), up to the stage's burnout. 0: the acceleration stays at its start value.
+        private double _exhaustVelocity;
+        private double _stageDeltaV;
+
         // This is the height of the ground at the point we think we will land. It is infact calculated by getting the height of the previous prediction. It is used to decide when the parachutes will be deployed.
         private double _probableLandingSiteASL;
 
@@ -144,12 +149,15 @@ namespace MuMech
         public static ReentrySimulation Borrow(Orbit initialOrbit, double ut, SimulatedVessel vessel, SimCurves simcurves,
             IDescentSpeedPolicy descentSpeedPolicy, double decelEndAltitudeASL, double maxThrustAccel, double parachuteSemiDeployMultiplier,
             double probableLandingSiteASL, bool multiplierHasError, double dt, double minDT, double maxOrbits, bool noSKiptoFreefall,
-            bool entryPrograde = false, double entryAoADegrees = 0, double entryPitchTorque = 0)
+            bool entryPrograde = false, double entryAoADegrees = 0, double entryPitchTorque = 0, double exhaustVelocity = 0,
+            double stageDeltaV = 0)
         {
             ReentrySimulation sim = _pool.Borrow();
             sim.Init(initialOrbit, ut, vessel, simcurves, descentSpeedPolicy, decelEndAltitudeASL, maxThrustAccel,
                 parachuteSemiDeployMultiplier, probableLandingSiteASL, multiplierHasError, dt, minDT, maxOrbits, noSKiptoFreefall,
                 entryPrograde, entryAoADegrees, entryPitchTorque);
+            sim._exhaustVelocity = exhaustVelocity;
+            sim._stageDeltaV = stageDeltaV;
             return sim;
         }
 
@@ -527,6 +535,21 @@ namespace MuMech
                 else if (sqrStartDist < 10000 * 10000)
                     nextDT = Math.Min(nextDT, 1);
 
+                // Braking to the descent speed policy in vacuum: LimitSpeed acts once per step, outside the error estimate, so the
+                // step grows to its cap and one step can cross the deceleration end from hundreds of meters above it, where the
+                // policy has no limit left: the rest of the descent then falls unbraked, and where that happens moves from run to
+                // run. Each step goes at most a tenth of the height left above the deceleration end.
+                if (_descentSpeedPolicy != null && !_bodyHasAtmosphere)
+                {
+                    double heightLeft = (_x + dx).magnitude - _decelRadius;
+                    double speed = (_v + dv).magnitude;
+                    if (heightLeft > 0 && speed > 0)
+                        nextDT = Math.Min(nextDT, Math.Max(MinDT, 0.1 * heightLeft / speed));
+                    // below it the final descent brakes once per step too (FinalDescent below)
+                    else if (heightLeft <= 0)
+                        nextDT = Math.Min(nextDT, Math.Max(MinDT, 0.2));
+                }
+
                 if ((errorMagnitude > TOL || willChutesOpen) && _dt > MinDT)
                 {
                     _dt = nextDT;
@@ -553,16 +576,69 @@ namespace MuMech
             if (_descentSpeedPolicy == null) return;
 
             Vector3d surfaceVel = SurfaceVelocity(_x, _v);
-            double maxAllowedSpeed = _descentSpeedPolicy.MaxAllowedSpeed(_x, surfaceVel);
+            // the landing builds its policy each tick from the thrust acceleration of that tick, which grows as the burn spends mass
+            double thrustAccel = ThrustAccelNow();
+
+            if (!_bodyHasAtmosphere && _x.magnitude < _decelRadius)
+            {
+                FinalDescent(surfaceVel, thrustAccel);
+                return;
+            }
+
+            double maxAllowedSpeed = _descentSpeedPolicy is IThrustDescentSpeedPolicy thrustPolicy
+                ? thrustPolicy.MaxAllowedSpeed(_x, surfaceVel, thrustAccel)
+                : _descentSpeedPolicy.MaxAllowedSpeed(_x, surfaceVel);
             if (surfaceVel.magnitude > maxAllowedSpeed)
             {
-                double dV = Math.Min(surfaceVel.magnitude - maxAllowedSpeed, _dt * _maxThrustAccel);
+                double dV = Math.Min(surfaceVel.magnitude - maxAllowedSpeed, _dt * thrustAccel);
                 _entryPhase = false; // the deceleration burn: the landing turns retrograde
                 surfaceVel -= dV * surfaceVel.normalized;
                 _deltaVExpended += dV;
                 _v = surfaceVel + Vector3d.Cross(_bodyAngularVelocity, _x);
             }
         }
+
+        // Below the deceleration end in vacuum the landing kills the horizontal speed (KillHorizontalVelocity, or FinalDescent with
+        // more than 5 m/s of it: full thrust retrograde), then comes down on FinalDescent's profile, a speed in proportion to the
+        // height over its last PROFILE_HEIGHT. Without this the simulation fell from the deceleration end with the speed it had, and
+        // its point lay downrange of where the landing comes down.
+        private void FinalDescent(Vector3d surfaceVel, double thrustAccel)
+        {
+            Vector3d up = _x.normalized;
+            double vertical = Vector3d.Dot(surfaceVel, up);
+            Vector3d horizontal = surfaceVel - vertical * up;
+            double dV;
+
+            if (horizontal.magnitude > 5)
+            {
+                dV = Math.Min(surfaceVel.magnitude, _dt * thrustAccel);
+                surfaceVel -= dV * surfaceVel.normalized;
+            }
+            else
+            {
+                double g = _gravParameter / _x.sqrMagnitude;
+                double height = Math.Max(_x.magnitude - _probableLandingSiteRadius, 0);
+                double profileSpeed = 0.9 * Math.Sqrt(2 * Math.Max(thrustAccel - g, 0) * Landing.FinalDescent.PROFILE_HEIGHT) *
+                                      Math.Min(height / Landing.FinalDescent.PROFILE_HEIGHT, 1);
+                // the horizontal speed left goes first, then the vertical speed down to the profile's (none when slower)
+                double dH = Math.Min(horizontal.magnitude, _dt * thrustAccel);
+                double dVert = Math.Min(Math.Max(-vertical - profileSpeed, 0), _dt * thrustAccel - dH);
+                if (dH > 0)
+                    surfaceVel -= dH * horizontal.normalized;
+                surfaceVel += dVert * up;
+                dV = dH + dVert;
+            }
+
+            if (dV <= 0) return;
+            _entryPhase = false;
+            _deltaVExpended += dV;
+            _v = surfaceVel + Vector3d.Cross(_bodyAngularVelocity, _x);
+        }
+
+        private double ThrustAccelNow() =>
+            _exhaustVelocity > 0
+                ? _maxThrustAccel * Math.Exp(Math.Min(_deltaVExpended, Math.Max(_stageDeltaV, 0)) / _exhaustVelocity)
+                : _maxThrustAccel;
 
         private void RecordTrajectory() => _trajectory.Add(_referenceFrame.ToAbsolute(_x, _t));
 
@@ -1124,6 +1200,12 @@ namespace MuMech
     public interface IDescentSpeedPolicy
     {
         double MaxAllowedSpeed(Vector3d pos, Vector3d surfaceVel);
+    }
+
+    // A policy that depends on the thrust acceleration: the simulation asks it with the acceleration the vessel will have then.
+    public interface IThrustDescentSpeedPolicy : IDescentSpeedPolicy
+    {
+        double MaxAllowedSpeed(Vector3d pos, Vector3d surfaceVel, double thrustAccel);
     }
 
     //Why do AbsoluteVector and ReferenceFrame exist? What problem are they trying to solve? Here is the problem.
