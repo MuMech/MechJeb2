@@ -60,7 +60,9 @@ namespace MuMech
             res.MaxDragGees = 0;
             res.Trajectory.Clear();
 
-            if (sim.Path.Count > 1 && MechJebLib.Utils.Statics.IsFinite(sim.TouchdownUT))
+            // the simulation plans down to the vertical phase: below its height its last plan is no longer this descent
+            if (sim.Path.Count > 1 && MechJebLib.Utils.Statics.IsFinite(sim.TouchdownUT) && sim.TouchdownUT > VesselState.Time &&
+                VesselState.AltitudeBottom > sim.VerticalAltitude)
             {
                 res.Trajectory.AddRange(sim.Path);
                 res.EndPosition = sim.Path[sim.Path.Count - 1];
