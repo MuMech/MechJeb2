@@ -63,9 +63,5 @@ namespace MechJebLib.PSG.Terminal
 
             Dual VelocityConstraint(DualV3[] p) => DualV3.Dot(p[0], p[0]) / (vT * vT) - 1.0;
         }
-
-        public ITerminal GetFPA() => this;
-
-        public bool IsFPA() => true;
     }
 }

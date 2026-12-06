@@ -61,6 +61,25 @@ namespace MechJebLibTest.PSGTests
         public void BadApoapsis(double apR) =>
             Assert.Throws<ArgumentException>(() => Builder().SetTarget(700000, apR, 700000, 0, 0, 0, 0, false, false, false).Build());
 
+        // Kepler5 is the only terminal with an argument of periapsis and it fixes the LAN too, there is none with the LAN free
+        [Theory]
+        [InlineData(700000)]
+        [InlineData(800000)]
+        public void ArgumentOfPeriapsisNeedsALan(double apR)
+        {
+            Builder().SetTarget(700000, apR, 700000, 0.5, 1.0, 2.0, 0, false, true, true).Build();
+            Assert.Throws<ArgumentException>(() => Builder().SetTarget(700000, apR, 700000, 0.5, 1.0, 2.0, 0, false, false, true).Build());
+        }
+
+        // the argument of periapsis is not used with an attach altitude or a fixed burntime, and the UI hides it for the latter
+        // while the setting stays, so it is not validated there
+        [Fact]
+        public void ArgumentOfPeriapsisIgnoredWhereItIsNotUsed()
+        {
+            Builder().SetTarget(700000, 800000, 700000, 0.5, 1.0, 2.0, 0, true, false, true).Build();
+            Builder(false).SetTarget(700000, 700000, 700000, 0.5, 1.0, 2.0, 0, true, false, true).Build();
+        }
+
         [Fact]
         public void BadApoapsisIgnoredForFixedBurnTime()
         {
