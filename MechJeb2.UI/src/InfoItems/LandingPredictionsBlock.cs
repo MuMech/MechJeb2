@@ -108,6 +108,7 @@ namespace MuMech.UI
             // DrawGUIPrediction: one table per outcome
             Func<bool> isLanded = () => PredictionIs(ReentrySimulation.Outcome.LANDED);
             KodeWindow.PropertyGrid landed = w.Properties(on);
+            landed.FlexibleColumn = 2; // the values take the room: a flexible live cell has no width of its own
             Row(w, landed, "#MechJeb_NewUI_PredLandsAt", "00°00'00\" N  000°00'00\" W", ct => //Lands at
             {
                 ReentrySimulation.Result res = Result;
@@ -140,6 +141,7 @@ namespace MuMech.UI
 
             Func<bool> isAero = () => PredictionIs(ReentrySimulation.Outcome.AEROBRAKED);
             KodeWindow.PropertyGrid aero = w.Properties(on);
+            aero.FlexibleColumn = 2;
             var hyperbolic = new GuidanceUi.Parts("#MechJeb_NewUI_PredHyperbolic"); //hyperbolic, e <<1>>
             Row(w, aero, "#MechJeb_NewUI_PredAfterAerobraking", "-1.234 Mm × 12.345 Mm", ct => //After aerobraking
             {
