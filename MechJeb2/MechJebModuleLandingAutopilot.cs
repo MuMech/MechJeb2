@@ -917,7 +917,7 @@ namespace MuMech
     }
 
     //A descent speed policy that gives the max safe speed if our entire velocity were straight down
-    internal class SafeDescentSpeedPolicy : IDescentSpeedPolicy
+    internal class SafeDescentSpeedPolicy : IThrustDescentSpeedPolicy
     {
         private readonly double _terrainRadius;
         private readonly double _g;
@@ -930,10 +930,12 @@ namespace MuMech
             _thrust = thrust;
         }
 
-        public double MaxAllowedSpeed(Vector3d pos, Vector3d vel)
+        public double MaxAllowedSpeed(Vector3d pos, Vector3d vel) => MaxAllowedSpeed(pos, vel, _thrust);
+
+        public double MaxAllowedSpeed(Vector3d pos, Vector3d vel, double thrustAccel)
         {
             double altitude = pos.magnitude - _terrainRadius;
-            return 0.9 * Math.Sqrt(2 * (_thrust - _g) * altitude);
+            return 0.9 * Math.Sqrt(2 * (thrustAccel - _g) * altitude);
         }
     }
 
