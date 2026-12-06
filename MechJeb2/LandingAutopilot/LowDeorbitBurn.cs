@@ -1,6 +1,7 @@
 using System;
 using KSP.Localization;
 using UnityEngine;
+using static MechJebLib.Utils.Statics;
 
 // FIXME: use a maneuver node
 
@@ -85,7 +86,7 @@ namespace MuMech
                 {
                     Vector3d targetPosition = Core.Target.GetPositionTargetPosition();
                     double angleToTarget = Vector3d.Angle(vesselPosition, targetPosition) * UtilMath.Deg2Rad;
-                    double angleAtTrigger = Math.Asin(Math.Min(triggerDistance / targetPosition.magnitude, 1));
+                    double angleAtTrigger = SafeAsin(triggerDistance / targetPosition.magnitude);
                     double angularSpeed = VesselState.SpeedSurfaceHorizontal / vesselPosition.magnitude;
                     double timeToTrigger = (angleToTarget - angleAtTrigger) / angularSpeed;
                     if (timeToTrigger > WARP_MARGIN)
@@ -146,7 +147,14 @@ namespace MuMech
                         }
                         else
                         {
-                            if (_lowDeorbitEndConditionSet && _lowDeorbitEndOnLandingSiteNearer)
+                            // The braking starts at the predicted deceleration start at the latest: a coast does not move the predicted
+                            // site, so it may never pass the target. Until then the vessel points where retrograde will be at that time,
+                            // which holds through a warp, and warps there once settled.
+                            double decelerationStartTime = Core.Landing.Prediction.Trajectory.Count > 0
+                                ? Core.Landing.Prediction.Trajectory[0].UT
+                                : VesselState.Time;
+                            if ((_lowDeorbitEndConditionSet && _lowDeorbitEndOnLandingSiteNearer) ||
+                                decelerationStartTime - VesselState.Time < WARP_MARGIN)
                             {
                                 Core.Thrust.ThrustOff();
                                 return new DecelerationBurn(Core);
@@ -156,24 +164,11 @@ namespace MuMech
                             Status = Localizer.Format(
                                 "#MechJeb_LandingGuidance_Status13"); //"Deorbit burn complete: waiting for the right moment to start braking"
 
-                            // The braking starts at the predicted deceleration start at the latest: a coast does not move the predicted
-                            // site, so it may never pass the target. Until then the vessel points where retrograde will be at that time,
-                            // which holds through a warp, and warps there once settled.
-                            double decelerationStartTime = Core.Landing.Prediction.Trajectory.Count > 0
-                                ? Core.Landing.Prediction.Trajectory[0].UT
-                                : VesselState.Time;
-                            if (decelerationStartTime - VesselState.Time < WARP_MARGIN)
-                            {
-                                Core.Thrust.ThrustOff();
-                                return new DecelerationBurn(Core);
-                            }
-
                             Vector3d decelerationStartAttitude = -Orbit.WorldOrbitalVelocityAtUT(decelerationStartTime) +
                                 MainBody.getRFrmVel(Orbit.WorldPositionAtUT(decelerationStartTime));
-                            Core.Attitude.AttitudeTo(decelerationStartAttitude.normalized, AttitudeReference.INERTIAL, Core.Landing);
+                            thrustDirection = decelerationStartAttitude.normalized;
                             if (Core.Landing.Autowarp && TurningWithOrbit())
                                 Core.Warp.AutopilotWarpToUT(decelerationStartTime - WARP_MARGIN);
-                            return this;
                         }
                     }
                 }
