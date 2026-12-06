@@ -38,6 +38,31 @@ namespace MuMech
                 return touchdownSpeed + decel * (Math.Sqrt(PROFILE_REACTION_TIME * PROFILE_REACTION_TIME + 2 * h / decel) - PROFILE_REACTION_TIME);
             }
 
+            /// <summary>Below this height the descent no longer steers: the touchdown is vertical.</summary>
+            private const double STEER_FADE_HEIGHT = 20;
+
+            /// <summary>The steering's horizontal speed at most, as a share of the descent speed: the vessel tilts only a little.</summary>
+            private const double STEER_SHARE = 0.3;
+
+            /// <summary>
+            ///     With Keep descending and a target, the horizontal velocity that reaches the target at the touchdown: the horizontal
+            ///     distance to it over the time left (the height over the descent speed), at most <see cref="STEER_SHARE" /> of the
+            ///     descent speed, fading to none from twice <see cref="STEER_FADE_HEIGHT" /> down to it. Otherwise zero, and the descent
+            ///     kills all horizontal speed as before.
+            /// </summary>
+            private Vector3d SteerToTarget(double height)
+            {
+                if (!Core.Landing.UseKeepDescending || !Core.Landing.LandAtTarget || !Core.Target.PositionTargetExists) return Vector3d.zero;
+                double fade = UtilMath.Clamp((height - STEER_FADE_HEIGHT) / STEER_FADE_HEIGHT, 0, 1);
+                if (fade <= 0) return Vector3d.zero;
+                double down = Math.Max(-VesselState.SpeedVertical, 1);
+                Vector3d offset = Vector3d.Exclude(VesselState.Up, Core.Target.GetPositionTargetPosition() - VesselState.CoM);
+                Vector3d velocity = offset * (down / Math.Max(height, 1));
+                double cap = STEER_SHARE * down;
+                if (velocity.magnitude > cap) velocity = velocity.normalized * cap;
+                return velocity * fade;
+            }
+
             private IDescentSpeedPolicy _aggressivePolicy;
             private bool _finalThrottleUpTriggered;
 
@@ -75,6 +100,8 @@ namespace MuMech
                 // TODO perhaps we should pop the parachutes at this point, or at least consider it depending on the altitude.
 
                 double minalt = Math.Min(VesselState.AltitudeBottom, Math.Min(VesselState.AltitudeASL, VesselState.AltitudeTrue));
+                // only the last 300 m steer (below)
+                Core.Thrust.TransHorizontalTarget = Vector3d.zero;
 
                 if (VesselState.LimitedMaxThrustAcceleration < VesselState.GravityForce.magnitude)
                 {
@@ -123,7 +150,11 @@ namespace MuMech
                     // last 300 meters:
                     float desiredSpeed = -(float)ProfileSpeed(minalt, VesselState.LimitedMaxThrustAcceleration - VesselState.LocalGravity,
                         Core.Landing.TouchdownSpeed);
-                    if (VesselState.SpeedSurfaceHorizontal < 5)
+                    // the horizontal velocity to keep (toward the target with Keep descending, else none) and what is past it
+                    Vector3d steer = SteerToTarget(minalt);
+                    Core.Thrust.TransHorizontalTarget = steer;
+                    Vector3d excess = VesselState.SurfaceVelocity - steer;
+                    if (Vector3d.Exclude(VesselState.Up, excess).magnitude < 5)
                     {
                         if (desiredSpeed < VesselState.SpeedVertical && !_finalThrottleUpTriggered)
                         {
@@ -150,10 +181,13 @@ namespace MuMech
                     {
                         // if we're falling at a significant angle from vertical, our vertical speed might be
                         // quite small but we might still need to decelerate. Reduce the horizontal speed
-                        // by thrusting directly retrograde
+                        // by thrusting directly retrograde (against what is past the steering velocity)
                         Core.Thrust.TransKillH = false;
                         Core.Thrust.Tmode = MechJebModuleThrustController.TMode.OFF;
-                        Core.Attitude.AttitudeTo(Vector3d.back, AttitudeReference.SURFACE_VELOCITY, Core.Landing);
+                        if (steer == Vector3d.zero)
+                            Core.Attitude.AttitudeTo(Vector3d.back, AttitudeReference.SURFACE_VELOCITY, Core.Landing);
+                        else
+                            Core.Attitude.AttitudeTo(-excess.normalized, AttitudeReference.INERTIAL, Core.Landing);
                         Core.Thrust.RequestActiveThrottle(1.0f);
                     }
                 }

@@ -520,6 +520,7 @@ namespace MuMech
             Core.Thrust.ClearLimitsOverride(this);
             Core.Node.ClearAutowarpOverride(this);
             Core.Thrust.TransKillH = _transKillHBeforeLanding;
+            Core.Thrust.TransHorizontalTarget = Vector3d.zero;
             Core.RCS.VelocityUsers.Remove(this);
             // a warp the landing started does not run on without it
             if (Core.Warp.MechJebWarping)
