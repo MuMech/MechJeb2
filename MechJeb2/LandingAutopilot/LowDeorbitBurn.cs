@@ -18,6 +18,17 @@ namespace MuMech
 
             private const double LOW_DEORBIT_BURN_TRIGGER_FACTOR = 2;
 
+            /// <summary>The warp to the deorbit burn point ends this many seconds short of it, for the vessel to come out of the warp.</summary>
+            private const double WARP_MARGIN = 10;
+
+            /// <summary>
+            ///     The vessel counts as settled for the warp when it turns within this of the orbit's rate, in rad/s (about 0.6 deg/s),
+            ///     and points within <see cref="SETTLED_ANGLE" /> degrees of its attitude target.
+            /// </summary>
+            private const double SETTLED_RATE = 0.01;
+
+            private const double SETTLED_ANGLE = 5;
+
             public LowDeorbitBurn(MechJebCore core) : base(core)
             {
             }
@@ -68,9 +79,18 @@ namespace MuMech
                     : //"Executing low deorbit burn"
                     "#MechJeb_LandingGuidance_Status12"); //"Moving to low deorbit burn point"
 
-                //Warp toward deorbit burn if it hasn't been triggerd yet:
-                if (!_deorbitBurnTriggered && Core.Landing.Autowarp && rangeToTarget > 2 * triggerDistance && TurningWithOrbit())
-                    Core.Warp.WarpRegularAtRate((float)(Orbit.period / 6));
+                // Warp to the deorbit burn point, a few seconds short of it: the angle around the body to the target, less the angle at
+                // which the range falls to the trigger distance, over the vessel's angular speed over the ground
+                if (!_deorbitBurnTriggered && Core.Landing.Autowarp && TurningWithOrbit())
+                {
+                    Vector3d targetPosition = Core.Target.GetPositionTargetPosition();
+                    double angleToTarget = Vector3d.Angle(vesselPosition, targetPosition) * UtilMath.Deg2Rad;
+                    double angleAtTrigger = Math.Asin(Math.Min(triggerDistance / targetPosition.magnitude, 1));
+                    double angularSpeed = VesselState.SpeedSurfaceHorizontal / vesselPosition.magnitude;
+                    double timeToTrigger = (angleToTarget - angleAtTrigger) / angularSpeed;
+                    if (timeToTrigger > WARP_MARGIN)
+                        Core.Warp.AutopilotWarpToUT(VesselState.Time + timeToTrigger - WARP_MARGIN);
+                }
                 if (rangeToTarget < triggerDistance && !MuUtils.PhysicsRunning()) Core.Warp.MinimumWarp();
 
                 //By default, thrust straight back at max throttle
@@ -144,9 +164,9 @@ namespace MuMech
                 return this;
             }
 
-            // The vessel holds surface retrograde, which turns with the orbit: on a low orbit of a small body that is faster
-            // than the settle threshold, so the vessel counts as settled when it turns at the orbit's rate. On rails the
-            // vessel does not turn at all, and the warp it is in carries on.
+            // The vessel holds surface retrograde, which turns with the orbit, so it counts as settled when it turns at the orbit's
+            // rate and points where the attitude controller aims. On rails the vessel does not turn at all, and the warp it is in
+            // carries on.
             private bool TurningWithOrbit()
             {
                 if (Vessel.packed)
@@ -155,7 +175,7 @@ namespace MuMech
                 Vector3d radius = VesselState.CoM - MainBody.position;
                 Vector3d orbitRate = Vector3d.Cross(radius, VesselState.OrbitalVelocity) / radius.sqrMagnitude;
                 Vector3d vesselRate = Vessel.ReferenceTransform.rotation * Vessel.angularVelocity;
-                return (vesselRate - orbitRate).magnitude < 0.001;
+                return (vesselRate - orbitRate).magnitude < SETTLED_RATE && Core.Attitude.AttitudeAngleFromTarget() < SETTLED_ANGLE;
             }
         }
     }
