@@ -83,14 +83,13 @@ namespace MuMech
             _steerAccel = Vector3d.zero;
             _errorRate = Vector3d.zero;
             _lastErrorUT = double.NaN;
-            SteerAlong = SteerCross = SteerRateAlong = double.NaN;
         }
 
         // The landing site the burn and the vertical phase steer to: Land at target sets it while the hoverslam brakes for it, and it
         // goes when the hoverslam disengages. NaN: no steering, the burn flies its plan alone.
         private double _targetLat = double.NaN, _targetLng = double.NaN;
 
-        internal bool HasSteerTarget => IsFinite(_targetLat) && IsFinite(_targetLng);
+        private bool HasSteerTarget => IsFinite(_targetLat) && IsFinite(_targetLng);
 
         internal void SetSteerTarget(double lat, double lng)
         {
@@ -98,7 +97,7 @@ namespace MuMech
             _targetLng = lng;
         }
 
-        internal void ClearSteerTarget() => _targetLat = _targetLng = double.NaN;
+        private void ClearSteerTarget() => _targetLat = _targetLng = double.NaN;
 
         // the target's offset from the given world position, on the horizontal plane there
         private Vector3d TargetOffsetFrom(Vector3d position) =>
@@ -289,11 +288,12 @@ namespace MuMech
             if (Core.Hoverslam.RunsPublished != _burnRuns)
             {
                 _burnRuns = Core.Hoverslam.RunsPublished;
-                bool runsValid = VesselState.AltitudeTrue > 3 * Core.Hoverslam.VerticalAltitude;
+                bool runsValid = VesselState.AltitudeTrue > BurnSteerHeight;
                 double lead = Core.Hoverslam.PlanLead;
                 if (f < 1 && IsFinite(lead) && runsValid)
                     _burnThrottle = Clamp(f - BURN_LEAD_GAIN * lead, 2 * f - 1, 1);
-                UpdateBurnSteering(runsValid, f >= 1);
+                // too low for the runs: the last steering stays, and BurnSteerFade takes it out
+                if (runsValid) UpdateBurnSteering(f >= 1);
             }
 
             if (f >= 1)
@@ -312,14 +312,8 @@ namespace MuMech
         // the horizontal acceleration the burn adds to its thrust to bring the plan's end point onto the target, world frame
         private Vector3d _steerAccel;
 
-        /// <summary>The last run's end point to the target, along the horizontal velocity and across it (left), in m; for logs.</summary>
-        internal double SteerAlong = double.NaN, SteerCross = double.NaN;
-
-        /// <summary>How fast that error changes along the horizontal velocity, smoothed, in m/s; for logs.</summary>
-        internal double SteerRateAlong = double.NaN;
-
-        /// <summary>The horizontal acceleration the burn's steering adds now, in m/s²; for logs.</summary>
-        internal double SteerAccel => _steerAccel.magnitude * BurnSteerFade();
+        // the height above the ground from which the runs are valid and the steering is at full strength
+        private double BurnSteerHeight => 3 * Core.Hoverslam.VerticalAltitude;
 
         // the burn's steering gain on the miss it predicts at the burn's end: the added acceleration is this many times the miss over
         // t_go². 2 would close it with a constant acceleration; the burn takes back part of the horizontal velocity it adds
@@ -339,10 +333,8 @@ namespace MuMech
         // predicted miss is closed over the time left by an added horizontal acceleration BURN_STEER_GAIN miss / t_go². Without a
         // thrust reserve the throttle has nothing left to make up a shallower burn, which ends lower: only the cross-track part and
         // the along-track part that brakes less sideways (a steeper burn) are kept.
-        private void UpdateBurnSteering(bool runsValid, bool noReserve)
+        private void UpdateBurnSteering(bool noReserve)
         {
-            // too low for the runs: the last steering stays, and BurnSteerFade takes it out
-            if (!runsValid && HasSteerTarget) return;
             _steerAccel = Vector3d.zero;
             if (!HasSteerTarget || !IsFinite(Core.Hoverslam.LandingUT)) return;
 
@@ -357,10 +349,6 @@ namespace MuMech
 
             Vector3d along = Vector3d.Exclude(VesselState.Up, VesselState.SurfaceVelocity);
             along = along.sqrMagnitude > 1e-6 ? along.normalized : error.normalized;
-            Vector3d left = Vector3d.Cross(VesselState.Up, along);
-            SteerAlong = Vector3d.Dot(error, along);
-            SteerCross = Vector3d.Dot(error, left);
-            SteerRateAlong = Vector3d.Dot(_errorRate, along);
 
             Vector3d miss = Vector3d.Exclude(VesselState.Up, error + _errorRate * tGo);
             Vector3d accel = BURN_STEER_GAIN * miss / (tGo * tGo);
@@ -379,14 +367,14 @@ namespace MuMech
         // and the burn has to end on its velocity error
         private double BurnSteerFade()
         {
-            double h = 3 * Core.Hoverslam.VerticalAltitude;
+            double h = BurnSteerHeight;
             return h > 0 ? Clamp01((VesselState.AltitudeTrue - 0.5 * h) / (0.5 * h)) : 0;
         }
 
         private Vector3d BurnDirection()
         {
             double a = _burnThrottle * VesselState.MaxThrustAcceleration;
-            if (a <= 0 || _steerAccel == Vector3d.zero) return -_adjV;
+            if (a <= 0) return -_adjV;
             return -_adjV.normalized * a + BurnSteerFade() * _steerAccel;
         }
 
