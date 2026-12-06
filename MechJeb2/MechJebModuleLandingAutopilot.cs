@@ -891,7 +891,9 @@ namespace MuMech
             double periapsisSpeed = Orbit.WorldOrbitalVelocityAtUT(Orbit.NextPeriapsisTime(VesselState.Time)).magnitude;
             double stoppingDistance = Math.Pow(periapsisSpeed, 2) / (2 * VesselState.LimitedMaxThrustAcceleration);
 
-            return Orbit.PeA < 2 * stoppingDistance + MainBody.Radius / 4;
+            // the low route pays a plane change and a long burn near the ground; it is the cheaper one only when braking from the
+            // orbit would take a long way compared with its height (a low thrust)
+            return Orbit.PeA < 2 * stoppingDistance;
         }
 
         public double MaxAllowedSpeed() => DescentSpeedPolicy.MaxAllowedSpeed(VesselState.CoM - MainBody.position, VesselState.SurfaceVelocity);
