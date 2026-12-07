@@ -116,9 +116,14 @@ namespace KodeKit
             shownLen = len;
             pushWidth = target.rectTransform.rect.width;
             pushTime = Time.realtimeSinceStartup;
-            target.SetCharArray(Chars.Chars, 0, len);
+            // TMP's SetCharArray ignores a length of 0 and keeps what it showed (a table cell's "0", a label's last value): an empty
+            // text goes as one zero-width space, which every TMP font asset holds and which draws nothing
+            if (len == 0) target.SetCharArray(ZeroWidthSpace, 0, 1);
+            else target.SetCharArray(Chars.Chars, 0, len);
             return true;
         }
+
+        static readonly char[] ZeroWidthSpace = { '​' };
 
         bool ShowsEllipsis()
         {

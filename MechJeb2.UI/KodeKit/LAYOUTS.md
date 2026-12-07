@@ -315,13 +315,22 @@ void Format(int row, int key, CharBuffer into, ref string unit)   // the value i
 - **Columns:** a key (the owner's id), a header, a unit, a tooltip, `Visible`, `Hideable`, and a width rule: `Fixed`
   (`Width`) or `Content` (as wide as its header and its widest cell so far, never narrower: it only grows, so changing values
   never lay the table out again; a new header fits it afresh).
+- **Alignment:** `TableColumn.Alignment` places a column's header and cells: `Right` unless set (numbers, whose digits line
+  up), `Left` for names and other text (leading spaces then show as an indent), or `Center`. Set it while the table is made:
+  the grid reads it when it is built. A sortable left-aligned column shows its ▲ or ▼ at the header's right end.
 - **Shape and values:** `ShapeVersion` changes with the row count, a column shown or hidden, or a header's text; the grid
   then shows or makes cells (a pool that only grows). Without a source version every sync formats the visible cells (live
   values); with one (`WithVersion`), only when it changes.
 - **Cells:** each keeps its `Headless.CharBuffer` (CharText's formatting without Unity), so formatting allocates nothing;
   `TableGrid` pushes it with a `CharText` over the same buffer (`new CharText(tmp, buffer)`), only when it changed. A cell is
-  its value, then, for a non-empty unit, `UnitMarkup` and the unit.
+  its value, then, for a non-empty unit, `UnitMarkup` and the unit. A cell the formatter leaves empty shows nothing: TMP's
+  `SetCharArray` ignores a length of 0, so `CharText.Commit` (every live label's, not only a table's) pushes an empty text as
+  one zero-width space.
 - **Highlighted row:** the owner's (the stage that burns now), drawn in the theme's accent.
+- **Emphasised rows:** `WithEmphasis(row => …)` marks the owner's rows that are headings or totals; `TableGrid` draws them bold,
+  and sizes the columns of such a table for bold text. The model reads them with the cells (`IsEmphasised(row)`, by shown row,
+  so they follow a sort), and the copies write them as plain text. Don't write `<b>` into a cell instead: the copies would
+  keep the tag and the column would be sized for its characters.
 - **Hiding a column:** `TableGrid`'s header buttons call `model.Hide(column, Pointer)`, which asks the owner (`WithHide`); a
   column that isn't `Hideable` (the stage column) refuses.
 - **Selection** (no modifier key): `model.Selection` toggles rows (kept by row key, `WithRowKeys`: a row that goes leaves it),
@@ -329,7 +338,7 @@ void Format(int row, int key, CharBuffer into, ref string unit)   // the value i
   no row check boxes): a host or an agent sets it, and the copies honour it.
 - **Copies:** `model.CopyText(sb, headers)` writes the selected cells as shown, tab and newline separated; `model.CopyRows(sb)`
   the same, or every row when nothing is selected (the Copy button, which copies every row); `model.CopyMarkdown(sb)` those rows as a GitHub Markdown
-  table (`Headless.MarkdownTable`: the headers, an alignment row with every column right-aligned `---:`, `|` written `\|`, a
+  table (`Headless.MarkdownTable`: the headers, an alignment row from each column's `Alignment`, `---:`, `:---` or `:---:`, `|` written `\|`, a
   line break a space, units kept). A column with `Copied = false` (PSG Stages' buttons) and a hidden column are left out,
   and the rows are written in the model's order. `StageStatsTable.CopyButtons(parent,
   () => model)` adds Copy and Copy table as Markdown, each with a toast of the row count. The rule: a copy writes what the table draws, so
