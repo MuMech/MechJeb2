@@ -1,0 +1,202 @@
+# Using KodeKit in another mod
+
+KodeKit is MechJeb2's UI toolkit for KSP 1.12: windows, widgets, dialogs, menus and keyboard handling on uGUI and TextMeshPro,
+all built in code, with no asset bundle and no Unity Editor step. It sits on KodeUI, a small layer on uGUI. Both are MIT.
+
+This guide is for a mod that wants its own windows built with KodeKit. KodeKit is shared **as source, not as a DLL**: your mod
+copies KodeKit's and KodeUI's sources and compiles them into its own assembly. No player install then has to match two mods'
+versions of a shared DLL, and you choose when to take a newer KodeKit. MechJeb and your mod each run their own copy in the same
+game; the few places where two copies meet are settled, as long as you follow step 2.
+
+## 1. Copy the sources
+
+From a MechJeb2 checkout (https://github.com/MuMech/MechJeb2, branch `dev`), copy into your project:
+
+| From MechJeb2 | To your project | What |
+|---|---|---|
+| `MechJeb2.UI/KodeKit/` (all of it, `Headless/` and `Agent/` included) | `KodeKit/` | the widgets, their headless models, the agent bridge, `LAYOUTS.md` (the reference), this guide |
+| `MechJeb2.UI/KodeUI/` | `KodeUI/` | KodeUI, as MechJeb uses it |
+| `Localization/KodeKit-*.cfg` | your `GameData/<YourMod>/Localization/` | KodeKit's own texts (step 3) |
+
+Take both folders from the same MechJeb2 commit: MechJeb's copy of KodeUI is the one KodeKit is tested with (KodeUI's own
+repository, https://github.com/sarbian/KodeUI, can be behind or ahead of it). Write the commit you copied from down somewhere in
+your project, so you know what to compare against later.
+
+Don't copy `MechJeb2.UI/src/`: that is MechJeb's own windows and its host, and it needs MechJeb.
+
+Licences: ship `KodeKit/LICENSE.md` and `KodeUI/LICENSE.md` with your mod (MechJeb ships them as `LICENSE-KodeKit.md` and
+`LICENSE-KodeUI.md` beside its DLLs).
+
+## 2. Write your `KodeKitHost`
+
+KodeKit reads a few settings that must differ between two mods' copies. They are in a class you write, **outside** the copied
+folders, so copying a newer KodeKit never overwrites it. KodeKit has no default: without this class, your copy doesn't build.
+
+```csharp
+namespace KodeKit
+{
+    internal static class KodeKitHost
+    {
+        // the start of KodeKit's own text keys in your localization files (step 3)
+        public const string LocPrefix = "#YourMod_KodeKit_";
+
+        // the agent bridge (step 6): what starts it, and where it reads its token
+        public const string AgentArgument = "-yourmod-ui-agent";
+        public const string AgentPortVariable = "YOURMOD_UI_AGENT_PORT";
+        public const string AgentTokenVariable = "YOURMOD_UI_AGENT_TOKEN";
+
+        // added to the sorting order of every KodeKit overlay (drop-down lists, menus, toasts, dialogs, tooltips)
+        public const int OverlayOrderOffset = 20;
+    }
+}
+```
+
+- It must be `KodeKit.KodeKitHost`, with these five constants.
+- Each value must differ from MechJeb's (`#MechJeb_NewUI_`, `-mechjeb-ui-agent`, `MECHJEB_UI_AGENT_PORT`,
+  `MECHJEB_UI_AGENT_TOKEN`, `0`) and from any other mod's copy.
+- `OverlayOrderOffset`: KodeKit's overlays use orders 100 to 110 above KSP's dialog canvas, plus this offset. Keep two copies
+  at least 20 apart; MechJeb uses 0. Your overlays draw over MechJeb's when yours is higher.
+
+## 3. Localization
+
+KodeKit's own texts (a dialog's OK and Cancel, a list's "Loading…" and "No item matches.", the meters' words, key names)
+are 80 keys in `Localization/KodeKit-<language>.cfg`. KSP keeps one text per key in the whole game, so ship them under **your**
+prefix: in each copied file, replace `#MechJeb_NewUI_` with your `LocPrefix`. For example, in a bash shell:
+
+```bash
+for f in GameData/YourMod/Localization/KodeKit-*.cfg; do sed -i 's/#MechJeb_NewUI_/#YourMod_KodeKit_/' "$f"; done
+```
+
+MechJeb has them in English and Simplified Chinese so far; a language without the file shows the keys. Your windows' own texts
+go in your own keys, read with `KodeWindow.Loc("#YourMod_...")` (KSP's `Localizer.Format`) or passed as `"#key"` where a widget
+takes a text.
+
+## 4. The project
+
+Target .NET Framework 4.8 and C# 8, the language MechJeb builds KodeKit with (`KodeKit/Headless/` and `KodeUI/` also build at
+C# 7.3). With an SDK-style project:
+
+```xml
+<PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>8</LangVersion>
+    <Nullable>disable</Nullable>
+    <!-- the KSP install's managed DLLs -->
+    <KspManaged>$(KSPDIR)\KSP_x64_Data\Managed</KspManaged>
+</PropertyGroup>
+
+<ItemGroup>
+    <Compile Include="KodeKit\**\*.cs" />
+    <Compile Include="KodeUI\**\*.cs" />
+</ItemGroup>
+
+<ItemGroup>
+    <Reference Include="$(KspManaged)\Assembly-CSharp.dll" Private="false" />
+    <Reference Include="$(KspManaged)\Assembly-CSharp-firstpass.dll" Private="false" />
+    <Reference Include="$(KspManaged)\UnityEngine.dll" Private="false" />
+    <Reference Include="$(KspManaged)\UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="$(KspManaged)\UnityEngine.UI.dll" Private="false" />
+    <Reference Include="$(KspManaged)\UnityEngine.UIModule.dll" Private="false" />
+    <Reference Include="$(KspManaged)\UnityEngine.IMGUIModule.dll" Private="false" />
+    <Reference Include="$(KspManaged)\UnityEngine.TextRenderingModule.dll" Private="false" />
+    <Reference Include="$(KspManaged)\UnityEngine.InputLegacyModule.dll" Private="false" />
+    <Reference Include="$(KspManaged)\UnityEngine.ImageConversionModule.dll" Private="false" />
+    <Reference Include="$(KspManaged)\UnityEngine.Physics2DModule.dll" Private="false" />
+</ItemGroup>
+```
+
+Everything compiles into your mod's DLL. Never ship a separate `KodeKit.dll` or `KodeUI.dll`: KSP binds assemblies by name, so
+two mods' copies of a DLL with the same name would collide.
+
+## 5. A first window
+
+KodeKit has no window manager of its own: your code makes the windows, syncs them each frame and destroys them. A minimal host
+for the flight scene:
+
+```csharp
+using KodeKit;
+using KodeUI;
+using UnityEngine;
+
+[KSPAddon(KSPAddon.Startup.Flight, false)]
+public class MyWindows : MonoBehaviour
+{
+    KodeWindow window;
+    string note = "";
+    int body;
+
+    void Start()
+    {
+        // a theme first: KodeKit's default theme wants sprites from GameData/KodeUI, which no mod ships
+        if (Theme.Current == null) Theme.Set(Theme.Flat(Theme.KspStock()));
+
+        var canvas = (RectTransform)Overlay.Root.transform;   // KSP's dialog canvas
+        window = new KodeWindow(canvas, "My mod", 300, Vector2.zero);
+        window.Behaviour.ScreenTopLeft = new Vector2(300, 110);
+
+        Layout row = KodeWindow.Row(window.Root);
+        KodeWindow.Label(row, "Note");
+        EditFields.Field(window, row, () => note, s => note = s, 160, kind: FieldKind.Text);
+
+        row = KodeWindow.Row(window.Root);
+        KodeWindow.Label(row, "Body");
+        new ComboBox(window, row, () => body, v => body = v, () => new[] { "Kerbin", "Mun", "Minmus" }, true, null, "Body");
+
+        row = KodeWindow.Row(window.Root);
+        KodeWindow.Button(row, "Ask", () => Dialogs.Confirm(window.Root.gameObject, "My mod", "Really?", null, () => Debug.Log("yes"), false));
+    }
+
+    void Update()
+    {
+        // the bound getters, live labels and enabled states are read here, once a frame
+        if (window?.Root != null) window.Sync();
+    }
+
+    void OnDestroy()
+    {
+        if (window?.Root != null) Destroy(window.Root.gameObject);
+    }
+}
+```
+
+- **Close button:** hides the window (`Root` inactive) unless you set `window.OnClose`.
+- **Scale:** `window.Behaviour.Scale` (1 by default); MechJeb sets it from its own UI scale setting.
+- **Click-through:** by default each window takes KSP's control locks while the pointer is over it
+  (`WindowBehaviour.ManageLocks`, true). MechJeb turns that off and locks once for all its windows; you don't need to.
+- **Keyboard:** a focused field takes KSP's keyboard lock under its own id, so typing doesn't fly the vessel. No flight key
+  acts on a hovered widget.
+- **Themes:** `Theme.KspStock()` is KSP's own look; `Flat`, `Classic`, `Glass` and `ZTheme` are built on a theme you pass in.
+  Your theme is your copy's alone: MechJeb's theme doesn't change yours. `Theme.Set` restyles live windows.
+- **What else is there:** `KodeKit/LAYOUTS.md` is the reference to every widget, layout, dialog, menu, the keyboard and the
+  agent bridge, with screenshots in `KodeKit/doc/`. List its headings first: it is long. Widget behaviour lives in Unity-free
+  models in `KodeKit/Headless/`, which you can unit test without KSP.
+
+## 6. The agent bridge (optional)
+
+`KodeKit.Agent.AgentServer` lets a test or an AI agent read and drive your windows over HTTP on 127.0.0.1 (LAYOUTS.md, "The agent
+bridge"). It is off unless KSP is started with your `AgentArgument` and a port. To offer it, call
+`KodeKit.Agent.AgentServer.StartFromLaunch()` once (in `Start`), `AgentServer.Pump()` every frame while `AgentServer.Running`,
+and `AgentServer.HostGone()` when your host is destroyed. Without those calls it costs nothing.
+
+## 7. Beside MechJeb (what two copies share)
+
+- **Separate:** each copy has its own types, theme, windows, keyboard stack, shortcuts, popups and toasts.
+- **KSP's control locks:** each lock id holds its object's instance id, so neither copy lets go of the other's lock. While a
+  field of either copy holds the keyboard, the other copy's shortcuts stay quiet.
+- **uGUI's navigation:** turned off while a drop-down or dialog has the keyboard; the copies share the value to restore through
+  a hidden record under the EventSystem (`KodeKit.NavigationOff`), so it comes back whichever copy closes last.
+- **KodeUI's resources** load on first use, in each copy, with no KSPAddon.
+- **Not shared:** one Escape closes the open menus of both mods' windows, and a player can bind the same key in both mods'
+  shortcut lists.
+- **Your copy can be older or newer than MechJeb's.** What two copies must agree on is above: keep your copy recent enough to
+  have it (MechJeb2 with `KodeKitHost`, December 2026 or later).
+
+## 8. Updating
+
+Copy `KodeKit/` and `KodeUI/` again from a newer MechJeb2 commit, then rebuild: your `KodeKitHost` stays where it is. If the
+newer KodeKit added a constant to `KodeKitHost`, the build tells you; MechJeb's `MechJeb2.UI/src/KodeKitHost.cs` shows its
+value and what it does. Copy `Localization/KodeKit-*.cfg` again and put your prefix back.
+
+Change KodeKit in MechJeb2, by a pull request to https://github.com/MuMech/MechJeb2, rather than in your copy: a fix or a widget
+made there reaches every copy at its next update, and your copy stays a plain copy you can replace. Keep anything specific to
+your mod in your own files, never in `KodeKit/`.

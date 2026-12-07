@@ -21,8 +21,9 @@ checked tree, a form showing its errors. A popup is cropped with the window it o
 
 KodeKit and KodeUI are shared as source, not as a DLL: a mod that uses them copies `KodeKit/` and `KodeUI/` into its own project
 and compiles them into its own assembly, so no player install has to match two mods' DLL versions. Two copies in one game are two
-sets of types (an assembly's types are its own, whatever their names) and run side by side (Spike 225 of MechJeb2_UI). They
-meet only where the game is shared, and each of those places is settled:
+sets of types (an assembly's types are its own, whatever their names) and run side by side (Spike 225 of MechJeb2_UI). The
+other mod's author follows [USING.md](USING.md), step by step. The copies meet only where the game is shared, and each of those
+places is settled:
 
 - **The copy's settings:** a class `KodeKit.KodeKitHost`, which each mod writes outside the shared folders (MechJeb's:
   `MechJeb2.UI/src/KodeKitHost.cs`). KodeKit reads it and has no default, so a copy without it doesn't build. Each constant must
