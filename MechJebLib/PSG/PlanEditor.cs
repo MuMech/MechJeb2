@@ -118,9 +118,13 @@ namespace MechJebLib.PSG
                 Rows.Add(row);
             }
 
+            _flown = flown != null;
             Read(plan, vacStats, minDeltaV, flown);
             BuildSlots();
         }
+
+        // read in flight: the coast is the one flown, even where no editable slot is left (before the first burn left)
+        private readonly bool _flown;
 
         // the description of plan: which burn rows, their flags and the coast, from FlightPlan's mapping of it (or flown's)
         private void Read(LogicalPlan plan, List<FuelStats> vacStats, double minDeltaV, FlightPlan? flown)
@@ -223,7 +227,7 @@ namespace MechJebLib.PSG
                         _slots.Add(new CoastSlot(CoastKind.DEDICATED, x.VacIndex));
             }
 
-            if (Coast.HasValue && SlotIndex(Coast.Value) < 0)
+            if (Coast.HasValue && SlotIndex(Coast.Value) < 0 && !_flown)
                 RemoveCoast();
         }
 

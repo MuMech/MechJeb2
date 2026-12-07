@@ -377,6 +377,36 @@ namespace MechJebLibTest.PSGTests
             Assert.Equal("S1 u/f, S0 u/f", Describe(editor));
         }
 
+        // staged into the stage of a coast before a burn, or of a dedicated one: in flight the window still shows the coast, though
+        // no editable slot is left above the first burn
+        [Theory]
+        [InlineData(PlanEditor.CoastKind.BEFORE, 2)]
+        [InlineData(PlanEditor.CoastKind.DEDICATED, 3)]
+        public void LockedPlanShowsTheCoastOfTheCurrentStage(PlanEditor.CoastKind kind, int coastStage)
+        {
+            List<FuelStats> pad = SpinStages();
+            var made = new PlanEditor(new LogicalPlan(), pad, MIN_DV);
+            for (int i = made.BurnRows.Count - 3; i < made.BurnRows.Count; i++)
+            {
+                made.SetGuided(i, false);
+                made.SetFullBurn(i, true);
+            }
+
+            Assert.True(made.SetCoast(new PlanEditor.CoastSlot(kind, coastStage)));
+            made.SetCoastSpinup(true);
+            LogicalPlan plan = made.Plan();
+            FlightPlan flight = Fly(plan, pad);
+            List<FuelStats> flying = pad.Take(coastStage + 1).ToList();
+            flight.ReconcileStages(flying, flying, MIN_DV);
+
+            var editor = new PlanEditor(plan, flying, MIN_DV, flight);
+
+            Assert.True(editor.Fits);
+            Assert.Equal("S2 u/f, S1 u/f, S0 u/f", Describe(editor));
+            Assert.Equal(new PlanEditor.CoastSlot(kind, coastStage), editor.Coast);
+            Assert.True(editor.CoastSpinup);
+        }
+
         [Fact]
         public void SetCoastOnlyTakesTheEditorsSlots()
         {
