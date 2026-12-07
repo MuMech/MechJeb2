@@ -28,8 +28,9 @@ meet only where the game is shared, and each of those places is settled:
   `MechJeb2.UI/src/KodeKitHost.cs`). KodeKit reads it and has no default, so a copy without it doesn't build. Each constant must
   differ between copies:
   - `LocPrefix`: the start of KodeKit's own text keys (`#MechJeb_NewUI_` for MechJeb: a dialog's OK and Cancel, a list's
-    states, the meters' words `Meter_*`, the modifier names `Key*`), about 80 keys in this mod's localization files. KSP keeps one
-    text per key, so another mod ships them under its own prefix.
+    states, the meters' words `Meter_*`, the modifier names `Key*`): 80 keys, in files of their own beside MechJeb's,
+    `Localization/KodeKit-<language>.cfg` (en-us and zh-cn). KSP keeps one text per key, so another mod ships those files with
+    its own prefix in place of `#MechJeb_NewUI_`. A few MechJeb views reuse some of them (the palette's name, Undo and Redo).
   - `AgentArgument`, `AgentPortVariable`, `AgentTokenVariable`: what starts the agent bridge and gives it its token, so the
     bridge of one mod never takes the other's port.
   - `OverlayOrderOffset`: added to every overlay's order (Overlays), so two copies' overlays never share an order. Keep the

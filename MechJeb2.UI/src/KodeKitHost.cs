@@ -9,7 +9,7 @@ namespace KodeKit
     {
         /// <summary>
         /// The start of KodeKit's own text keys (the "Cancel" of a dialog, a list's "Loading…"): this prefix and the key's name,
-        /// looked up in this mod's localization files. KSP keeps one text per key, so another copy uses its own prefix.
+        /// in this mod's Localization/KodeKit-&lt;language&gt;.cfg. KSP keeps one text per key, so another copy uses its own prefix.
         /// </summary>
         public const string LocPrefix = "#MechJeb_NewUI_";
 
