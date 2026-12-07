@@ -466,7 +466,7 @@ namespace KodeKit
                 chipsVersion = -1;
                 if (Keys != null || warnedNoKeys || Model.ChipCount == 0) return;
                 warnedNoKeys = true;
-                Debug.LogWarning(KodeKitHost.LogTag + " a multi-select drop-down with no Keys keeps its choices by label: localized labels lose them at a language switch");
+                KodeLog.Warning("a multi-select drop-down with no Keys keeps its choices by label: localized labels lose them at a language switch");
             });
             // a preset selection and an agent's pick need the entries before the list is first opened
             Model.SetItems(entries(), Keys?.Invoke());

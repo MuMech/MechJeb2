@@ -32,8 +32,7 @@ namespace KodeKit
             Undo = new Headless.UndoStack(Commits, 50, History, title);
             Undo.Failed += (e, x) =>
             {
-                Debug.LogError(KodeKitHost.LogTag + $" the undo or redo of {e} threw; the entry stays:");
-                Debug.LogException(x);
+                KodeLog.Error($"the undo or redo of {e} threw; the entry stays:", x);
             };
             Root.gameObject.AddComponent<UndoLifetime>().Stack = Undo;
         }

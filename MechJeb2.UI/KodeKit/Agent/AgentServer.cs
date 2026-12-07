@@ -84,7 +84,7 @@ namespace KodeKit.Agent
             string p = PortArgument(Environment.GetCommandLineArgs()) ?? Environment.GetEnvironmentVariable(KodeKitHost.AgentPortVariable);
             if (string.IsNullOrEmpty(p)) return;
             if (int.TryParse(p, out int port) && port > 0 && port < 65536) Start(port);
-            else Debug.LogWarning(KodeKitHost.LogTag + " agent server: \"" + p + "\" is not a port; the server stays off");
+            else KodeLog.Warning("agent server: \"" + p + "\" is not a port; the server stays off");
         }
 
         /// <summary>The port given after <see cref="LaunchArgument"/> ("-arg 8765" or "-arg=8765"); null when the argument isn't there.</summary>
@@ -118,12 +118,12 @@ namespace KodeKit.Agent
                     quitHooked = true;
                     Application.quitting += Stop;
                 }
-                Debug.Log(KodeKitHost.LogTag + " agent server on http://127.0.0.1:" + port + "/ (snapshot, query, changes, act, undo), token " +
+                KodeLog.Info("agent server on http://127.0.0.1:" + port + "/ (snapshot, query, changes, act, undo), token " +
                           (TokenFile != null ? "in " + TokenFile : "from " + KodeKitHost.AgentTokenVariable));
             }
             catch (Exception e)
             {
-                Debug.LogError(KodeKitHost.LogTag + " agent server could not start on port " + port + ": " + e.Message);
+                KodeLog.Error("agent server could not start on port " + port + ": " + e.Message);
                 listener = null;
             }
         }
@@ -345,7 +345,7 @@ namespace KodeKit.Agent
                 {
                     // already closed
                 }
-                Debug.LogWarning(KodeKitHost.LogTag + " agent request failed: " + e.Message);
+                KodeLog.Warning("agent request failed: " + e.Message);
             }
         }
 

@@ -33,6 +33,8 @@ places is settled:
     `Localization/KodeKit-<language>.cfg` (en-us and zh-cn). KSP keeps one text per key, so another mod ships those files with
     its own prefix in place of `#MechJeb_NewUI_`. A few MechJeb views reuse some of them (the palette's name, Undo and Redo).
   - `LogTag`: the start of every line KodeKit writes to KSP's log (`[MechJeb2.UI]`), so a log says which copy wrote it.
+    `KodeLog.Info`, `Warning` and `Error` (`Error(message, exception)` logs the exception after it) add it: KodeKit writes a
+    line of text only through them, never with `Debug.Log`.
   - `AgentArgument`, `AgentPortVariable`, `AgentTokenVariable`: what starts the agent bridge and gives it its token, so the
     bridge of one mod never takes the other's port.
   - `OverlayOrderOffset`: added to every overlay's order (Overlays), so two copies' overlays never share an order. Keep the

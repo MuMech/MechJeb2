@@ -130,8 +130,7 @@ namespace KodeKit
             }
             catch (Exception e)
             {
-                Debug.LogError(KodeKitHost.LogTag + " a dialog could not be drawn, dismissed:");
-                Debug.LogException(e);
+                KodeLog.Error("a dialog could not be drawn, dismissed:", e);
                 View?.Destroy();
                 View = null;
                 d.Dismiss();
@@ -157,11 +156,10 @@ namespace KodeKit
 
         static void LogFailure(DialogModel d, Exception e)
         {
-            Debug.LogError(KodeKitHost.LogTag + $" the action of dialog \"{KodeWindow.Loc(d.Title)}\" ({d.Result}) threw; the dialog has ended:");
-            Debug.LogException(e);
+            KodeLog.Error($"the action of dialog \"{KodeWindow.Loc(d.Title)}\" ({d.Result}) threw; the dialog has ended:", e);
         }
 
-        static void Log(DialogModel d, string what) => Debug.Log(KodeKitHost.LogTag + $" dialog \"{KodeWindow.Loc(d.Title)}\" {what}");
+        static void Log(DialogModel d, string what) => KodeLog.Info($"dialog \"{KodeWindow.Loc(d.Title)}\" {what}");
 
         /// <summary>The dialogs' object: their keyboard scope, which outlives each dialog, and their per-frame driver.</summary>
         sealed class Host : MonoBehaviour

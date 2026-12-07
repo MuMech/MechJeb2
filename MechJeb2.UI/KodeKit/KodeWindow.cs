@@ -314,8 +314,7 @@ namespace KodeKit
         // an observer of a commit threw: the setter has run and the widget goes on, so the failure is only logged
         static void ObserverFailed(Headless.Commit c, Exception e)
         {
-            Debug.LogError(KodeKitHost.LogTag + $" an observer of the commit {c} threw (the change was made, the other observers still ran):");
-            Debug.LogException(e);
+            KodeLog.Error($"an observer of the commit {c} threw (the change was made, the other observers still ran):", e);
         }
 
         /// <summary>A widget's setter as a target on <see cref="Commits"/>. <paramref name="persist"/>: its edits call <see cref="Edited"/>.</summary>
@@ -359,8 +358,7 @@ namespace KodeKit
                 {
                     if (failed == null) failed = new HashSet<Action>();
                     if (!failed.Add(syncs[i])) continue;
-                    Debug.LogError(KodeKitHost.LogTag + $" an update of window \"{(TitleText != null ? TitleText.tmpText.text : Root.name)}\" threw (logged once, the others still run):");
-                    Debug.LogException(e);
+                    KodeLog.Error($"an update of window \"{(TitleText != null ? TitleText.tmpText.text : Root.name)}\" threw (logged once, the others still run):", e);
                 }
             }
         }
