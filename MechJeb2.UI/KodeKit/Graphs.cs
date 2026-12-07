@@ -563,7 +563,7 @@ namespace KodeKit
         public void OnScroll(PointerEventData e)
         {
             LastWheel = e.scrollDelta.y;
-            View.Wheel(e.scrollDelta.y, Math.Max(0, Math.Min(1, Fraction(e.position, e.enterEventCamera))), KodeWindow.Pointer);
+            View.Wheel(e.scrollDelta.y, Math.Max(0, Math.Min(1, Fraction(Displays.Pointer(e.position), e.enterEventCamera))), KodeWindow.Pointer);
         }
 
         public void OnPointerDown(PointerEventData e)
@@ -578,7 +578,7 @@ namespace KodeKit
             Readout?.Press(false);
         }
 
-        public void OnPointerEnter(PointerEventData e) => Readout?.Enter(e.position);
+        public void OnPointerEnter(PointerEventData e) => Readout?.Enter(Displays.Pointer(e.position));
 
         public void OnPointerExit(PointerEventData e) => Readout?.Exit();
 
@@ -588,7 +588,7 @@ namespace KodeKit
             DraggingRange = Dragging = rightRange = false;
             bool right = e.button == PointerEventData.InputButton.Right;
             if (Ranges != null && (right || e.button == PointerEventData.InputButton.Left) &&
-                Ranges.BeginDrag(Fraction(e.pressPosition, e.pressEventCamera), right, KodeWindow.Pointer))
+                Ranges.BeginDrag(Fraction(Displays.Pointer(e.pressPosition), e.pressEventCamera), right, KodeWindow.Pointer))
             {
                 DraggingRange = true;
                 rightRange = right;
@@ -599,20 +599,23 @@ namespace KodeKit
 
             if (e.button != PointerEventData.InputButton.Left) return;
             Dragging = true;
-            grabbed = View.FromFraction(Fraction(e.pressPosition, e.pressEventCamera));
+            grabbed = View.FromFraction(Fraction(Displays.Pointer(e.pressPosition), e.pressEventCamera));
             OnDrag(e);
         }
 
         public void OnDrag(PointerEventData e)
         {
+            // the pointer on another monitor than the press: no move (uGUI's slider drops it too)
+            if (!Displays.SameDisplay(e)) return;
+            Vector2 at = Displays.Pointer(e.position);
             if (DraggingRange)
             {
-                Ranges.DragTo(Fraction(e.position, e.pressEventCamera), KodeWindow.Pointer);
+                Ranges.DragTo(Fraction(at, e.pressEventCamera), KodeWindow.Pointer);
                 return;
             }
 
             if (!Dragging) return;
-            View.PanTo(grabbed - Fraction(e.position, e.pressEventCamera) * View.Span, KodeWindow.Pointer);
+            View.PanTo(grabbed - Fraction(at, e.pressEventCamera) * View.Span, KodeWindow.Pointer);
         }
 
         public void OnEndDrag(PointerEventData e)
@@ -674,7 +677,7 @@ namespace KodeKit
             if (e.dragging) return;
             if (e.button == PointerEventData.InputButton.Left && e.clickCount == 2) View.Reset(KodeWindow.Pointer);
             else if (e.button == PointerEventData.InputButton.Right && Ranges != null)
-                Ranges.Click(Fraction(e.position, e.pressEventCamera), KodeWindow.Pointer);
+                Ranges.Click(Fraction(Displays.Pointer(e.position), e.pressEventCamera), KodeWindow.Pointer);
         }
 
         void LockCamera(bool on)

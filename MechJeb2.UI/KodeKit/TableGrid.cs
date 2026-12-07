@@ -213,7 +213,8 @@ namespace KodeKit
 
         internal void DragEdge(int index, PointerEventData e, float pressX)
         {
-            if (!model.ResizingColumn) return;
+            // the pointer on another monitor than the press: no move
+            if (!model.ResizingColumn || !Displays.SameDisplay(e)) return;
             model.DragColumnBy(LocalX(columns[index], e.position, e.pressEventCamera) - pressX);
             Draw();
         }
@@ -243,10 +244,10 @@ namespace KodeKit
             if (model.DraggedColumn?.Index == index) EndEdge();
         }
 
-        // a screen point's x from the column's left edge (the edge doesn't move while the column's width does)
-        static float LocalX(Column c, Vector2 screen, Camera cam)
+        // an event's raw screen position's x from the column's left edge (the edge doesn't move while the column's width does)
+        static float LocalX(Column c, Vector2 raw, Camera cam)
         {
-            RectTransformUtility.ScreenPointToLocalPointInRectangle(c.Root.rectTransform, screen, cam, out Vector2 p);
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(c.Root.rectTransform, Displays.Pointer(raw), cam, out Vector2 p);
             return p.x - c.Root.rectTransform.rect.xMin;
         }
 

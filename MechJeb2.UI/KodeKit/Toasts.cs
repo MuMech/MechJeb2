@@ -249,7 +249,8 @@ namespace KodeKit
             int n = q.Visible.Count;
             if (n == 0) return false;
             Camera cam = Overlay.Root.worldCamera;
-            Vector2 p = Input.mousePosition;
+            // the toasts are on the windows' canvas: the pointer on another display is not over them
+            if (!Displays.On(Input.mousePosition, Overlay.Root, out Vector2 p)) return false;
             for (int i = 0; i < rows.Length; i++)
                 if (rows[i].gameObject.activeSelf && RectTransformUtility.RectangleContainsScreenPoint(rows[i].Rect, p, cam)) return true;
             return false;

@@ -54,7 +54,7 @@ namespace KodeKit
         /// <summary>The position along the split's axis, in canvas units from its start, that the pointer is at.</summary>
         internal float AxisAt(PointerEventData e)
         {
-            RectTransformUtility.ScreenPointToLocalPointInRectangle(Area, e.position, e.pressEventCamera, out Vector2 p);
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(Area, Displays.Pointer(e.position), e.pressEventCamera, out Vector2 p);
             return Model.Horizontal ? p.x : -p.y;
         }
     }
@@ -79,7 +79,8 @@ namespace KodeKit
 
         public void OnDrag(PointerEventData e)
         {
-            if (View == null || !View.Model.Dragging || View.Model.DraggedHandle != Handle) return;
+            // the pointer on another monitor than the press: no move
+            if (View == null || !View.Model.Dragging || View.Model.DraggedHandle != Handle || !Displays.SameDisplay(e)) return;
             View.Model.DragBy(View.AxisAt(e) - pressAt);
             View.Refresh();
         }

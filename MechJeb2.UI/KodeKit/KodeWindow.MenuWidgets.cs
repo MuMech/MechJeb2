@@ -341,7 +341,7 @@ namespace KodeKit
             openedFrame = Time.frameCount;
             Drawn.Add(this);
             popup = new MenuPopup(Menu, transform, GetComponentInParent<WindowBehaviour>());
-            var canvas = (RectTransform)Overlay.Root.transform;
+            var canvas = (RectTransform)Overlay.RootFor(this).transform;
             FrameBox anchor = Popups.BoxIn(AnchorRect, canvas);
             popup.Build(anchor, PopupSide.Below, PopupAlign.Start, null, gameObject);
         }
@@ -371,7 +371,8 @@ namespace KodeKit
         bool OverExempt(Vector2 screen)
         {
             if (Exempt == null) return false;
-            Camera cam = Overlay.Root.worldCamera;
+            // the triggers are on the menu's canvas (the windows' canvas, or their own on another display)
+            Camera cam = popup.Camera;
             for (int i = 0; i < Exempt.Length; i++)
                 if (Exempt[i] != null && RectTransformUtility.RectangleContainsScreenPoint(Exempt[i], screen, cam)) return true;
             return false;
@@ -383,8 +384,9 @@ namespace KodeKit
             // the press that opened it went down this frame or the one before; nothing of that frame is about the new menu yet
             if (Time.frameCount == openedFrame) return;
             popup.Rescale();
-            Vector2 screen = PointerOverride ?? (Vector2)Input.mousePosition;
-            RectTransformUtility.ScreenPointToLocalPointInRectangle(popup.CanvasRect, screen, Overlay.Root.worldCamera, out Vector2 local);
+            // the pointer on the menu's display; on another one it is away from the menu (a press there is outside it)
+            Vector2 screen = PointerOverride ?? (Displays.On(Input.mousePosition, popup.CanvasRect, out Vector2 on) ? on : Displays.Away);
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(popup.CanvasRect, screen, popup.Camera, out Vector2 local);
             bool mouse = AnyMouseDown();
             if (mouse && !popup.Holds(local.x, local.y))
             {
@@ -532,7 +534,8 @@ namespace KodeKit
 
         void CreatePanel()
         {
-            Canvas root = Overlay.Root;
+            // the windows' canvas, or the trigger's own on another display
+            Canvas root = Overlay.RootFor(this);
             var canvasRt = (RectTransform)root.transform;
             popup = new GameObject("Popover", typeof(RectTransform)) { layer = root.gameObject.layer };
             var rt = (RectTransform)popup.transform;
@@ -586,7 +589,7 @@ namespace KodeKit
                 popup.SetActive(true);
                 Window.AddSyncs(added);
             }
-            var canvasRt = (RectTransform)Overlay.Root.transform;
+            var canvasRt = (RectTransform)popup.transform.parent;
             // a press outside is taken by the blocker only while it is the popover's rule (closes it, or a modal one keeps it); a popover
             // that closes on no outside press and is not modal lets the press through to what is under it, and its trigger stays reachable
             blocker.SetActive(Model.ClosesOnOutside || Model.Modal);
@@ -626,7 +629,7 @@ namespace KodeKit
         void Update()
         {
             if (layer == null || panelRt == null || !Model.IsOpen) return;
-            var canvasRt = (RectTransform)Overlay.Root.transform;
+            var canvasRt = (RectTransform)popup.transform.parent;
             float scale = Scale(canvasRt);
             if (scale == panelRt.localScale.x) return;
             panelRt.localScale = new Vector3(scale, scale, 1);

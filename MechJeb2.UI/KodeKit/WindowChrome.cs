@@ -27,15 +27,17 @@ namespace KodeKit
         {
             if (!Left(e)) return;
             Target.BringToFront();
-            if (Active) Target.BeginMove(e.pressPosition, e.pressEventCamera);
+            if (Active) Target.BeginMove(Displays.Pointer(e.pressPosition), e.pressEventCamera);
         }
 
         public void OnDrag(PointerEventData e)
         {
-            if (!Left(e) || !Active) return;
+            // the pointer on another monitor than the press: the window stays (it doesn't follow it there)
+            if (!Left(e) || !Active || !Displays.SameDisplay(e)) return;
+            Vector2 at = Displays.Pointer(e.position);
             // the handle turned on during the drag: the move starts from this event's previous point
-            if (!Target.Frame.Dragging) Target.BeginMove(e.position - e.delta, e.pressEventCamera);
-            Target.MoveToScreen(e.position, e.pressEventCamera);
+            if (!Target.Frame.Dragging) Target.BeginMove(at - e.delta, e.pressEventCamera);
+            Target.MoveToScreen(at, e.pressEventCamera);
         }
 
         public void OnEndDrag(PointerEventData e)
@@ -222,12 +224,13 @@ namespace KodeKit
                 var corners = new Vector3[4];
                 Rect.GetWorldCorners(corners); // 1 = top-left
                 Vector2 s = RectTransformUtility.WorldToScreenPoint(Cam, corners[1]);
-                return new Vector2(s.x, Screen.height - s.y);
+                // the screen is the display the window is on
+                return new Vector2(s.x, Displays.HeightOf(this) - s.y);
             }
             set
             {
                 var parent = (RectTransform)Rect.parent;
-                RectTransformUtility.ScreenPointToLocalPointInRectangle(parent, new Vector2(value.x, Screen.height - value.y), Cam, out Vector2 local);
+                RectTransformUtility.ScreenPointToLocalPointInRectangle(parent, new Vector2(value.x, Displays.HeightOf(this) - value.y), Cam, out Vector2 local);
                 // pivot is top-left, so the local position is the top-left corner
                 Rect.localPosition = new Vector3(local.x, local.y, Rect.localPosition.z);
                 Clamp();

@@ -605,7 +605,8 @@ namespace KodeKit
             // the layer's reason reaches the model (an outside press, Escape, the owner, a scene change)
             Layer.Dismissed += d => Close(Headless.OpenState.FromDismiss(d));
 
-            Canvas root = Overlay.Root;
+            // the windows' canvas, or the combo's own on another display
+            Canvas root = Overlay.RootFor(Button);
             var canvasRt = (RectTransform)root.transform;
 
             // must be on the UI layer: UIMainCamera culls other layers (raycasts still work, so this fails silently)

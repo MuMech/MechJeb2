@@ -64,10 +64,10 @@ namespace MuMech.UI
             return g;
         }
 
-        // a screen point from the window's top-left corner, x right and y down
-        bool Local(Vector2 screen, Camera cam, out Vector2 p)
+        // an event's raw screen position from the window's top-left corner, x right and y down
+        bool Local(Vector2 raw, Camera cam, out Vector2 p)
         {
-            bool ok = RectTransformUtility.ScreenPointToLocalPointInRectangle(Root, screen, cam, out Vector2 local);
+            bool ok = RectTransformUtility.ScreenPointToLocalPointInRectangle(Root, Displays.Pointer(raw), cam, out Vector2 local);
             Rect r = Root.rect;
             ResizeModel.FromLocal(local.x, local.y, Root.pivot.x, Root.pivot.y, r.width, r.height, out float x, out float y);
             p = new Vector2(x, y);
@@ -85,7 +85,8 @@ namespace MuMech.UI
 
         public void OnDrag(PointerEventData e)
         {
-            if (Dragging && Local(e.position, e.pressEventCamera, out Vector2 p) && Model.DragTo(p.x, p.y))
+            // the pointer on another monitor than the press: no resize
+            if (Dragging && Displays.SameDisplay(e) && Local(e.position, e.pressEventCamera, out Vector2 p) && Model.DragTo(p.x, p.y))
                 Resized(Model.Width, Model.Height);
         }
 

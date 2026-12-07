@@ -249,7 +249,7 @@ namespace KodeKit
             public void OnPointerClick(PointerEventData e)
             {
                 var rt = (RectTransform)transform;
-                if (RectTransformUtility.ScreenPointToLocalPointInRectangle(rt, e.position, e.pressEventCamera, out Vector2 p))
+                if (RectTransformUtility.ScreenPointToLocalPointInRectangle(rt, Displays.Pointer(e.position), e.pressEventCamera, out Vector2 p))
                     Clicked?.Invoke(Mathf.Clamp(Mathf.FloorToInt(3 * (p.x / rt.rect.width + rt.pivot.x)), 0, 2));
             }
         }

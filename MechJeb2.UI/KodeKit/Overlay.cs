@@ -36,6 +36,21 @@ namespace KodeKit
         public static Canvas Root => UIMasterController.Instance.dialogCanvas;
 
         /// <summary>
+        /// The canvas an overlay opened from <paramref name="near"/> (its popup, menu or tooltip) goes on: <see cref="Root"/>, or
+        /// <paramref name="near"/>'s own root canvas when that is shown on another display (a window on a second monitor), so the
+        /// overlay shows beside it.
+        /// </summary>
+        public static Canvas RootFor(Component near)
+        {
+            Canvas main = Root;
+            if (near == null || !Displays.Multiple) return main;
+            Canvas own = near.GetComponentInParent<Canvas>();
+            if (own == null) return main;
+            own = own.rootCanvas;
+            return Displays.Of(own) != Displays.Of(main) ? own : main;
+        }
+
+        /// <summary>
         /// overrideSorting alone is not enough: a new canvas starts on the Default sorting layer, which sorts below
         /// KSP's canvas layers whatever the order. Copy the root canvas's sorting layer and go above its order, plus this copy's
         /// <see cref="KodeKitHost.OverlayOrderOffset"/>, so that another mod's copy of KodeKit never shares an order with this one.

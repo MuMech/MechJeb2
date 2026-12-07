@@ -83,6 +83,9 @@ namespace KodeKit
         /// <summary>The overlay canvas's rect, the space of <see cref="Placement"/>.</summary>
         public RectTransform CanvasRect { get; private set; }
 
+        /// <summary>The camera that maps screen points on <see cref="CanvasRect"/> (none on an overlay canvas).</summary>
+        public Camera Camera { get; private set; }
+
         /// <summary>The popup's layer on the stack (null once torn down).</summary>
         public PopupLayer Layer { get; private set; }
 
@@ -110,7 +113,9 @@ namespace KodeKit
             this.anchor = anchor;
             this.side = side;
             this.align = align;
-            Canvas root = Overlay.Root;
+            // the windows' canvas, or the owner's own on another display
+            Canvas root = Overlay.RootFor(scaleSource);
+            Camera = Displays.CameraOf(root);
             var canvasRt = (RectTransform)root.transform;
             // on the UI layer: UIMainCamera culls the others (raycasts would still work, so that fails silently)
             popup = new GameObject(name, typeof(RectTransform)) { layer = root.gameObject.layer };
@@ -275,9 +280,8 @@ namespace KodeKit
         public int EntryAt(Vector2 screen)
         {
             if (Panel == null) return -1;
-            Camera cam = Overlay.Root.worldCamera;
             for (int i = 0; i < rects.Count; i++)
-                if (rects[i] != null && RectTransformUtility.RectangleContainsScreenPoint(rects[i], screen, cam)) return i;
+                if (rects[i] != null && RectTransformUtility.RectangleContainsScreenPoint(rects[i], screen, Camera)) return i;
             return -1;
         }
 
