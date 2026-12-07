@@ -217,6 +217,9 @@ namespace MechJebLib.PSG
         // spin up, or hold the spin: asked each tick it is wanted (see SpinWanted)
         public bool Spinup;
 
+        // with Spinup, past the coast: hold a spin at the rate, never start one under thrust
+        public bool SpinupHoldOnly;
+
         public static AscentCommand None => new AscentCommand { AutostageLimit = -1 };
     }
 
@@ -620,13 +623,14 @@ namespace MechJebLib.PSG
                 case PSGState.FINISHED:        TickFinished(); break;
             }
 
-            _cmd.Spinup = SpinWanted();
+            _cmd.Spinup         = SpinWanted();
+            _cmd.SpinupHoldOnly = _cmd.Spinup && !IsCoasting;
         }
 
         // The plan's spin-up rides on its coast: in its last SpinupLeadTime seconds in the coast's KSP stage the vessel turns to the
         // burn after it (UpdateSteering), as the spin-up needs a still target and a spinning vessel keeps its attitude, then spins
-        // up, and staging waits for the spin.  The spin is held through the unguided burns after the coast: a guided burn, or the
-        // end of the ascent, ends it.
+        // up.  The spin is held through the unguided burns after the coast (SpinupHoldOnly: one not at the rate by then is
+        // dropped, not spun up under thrust); a guided burn, or the end of the ascent, ends it.
         private bool SpinWanted()
         {
             if (_in.SpinupStage < 0 || Solution == null)

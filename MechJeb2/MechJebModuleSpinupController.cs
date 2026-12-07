@@ -117,5 +117,24 @@ namespace MuMech
             if (_state == SpinupState.INITIALIZED)
                 _state = SpinupState.STARTING;
         }
+
+        /// <summary>
+        ///     Holds a spin already at the rate. A spin-up not there yet is dropped (and logged) rather than finished, as when the
+        ///     coast it rides on ends under way: it is not spun up under thrust.
+        /// </summary>
+        public void AssertHold()
+        {
+            if (_state == SpinupState.SPUN)
+            {
+                _asked = true;
+                return;
+            }
+
+            if (_state == SpinupState.INITIALIZED || _state == SpinupState.FINISHED)
+                return;
+
+            UnityEngine.Debug.Log($"[MechJeb] Spin-up: {Vessel.angularVelocityD.y:F3} of {RollAngularVelocity:F3} rad/s when the coast ended; dropped");
+            Stop();
+        }
     }
 }

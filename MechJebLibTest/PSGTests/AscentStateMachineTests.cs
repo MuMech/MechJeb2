@@ -1096,6 +1096,9 @@ namespace MechJebLibTest.PSGTests
             Assert.All(flight.Log.Where(t => t.Met > spinFrom + DT && t.State != PSGState.FINISHED), t => Assert.True(t.Command.Spinup));
             Assert.Contains(flight.Log, t => t.Met > coastEnd + 10 && t.Command.Spinup);
             Assert.All(flight.In(PSGState.FINISHED), t => Assert.False(t.Command.Spinup));
+            // the spin may start only in the coast: past it, it is held, never started under thrust
+            Assert.All(flight.In(PSGState.COASTING), t => Assert.False(t.Command.SpinupHoldOnly));
+            Assert.All(flight.Log.Where(t => t.Command.Spinup && t.State != PSGState.COASTING), t => Assert.True(t.Command.SpinupHoldOnly));
         }
 
         [Fact]

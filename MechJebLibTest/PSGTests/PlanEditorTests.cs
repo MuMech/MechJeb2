@@ -330,6 +330,44 @@ namespace MechJebLibTest.PSGTests
             Assert.False(bad.Stages[1].Spinup);
         }
 
+        // a coast during a stage can't spin up: the rest of its stage burns guided after it, so the spin would start under thrust
+        [Fact]
+        public void SpinupNotOnACoastDuringAStage()
+        {
+            List<FuelStats> rows = ThreeStages();
+            PlanEditor editor = Editor(rows);
+            editor.AddCoast(); // BEFORE 0
+            editor.SetCoastSpinup(true);
+            Assert.True(editor.CanSpinup);
+
+            // moving it after stage 1 keeps the spin-up, during stage 1 drops it
+            editor.MoveCoast(-1);
+            Assert.Equal("AFTER 1", editor.Coast!.Value.ToString());
+            Assert.True(editor.CoastSpinup);
+            editor.MoveCoast(-1);
+            Assert.Equal("DURING 1", editor.Coast!.Value.ToString());
+            Assert.False(editor.CanSpinup);
+            Assert.False(editor.CoastSpinup);
+
+            // and it can't be turned on there
+            editor.SetCoastSpinup(true);
+            Assert.False(editor.CoastSpinup);
+            Assert.False(editor.Plan().Stages.Single(s => s.StageType != StageType.BURN).Spinup);
+
+            // SetCoast drops it too
+            editor.MoveCoast(+1);
+            editor.SetCoastSpinup(true);
+            Assert.True(editor.SetCoast(new PlanEditor.CoastSlot(PlanEditor.CoastKind.DURING, 1)));
+            Assert.False(editor.CoastSpinup);
+
+            // a plan saved before the rule loads without it
+            LogicalPlan saved = Sanitized(Burn(), Burn(full: true), Coast(StageType.COAST_DURING, spinup: true, full: true), Burn(full: true), Burn());
+            Assert.False(saved.Stages.Single(s => s.StageType == StageType.COAST_DURING).Spinup);
+            var raw = new LogicalPlan();
+            raw.Stages.AddRange(new[] { Burn(), Burn(full: true), Coast(StageType.COAST_DURING, spinup: true, full: true), Burn(full: true), Burn() });
+            Assert.False(new PlanEditor(raw, rows, MIN_DV).CoastSpinup);
+        }
+
         [Fact]
         public void SetCoastOnlyTakesTheEditorsSlots()
         {
