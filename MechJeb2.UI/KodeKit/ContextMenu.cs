@@ -125,7 +125,7 @@ namespace KodeKit
             }
             catch (Exception e)
             {
-                Debug.LogException(e);
+                KodeLog.Error("a context menu's entries threw; the menu doesn't open:", e);
                 return false;
             }
             string label = t.Label?.Invoke();

@@ -424,7 +424,7 @@ namespace KodeKit
             }
             catch (Exception e)
             {
-                Debug.LogException(e);
+                KodeLog.Error("a tooltip's card threw while it was built; the card is closed:", e);
                 CloseCard();
                 model.Withdraw();
                 return;
@@ -562,7 +562,7 @@ namespace KodeKit
             }
             catch (Exception e)
             {
-                Debug.LogException(e);
+                KodeLog.Error("a following card threw while it was built; the card is closed:", e);
                 CloseCard();
                 return;
             }
