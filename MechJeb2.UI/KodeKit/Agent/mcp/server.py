@@ -39,7 +39,8 @@ import urllib.request
 
 def options(argv):
     p = argparse.ArgumentParser(description="MCP server (stdio) for KodeKit's agent bridge")
-    p.add_argument("--port", type=int, default=int(os.environ.get("MECHJEB_UI_AGENT_PORT", "8642")))
+    # a string default: argparse converts it only when --port isn't given, so a bad variable doesn't stop a --port
+    p.add_argument("--port", type=int, default=os.environ.get("MECHJEB_UI_AGENT_PORT") or "8642")
     p.add_argument("--token-variable", default="MECHJEB_UI_AGENT_TOKEN")
     p.add_argument("--token-file", default=os.environ.get("MECHJEB_UI_AGENT_TOKEN_FILE") or os.path.join(
         os.environ.get("KSPDIR", "."), "GameData", "MechJeb2", "Plugins", "PluginData", "agent-token"))
@@ -179,7 +180,12 @@ def call_game(path, query=None, body=None):
     if query:
         url += "?" + urllib.parse.urlencode({k: v for k, v in query.items() if v is not None})
     data = json.dumps(body).encode() if body is not None else None
-    req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json", "X-Agent-Token": token()})
+    try:
+        t = token()
+    except OSError as e:  # the game deletes the file when it quits: no file is most often no game
+        return (f"no token in {OPT.token_file} ({e.strerror}): is KSP running with the bridge on port {OPT.port}? "
+                f"(else check --token-file)"), True
+    req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json", "X-Agent-Token": t})
     try:
         with OPENER.open(req, timeout=20) as r:
             text = r.read().decode("utf-8")
@@ -225,7 +231,14 @@ def main():
         line = line.strip()
         if not line:
             continue
-        msg = json.loads(line)
+        try:
+            msg = json.loads(line)
+        except ValueError as e:
+            reply(None, error={"code": -32700, "message": f"parse error: {e}"})
+            continue
+        if not isinstance(msg, dict):
+            reply(None, error={"code": -32600, "message": "a request is a JSON object"})
+            continue
         method, id_ = msg.get("method"), msg.get("id")
         if id_ is None:
             continue  # a notification (initialized, cancelled)

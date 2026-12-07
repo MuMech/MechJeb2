@@ -75,7 +75,6 @@ namespace KodeUI
 				ResourceLoader.EnsureLoaded ();
 				return _defaultSkin;
 			}
-			private set { _defaultSkin = value; }
 		}
 
 		public static Dictionary<string, Skin> skins
@@ -84,7 +83,6 @@ namespace KodeUI
 				ResourceLoader.EnsureLoaded ();
 				return _skins;
 			}
-			private set { _skins = value; }
 		}
 
 		public static Skin GetSkin(string name)
@@ -104,21 +102,22 @@ namespace KodeUI
 
 		public static IEnumerator LoadSkins()
 		{
-			skins = new Dictionary<string, Skin> ();
+			// the fields, not the properties: their getters would start a load of their own
+			_skins = new Dictionary<string, Skin> ();
 
 			var dbase = GameDatabase.Instance;
 			var node_list = dbase.GetConfigNodes ("KodeUI_Skin");
-			defaultSkin = new Skin ();
+			_defaultSkin = new Skin ();
 			for (int i = 0; i < node_list.Length; i++) {
 				Skin skin;
 				var node = node_list[i];
 				string name = node.GetValue ("name");
 				if (String.IsNullOrEmpty (name) || name == "default") {
-					skin = defaultSkin;
+					skin = _defaultSkin;
 					skin.Load (node);
 				} else {
 					skin = new Skin(node);
-					skins[name] = skin;
+					_skins[name] = skin;
 				}
 				yield return null;
 			}

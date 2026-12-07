@@ -1,4 +1,6 @@
+using System;
 using System.Collections;
+using UnityEngine;
 
 namespace KodeUI {
 
@@ -22,15 +24,21 @@ namespace KodeUI {
 			}
 			// set first: a skin's styles ask for their sprites while the skins load
 			loaded = true;
-			Run (SpriteLoader.LoadSprites ());
-			Run (ImageLoader.LoadImages ());
-			Run (Skin.LoadSkins ());
+			Run ("sprites", SpriteLoader.LoadSprites ());
+			Run ("images", ImageLoader.LoadImages ());
+			Run ("skins", Skin.LoadSkins ());
 		}
 
-		// The loaders only wait a frame between items (yield return null): run them to their end now.
-		static void Run (IEnumerator load)
+		// The loaders only wait a frame between items (yield return null): run them to their end now. A node that throws ends
+		// its own loader only (what it loaded before stays), and the other loaders still run.
+		static void Run (string what, IEnumerator load)
 		{
-			while (load.MoveNext ()) {
+			try {
+				while (load.MoveNext ()) {
+				}
+			} catch (Exception e) {
+				Debug.LogError ($"[KodeUI.ResourceLoader] loading the {what} threw; the rest of them are not loaded:");
+				Debug.LogException (e);
 			}
 		}
 	}

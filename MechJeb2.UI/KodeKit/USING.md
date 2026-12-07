@@ -60,7 +60,8 @@ namespace KodeKit
 - `LogTag` starts every line your copy of KodeKit writes to KSP's log (a dialog shown, a toast, an action that threw), so a
   player's log tells your windows' lines from MechJeb's. KodeUI's own few lines keep their own tags.
 - `OverlayOrderOffset`: KodeKit's overlays use orders 100 to 110 above KSP's dialog canvas, plus this offset. Keep two copies
-  at least 20 apart; MechJeb uses 0. Your overlays draw over MechJeb's when yours is higher.
+  at least 20 apart; MechJeb uses 0. All of a higher copy's overlays draw over all of the lower copy's: with 20, your
+  drop-down lists and toasts (120, 123) show above a MechJeb dialog (105), and MechJeb's tooltips (110) under your menus (121).
 
 ## 3. Localization
 
@@ -86,6 +87,8 @@ C# 7.3). With an SDK-style project:
     <TargetFramework>net48</TargetFramework>
     <LangVersion>8</LangVersion>
     <Nullable>disable</Nullable>
+    <!-- the files are listed below; without this, the SDK's own list doubles them (NETSDK1022) -->
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <!-- the KSP install's managed DLLs -->
     <KspManaged>$(KSPDIR)\KSP_x64_Data\Managed</KspManaged>
 </PropertyGroup>
@@ -93,6 +96,12 @@ C# 7.3). With an SDK-style project:
 <ItemGroup>
     <Compile Include="KodeKit\**\*.cs" />
     <Compile Include="KodeUI\**\*.cs" />
+    <Compile Include="src\**\*.cs" />   <!-- your KodeKitHost and your windows -->
+</ItemGroup>
+
+<ItemGroup>
+    <!-- .NET Framework 4.8's reference assemblies, for a machine without its targeting pack -->
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net48" Version="1.0.3" PrivateAssets="all" />
 </ItemGroup>
 
 <ItemGroup>
@@ -203,7 +212,7 @@ are MechJeb's; for your copy, pass your own values:
 | Option | Your value |
 |---|---|
 | `--port` | the port you start KSP with |
-| `--token-file` | `<KSP>/GameData/YourMod/Plugins/PluginData/agent-token`: the bridge writes a new token at each launch in `PluginData/` beside the DLL that holds your copy, and deletes it when the game quits |
+| `--token-file` | `<the folder of your DLL>/PluginData/agent-token` (`<KSP>/GameData/YourMod/Plugins/PluginData/agent-token` for a DLL in `Plugins/`): the bridge writes a new token there at each launch and deletes it when the game quits |
 | `--token-variable` | your `AgentTokenVariable`, read first if it's set (set the same value for KSP and the server to skip the file) |
 | `--name` | the server's name for the client, e.g. `yourmod-ui` |
 
@@ -233,7 +242,9 @@ with the token in an `X-Agent-Token` header (LAYOUTS.md, "The agent bridge").
   field of either copy holds the keyboard, the other copy's shortcuts stay quiet.
 - **uGUI's navigation:** turned off while a drop-down or dialog has the keyboard; the copies share the value to restore through
   a hidden record under the EventSystem (`KodeKit.NavigationOff`), so it comes back whichever copy closes last.
-- **KodeUI's resources** load on first use, in each copy, with no KSPAddon.
+- **KodeUI's resources** load on first use, in each copy, with no KSPAddon. Their nodes (`KodeUI_Sprite`, `KodeUI_Image`,
+  `KodeUI_Skin`) are read from all of GameData, so every copy loads every mod's nodes by name: start the names of yours with
+  your mod's name, and never ship a skin without a name or named `default` (it merges into every copy's default skin).
 - **Not shared:** one Escape closes the open menus of both mods' windows, and a player can bind the same key in both mods'
   shortcut lists.
 - **Your copy can be older or newer than MechJeb's.** What two copies must agree on is above: keep your copy recent enough to
