@@ -168,7 +168,8 @@ namespace KodeKit
             Canvas own = t != null ? t.GetComponentInParent<Canvas>() : null;
             Canvas root = Overlay.Root;
             if (own == null || root == null || !own.overrideSorting) return Overlay.MenuOrder;
-            return Mathf.Max(Overlay.MenuOrder, own.sortingOrder - root.sortingOrder + 1);
+            // own's order holds this copy's offset already (Overlay.Setup adds it again)
+            return Mathf.Max(Overlay.MenuOrder, own.sortingOrder - root.sortingOrder - KodeKitHost.OverlayOrderOffset + 1);
         }
 
         static Vector2 Local(Vector2 screen)

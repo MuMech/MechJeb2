@@ -17,6 +17,29 @@ The images of the opt-in widgets (Numbers, Choices, Panels, Trees, Time field, M
 shot the same way on the launch pad, in English, each widget in a state worth seeing: a menu or a drop-down open, a sorted table, a
 checked tree, a form showing its errors. A popup is cropped with the window it opens from.
 
+## Another mod's copy (KodeKitHost)
+
+KodeKit and KodeUI are shared as source, not as a DLL: a mod that uses them copies `KodeKit/` and `KodeUI/` into its own project
+and compiles them into its own assembly, so no player install has to match two mods' DLL versions. Two copies in one game are two
+sets of types (an assembly's types are its own, whatever their names) and run side by side (Spike 225 of MechJeb2_UI). They
+meet only where the game is shared, and each of those places is settled:
+
+- **The copy's settings:** a class `KodeKit.KodeKitHost`, which each mod writes outside the shared folders (MechJeb's:
+  `MechJeb2.UI/src/KodeKitHost.cs`). KodeKit reads it and has no default, so a copy without it doesn't build. Each constant must
+  differ between copies:
+  - `LocPrefix`: the start of KodeKit's own text keys (`#MechJeb_NewUI_` for MechJeb: a dialog's OK and Cancel, a list's
+    states, the meters' words `Meter_*`, the modifier names `Key*`), about 80 keys in this mod's localization files. KSP keeps one
+    text per key, so another mod ships them under its own prefix.
+  - `AgentArgument`, `AgentPortVariable`, `AgentTokenVariable`: what starts the agent bridge and gives it its token, so the
+    bridge of one mod never takes the other's port.
+  - `OverlayOrderOffset`: added to every overlay's order (Overlays), so two copies' overlays never share an order. Keep the
+    copies 20 apart (MechJeb: 0).
+- **KSP's control locks:** each lock id holds its object's instance id, so no copy lets go of another's lock; a copy's
+  shortcuts stay quiet while another copy's field holds KSP's keyboard lock.
+- **uGUI's navigation** (Keyboard scopes): the copies share the value to put back through a record under the event system.
+- **KodeUI's resources** load on first use in each copy (KodeUI's `ResourceLoader`): no KSPAddon, no step on the loading screen.
+- **Left to each copy:** Escape closes the open menus of both copies' windows, and a shortcut can be bound in both.
+
 ## Settings
 
 The Settings window (`SettingsView`) has these settings for the windows. All are saved globally (`MechJebModuleSettings`).
@@ -1753,7 +1776,12 @@ scope: a `KeyboardScope` component on an object that lives as long as its owner,
   back after Enter with no match or a click on the scrollbar only while the popup's scope is on top: a dialog opened over the
   open list keeps the keyboard, and letters typed then don't filter the list under it.
 - **uGUI's navigation:** off while an open scope takes it (a drop-down: the arrows and Enter would move and submit an unseen
-  EventSystem selection), put back when the last one closes. A field leaves it on.
+  EventSystem selection), put back when the last one closes. A field leaves it on. Another mod's copy of KodeKit turns the same
+  event system's navigation off for its own scopes, so the value to put back is shared (`Headless.SharedOff`, tested in
+  `SharedOffTests`): the first copy to turn it off saves the value it finds in an inactive object under the event system
+  (`KodeKit.NavigationOff`, with a child `saved:<value>` and a child `claim:<assembly>` per copy that wants it off), and the last
+  copy to close puts that value back and deletes the record, in either order. Each copy alone used to save the value it found,
+  so a copy that turned it off after another saved "off" and, closing last, left it off.
 - **API:** `Lock()` opens the scope on top, `UnlockAfterKeys()` closes it, `Unlock()` drops it at once; `Locked` and `LockId`
   for tests; `KeyboardScope.Scopes` is the stack (`Top`, `OpenScopes`, `LockWanted`, `NavigationOff`).
 - **Cost:** nothing runs per frame while no scope holds a lock: one shared driver reads the keys and lets locks go, enabled only
@@ -1916,7 +1944,9 @@ share an order (two canvases of the same order draw in the order they were made 
 | +100 `PopupOrder` | an open drop-down's list | over every window |
 | 0 | the windows | |
 
-Toasts are dimmed under a dialog, not hidden (Design notes). A new overlay takes a free order in that table.
+Toasts are dimmed under a dialog, not hidden (Design notes). A new overlay takes a free order in that table. `Overlay.Setup`
+adds the copy's `KodeKitHost.OverlayOrderOffset` to each order (0 in MechJeb), so another mod's copy of KodeKit, 20 apart, never
+shares an order with these.
 
 ### Where a popup goes and what closes it (PopupPlacer, PopupLayers)
 
@@ -2761,6 +2791,7 @@ Tests: `MechJebLibTest/KodeKitTests/`.
 | `WindowFrameModel.cs` | `WindowFrameModel`, `ResizeModel`, `FrameBox` | move, clamp, snap and resize windows | `WindowBehaviour`, `ResizeGrip` |
 | `InputLockModel.cs` | `InputLockModel`, `InputLockAction`, `InputLockReason` | a window's click-through lock policy: hover, right button, host-owned lock, hidden window; one status part | `WindowBehaviour` |
 | `KeyboardScopes.cs` | `KeyboardScopes`, `KeyScope` | who has the keyboard | `KeyboardScope`, `FieldKeyboardLock` |
+| `SharedOff.cs` | `SharedOff`, `ISharedClaims` | uGUI's navigation turned off by several mods' copies of KodeKit: the first saves its value, the last puts it back | `KeyboardScope` |
 | `TableModel.cs`, `CharBuffer.cs` | `TableModel`, `TableSelection`, `CharBuffer` | a table of live cells, its selection and copies; opt-in sorting and column resize | `TableGrid` |
 | `SplitModel.cs` | `SplitModel` | two or more panels with a handle between each pair: fractions, limits, collapse, one save per drag | `Split`, `MasterDetail` (with a split) |
 | `BreadcrumbModel.cs` | `BreadcrumbModel` | a path of places, a press cuts it after the crumb; a long path folds its middle into a menu | `Breadcrumb` |

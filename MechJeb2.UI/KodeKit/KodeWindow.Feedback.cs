@@ -205,8 +205,8 @@ namespace KodeKit
             // the sentence's template in the player's language, again after a language switch
             void SetTemplates()
             {
-                model.OfTemplate = RawTag("#MechJeb_NewUI_PipsOf");
-                model.LabelledTemplate = RawTag("#MechJeb_NewUI_PipsLabelledOf");
+                model.OfTemplate = RawTag(KodeKitHost.LocPrefix + "PipsOf");
+                model.LabelledTemplate = RawTag(KodeKitHost.LocPrefix + "PipsLabelledOf");
             }
 
             SetTemplates();
@@ -229,7 +229,7 @@ namespace KodeKit
             return row;
         }
 
-        // the raw text of #MechJeb_NewUI_PipsOf and ...PipsLabelledOf, their <<1>>, <<2>> (and <<3>>, the label) kept for the model to
+        // the raw text of the PipsOf and PipsLabelledOf keys, their <<1>>, <<2>> (and <<3>>, the label) kept for the model to
         // fill; the model's English when a key is missing
         static string RawTag(string tag)
         {
@@ -372,7 +372,7 @@ namespace KodeKit
             Headless.ScrollAreaModel model = view.Model;
             model.StickToBottom = true;
             WindowBehaviour wb = list.GetComponentInParent<WindowBehaviour>();
-            const string key = "#MechJeb_NewUI_ScrollNewLines";
+            const string key = KodeKitHost.LocPrefix + "ScrollNewLines";
             UIButton jump = KodeWindow.Button(list, key, () => model.Press(Headless.ScrollAreaModel.JumpSlot, 0, KodeWindow.Pointer), false);
             jump.name = "NewLines";
             var rt = (RectTransform)jump.transform;

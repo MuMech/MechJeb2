@@ -37,13 +37,14 @@ namespace KodeKit
 
         /// <summary>
         /// overrideSorting alone is not enough: a new canvas starts on the Default sorting layer, which sorts below
-        /// KSP's canvas layers whatever the order. Copy the root canvas's sorting layer and go above its order.
+        /// KSP's canvas layers whatever the order. Copy the root canvas's sorting layer and go above its order, plus this copy's
+        /// <see cref="KodeKitHost.OverlayOrderOffset"/>, so that another mod's copy of KodeKit never shares an order with this one.
         /// </summary>
         public static void Setup(Canvas c, Canvas root, int above)
         {
             c.overrideSorting = true;
             c.sortingLayerID = root.sortingLayerID;
-            c.sortingOrder = root.sortingOrder + above;
+            c.sortingOrder = root.sortingOrder + above + KodeKitHost.OverlayOrderOffset;
         }
     }
 }

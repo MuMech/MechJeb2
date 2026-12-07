@@ -12,10 +12,12 @@ namespace KodeKit.Agent
 {
     /// <summary>
     /// UiAgent over HTTP on 127.0.0.1 only, for an agent outside the game (an MCP server, a test script, curl). Off unless
-    /// started; the host starts it when KSP is launched with <c>-mechjeb-ui-agent &lt;port&gt;</c> (or <c>-mechjeb-ui-agent=&lt;port&gt;</c>),
-    /// or, failing that, when the environment variable MECHJEB_UI_AGENT_PORT holds a port.
+    /// started; the host starts it when KSP is launched with its argument and a port (<see cref="KodeKitHost.AgentArgument"/>: MechJeb's
+    /// <c>-mechjeb-ui-agent &lt;port&gt;</c> or <c>-mechjeb-ui-agent=&lt;port&gt;</c>), or, failing that, when its environment variable
+    /// (<see cref="KodeKitHost.AgentPortVariable"/>, MechJeb's MECHJEB_UI_AGENT_PORT) holds a port.
     /// <list type="bullet">
-    /// <item>Every request carries the token in an X-Agent-Token header: MECHJEB_UI_AGENT_TOKEN if set (16 characters at least),
+    /// <item>Every request carries the token in an X-Agent-Token header: <see cref="KodeKitHost.AgentTokenVariable"/> (MechJeb's
+    /// MECHJEB_UI_AGENT_TOKEN) if set (16 characters at least),
     /// else a random one written to PluginData/agent-token next to this DLL, with that folder's permissions (on most installs every
     /// account of the machine can read it), and deleted when the game quits. 127.0.0.1 is reachable by every local account: the token
     /// is what keeps another account's process out.</item>
@@ -69,17 +71,17 @@ namespace KodeKit.Agent
         /// <summary>Where the token was written (null when it came from the environment).</summary>
         public static string TokenFile { get; private set; }
 
-        /// <summary>The launch argument that turns the server on: <c>-mechjeb-ui-agent 8765</c> or <c>-mechjeb-ui-agent=8765</c>.</summary>
-        public const string LaunchArgument = "-mechjeb-ui-agent";
+        /// <summary>The launch argument that turns the server on, the host's (MechJeb: <c>-mechjeb-ui-agent 8765</c> or <c>-mechjeb-ui-agent=8765</c>).</summary>
+        public const string LaunchArgument = KodeKitHost.AgentArgument;
 
         /// <summary>
-        /// Starts the server when KSP was launched with <see cref="LaunchArgument"/> and a port, or else when MECHJEB_UI_AGENT_PORT
+        /// Starts the server when KSP was launched with <see cref="LaunchArgument"/> and a port, or else when <see cref="KodeKitHost.AgentPortVariable"/>
         /// holds one. A port that isn't a number in 1-65535 is logged and the server stays off.
         /// </summary>
         public static void StartFromLaunch()
         {
             if (Running) return;
-            string p = PortArgument(Environment.GetCommandLineArgs()) ?? Environment.GetEnvironmentVariable("MECHJEB_UI_AGENT_PORT");
+            string p = PortArgument(Environment.GetCommandLineArgs()) ?? Environment.GetEnvironmentVariable(KodeKitHost.AgentPortVariable);
             if (string.IsNullOrEmpty(p)) return;
             if (int.TryParse(p, out int port) && port > 0 && port < 65536) Start(port);
             else Debug.LogWarning("[KodeKit] agent server: \"" + p + "\" is not a port; the server stays off");
@@ -117,7 +119,7 @@ namespace KodeKit.Agent
                     Application.quitting += Stop;
                 }
                 Debug.Log("[KodeKit] agent server on http://127.0.0.1:" + port + "/ (snapshot, query, changes, act, undo), token " +
-                          (TokenFile != null ? "in " + TokenFile : "from MECHJEB_UI_AGENT_TOKEN"));
+                          (TokenFile != null ? "in " + TokenFile : "from " + KodeKitHost.AgentTokenVariable));
             }
             catch (Exception e)
             {
@@ -128,10 +130,10 @@ namespace KodeKit.Agent
 
         static void MakeToken()
         {
-            string env = Environment.GetEnvironmentVariable("MECHJEB_UI_AGENT_TOKEN");
+            string env = Environment.GetEnvironmentVariable(KodeKitHost.AgentTokenVariable);
             if (!string.IsNullOrEmpty(env))
             {
-                if (env.Length < 16) throw new ArgumentException("MECHJEB_UI_AGENT_TOKEN must have 16 characters at least");
+                if (env.Length < 16) throw new ArgumentException(KodeKitHost.AgentTokenVariable + " must have 16 characters at least");
                 Token = env;
                 TokenFile = null;
                 return;

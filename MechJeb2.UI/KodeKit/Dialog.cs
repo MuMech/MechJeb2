@@ -63,8 +63,8 @@ namespace KodeKit
         {
             var d = new DialogModel(title, message)
             {
-                ConfirmText = confirmText ?? "#MechJeb_NewUI_OK",
-                CancelText  = "#MechJeb_NewUI_Cancel",
+                ConfirmText = confirmText ?? KodeKitHost.LocPrefix + "OK",
+                CancelText  = KodeKitHost.LocPrefix + "Cancel",
                 Destructive = destructive,
                 OnConfirm   = onConfirm
             };
@@ -80,8 +80,8 @@ namespace KodeKit
         {
             var d = new DialogModel(title, message)
             {
-                ConfirmText = confirmText ?? "#MechJeb_NewUI_OK",
-                CancelText  = "#MechJeb_NewUI_Cancel"
+                ConfirmText = confirmText ?? KodeKitHost.LocPrefix + "OK",
+                CancelText  = KodeKitHost.LocPrefix + "Cancel"
             };
             d.MakePrompt(initial, valid);
             d.OnConfirm = () => onConfirm?.Invoke(d.Input);

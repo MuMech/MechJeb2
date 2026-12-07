@@ -256,4 +256,6 @@ On Linux and macOS `MechJeb2/copy_build.sh` always copies, to `KspDir` or Steam'
 The tests, the headless models' included, copy nothing: `dotnet test MechJebLibTest/MechJebLibTest.csproj` (the build compiles
 `KodeKit/Headless` at C# 7.3 too, `Tools/HeadlessCSharp73`). `KodeUI/` is a copy of the sources of
 https://github.com/sarbian/KodeUI (MIT, see `KodeUI/LICENSE.md`): change KodeUI there and copy it back, without the
-UTF-8 BOMs its files have, which CI rejects.
+UTF-8 BOMs its files have, which CI rejects. KodeKit and KodeUI are shared with other mods as source: a value that must differ
+between two mods' copies (a text key, a launch argument, an overlay order) goes in `src/KodeKitHost.cs`, never in `KodeKit/`
+(LAYOUTS, "Another mod's copy").

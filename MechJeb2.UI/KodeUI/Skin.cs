@@ -66,17 +66,38 @@ namespace KodeUI
 			}
 		}
 
-		public static Skin defaultSkin { get; private set; }
+		static Skin _defaultSkin;
+		static Dictionary<string, Skin> _skins;
 
-		public static Dictionary<string, Skin> skins { get; private set; }
+		public static Skin defaultSkin
+		{
+			get {
+				ResourceLoader.EnsureLoaded ();
+				return _defaultSkin;
+			}
+			private set { _defaultSkin = value; }
+		}
+
+		public static Dictionary<string, Skin> skins
+		{
+			get {
+				ResourceLoader.EnsureLoaded ();
+				return _skins;
+			}
+			private set { _skins = value; }
+		}
 
 		public static Skin GetSkin(string name)
 		{
 			if (String.IsNullOrEmpty (name)) {
 				return null;
 			}
+			var all = skins;
+			if (all == null) {
+				return null;
+			}
 			Skin s;
-			skins.TryGetValue (name, out s);
+			all.TryGetValue (name, out s);
 			Debug.Log ($"[Skin] GetSkin {name} {s}");
 			return s;
 		}

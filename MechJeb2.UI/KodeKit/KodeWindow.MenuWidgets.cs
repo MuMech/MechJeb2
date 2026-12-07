@@ -89,15 +89,15 @@ namespace KodeKit
             row.Spacing(1);
             row.FlexibleLayout(false, false);
             var split = model = new Headless.SplitButtonModel(entries, defaultIndex) { RemembersLast = remembersLast, Label = label, Clock = () => Time.unscaledTime };
-            string ArrowText() => Loc("#MechJeb_NewUI_SplitButtonMore");
+            string ArrowText() => Loc(KodeKitHost.LocPrefix + "SplitButtonMore");
             split.ArrowLabel = ArrowText();
 
             UIButton main = Button(row, split.DefaultEntry?.Label ?? "", () => split.PressMain(Pointer));
             // the click runs the split model's main part (the default entry's action under the click's source)
             TMP_Text mainLabel = main.GetComponentInChildren<TMP_Text>();
             UIButton arrow = IconButton(row, Sprites.ChevronDown, () => split.Press(Headless.SplitButtonModel.ArrowSlot, 0, Pointer));
-            NameButton(arrow, "#MechJeb_NewUI_SplitButtonMore");
-            Tooltips.Add(arrow.gameObject, "#MechJeb_NewUI_SplitButtonMore");
+            NameButton(arrow, KodeKitHost.LocPrefix + "SplitButtonMore");
+            Tooltips.Add(arrow.gameObject, KodeKitHost.LocPrefix + "SplitButtonMore");
             // the label is the default entry's: set again when the default changes, and on a language switch (one relocalize, made here)
             split.DefaultChanged += i => mainLabel.text = Loc(split.Entries[i].Label);
             Behaviour.AddRelocalize(() =>

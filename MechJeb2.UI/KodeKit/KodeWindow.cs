@@ -638,7 +638,7 @@ namespace KodeKit
         public static UIButton ListRow(UIObject parent, string text, Action onClick) => ListRow(parent, text, onClick, out _);
 
         /// <summary>What a list row with no text is called: "Empty row".</summary>
-        internal const string EmptyRowLabelKey = "#MechJeb_NewUI_Label_EmptyRow";
+        internal const string EmptyRowLabelKey = KodeKitHost.LocPrefix + "Label_EmptyRow";
 
         /// <summary>A <see cref="ListRow(UIObject, string, Action)"/> and its <see cref="Headless.ButtonModel"/> (its click, its selected state).</summary>
         public static UIButton ListRow(UIObject parent, string text, Action onClick, out Headless.ButtonModel model)

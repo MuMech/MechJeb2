@@ -453,7 +453,7 @@ namespace KodeKit
         /// change with the language need <see cref="Keys"/>, or a language switch drops every chip (a warning is logged once).
         /// </summary>
         /// <param name="placeholderText">What the button says while no entry is chosen (a '#key' or a text).</param>
-        public ComboBox MultiSelect(string placeholderText = "#MechJeb_NewUI_ComboNoneChosen")
+        public ComboBox MultiSelect(string placeholderText = KodeKitHost.LocPrefix + "ComboNoneChosen")
         {
             Model.MultiSelect = true;
             placeholder = placeholderText;
@@ -519,9 +519,9 @@ namespace KodeKit
         {
             switch (state)
             {
-                case Headless.ListState.Loading: return KodeWindow.Loc("#MechJeb_NewUI_ListLoading");
-                case Headless.ListState.Failed: return KodeWindow.Loc("#MechJeb_NewUI_ListFailed");
-                case Headless.ListState.Empty: return KodeWindow.Loc("#MechJeb_NewUI_ListEmpty");
+                case Headless.ListState.Loading: return KodeWindow.Loc(KodeKitHost.LocPrefix + "ListLoading");
+                case Headless.ListState.Failed: return KodeWindow.Loc(KodeKitHost.LocPrefix + "ListFailed");
+                case Headless.ListState.Empty: return KodeWindow.Loc(KodeKitHost.LocPrefix + "ListEmpty");
                 default: return null;
             }
         }
@@ -538,7 +538,7 @@ namespace KodeKit
             else
             {
                 // a typed text that matches no entry is a valid value: no "no match" line
-                statusLabel.tmpText.text = Model.FreeText ? "" : KodeWindow.Loc("#MechJeb_NewUI_FilterNone");
+                statusLabel.tmpText.text = Model.FreeText ? "" : KodeWindow.Loc(KodeKitHost.LocPrefix + "FilterNone");
             }
             // the tone is the part's: muted, red while the model's status slot is Invalid (Failed)
             if (statusPart != null) parts.PaintItem(Headless.ComboModel.StatusSlot, 0, statusPart);
@@ -577,7 +577,7 @@ namespace KodeKit
             b.Content.Spacing(4);
             UnityEngine.Object.Destroy(b.GetComponent<ClickFlash>());
             Image cross = KodeWindow.AddIcon(b, Sprites.Cross, false);
-            Tooltips.Add(b.gameObject, "#MechJeb_NewUI_ComboRemoveChip");
+            Tooltips.Add(b.gameObject, KodeKitHost.LocPrefix + "ComboRemoveChip");
             TMP_Text text = b.GetComponentInChildren<TMP_Text>();
             // Disabled with the drop-down: the binder repaints it from the model's part props
             chipParts.Add(StyledPart.Add(b.gameObject, Headless.StyleParts.ComboChip, b.GetComponent<Image>(), b.GetComponent<Button>(),
@@ -775,7 +775,7 @@ namespace KodeKit
             var le = v.View.GetComponent<LayoutElement>() ?? v.View.gameObject.AddComponent<LayoutElement>();
             le.minWidth = le.preferredWidth = width;
             v.SetRowHeights((r, w) => Model.IsHeader(r) ? headerHeight : entryHeight);
-            statusLabel = v.EmptyLabel("#MechJeb_NewUI_FilterNone");
+            statusLabel = v.EmptyLabel(KodeKitHost.LocPrefix + "FilterNone");
             // list states, a multi-select and a typed text give the line the part's muted look (red when failed); a plain drop-down's
             // "No item matches." keeps the label's own
             statusPart = statusRows || Model.MultiSelect || Model.FreeText
@@ -838,7 +838,7 @@ namespace KodeKit
             {
                 th.Field.ApplySelectable(input, bg);
                 foreach (TMP_Text t in texts) th.ApplyText(t, th.Field.TextColor);
-                hint.text = KodeWindow.Loc("#MechJeb_NewUI_ComboFilterHint");
+                hint.text = KodeWindow.Loc(KodeKitHost.LocPrefix + "ComboFilterHint");
                 hint.fontStyle = FontStyles.Italic;
                 Color c = th.Field.TextColor;
                 hint.color = new Color(c.r, c.g, c.b, 0.45f);
