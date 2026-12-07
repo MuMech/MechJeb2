@@ -12,8 +12,8 @@ namespace KodeKit
     /// its header a flat <see cref="KodeWindow.HeaderButton"/> that hides the column (<see cref="Headless.TableModel.Hide"/>), then
     /// a pool of cells, aligned as the column says (<see cref="Headless.TableColumn.Alignment"/>: right unless set), that only grows. A shape change (<see cref="Headless.TableModel.ShapeVersion"/>) shows and
     /// hides columns and cells; each <see cref="Draw"/> pushes the cells' buffers with <see cref="CharText.Commit"/> (nothing
-    /// allocated when nothing changed), widens a content column to its widest cell and its header, and paints the highlighted
-    /// row in the theme's accent.
+    /// allocated when nothing changed), widens a content column to its widest cell and its header, paints the highlighted
+    /// row in the theme's accent and draws the emphasised rows (<see cref="Headless.TableModel.WithEmphasis"/>) bold.
     /// <para>
     /// A column the model made sortable (<see cref="Headless.TableColumn.SortWith"/>) sorts on a press of its header instead of hiding
     /// (<see cref="Headless.TableModel.SortBy"/>) and shows a ▲ or ▼ (a sprite: KSP's fonts have none) while it is the sorted one;
@@ -157,8 +157,15 @@ namespace KodeKit
         // the width of a column's header and cells as they are: what a double-click on its edge fits to
         float ContentWidth(Column c)
         {
-            float value = TextMeasure.Measure(new string('0', c.Model.ContentChars), Theme.Current).x;
+            float value = MeasureCells(c.Model.ContentChars);
             return Mathf.Max(value, HeaderWidth(c));
+        }
+
+        // the width of a cell of so many characters; in bold when the table has emphasised rows, which are wider
+        float MeasureCells(int chars)
+        {
+            string zeros = new string('0', chars);
+            return TextMeasure.Measure(model.HasEmphasis ? "<b>" + zeros + "</b>" : zeros, Theme.Current).x;
         }
 
         float HeaderWidth(Column c) =>
@@ -355,6 +362,8 @@ namespace KodeKit
                     Color want = row == current ? th.Accent : th.Text;
                     TMP_Text t = c.Cells[row].tmpText;
                     if (t.color != want) t.color = want;
+                    FontStyles style = model.IsEmphasised(row) ? t.fontStyle | FontStyles.Bold : t.fontStyle & ~FontStyles.Bold;
+                    if (t.fontStyle != style) t.fontStyle = style;
                 }
             }
         }
@@ -373,7 +382,7 @@ namespace KodeKit
         void FitWidth(Column c)
         {
             c.MeasuredChars = c.Model.ContentChars;
-            float value = TextMeasure.Measure(new string('0', c.MeasuredChars), Theme.Current).x;
+            float value = MeasureCells(c.MeasuredChars);
             float header = HeaderWidth(c); // + button padding, + the sort mark's room
             c.Size.preferredWidth = Mathf.Max(Mathf.Max(value, header), c.Model.Width);
         }

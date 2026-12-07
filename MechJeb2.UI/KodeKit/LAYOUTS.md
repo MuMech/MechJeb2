@@ -327,6 +327,10 @@ void Format(int row, int key, CharBuffer into, ref string unit)   // the value i
   `SetCharArray` ignores a length of 0, so `CharText.Commit` (every live label's, not only a table's) pushes an empty text as
   one zero-width space.
 - **Highlighted row:** the owner's (the stage that burns now), drawn in the theme's accent.
+- **Emphasised rows:** `WithEmphasis(row => …)` marks the owner's rows that are headings or totals; `TableGrid` draws them bold,
+  and sizes the columns of such a table for bold text. The model reads them with the cells (`IsEmphasised(row)`, by shown row,
+  so they follow a sort), and the copies write them as plain text. Don't write `<b>` into a cell instead: the copies would
+  keep the tag and the column would be sized for its characters.
 - **Hiding a column:** `TableGrid`'s header buttons call `model.Hide(column, Pointer)`, which asks the owner (`WithHide`); a
   column that isn't `Hideable` (the stage column) refuses.
 - **Selection** (no modifier key): `model.Selection` toggles rows (kept by row key, `WithRowKeys`: a row that goes leaves it),
