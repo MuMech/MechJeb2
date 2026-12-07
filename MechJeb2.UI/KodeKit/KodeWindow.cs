@@ -314,8 +314,7 @@ namespace KodeKit
         // an observer of a commit threw: the setter has run and the widget goes on, so the failure is only logged
         static void ObserverFailed(Headless.Commit c, Exception e)
         {
-            Debug.LogError($"[KodeKit] an observer of the commit {c} threw (the change was made, the other observers still ran):");
-            Debug.LogException(e);
+            KodeLog.Error($"an observer of the commit {c} threw (the change was made, the other observers still ran):", e);
         }
 
         /// <summary>A widget's setter as a target on <see cref="Commits"/>. <paramref name="persist"/>: its edits call <see cref="Edited"/>.</summary>
@@ -359,8 +358,7 @@ namespace KodeKit
                 {
                     if (failed == null) failed = new HashSet<Action>();
                     if (!failed.Add(syncs[i])) continue;
-                    Debug.LogError($"[KodeKit] an update of window \"{(TitleText != null ? TitleText.tmpText.text : Root.name)}\" threw (logged once, the others still run):");
-                    Debug.LogException(e);
+                    KodeLog.Error($"an update of window \"{(TitleText != null ? TitleText.tmpText.text : Root.name)}\" threw (logged once, the others still run):", e);
                 }
             }
         }
@@ -638,7 +636,7 @@ namespace KodeKit
         public static UIButton ListRow(UIObject parent, string text, Action onClick) => ListRow(parent, text, onClick, out _);
 
         /// <summary>What a list row with no text is called: "Empty row".</summary>
-        internal const string EmptyRowLabelKey = "#MechJeb_NewUI_Label_EmptyRow";
+        internal const string EmptyRowLabelKey = KodeKitHost.LocPrefix + "Label_EmptyRow";
 
         /// <summary>A <see cref="ListRow(UIObject, string, Action)"/> and its <see cref="Headless.ButtonModel"/> (its click, its selected state).</summary>
         public static UIButton ListRow(UIObject parent, string text, Action onClick, out Headless.ButtonModel model)

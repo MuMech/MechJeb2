@@ -185,8 +185,8 @@ namespace KodeKit
             cross.raycastTarget = false;
             cross.preserveAspect = true;
             StyledPart.Add(go, StyleParts.TitleClose, img, b, null, new[] { cross });
-            Tooltips.Add(go, "#MechJeb_NewUI_CanvasRemove");
-            KodeWindow.NameButton(go, "#MechJeb_NewUI_CanvasRemove");
+            Tooltips.Add(go, KodeKitHost.LocPrefix + "CanvasRemove");
+            KodeWindow.NameButton(go, KodeKitHost.LocPrefix + "CanvasRemove");
             go.SetActive(false);
             return rt;
         }

@@ -47,7 +47,7 @@ namespace KodeKit
         // every post, through Show or straight into the queue (the agent bridge): logged, and the stack that draws it exists
         static Toasts() => Queue.Posted += (t, repeat) =>
         {
-            Debug.Log("[MechJeb2.UI] toast (" + t.Severity + "): " + t.Text + (t.Count > 1 ? " (x" + t.Count + ")" : ""));
+            KodeLog.Info("toast (" + t.Severity + "): " + t.Text + (t.Count > 1 ? " (x" + t.Count + ")" : ""));
             ToastStack.Ensure();
         };
 

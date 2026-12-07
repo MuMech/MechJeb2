@@ -93,11 +93,11 @@ namespace KodeKit
         UIButton MoreAt()
         {
             if (more != null) return more;
-            more = KodeWindow.ListRow(Row, KodeWindow.Loc("#MechJeb_NewUI_BreadcrumbMore"), () => Model.Press(BreadcrumbModel.MoreSlot, 0, KodeWindow.Pointer));
+            more = KodeWindow.ListRow(Row, KodeWindow.Loc(KodeKitHost.LocPrefix + "BreadcrumbMore"), () => Model.Press(BreadcrumbModel.MoreSlot, 0, KodeWindow.Pointer));
             Style(more);
             // its id is the same in every language (the text is the localized "…")
-            KodeWindow.NameButton(more, "#MechJeb_NewUI_BreadcrumbMore");
-            Tooltips.Add(more.gameObject, "#MechJeb_NewUI_BreadcrumbMoreTip");
+            KodeWindow.NameButton(more, KodeKitHost.LocPrefix + "BreadcrumbMore");
+            Tooltips.Add(more.gameObject, KodeKitHost.LocPrefix + "BreadcrumbMoreTip");
             binder.Bind(BreadcrumbModel.MoreSlot, 0, more.GetComponent<StyledPart>(), more.GetComponent<Button>());
             menu = more.gameObject.AddComponent<ContextMenuTrigger>();
             menu.Entries = () =>
@@ -194,7 +194,7 @@ namespace KodeKit
         public BreadcrumbView Breadcrumb(UIObject parent, BreadcrumbModel model)
         {
             if (string.IsNullOrEmpty(model.Label)) model.Label = Behaviour.Frame.Label;
-            model.MoreLabel = Loc("#MechJeb_NewUI_BreadcrumbMore");
+            model.MoreLabel = Loc(KodeKitHost.LocPrefix + "BreadcrumbMore");
             Layout row = Row(parent);
             row.Spacing(2);
             return new BreadcrumbView(this, row, model);

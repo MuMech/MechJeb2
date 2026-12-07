@@ -578,7 +578,7 @@ namespace MuMech.UI
             {
                 registryItems.Add(item);
                 labels.Add(item.localizedDescription);
-                keys.Add(FuzzyKeys.FromToken(item.name));
+                keys.Add(FuzzyKeys.FromToken(item.name, TokenPrefix));
             }
             registryFilter = new FuzzyFilter(labels.ToArray(), keys.ToArray());
             registryFilter.Apply(ed.itemFilter);
@@ -604,7 +604,7 @@ namespace MuMech.UI
                     // the item's id is its key (unique in the registry; a duplicate gets the node count)
                     string key = item.id ?? item.name ?? "";
                     if (tree.Contains(key)) key += "#" + tree.Count;
-                    tree.Add(key, item.localizedDescription, item, branch, FuzzyKeys.FromToken(item.name));
+                    tree.Add(key, item.localizedDescription, item, branch, FuzzyKeys.FromToken(item.name, TokenPrefix));
                     registryItems.Add(item);
                 }
             }
@@ -643,6 +643,9 @@ namespace MuMech.UI
             IReadOnlyList<TreeRow<InfoItem>> rows = registryTree.Tree.VisibleRows;
             return row >= 0 && row < rows.Count ? rows[row].Node.Label : "";
         }
+
+        // the start of MechJeb's localization tokens, which the filter also matches an item's token without
+        const string TokenPrefix = "MechJeb_";
 
         // the registry's items, their filter (one category) or tree ("All"), and the list that shows its rows
         readonly List<InfoItem> registryItems = new List<InfoItem>();

@@ -790,7 +790,7 @@ namespace KodeKit
         }
 
         /// <summary>What a status with no text is called (a status bar whose rows show none now, an empty tone text): "Status".</summary>
-        internal const string StatusLabelKey = "#MechJeb_NewUI_Label_Status";
+        internal const string StatusLabelKey = KodeKitHost.LocPrefix + "Label_Status";
 
         /// <summary>
         /// The first text under <paramref name="o"/> that <paramref name="o"/> shows (no object between it and <paramref name="o"/> is
@@ -851,7 +851,7 @@ namespace KodeKit
         static string meterWordsLanguage;
 
         /// <summary>
-        /// The words of the meters' sentences and of their bars, from the localization keys (<c>#MechJeb_NewUI_Meter_*</c>), read again
+        /// The words of the meters' sentences and of their bars, from the localization keys (<see cref="KodeKitHost.LocPrefix"/> and <c>Meter_*</c>), read again
         /// after a language switch; a key that is missing keeps its English word.
         /// </summary>
         public static Headless.GaugeWords MeterWords
@@ -876,7 +876,7 @@ namespace KodeKit
 
         // the raw text of a key, its <<1>> placeholders kept for GaugeWords.Fill
         static string Tag(string name, string fallback) =>
-            KSP.Localization.Localizer.TryGetStringByTag("#MechJeb_NewUI_Meter_" + name, out string s) && !string.IsNullOrEmpty(s) ? s : fallback;
+            KSP.Localization.Localizer.TryGetStringByTag(KodeKitHost.LocPrefix + "Meter_" + name, out string s) && !string.IsNullOrEmpty(s) ? s : fallback;
 
         /// <summary>
         /// label [bar] value: a value on a scale (<see cref="Headless.GaugeModel"/>, HTML's meter) as a filled bar, with marks at its

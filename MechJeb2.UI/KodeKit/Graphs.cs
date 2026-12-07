@@ -181,7 +181,7 @@ namespace KodeKit
             Scroll = Graphs.HorizontalScrollbar(bottom);
             Scroll.onValueChanged.AddListener(v => View.ScrollTo(v, KodeWindow.Pointer));
             // the follow toggle has no text: keep it to its box, so the scrollbar gets all the spare width
-            Toggle follow = w.Named(w.Toggle(bottom, "", () => View.Follow, SetFollow), "#MechJeb_NewUI_Label_FollowEnd"); //Follow the end
+            Toggle follow = w.Named(w.Toggle(bottom, "", () => View.Follow, SetFollow), KodeKitHost.LocPrefix + "Label_FollowEnd"); //Follow the end
             var followCell = follow.transform.parent.GetComponent<LayoutElement>() ?? follow.transform.parent.gameObject.AddComponent<LayoutElement>();
             followCell.flexibleWidth = 0;
             w.AddSync(Tick);
@@ -1091,9 +1091,9 @@ namespace KodeKit
                 swatchBox = KodeWindow.Panel(host);
                 swatchBinder = new Headless.PartBinder(model);
                 presetRow = KodeWindow.Row(swatchBox);
-                KodeWindow.Label(presetRow, "#MechJeb_NewUI_ColorPresets");
+                KodeWindow.Label(presetRow, KodeKitHost.LocPrefix + "ColorPresets");
                 recentRow = KodeWindow.Row(swatchBox);
-                KodeWindow.Label(recentRow, "#MechJeb_NewUI_ColorRecent");
+                KodeWindow.Label(recentRow, KodeKitHost.LocPrefix + "ColorRecent");
                 model.PartsChanged += ShowSwatches;
                 // the host's history outlives the picker: its Changed would keep the model (and the view) alive for the session
                 swatchBox.gameObject.AddComponent<SwatchBoxLifetime>().Destroyed = () =>

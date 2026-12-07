@@ -1407,7 +1407,7 @@ namespace KodeKit.Agent
             }
             catch (Exception e)
             {
-                Debug.LogException(e);
+                KodeLog.Error("the agent request " + path + " threw (answered as an error):", e);
                 return Error(e.GetType().Name + ": " + e.Message);
             }
         }

@@ -63,8 +63,8 @@ namespace KodeKit
         {
             var d = new DialogModel(title, message)
             {
-                ConfirmText = confirmText ?? "#MechJeb_NewUI_OK",
-                CancelText  = "#MechJeb_NewUI_Cancel",
+                ConfirmText = confirmText ?? KodeKitHost.LocPrefix + "OK",
+                CancelText  = KodeKitHost.LocPrefix + "Cancel",
                 Destructive = destructive,
                 OnConfirm   = onConfirm
             };
@@ -80,8 +80,8 @@ namespace KodeKit
         {
             var d = new DialogModel(title, message)
             {
-                ConfirmText = confirmText ?? "#MechJeb_NewUI_OK",
-                CancelText  = "#MechJeb_NewUI_Cancel"
+                ConfirmText = confirmText ?? KodeKitHost.LocPrefix + "OK",
+                CancelText  = KodeKitHost.LocPrefix + "Cancel"
             };
             d.MakePrompt(initial, valid);
             d.OnConfirm = () => onConfirm?.Invoke(d.Input);
@@ -130,8 +130,7 @@ namespace KodeKit
             }
             catch (Exception e)
             {
-                Debug.LogError("[KodeKit] a dialog could not be drawn, dismissed:");
-                Debug.LogException(e);
+                KodeLog.Error("a dialog could not be drawn, dismissed:", e);
                 View?.Destroy();
                 View = null;
                 d.Dismiss();
@@ -157,11 +156,10 @@ namespace KodeKit
 
         static void LogFailure(DialogModel d, Exception e)
         {
-            Debug.LogError($"[KodeKit] the action of dialog \"{KodeWindow.Loc(d.Title)}\" ({d.Result}) threw; the dialog has ended:");
-            Debug.LogException(e);
+            KodeLog.Error($"the action of dialog \"{KodeWindow.Loc(d.Title)}\" ({d.Result}) threw; the dialog has ended:", e);
         }
 
-        static void Log(DialogModel d, string what) => Debug.Log($"[KodeKit] dialog \"{KodeWindow.Loc(d.Title)}\" {what}");
+        static void Log(DialogModel d, string what) => KodeLog.Info($"dialog \"{KodeWindow.Loc(d.Title)}\" {what}");
 
         /// <summary>The dialogs' object: their keyboard scope, which outlives each dialog, and their per-frame driver.</summary>
         sealed class Host : MonoBehaviour

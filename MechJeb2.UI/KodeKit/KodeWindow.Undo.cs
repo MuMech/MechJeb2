@@ -32,8 +32,7 @@ namespace KodeKit
             Undo = new Headless.UndoStack(Commits, 50, History, title);
             Undo.Failed += (e, x) =>
             {
-                Debug.LogError($"[KodeKit] the undo or redo of {e} threw; the entry stays:");
-                Debug.LogException(x);
+                KodeLog.Error($"the undo or redo of {e} threw; the entry stays:", x);
             };
             Root.gameObject.AddComponent<UndoLifetime>().Stack = Undo;
         }
@@ -56,8 +55,8 @@ namespace KodeKit
         public void UndoButtons()
         {
             Undo.Recording = true;
-            UndoButton(TitleIcon(UndoIcons.Undo, "#MechJeb_NewUI_Undo_tooltip", () => UndoOrRedo(false)), () => Undo.CanUndo()); //Undo this window's last change
-            UndoButton(TitleIcon(UndoIcons.Redo, "#MechJeb_NewUI_Redo_tooltip", () => UndoOrRedo(true)), () => Undo.CanRedo()); //Redo the last undone change
+            UndoButton(TitleIcon(UndoIcons.Undo, KodeKitHost.LocPrefix + "Undo_tooltip", () => UndoOrRedo(false)), () => Undo.CanUndo()); //Undo this window's last change
+            UndoButton(TitleIcon(UndoIcons.Redo, KodeKitHost.LocPrefix + "Redo_tooltip", () => UndoOrRedo(true)), () => Undo.CanRedo()); //Redo the last undone change
         }
 
         /// <summary>The undo title icon (null until <see cref="UndoButtons"/>).</summary>
