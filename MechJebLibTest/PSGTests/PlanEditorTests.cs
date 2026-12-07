@@ -45,6 +45,10 @@ namespace MechJebLibTest.PSGTests
 
         private static string Describe(FlightPlan plan) => string.Join(" ", plan.Stages.Select(s => $"{s.StageType}:{s.MJStage}"));
 
+        // the burn rows: KSP stage, guided or unguided, full or optimized
+        private static string Describe(PlanEditor editor) =>
+            string.Join(", ", editor.BurnRows.Select(r => $"S{r.KSPStage} {(r.Guided ? "g" : "u")}/{(r.FullBurn ? "f" : "o")}"));
+
         private static FlightPlan Fly(LogicalPlan plan, List<FuelStats> rows)
         {
             FlightPlan? flight = FlightPlan.FromLogicalPlan(plan, rows, rows, MIN_DV);
@@ -338,23 +342,6 @@ namespace MechJebLibTest.PSGTests
         private static LogicalPlan SpinPlan() =>
             Sanitized(Burn(true, true), Burn(true, true), Coast(StageType.COAST_AFTER, spinup: true, full: true), Burn(full: true), Burn(full: true));
 
-        // once the first stage has gone, the flight plan still coasts and spins up in stage 2
-        [Fact]
-        public void SpinupCoastKeepsItsStageAfterStaging()
-        {
-            List<FuelStats> pad = SpinStages();
-            FlightPlan flight = Fly(SpinPlan(), pad);
-            Assert.Equal(2, flight.Stages.Single(s => s.StageType == StageType.COAST_AFTER).KSPStage);
-
-            List<FuelStats> flying = pad.Take(3).ToList();
-            flight.ReconcileStages(flying, flying, MIN_DV);
-
-            FlightPlanStage coast = flight.Stages.Single(s => s.StageType == StageType.COAST_AFTER);
-            Assert.False(coast.Done);
-            Assert.Equal(2, coast.KSPStage);
-            Assert.True(flight.Stages[4].Done);
-        }
-
         // in flight the window reads the locked plan through the flight plan: the stages left keep their flags and the coast
         [Fact]
         public void LockedPlanReadsThroughTheFlightPlanAfterStaging()
@@ -364,6 +351,8 @@ namespace MechJebLibTest.PSGTests
             FlightPlan flight = Fly(plan, pad);
             List<FuelStats> flying = pad.Take(3).ToList();
             flight.ReconcileStages(flying, flying, MIN_DV);
+            Assert.True(flight.Stages[4].Done);
+            Assert.False(flight.Stages.Single(s => s.StageType == StageType.COAST_AFTER).Done);
 
             // without the flight plan, the plan doesn't map onto the stages left
             Assert.False(new PlanEditor(plan, flying, MIN_DV).Fits);
@@ -372,8 +361,7 @@ namespace MechJebLibTest.PSGTests
 
             Assert.True(editor.Fits);
             Assert.Equal(3, editor.PlannedCount);
-            Assert.Equal("S2 g/f, S1 u/f, S0 u/f",
-                string.Join(", ", editor.BurnRows.Select(r => $"S{r.KSPStage} {(r.Guided ? "g" : "u")}/{(r.FullBurn ? "f" : "o")}")));
+            Assert.Equal("S2 g/f, S1 u/f, S0 u/f", Describe(editor));
             Assert.Equal(new PlanEditor.CoastSlot(PlanEditor.CoastKind.AFTER, 2), editor.Coast);
             Assert.True(editor.CoastGuided);
             Assert.True(editor.CoastSpinup);
@@ -386,8 +374,7 @@ namespace MechJebLibTest.PSGTests
             Assert.True(editor.Fits);
             Assert.Null(editor.Coast);
             Assert.False(editor.CoastSpinup);
-            Assert.Equal("S1 u/f, S0 u/f",
-                string.Join(", ", editor.BurnRows.Select(r => $"S{r.KSPStage} {(r.Guided ? "g" : "u")}/{(r.FullBurn ? "f" : "o")}")));
+            Assert.Equal("S1 u/f, S0 u/f", Describe(editor));
         }
 
         [Fact]

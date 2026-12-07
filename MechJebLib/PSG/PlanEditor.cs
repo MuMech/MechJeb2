@@ -134,9 +134,7 @@ namespace MechJebLib.PSG
             }
 
             // the flight plan is made from plan, stage for stage
-            FlightPlan? mapped = flown != null && flown.Stages.Count == plan.Stages.Count
-                ? flown
-                : FlightPlan.FromLogicalPlan(plan, vacStats, vacStats, minDeltaV);
+            FlightPlan? mapped = flown ?? FlightPlan.FromLogicalPlan(plan, vacStats, vacStats, minDeltaV);
             if (mapped == null || mapped.Stages.Count != plan.Stages.Count)
             {
                 Fits = false;
