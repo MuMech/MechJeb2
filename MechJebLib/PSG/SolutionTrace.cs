@@ -42,9 +42,7 @@ namespace MechJebLib.PSG
             MASS,
             DELTA_V,
             DELTA_V_LEFT,
-            AOA,
-            Q_ALPHA_FRACTION,
-            Q_FRACTION
+            AOA
         }
 
         public static readonly int ColumnCount = Enum.GetValues(typeof(Column)).Length;
@@ -93,9 +91,9 @@ namespace MechJebLib.PSG
 
         /// <summary>
         ///     Replaces the trace with solution's.  Pitch and heading are those of the thrust direction at the solution's own
-        ///     position, the angles are in degrees, the throttle is the fraction of full thrust, and the Qα and Q columns are the
-        ///     fractions of their limits (AeroModel), zero without one.  DELTA_V is the delta-v used since the solution's start,
-        ///     DELTA_V_LEFT what is left to its end, which compares across solutions computed at different times.
+        ///     position, the angles are in degrees, and the throttle is the fraction of full thrust.  DELTA_V is the delta-v used
+        ///     since the solution's start, DELTA_V_LEFT what is left to its end, which compares across solutions computed at
+        ///     different times.
         /// </summary>
         public void Sample(Solution solution, int samplesPerNode = DEFAULT_SAMPLES_PER_NODE)
         {
@@ -193,8 +191,6 @@ namespace MechJebLib.PSG
             Add(Column.DELTA_V, dv);
             Add(Column.DELTA_V_LEFT, solution.DV(solution.Tf) - dv);
             Add(Column.AOA, Rad2Deg(aero.AngleOfAttack(x.R, x.V, x.U)));
-            Add(Column.Q_ALPHA_FRACTION, aero.QAlphaFraction(x.R, x.V, x.U));
-            Add(Column.Q_FRACTION, aero.QFraction(x.R, x.V));
         }
 
         private void Add(Column c, double v) => _columns[(int)c].Add(v);

@@ -52,7 +52,7 @@ namespace MuMech
             }
         }
 
-        // the unit groups: the percentages (throttle, Qα and Q of their limits) and the speeds
+        // the unit groups: the percentages (throttle) and the speeds
         private const int PERCENT = 1, SPEED = 2;
 
         internal static readonly SeriesInfo[] Series =
@@ -61,8 +61,6 @@ namespace MuMech
             new SeriesInfo("Heading °", Column.HEADING, FlownColumn.HEADING, XKCDColors.Lime),
             new SeriesInfo("Throttle %", Column.THROTTLE, FlownColumn.THROTTLE, XKCDColors.LightRed, 100, 0, 100, PERCENT),
             new SeriesInfo("AoA °", Column.AOA, FlownColumn.AOA, XKCDColors.Lavender, 1, 0),
-            new SeriesInfo("Qα % of limit", Column.Q_ALPHA_FRACTION, FlownColumn.Q_ALPHA_FRACTION, XKCDColors.Yellow, 100, 0, 100, PERCENT),
-            new SeriesInfo("Q % of limit", Column.Q_FRACTION, FlownColumn.Q_FRACTION, XKCDColors.Orange, 100, 0, 100, PERCENT),
             new SeriesInfo("Altitude m", Column.ALTITUDE, FlownColumn.ALTITUDE, XKCDColors.White, 1, 0),
             new SeriesInfo("Speed m/s", Column.SPEED, FlownColumn.SPEED, XKCDColors.Apricot, 1, 0, double.NaN, SPEED),
             new SeriesInfo("Surface speed m/s", Column.SURFACE_SPEED, FlownColumn.SURFACE_SPEED, XKCDColors.Khaki, 1, 0, double.NaN, SPEED),
@@ -72,10 +70,22 @@ namespace MuMech
 
         public static int SeriesCount => Series.Length;
 
-        // which series are shown, a bit per entry of Series: pitch, throttle and Qα
+        // which series are shown, a bit per entry of Series: pitch, throttle and AoA
         [UsedImplicitly]
         [Persistent(pass = (int)Pass.GLOBAL)]
-        public int DisplayedMask = (1 << 0) | (1 << 2) | (1 << 4);
+        public int DisplayedMask = (1 << 0) | (1 << 2) | (1 << AOA_SERIES);
+
+        // The layout of Series the saved DisplayedMask, ScaleIdx and RightScaleIdx index: settings saved before it was written
+        // (layout 1) had the Qα and Q series after AoA, which OnLoad remaps.
+        [UsedImplicitly]
+        [Persistent(pass = (int)Pass.GLOBAL)]
+        public int SeriesLayout = SERIES_LAYOUT;
+
+        private const int SERIES_LAYOUT = 2;
+
+        // the index in Series of AoA, and in layout 1 of the Qα and Q series right after it
+        private const int AOA_SERIES = 3;
+        private const int REMOVED_SERIES = 2;
 
         // the series the Y labels belong to
         [UsedImplicitly]
@@ -152,6 +162,38 @@ namespace MuMech
         public int PadSampled { get; private set; }
 
         public PSGFlownTrack Flown => Core.PSGAutopilot.FlownTrack;
+
+        public override void OnLoad(ConfigNode local, ConfigNode type, ConfigNode global)
+        {
+            base.OnLoad(local, type, global);
+
+            if (global == null || !global.HasValue(nameof(DisplayedMask)) || global.HasValue(nameof(SeriesLayout)))
+                return;
+
+            DisplayedMask = RemapLayout1Mask(DisplayedMask);
+            ScaleIdx = RemapLayout1Index(ScaleIdx);
+            RightScaleIdx = RemapLayout1Index(RightScaleIdx);
+            SeriesLayout = SERIES_LAYOUT;
+        }
+
+        // A series index saved in layout 1: the Qα and Q series, which are gone, become AoA, and the ones after them move down.
+        // -1 (none) stays.
+        internal static int RemapLayout1Index(int i)
+        {
+            if (i <= AOA_SERIES)
+                return i;
+            return i <= AOA_SERIES + REMOVED_SERIES ? AOA_SERIES : i - REMOVED_SERIES;
+        }
+
+        // A DisplayedMask saved in layout 1, each of its bits remapped as RemapLayout1Index does
+        internal static int RemapLayout1Mask(int mask)
+        {
+            int remapped = 0;
+            for (int i = 0; i < 31; i++)
+                if ((mask & (1 << i)) != 0)
+                    remapped |= 1 << RemapLayout1Index(i);
+            return remapped;
+        }
 
         internal bool Displayed(int i) => (DisplayedMask & (1 << i)) != 0;
 

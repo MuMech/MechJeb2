@@ -72,6 +72,15 @@ namespace MechJebLib.PSG
         // true if the stage is inertially fixed
         public bool Unguided;
 
+        // the pitchover of the first stage off the pad in an atmosphere (Ascent.SplitForPitchover): the stage's first phase,
+        // for a fixed time, with the thrust ramping from straight up to one inertially fixed direction at its end (the kick
+        // angle and its heading, AscentProblem.PitchoverDirection)
+        public bool Pitchover;
+
+        // the zero-lift gravity turn of the rest of the stage after the pitchover: thrust at full throttle along the velocity
+        // relative to the surface, with no control of its own
+        public bool ZeroLift;
+
         // true if this phase has been converted to normalized units
         public bool Normalized;
 
@@ -91,6 +100,13 @@ namespace MechJebLib.PSG
         public bool   Coast       => VacThrust == 0;
         public bool   Infinite    => VacThrust > 0 && Mdot == 0;
         public bool   GuidedCoast => Coast && !Unguided;
+
+        // one thrust direction and throttle for the whole phase, rather than one at each collocation point (the pitchover's
+        // is the direction its ramp ends at)
+        public bool FixedControl => Unguided || Pitchover;
+
+        // no control decision variables at all
+        public bool NoControl => GuidedCoast || ZeroLift;
 
         private static readonly ObjectPool<Phase> _pool = new ObjectPool<Phase>(New, Clear);
 
@@ -120,6 +136,8 @@ namespace MechJebLib.PSG
             phase.Skip = false;
             phase.MassContinuity = false;
             phase.Unguided = false;
+            phase.Pitchover = false;
+            phase.ZeroLift = false;
             phase.Normalized = false;
             phase.AllowShutdown = false;
 
@@ -263,6 +281,10 @@ namespace MechJebLib.PSG
             sb.Append($"stage: {KSPStage} m0: {M0:F4} mf: {Mf:F4} thrust: {VacThrust:F4} bt: {MinT:F4}<={Bt:F4}<={MaxT:F4} ve: {VexVacuum:F4}/{VexCurrent:F4} mdot: {Mdot:F4} minThrottle: {MinThrottle:P1}");
             if (Unguided)
                 sb.Append(" (unguided)");
+            if (Pitchover)
+                sb.Append(" (pitchover)");
+            if (ZeroLift)
+                sb.Append(" (zero-lift)");
             sb.Append(!AllowShutdown ? " (no shutdown)" : " (allow shutdown)");
             if (MassContinuity)
                 sb.Append(" (mass-continuity)");

@@ -46,7 +46,7 @@ namespace MechJebLibTest.PSGTests
             double rho0CdAref = atmosphere ? 0.5 * 19.6 * 1.22497705725583 : 0;
             V3 w = atmosphere ? new V3(0, 0, 0.000291570900559802) : V3.zero;
 
-            var problem = new Problem(_tinCanR0, _tinCanV0, _tinCanU0, TIN_CAN_M0, 0, KERBIN_MU, 600000, h0, rho0CdAref, 0, 0, w,
+            var problem = new Problem(_tinCanR0, _tinCanV0, _tinCanU0, TIN_CAN_M0, 0, KERBIN_MU, 600000, h0, rho0CdAref, w,
                 new Kepler3(700000, 0, 0));
 
             using Phase stage = Phase.NewStage(TIN_CAN_M0, mf, thrust, TIN_CAN_ISP, 0, 0, ispCurrent: TIN_CAN_ISP_CURRENT, minThrottle: 0);
@@ -323,7 +323,7 @@ namespace MechJebLibTest.PSGTests
 
             Ascent ascent = Ascent.Builder()
                .Initial(r0, v0, u0, 0, MU, RBODY)
-               .AerodynamicConstants(0.5, 10, 1.225, 2000, 35000, 7200, 7.29211585e-5 * V3.northpole)
+               .AerodynamicConstants(0.5, 10, 1.225, 7200, 7.29211585e-5 * V3.northpole)
                .SetTarget(PE_R, AP_R, PE_R, incT, 0, 0, 0, true, false, false)
                .AddStage(49119.7842689869, 7114.2513992454, thrust1, 288.000034332275, 3, 3, ispCurrent: 260)
                .AddStage(2848.62586760223, 1363.71123994759, thrust2, 270.15767003304, 1, 1)

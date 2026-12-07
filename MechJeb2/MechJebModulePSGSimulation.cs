@@ -771,11 +771,9 @@ namespace MuMech
                     UpdateAutoAero();
                     double cd = Cd;
                     double aRef = Aref;
-                    double qAlphaMax = QAlphaLimit;
-                    double qMax = Core.AscentSettings.ThrustLimits.LimitDynamicPressure ? Core.AscentSettings.ThrustLimits.MaxDynamicPressure.Val : 0.0;
                     V3 w = 2 * PI / MainBody.rotationPeriod * V3.northpole;
 
-                    ascentBuilder.AerodynamicConstants(cd, aRef, rho0, qAlphaMax, qMax, h0, w);
+                    ascentBuilder.AerodynamicConstants(cd, aRef, rho0, h0, w);
                 }
 
                 if (_solution != null)

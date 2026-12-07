@@ -73,7 +73,7 @@ namespace MechJebLib.PSG
             FlightPlan = flightPlan;
             Terminal = terminal;
             Objective = objective;
-            _vars = new VariableProxy(problem, Phases, Terminal, N);
+            _vars = new VariableProxy(Phases, Terminal, N);
             Problem = problem;
             _ascentProblem = new AscentProblem(this);
             _constraintHandle = (x, f, j, o) => _ascentProblem.ConstraintFunction(f, j, x, o);
@@ -172,7 +172,7 @@ namespace MechJebLib.PSG
                 if (phase.Coast)
                     thisPhase.M.First = m0;
 
-                if (phase.Unguided)
+                if (phase.FixedControl)
                     thisPhase.U.First = thisPhase.U.First.normalized;
 
                 thisPhase.Bt() = bt;
@@ -258,14 +258,14 @@ namespace MechJebLib.PSG
             if (!phase.Coast)
                 thisPhase.M[k] = m0 - phase.Mdot * dt;
 
-            if (phase.GuidedCoast)
+            if (phase.NoControl)
             {
                 // no points to set
             }
-            else if (phase.Unguided)
+            else if (phase.FixedControl)
             {
-                // pick roughly the midpoint
-                if (k < K / 2)
+                // pick roughly the midpoint, or the end of the pitchover's ramp, its kick
+                if (phase.Pitchover || k < K / 2)
                     thisPhase.U.First = u.normalized;
                 thisPhase.T.First = phase.Coast ? 0.0 : 1.0;
             }
@@ -281,11 +281,46 @@ namespace MechJebLib.PSG
 
         private readonly double[] _tau = { 0, 0.5 - Sqrt(3) / 6, 0.5 + Sqrt(3) / 6 };
 
+        // The first stage split into the pitchover and the zero-lift gravity turn (Ascent.SplitForPitchover) here, but not
+        // yet in the old solution, which has it as its first phase.
+        private bool SplitsFirstPhase(Solution oldSolution) => Phases[0].Pitchover && !oldSolution.Phases[0].Pitchover;
+
+        /// <summary>
+        ///     The old solution's phases line up with this optimizer's for TranscribePreviousBootSolution: the same phases, coasts
+        ///     where the coasts are, or the same with the first stage not yet split into the pitchover and the gravity turn.
+        /// </summary>
+        public bool BootCompatible(Solution oldSolution)
+        {
+            int offset = SplitsFirstPhase(oldSolution) ? 1 : 0;
+
+            if (oldSolution.Segments != Phases.Count - offset)
+                return false;
+
+            for (int p = 0; p < Phases.Count; p++)
+            {
+                int oldp = p > 0 ? p - offset : 0;
+
+                if (Phases[p].Coast != oldSolution.CoastPhase(oldp))
+                    return false;
+
+                if (offset == 0 && Phases[p].Pitchover != oldSolution.Phases[oldp].Pitchover)
+                    return false;
+            }
+
+            return true;
+        }
+
         // the phases in the old solution must match the phases in this optimizer.
-        // variables on the phases may change, but the number and order of phases must not.
+        // variables on the phases may change, but the number and order of phases must not.  The one exception is the first
+        // stage split into the pitchover and the zero-lift gravity turn here but not in the old solution: the pitchover is
+        // transcribed from the start of the old first phase, Phases[0].Bt of it, and the gravity turn from the rest of it.
         public void TranscribePreviousBootSolution(Solution oldSolution)
         {
             Check.True(oldSolution.Normalized, "warm start needs the normalized Solution");
+
+            bool split = SplitsFirstPhase(oldSolution);
+
+            Check.True(oldSolution.Segments == Phases.Count - (split ? 1 : 0), "the old solution's phases must match the optimizer's");
 
             _xGuess = new double[_vars.TotalVariables];
             _vars.WrapVars(_xGuess);
@@ -298,9 +333,13 @@ namespace MechJebLib.PSG
             {
                 Phase phase = Phases[p];
                 PhaseProxy thisPhase = _vars[p];
+                int oldp = split && p > 0 ? p - 1 : p;
 
-                // the whole of the old phase
-                double oldbt = (oldSolution.EndTime(p) - oldSolution.StartTime(p)) / oldToNewScale.TimeScale;
+                // the rest of the old phase, or the start of it for the pitchover split from it
+                double oldEnd = oldSolution.EndTime(oldp) / oldToNewScale.TimeScale;
+                if (split && p == 0)
+                    oldEnd = oldt0 + Min(phase.Bt, 0.5 * (oldEnd - oldt0));
+                double oldbt = oldEnd - oldt0;
                 double m0 = phase.MassContinuity ? oldSolution.M(oldt0 * oldToNewScale.TimeScale) / oldToNewScale.MassScale : phase.M0;
 
                 double bt = oldbt;
@@ -322,7 +361,12 @@ namespace MechJebLib.PSG
                 if (phase.Coast)
                     thisPhase.M.First = m0;
 
-                if (phase.Unguided)
+                // the pitchover split from a guided first phase kicks towards the velocity relative to the surface at its end,
+                // where the zero-lift gravity turn after it starts
+                if (split && phase.Pitchover)
+                    thisPhase.U.First = AscentProblem.ZeroLiftDirection(Problem.W, thisPhase.R.Last, thisPhase.V.Last);
+
+                if (phase.FixedControl)
                     thisPhase.U.First = thisPhase.U.First.normalized;
 
                 thisPhase.Bt() = bt;
@@ -392,10 +436,10 @@ namespace MechJebLib.PSG
 
                 Phase phase = Phases[p];
 
-                if (phase.GuidedCoast)
+                if (phase.NoControl)
                     continue;
 
-                if (phase.Unguided)
+                if (phase.FixedControl)
                 {
                     (int idxX, int idxY, int idxZ) = thisPhase.U.Idx(0);
                     bndl[idxX] = bndl[idxY] = bndl[idxZ] = -1.2;
@@ -432,9 +476,10 @@ namespace MechJebLib.PSG
                         bndu[idx] = bndl[idx] = Phases[p].M0;
                         boxConstrained[idx] = true;
                     }
-                    else if (k == thisPhase.M.Length - 1 && !Phases[p].AllowShutdown)
+                    else if (k == thisPhase.M.Length - 1 && !Phases[p].AllowShutdown && !Phases[p].Pitchover)
                     {
-                        // pin the terminal mass if we aren't allowed to shut it down early
+                        // pin the terminal mass if we aren't allowed to shut it down early (the pitchover never burns its
+                        // stage out: the gravity turn after it does)
                         bndu[idx] = bndl[idx] = Phases[p].MinM;
                         boxConstrained[idx] = true;
                     }
@@ -452,40 +497,13 @@ namespace MechJebLib.PSG
 
             int ci = 0;
 
-            // Dynamic Pressure inequality constraints
-            if (Problem.Rho0InvQAlphaMax > 0 && Problem.H0 > 0)
-            {
-                foreach (Phase p in Phases)
-                {
-                    if (p.GuidedCoast)
-                        continue;
-
-                    for (int i = 0; i < K; i++)
-                    {
-                        // only at collocation points
-                        if (i % 3 == 0)
-                            continue;
-                        _nu[ci++] = 1.0 / AscentProblem.FUDGE_FACTOR;
-                    }
-                }
-            }
-
-            if (Problem.Rho0InvQMax > 0 && Problem.H0 > 0)
-            {
-                for (int p = 0; p < Phases.Count; p++)
-                {
-                    for (int i = 0; i < K; i++)
-                        _nu[ci++] = 1.0 / AscentProblem.FUDGE_FACTOR;
-                }
-            }
-
             // thrust magnitude inequality constraints
             foreach (Phase phase in Phases)
             {
-                if (phase.GuidedCoast)
+                if (phase.NoControl)
                     continue;
 
-                if (phase.Unguided)
+                if (phase.FixedControl)
                 {
                     _nl[ci] = phase.MinThrottle;
                     _nu[ci++] = 1.0;

@@ -206,14 +206,12 @@ namespace MechJebLibTest.PSGTests.AscentTests
             const double CD = 0.5;
             const double RHO0 = 1.225;
             const double H0 = 7200;
-            const double Q_ALPHA_MAX = 2000;
-            const double Q_MAX = 35000;
             V3 w = 7.29211585e-5 * V3.northpole;
 
             Ascent ascent = Ascent.Builder()
                .Initial(r0, v0, u0, t0, mu, rbody)
                .VerticalRise(RISE)
-               .AerodynamicConstants(aref, CD, RHO0, Q_ALPHA_MAX, Q_MAX, H0, w)
+               .AerodynamicConstants(aref, CD, RHO0, H0, w)
                .SetTarget(PeR, ApR, PeR, incT, 0, 0, 0, true, false, false)
                .AddStage(49119.7842689869, 7114.2513992454, thrust1, 288.000034332275, 3, 3)
                .AddStage(2848.62586760223, 1363.71123994759, thrust2, 270.15767003304, 1, 1)
@@ -285,14 +283,12 @@ namespace MechJebLibTest.PSGTests.AscentTests
             const double CD = 0.5;
             const double RHO0 = 1.225;
             const double H0 = 7200;
-            const double Q_ALPHA_MAX = 2000;
-            const double Q_MAX = 35000;
             V3 w = 7.29211585e-5 * V3.northpole;
 
             Ascent ascent = Ascent.Builder()
                .Initial(r0, v0, u0, t0, mu, rbody)
                .VerticalRise(RISE)
-               .AerodynamicConstants(aref, CD, RHO0, Q_ALPHA_MAX, Q_MAX, H0, w)
+               .AerodynamicConstants(aref, CD, RHO0, H0, w)
                .SetTarget(PeR, ApR, PeR, incT, 0, 0, 0, true, false, false)
                .AddStage(49119.7842689869, 7114.2513992454, thrust1, 288.000034332275, 3, 3)
                .AddStage(2848.62586760223, 1363.71123994759, thrust2, 270.15767003304, 1, 1)

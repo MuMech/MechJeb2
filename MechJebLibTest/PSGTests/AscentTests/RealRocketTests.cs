@@ -38,8 +38,6 @@ namespace MechJebLibTest.PSGTests.AscentTests
             double cd = 0.5;
             double rho0 = 1.225;
             double h0 = 7200;
-            const double Q_ALPHA_MAX = 0;
-            const double Q_MAX = 0;
             V3 w = 7.29211585e-5 * V3.northpole;
 
             double PeR = Astro.PeriapsisFromKeplerian(smaT, eccT);
@@ -51,7 +49,7 @@ namespace MechJebLibTest.PSGTests.AscentTests
             double isp4 = Astro.IspFromMassesThrustBurntime(23464.000000, 6644.000000, 110094.000000, 700.000000);
 
             Ascent ascent = Ascent.Builder()
-               .AerodynamicConstants(cd, aref, rho0, Q_ALPHA_MAX, Q_MAX, h0, w)
+               .AerodynamicConstants(cd, aref, rho0, h0, w)
                .AddStage(301454.000000, 171863.885057, 4854100.000000, isp1, 4, 4)
                .AddStage(158183.885057, 79623.770115, 2968600.000000, isp2, 3, 3)
                .AddStage(72783.770115, 32294.000000, 1083100.000000, isp3, 2, 2)
@@ -124,8 +122,6 @@ namespace MechJebLibTest.PSGTests.AscentTests
             const double CD = 0.5;
             const double RHO0 = 1.225;
             const double H0 = 7200;
-            const double Q_ALPHA_MAX = 2000;
-            const double Q_MAX = 35000;
             V3 w = 7.29211585e-5 * V3.northpole;
 
             const double FIRST_STAGE_DRY = 22200;
@@ -149,7 +145,7 @@ namespace MechJebLibTest.PSGTests.AscentTests
             const double SECOND_BT = (SECOND_STAGE_M0 - SECOND_STAGE_MF) / SECOND_MDOT;
 
             Ascent ascent = Ascent.Builder()
-               .AerodynamicConstants(CD, aref, RHO0, Q_ALPHA_MAX, Q_MAX, H0, w)
+               .AerodynamicConstants(CD, aref, RHO0, H0, w)
                .AddStage(FIRST_STAGE_M0, FIRST_STAGE_MF, FIRST_THRUST, FIRST_ISP, 2, 2, minThrottle: 0.361002936935094, allowShutdown: false)
                .AddStage(SECOND_STAGE_M0, SECOND_STAGE_MF, SECOND_THRUST, SECOND_ISP, 1, 1, minThrottle: 0.385389461457581)
                .AddCoast(SECOND_STAGE_M0, SECOND_STAGE_MF, 0, 1300, 1, 1, massContinuity: true)
@@ -245,7 +241,7 @@ namespace MechJebLibTest.PSGTests.AscentTests
                .Initial(r0, v0, u0, T0, MU, R_BODY)
                .VerticalRise(RISE)
                .SetTarget(PER_T, APR_T, PER_T, INC_T, 3.7873644768277, 3.14159265358979, 0, false, false, false)
-               .AerodynamicConstants(0.5, 10.7, 1.2494765593625, 2000, 0, 7566.61914736748, new V3(0, 0, 7.2921151467069236E-05))
+               .AerodynamicConstants(0.5, 10.7, 1.2494765593625, 7566.61914736748, new V3(0, 0, 7.2921151467069236E-05))
                .AddStage(FIRST_STAGE_M0, FIRST_STAGE_MF, FIRST_THRUST, FIRST_ISP, 3, 3, allowShutdown: false,
                     ispCurrent: 288.80801494309, minThrottle: 0.361002936935094)
                .AddStage(120917.292904749, 14247.8429972215, 934119.886237161, 348.000851803864, 1, 1,

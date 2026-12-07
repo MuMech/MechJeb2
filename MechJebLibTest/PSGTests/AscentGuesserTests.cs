@@ -93,7 +93,7 @@ namespace MechJebLibTest.PSGTests
             double incT = Deg2Rad(28.608);
             double rT = EARTH_RADIUS + 185e+3;
 
-            var problem = new Problem(r0, v0, r0.normalized, 157355.487476332, 0, EARTH_MU, EARTH_RADIUS, 0, 0, 0, 0, V3.zero,
+            var problem = new Problem(r0, v0, r0.normalized, 157355.487476332, 0, EARTH_MU, EARTH_RADIUS, 0, 0, V3.zero,
                 new Kepler3(rT, 0, incT));
 
             CheckRiseGuess(problem, Phases(problem,
@@ -109,7 +109,7 @@ namespace MechJebLibTest.PSGTests
             var v0 = new V3(0, 464.5630141793475, 0);
             double rT = EARTH_RADIUS + 185e+3;
 
-            var problem = new Problem(r0, v0, r0.normalized, 157355.487476332, 0, EARTH_MU, EARTH_RADIUS, 0, 0, 0, 0, V3.zero,
+            var problem = new Problem(r0, v0, r0.normalized, 157355.487476332, 0, EARTH_MU, EARTH_RADIUS, 0, 0, V3.zero,
                 new Kepler3(rT, 0, 0));
 
             CheckRiseGuess(problem, Phases(problem,
@@ -128,7 +128,7 @@ namespace MechJebLibTest.PSGTests
             var u0 = new V3(0.608250428397881, -0.793743408918215, -0.00172494351863861);
 
             // 0.5 * 19.6 m^2 * 1.22497705725583 kg/m^3, 6797.8 m scale height
-            var problem = new Problem(r0, v0, u0, 79699.9986022711, 0, MU, 600000, 6797.80562531277, 0.5 * 19.6 * 1.22497705725583, 0, 0,
+            var problem = new Problem(r0, v0, u0, 79699.9986022711, 0, MU, 600000, 6797.80562531277, 0.5 * 19.6 * 1.22497705725583,
                 new V3(0, 0, 0.000291570900559802), new Kepler3(675000, 0, 0));
 
             CheckRiseGuess(problem, Phases(problem,

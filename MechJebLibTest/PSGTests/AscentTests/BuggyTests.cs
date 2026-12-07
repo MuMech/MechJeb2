@@ -334,7 +334,7 @@ namespace MechJebLibTest.PSGTests.AscentTests
         }
 
         // A Falcon 9 (with SRBs) style 3-stage rocket where every stage has a deep, fractional
-        // minThrottle (0.72 / 0.36 / 0.39) and a nonzero qAlphaMax, exercising the throttle path.
+        // minThrottle (0.72 / 0.36 / 0.39), exercising the throttle path, in an atmosphere from the pad.
         [Fact]
         public void Falcon9WithSRBSTest()
         {
@@ -350,7 +350,7 @@ namespace MechJebLibTest.PSGTests.AscentTests
                .Initial(r0, v0, u0, t0, mu, 6371000)
                .VerticalRise(RISE)
                .SetTarget(6551000, 6551000, 6551000, incT, 0, 0, 0, false, false, false)
-               .AerodynamicConstants(0.5, 30, 1.2494765593625, 2000, 0, 7566.61914736748,
+               .AerodynamicConstants(0.5, 30, 1.2494765593625, 7566.61914736748,
                     new V3(0, 0, 7.2921151467069236E-05))
                .AddStage(1033328.31931524, 404698.49103155, 18844594.8472217, 282.998725869868, 5, 5,
                     ispCurrent: 257.600546549178, minThrottle: 0.72102981734908, allowShutdown: false)

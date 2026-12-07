@@ -77,11 +77,12 @@ namespace MechJebLib.PSG
 
                 phase.TerminalStage = false;
 
-                // a burn the optimizer shut down with propellant left, which guidance cuts at its planned end
-                phase.PropellantLeft = phase.AllowShutdown && !phase.Coast && freeBurntimeLeft;
+                // a burn the optimizer shut down with propellant left, which guidance cuts at its planned end.  The pitchover
+                // always ends with its stage's propellant left, for the gravity turn after it to burn: it is no shutdown.
+                phase.PropellantLeft = phase.AllowShutdown && !phase.Coast && !phase.Pitchover && freeBurntimeLeft;
 
                 // hit a stage with some free propellant left
-                if (phase.AllowShutdown && freeBurntimeLeft)
+                if (phase.AllowShutdown && !phase.Pitchover && freeBurntimeLeft)
                     pruningStages = true;
             }
 
@@ -162,20 +163,8 @@ namespace MechJebLib.PSG
 
             if (phase.GuidedCoast)
             {
-                V3 u0;
-
-                if (p - 1 >= 0)
-                {
-                    PhaseProxy prevPhase = _vars[p - 1];
-                    u0 = prevPhase.U.Last;
-                }
-                else
-                {
-                    u0 = _problem.U0;
-                }
-
-                PhaseProxy nextPhase = _vars[p + 1];
-                V3 uf = nextPhase.U.First;
+                V3 u0 = p - 1 >= 0 ? LastU(p - 1) : _problem.U0;
+                V3 uf = FirstU(p + 1);
 
                 // the slerp fraction has to be the node's own fraction of the coast, since the hermite is anchored at
                 // t1 = (n + tau1) * h and t2 = (n + tau2) * h and gets extrapolated out to the ends of the segment.
@@ -187,11 +176,28 @@ namespace MechJebLib.PSG
                 y0Layout.T = y1Layout.T = 0;
                 dyT = 0;
             }
-            else if (phase.Unguided)
+            else if (phase.Pitchover)
+            {
+                V3 up = _problem.R0.normalized;
+                y0Layout.U = AscentProblem.PitchoverDirection(up, thisPhase.U.First, (n + _tau[1]) / _n);
+                y1Layout.U = AscentProblem.PitchoverDirection(up, thisPhase.U.First, (n + _tau[2]) / _n);
+                dy0U = dy1U = (y1Layout.U - y0Layout.U) / htau;
+                y0Layout.T = y1Layout.T = thisPhase.T.First;
+                dyT = 0;
+            }
+            else if (phase.FixedControl)
             {
                 y0Layout.U = y1Layout.U = thisPhase.U.First;
                 dy0U = dy1U = V3.zero;
                 y0Layout.T = y1Layout.T = thisPhase.T.First;
+                dyT = 0;
+            }
+            else if (phase.ZeroLift)
+            {
+                y0Layout.U = AscentProblem.ZeroLiftDirection(_problem.W, thisPhase.R[k + 1], thisPhase.V[k + 1]);
+                y1Layout.U = AscentProblem.ZeroLiftDirection(_problem.W, thisPhase.R[k + 2], thisPhase.V[k + 2]);
+                dy0U = dy1U = (y1Layout.U - y0Layout.U) / htau;
+                y0Layout.T = y1Layout.T = 1;
                 dyT = 0;
             }
             else
@@ -226,6 +232,16 @@ namespace MechJebLib.PSG
             y1Layout.CopyTo(y1);
             dy1Layout.CopyTo(dy1);
         }
+
+        // The thrust direction at the start and the end of phase p: a zero-lift gravity turn has no control variables, and
+        // steers along the velocity relative to the surface.
+        private V3 FirstU(int p) => _phases[p].ZeroLift
+            ? AscentProblem.ZeroLiftDirection(_problem.W, _vars[p].R.First, _vars[p].V.First)
+            : _vars[p].U.First;
+
+        private V3 LastU(int p) => _phases[p].ZeroLift
+            ? AscentProblem.ZeroLiftDirection(_problem.W, _vars[p].R.Last, _vars[p].V.Last)
+            : _vars[p].U.Last;
 
         // The NLP's dynamics evaluated with constant duals (the discarded derivative work is negligible here).
         private V3 VDot(Phase phase, InterpolantLayout d) => _ascentProblem.VDot(phase, d.R, d.V, d.M, d.U, d.T).M;

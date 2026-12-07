@@ -643,7 +643,7 @@ namespace MechJebLibTest.PSGTests
         private static Solution BuildNormalized(FlightPlan? plan, Seg? rise, Seg[] segs)
         {
             InterpolantLayout x0 = segs[0].Y0;
-            var problem = new Problem(_scale, x0.R, x0.V, x0.U, x0.M, TBAR0, MU, RBODY / LENGTH_SCALE, 0, 0, 0, 0, V3.zero,
+            var problem = new Problem(_scale, x0.R, x0.V, x0.U, x0.M, TBAR0, MU, RBODY / LENGTH_SCALE, 0, 0, V3.zero,
                 new Kepler3(1, 0, 0), rise.HasValue ? LinearInterpolant(rise.Value) : null);
             var solution = new Solution(problem, plan);
             // the solution keeps its own copy

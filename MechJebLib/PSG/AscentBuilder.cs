@@ -28,8 +28,6 @@ namespace MechJebLib.PSG
             private double    _rbody            { get; set; } = 1.0;
             private double    _h0               { get; set; }
             private double    _rho0CdAref       { get; set; }
-            private double    _rho0QAlphaMaxInv { get; set; }
-            private double    _rho0QMaxInv      { get; set; }
             private V3        _w                { get; set; } = V3.zero;
             private double    _apR              { get; set; }
             private double    _peR              { get; set; }
@@ -81,13 +79,11 @@ namespace MechJebLib.PSG
                 return this;
             }
 
-            public AscentBuilder AerodynamicConstants(double cd, double aRef, double rho0, double qAlphaMax, double qMax, double h0, V3 w)
+            public AscentBuilder AerodynamicConstants(double cd, double aRef, double rho0, double h0, V3 w)
             {
-                PrintDebug($"[MechJebLib.AscentBuilder] AerodynamicConstants({cd}, {aRef}, {rho0}, {qAlphaMax}, {qMax}, {h0}, new V3({w}))");
+                PrintDebug($"[MechJebLib.AscentBuilder] AerodynamicConstants({cd}, {aRef}, {rho0}, {h0}, new V3({w}))");
                 _h0 = h0;
                 _rho0CdAref = cd * aRef * rho0;
-                _rho0QAlphaMaxInv = qAlphaMax > 0 ? rho0 / qAlphaMax : 0;
-                _rho0QMaxInv = qMax > 0 ? rho0 / qMax : 0;
                 _w = w;
                 return this;
             }
@@ -197,7 +193,7 @@ namespace MechJebLib.PSG
                     }
                 }
 
-                var problem = new Problem(_r0, _v0, _u0, m0, _t0, _mu, _rbody, _h0, _rho0CdAref, _rho0QAlphaMaxInv, _rho0QMaxInv, _w, terminal);
+                var problem = new Problem(_r0, _v0, _u0, m0, _t0, _mu, _rbody, _h0, _rho0CdAref, _w, terminal);
 
                 var normalizedPhases = new PhaseCollection();
 

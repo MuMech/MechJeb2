@@ -30,17 +30,20 @@ namespace MechJebLib.PSG
         public bool IsDuringCoast(int p) =>
             p > 0 && this[p].Coast && this[p].MassContinuity && !this[p - 1].Coast && this[p - 1].AllowShutdown;
 
+        // A burn next to a burn with a fixed control has its control tied to that one at the boundary.  A zero-lift gravity turn
+        // has no control variables to tie (it steers along the velocity), so neither does a burn next to it.
         public void SetControlContinuity()
         {
             this[0].ControlContinuity = false;
 
             for (int p = 1; p < Count; p++)
             {
-                bool thisUnCollocatedControl = this[p].Unguided || this[p].Coast;
-                bool prevUnCollocatedControl = this[p - 1].Unguided || this[p - 1].Coast;
+                bool thisUnCollocatedControl = this[p].FixedControl || this[p].Coast;
+                bool prevUnCollocatedControl = this[p - 1].FixedControl || this[p - 1].Coast;
                 bool eitherIsCoast = this[p].Coast || this[p - 1].Coast;
+                bool eitherIsZeroLift = this[p].ZeroLift || this[p - 1].ZeroLift;
 
-                if ((thisUnCollocatedControl || prevUnCollocatedControl) && !eitherIsCoast)
+                if ((thisUnCollocatedControl || prevUnCollocatedControl) && !eitherIsCoast && !eitherIsZeroLift)
                     this[p].ControlContinuity = true;
                 else
                     this[p].ControlContinuity = false;

@@ -106,8 +106,8 @@ namespace MechJebLib.PSG
                         p.VexCurrent = p.VexVacuum - (p.VexVacuum - p.VexCurrent) * ratio;
             }
 
-            return new Problem(pad.Scale, y1.R, y1.V, y1.R.normalized, y1.M, t1, pad.Mu, pad.RBody, pad.H0, pad.Rho0CdAref,
-                pad.Rho0InvQAlphaMax, pad.Rho0InvQMax, pad.W, pad.Terminal, rise);
+            return new Problem(pad.Scale, y1.R, y1.V, y1.R.normalized, y1.M, t1, pad.Mu, pad.RBody, pad.H0, pad.Rho0CdAref, pad.W,
+                pad.Terminal, rise);
         }
     }
 }

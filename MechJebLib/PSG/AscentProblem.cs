@@ -18,16 +18,12 @@ namespace MechJebLib.PSG
         public readonly Dictionary<int, string> ConstraintNames = new Dictionary<int, string>();
         private bool _firstPass;
 
-        // FIXME: this should be more principled scaling.  The wild guess I made of 100 based on just getting
-        // better observed convergence behavior turns out to be a pretty decent guess.  It results in row-infinity-norm
-        // jacobians of around 7 for Earth and around 1/7 for Kerbin.  It would be better to more adaptively normalize
-        // the constraints based on which partial was largest so that it autoscaled for Earth/Kerbin/Eve/etc and produced
-        // values closer to 1.
-        public const double FUDGE_FACTOR = 100; // hardcoded scaling factor for the aero path constraints
-
         // floor on the optimizer's throttle: letting the throttle reach zero at collocation points makes a burn degenerate
         // with a coast, in particular the burn ahead of a coast-during (burn-coast-burn) coast
         public const double CLAMPED_MINTHROTTLE = 0.05;
+
+        // the two collocation points of a segment, as fractions of it
+        private static readonly double TAU1 = 0.5 - Sqrt(3) / 6, TAU2 = 0.5 + Sqrt(3) / 6;
 
         // atmospheric (drag and back-pressure) dynamics instead of vacuum dynamics
         private readonly bool _atmosphere;
@@ -38,7 +34,7 @@ namespace MechJebLib.PSG
         public AscentProblem(Optimizer optimizer)
         {
             _optimizer = optimizer;
-            _vars = new VariableProxy(_optimizer.Problem, _optimizer.Phases, _optimizer.Terminal, _optimizer.N);
+            _vars = new VariableProxy(_optimizer.Phases, _optimizer.Terminal, _optimizer.N);
 
             Problem problem = _optimizer.Problem;
             _atmosphere = HasAtmosphere(problem);
@@ -97,8 +93,6 @@ namespace MechJebLib.PSG
 
             ci = ObjectiveFunction(f, j, ci);
 
-            ci = DynamicPressureConstraints(f, j, ci);
-
             ci = ThrustMagnitudeConstraints(f, j, ci);
 
             ci = ZeroCoastConstraint(f, j, ci);
@@ -137,10 +131,10 @@ namespace MechJebLib.PSG
             {
                 PhaseProxy thisPhase = _vars[p];
 
-                if (_optimizer.Phases[p].GuidedCoast)
+                if (_optimizer.Phases[p].NoControl)
                     continue;
 
-                if (_optimizer.Phases[p].Unguided)
+                if (_optimizer.Phases[p].FixedControl)
                 {
                     int k = 0;
 
@@ -218,10 +212,10 @@ namespace MechJebLib.PSG
                 PhaseProxy thisPhase = _vars[p];
                 Phase phase = _optimizer.Phases[p];
 
-                if (phase.GuidedCoast)
+                if (phase.NoControl)
                     continue;
 
-                if (phase.Unguided)
+                if (phase.FixedControl)
                 {
                     if (phase.ControlContinuity)
                         continue;
@@ -252,6 +246,20 @@ namespace MechJebLib.PSG
             return ci;
         }
 
+        // The thrust direction of the zero-lift gravity turn: along the velocity relative to the surface, at zero angle of
+        // attack.  It is never evaluated at rest: the gravity turn starts after the vertical rise and the pitchover.
+        internal static DualV3 ZeroLiftDirection(V3 w, DualV3 r, DualV3 v) => (v - DualV3.Cross(w, r)).normalized;
+
+        internal static V3 ZeroLiftDirection(V3 w, V3 r, V3 v) => (v - V3.Cross(w, r)).normalized;
+
+        // The thrust direction of the pitchover, fraction of the way through it: a ramp from up, straight up where it starts, to
+        // kick, the direction it ends at (normalized linear interpolation, within a part in a thousand of a constant turn rate
+        // for kicks up to ten degrees).  Nothing ties the end of the ramp to the zero-lift gravity turn after it, so the thrust
+        // jumps from the kick to the velocity relative to the surface at the handover.
+        internal static DualV3 PitchoverDirection(V3 up, DualV3 kick, double fraction) => ((1 - fraction) * up + fraction * kick).normalized;
+
+        internal static V3 PitchoverDirection(V3 up, V3 kick, double fraction) => ((1 - fraction) * up + fraction * kick).normalized;
+
         private int ContinuityConstraints(double[] f, alglib.sparsematrix j, int ci, int p)
         {
             // skip the first phase, nothing to link to
@@ -275,11 +283,8 @@ namespace MechJebLib.PSG
             ci = ApplyVectorConstraintV3(f, j, ci, VecDiff, new[] { prevPhase.R.Last, thisPhase.R.First }, new[] { prevPhase.R.LastIdx, thisPhase.R.FirstIdx });
             ci = ApplyVectorConstraintV3(f, j, ci, VecDiff, new[] { prevPhase.V.Last, thisPhase.V.First }, new[] { prevPhase.V.LastIdx, thisPhase.V.FirstIdx });
 
-            bool thisUnCollocatedControl = _optimizer.Phases[p].Unguided;
-            bool prevUnCollocatedControl = _optimizer.Phases[p - 1].Unguided;
-            bool eitherIsCoast = _optimizer.Phases[p].Coast || _optimizer.Phases[p - 1].Coast;
-
-            if ((thisUnCollocatedControl || prevUnCollocatedControl) && !eitherIsCoast)
+            // PhaseCollection.SetControlContinuity decides, and PhaseProxy counts the rows from the same flag
+            if (_optimizer.Phases[p].ControlContinuity)
             {
                 if (_firstPass)
                 {
@@ -322,7 +327,12 @@ namespace MechJebLib.PSG
         {
             if (_firstPass) ConstraintNames[ci] = $"Staging constraint for phase {p}";
 
-            if (_optimizer.Phases[p].Coast || !_optimizer.Phases[p].AllowShutdown || _optimizer.Phases[p].MassContinuity)
+            Phase phase = _optimizer.Phases[p];
+
+            // The pitchover and the zero-lift gravity turn after it are one stage, whose staging constraint is the gravity
+            // turn's, as it was the unsplit stage's: the gravity turn's mass continuity is not the second burn of a
+            // coast-during.
+            if (phase.Coast || !phase.AllowShutdown || phase.Pitchover || (phase.MassContinuity && !phase.ZeroLift))
             {
                 f[ci++] = 0;
                 alglib.sparseappendemptyrow(j);
@@ -394,82 +404,6 @@ namespace MechJebLib.PSG
             return Dual.Exp(-a * x - (1 - a) * (Dual.Exp(x) - 1));
         }
 
-        private int DynamicPressureConstraints(double[] f, alglib.sparsematrix j, int ci)
-        {
-            double rho0InvQAlphaMax = _optimizer.Problem.Rho0InvQAlphaMax;
-            double rho0InvQMax = _optimizer.Problem.Rho0InvQMax;
-            double rBody = _optimizer.Problem.RBody;
-            double h0 = _optimizer.Problem.H0;
-            V3 w = _optimizer.Problem.W;
-
-            if (h0 <= 0)
-                return ci;
-
-            if (rho0InvQAlphaMax > 0)
-            {
-                for (int p = 0; p < _optimizer.Phases.Count; p++)
-                {
-                    if (_optimizer.Phases[p].GuidedCoast)
-                        continue;
-
-                    PhaseProxy thisPhase = _vars[p];
-
-                    for (int k = 0; k < _optimizer.K; k++)
-                    {
-                        // this is a control constraint so can only be applied at the collocation points
-                        if (k % 3 == 0)
-                            continue;
-
-                        if (_firstPass) ConstraintNames[ci] = $"QAlpha constraint for phase {p} grid {k}";
-
-                        if (_optimizer.Phases[p].Unguided)
-                            ci = ApplyQAlphaConstraint(f, j, ci, QAlphaConstraint, thisPhase.R[k], thisPhase.V[k], thisPhase.U.First, thisPhase.R.Idx(k), thisPhase.V.Idx(k), thisPhase.U.FirstIdx);
-                        else
-                            ci = ApplyQAlphaConstraint(f, j, ci, QAlphaConstraint, thisPhase.R[k], thisPhase.V[k], thisPhase.U[k], thisPhase.R.Idx(k), thisPhase.V.Idx(k), thisPhase.U.Idx(k));
-                    }
-                }
-            }
-
-            if (rho0InvQMax > 0)
-            {
-                for (int p = 0; p < _optimizer.Phases.Count; p++)
-                {
-                    PhaseProxy thisPhase = _vars[p];
-
-                    for (int k = 0; k < _optimizer.K; k++)
-                    {
-                        if (_firstPass) ConstraintNames[ci] = $"MaxQ constraint for phase {p} grid {k}";
-
-                        ci = ApplyScalarConstraintV3(f, j, ci, QConstraint, new[] { thisPhase.R[k], thisPhase.V[k] }, new[] { thisPhase.R.Idx(k), thisPhase.V.Idx(k) });
-                    }
-                }
-            }
-
-            return ci;
-
-            Dual QAlphaConstraint(DualV3 r, DualV3 v, DualV3 u)
-            {
-                Dual rm = r.magnitude;
-                DualV3 vr = v - DualV3.Cross(w, r);
-                Dual q = 0.5 * rho0InvQAlphaMax * NormalizedDensity(rm, rBody, h0) * vr.sqrMagnitude;
-                Dual alpha = DualV3.AngleUnit(vr.normalized, u);
-
-                return q * alpha / FUDGE_FACTOR;
-            }
-
-            Dual QConstraint(DualV3[] x)
-            {
-                DualV3 r = x[0];
-                DualV3 v = x[1];
-
-                Dual rm = r.magnitude;
-                DualV3 vr = v - DualV3.Cross(w, r);
-                Dual q = 0.5 * rho0InvQMax * NormalizedDensity(rm, rBody, h0) * vr.sqrMagnitude;
-
-                return q / FUDGE_FACTOR;
-            }
-        }
-
         private int DynamicConstraints(double[] f, alglib.sparsematrix j, int ci, int p)
         {
             PhaseProxy thisPhase = _vars[p];
@@ -529,7 +463,7 @@ namespace MechJebLib.PSG
                 double t1, t2;
                 int t1Idx, t2Idx;
 
-                if (_optimizer.Phases[p].Unguided)
+                if (_optimizer.Phases[p].FixedControl)
                 {
                     u1 = u2 = thisPhase.U.First;
                     u1Idx = u2Idx = thisPhase.U.FirstIdx;
@@ -542,6 +476,15 @@ namespace MechJebLib.PSG
                 {
                     u1 = u2 = V3.zero;
                     t1 = t2 = 0;
+                    u1Idx = u2Idx = (-1, -1, -1);
+                    t1Idx = t2Idx = -1;
+                }
+                else if (_optimizer.Phases[p].ZeroLift)
+                {
+                    // the thrust direction is the velocity's (PointVDot), at the full throttle the mass equations use: neither
+                    // is a decision variable
+                    u1 = u2 = V3.zero;
+                    t1 = t2 = 1;
                     u1Idx = u2Idx = (-1, -1, -1);
                     t1Idx = t2Idx = -1;
                 }
@@ -559,6 +502,8 @@ namespace MechJebLib.PSG
 
                 var point = new GaussLegendreSegment
                 {
+                    Fraction1 = (n + TAU1) / _optimizer.N,
+                    Fraction2 = (n + TAU2) / _optimizer.N,
                     R0 = thisPhase.R[idx],
                     R1 = thisPhase.R[idx + 1],
                     R2 = thisPhase.R[idx + 2],
@@ -616,7 +561,14 @@ namespace MechJebLib.PSG
 
             return ci;
 
-            DualV3 PointVDot(ref GaussLegendreDualPoint d) => VDot(phase, d.R, d.V, d.M, d.U, d.T);
+            DualV3 PointVDot(ref GaussLegendreDualPoint d)
+            {
+                if (phase.ZeroLift)
+                    return VDot(phase, d.R, d.V, d.M, ZeroLiftDirection(_optimizer.Problem.W, d.R, d.V), 1.0);
+                if (phase.Pitchover)
+                    return VDot(phase, d.R, d.V, d.M, PitchoverDirection(_optimizer.Problem.R0.normalized, d.U, d.Fraction), d.T);
+                return VDot(phase, d.R, d.V, d.M, d.U, d.T);
+            }
         }
 
         // Vehicle acceleration (gravity + thrust - drag) in the given phase, with u the thrust direction and t the throttle.
@@ -724,13 +676,15 @@ namespace MechJebLib.PSG
                                 if (k % 3 == 0)
                                     continue;
 
+                                // a phase without a throttle at each collocation point counts as full throttle
+                                bool collocatedThrottle = !phase.FixedControl && !phase.ZeroLift;
                                 double mk = thisPhase.M[k];
-                                double tk = _optimizer.Phases[p].Unguided ? 1.0 : thisPhase.T[k];
+                                double tk = collocatedThrottle ? thisPhase.T[k] : 1.0;
 
                                 val += h2 * tk * maxThrust / mk;
 
                                 jac[thisPhase.M.Idx(k)] = -h2 * tk * maxThrust / (mk * mk);
-                                if (!_optimizer.Phases[p].Unguided)
+                                if (collocatedThrottle)
                                     jac[thisPhase.T.Idx(k)] = h2 * maxThrust / mk;
                                 jac[thisPhase.BtIdx()] += 0.5 * tk * maxThrust / mk / _optimizer.N;
                             }
