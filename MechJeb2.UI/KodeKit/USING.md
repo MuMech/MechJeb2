@@ -40,6 +40,9 @@ namespace KodeKit
         // the start of KodeKit's own text keys in your localization files (step 3)
         public const string LocPrefix = "#YourMod_KodeKit_";
 
+        // the tag at the start of every line your copy of KodeKit writes to KSP's log
+        public const string LogTag = "[YourMod]";
+
         // the agent bridge (step 6): what starts it, and where it reads its token
         public const string AgentArgument = "-yourmod-ui-agent";
         public const string AgentPortVariable = "YOURMOD_UI_AGENT_PORT";
@@ -51,9 +54,11 @@ namespace KodeKit
 }
 ```
 
-- It must be `KodeKit.KodeKitHost`, with these five constants.
-- Each value must differ from MechJeb's (`#MechJeb_NewUI_`, `-mechjeb-ui-agent`, `MECHJEB_UI_AGENT_PORT`,
+- It must be `KodeKit.KodeKitHost`, with these six constants.
+- Each value must differ from MechJeb's (`#MechJeb_NewUI_`, `[MechJeb2.UI]`, `-mechjeb-ui-agent`, `MECHJEB_UI_AGENT_PORT`,
   `MECHJEB_UI_AGENT_TOKEN`, `0`) and from any other mod's copy.
+- `LogTag` starts every line your copy of KodeKit writes to KSP's log (a dialog shown, a toast, an action that threw), so a
+  player's log tells your windows' lines from MechJeb's. KodeUI's own few lines keep their own tags.
 - `OverlayOrderOffset`: KodeKit's overlays use orders 100 to 110 above KSP's dialog canvas, plus this offset. Keep two copies
   at least 20 apart; MechJeb uses 0. Your overlays draw over MechJeb's when yours is higher.
 

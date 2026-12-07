@@ -13,6 +13,12 @@ namespace KodeKit
         /// </summary>
         public const string LocPrefix = "#MechJeb_NewUI_";
 
+        /// <summary>
+        /// The tag at the start of every line KodeKit writes to KSP's log (a dialog shown, a toast, an action that threw), so a
+        /// log says which mod's copy wrote it. KodeUI's own lines keep their tags.
+        /// </summary>
+        public const string LogTag = "[MechJeb2.UI]";
+
         /// <summary>The launch argument that starts the agent bridge, followed by its port ("-arg 8765" or "-arg=8765").</summary>
         public const string AgentArgument = "-mechjeb-ui-agent";
 

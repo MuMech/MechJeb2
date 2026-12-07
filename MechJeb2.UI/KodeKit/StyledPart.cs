@@ -60,7 +60,7 @@ namespace KodeKit
                 case SpriteIds.RoleDanger: return th.Role(ButtonRole.Danger).Normal;
                 case SpriteIds.RoleSelected: return th.Role(ButtonRole.Selected).Normal;
                 default:
-                    Debug.LogWarning("[KodeKit] style sheet " + th.Name + ": no sprite " + id);
+                    Debug.LogWarning(KodeKitHost.LogTag + " style sheet " + th.Name + ": no sprite " + id);
                     return null;
             }
         }
