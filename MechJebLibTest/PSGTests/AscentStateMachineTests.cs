@@ -998,20 +998,19 @@ namespace MechJebLibTest.PSGTests
             Assert.Equal(2, flight.EngineOf(2).Burns);
         }
 
-        // The spin-up is asked for in the coast's last SpinupLeadTime seconds (before that the coast steers the vessel to the next
-        // burn), then held through an unguided burn after it (a spin-stabilised upper stage), not through a guided one
+        // The spin-up is asked for in the coast's last SpinupLeadTime seconds, then held through an unguided burn after it (a
+        // spin-stabilised upper stage), not through a guided one
         [Theory]
         [InlineData(true)]
         [InlineData(false)]
         public void SpinupHeldThroughTheUnguidedBurnAfterTheCoast(bool unguided)
         {
             AscentFlight flight = TwoStages();
-            flight.SpinupStage    = 1;
-            flight.SpinupLeadTime = 5;
+            flight.SpinupStage = 1;
             // BURN:0 COAST_AFTER:1 BURN:1
             Solution solution = Solve(flight.Plan(AFTER, 1), MET0, Cut(30), Coast(20), Fixed(30));
             solution.Phases[2].Unguided = unguided;
-            double spinFrom = solution.EndTime(1) - 5;
+            double spinFrom = solution.EndTime(1) - flight.SpinupLeadTime;
             flight.Engage(solution);
 
             flight.Fly();
@@ -1035,8 +1034,7 @@ namespace MechJebLibTest.PSGTests
             flight.AddEngine(1, 0, -1, 30);
             flight.AddEngine(2, 1, 0, 30);
             flight.AddEngine(3, 2, 1, 40);
-            flight.SpinupStage    = 2;
-            flight.SpinupLeadTime = 5;
+            flight.SpinupStage = 2;
             // BURN:0 BURN:1 COAST_AFTER:2 BURN:2
             Solution solution = Solve(flight.Plan(AFTER, 2), MET0, Cut(30), Coast(20), Fixed(30), Fixed(30));
             solution.Phases[2].Unguided = true;

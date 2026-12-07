@@ -34,12 +34,9 @@ namespace MuMech
 
         protected override void OnModuleDisabled()
         {
+            Stop();
             _state = SpinupState.FINISHED;
-            Core.Attitude.SetOmegaTarget(roll: double.NaN);
-            Core.Attitude.SetActuationControl();
-            Core.Staging.AutoStageLimitRemove(this);
             Core.Attitude.Users.Remove(this);
-            Core.RCS?.Users.Remove(this);
             base.OnModuleDisabled();
         }
 
@@ -52,11 +49,8 @@ namespace MuMech
             // but on the first tick we may think we are stable
             _startTime = VesselState.Time + 1.0;
 
-        // when AssertStart was last called
-        private double _askedAt;
-
-        // how long the spin outlasts its last request: a tick or two without one (between two unguided burns) doesn't stop it
-        private const double REQUEST_GRACE = 0.5;
+        // AssertStart was called since the last Drive
+        private bool _asked;
 
         public override void Drive(FlightCtrlState s)
         {
@@ -64,11 +58,13 @@ namespace MuMech
                 return;
 
             // the spin lasts as long as it is asked for, each tick: without it the attitude and the staging go back
-            if (VesselState.Time - _askedAt > REQUEST_GRACE)
+            if (!_asked)
             {
                 Stop();
                 return;
             }
+
+            _asked = false;
 
             // The spin is held, whatever the steering asks (the attitude target resets the roll rate each tick): stopping at the
             // rate would let the steering damp the spin out again before the stage it is for.  Only the staging waits for it.
@@ -81,12 +77,6 @@ namespace MuMech
 
                 if (_state == SpinupState.STARTING)
                     _state = SpinupState.STABILIZING;
-
-                if (_state == SpinupState.SPINUP && Vessel.angularVelocityD.y / RollAngularVelocity >= 0.99)
-                {
-                    _state = SpinupState.SPUN;
-                    Core.Staging.AutoStageLimitRemove(this);
-                }
             }
 
             // kept on through the RCS controller until the spin ends (Stop, or OnModuleDisabled)
@@ -96,7 +86,15 @@ namespace MuMech
                 return;
 
             if (_state != SpinupState.SPUN)
-                _state = SpinupState.SPINUP;
+            {
+                if (Vessel.angularVelocityD.y / RollAngularVelocity >= 0.99)
+                {
+                    _state = SpinupState.SPUN;
+                    Core.Staging.AutoStageLimitRemove(this);
+                }
+                else
+                    _state = SpinupState.SPINUP;
+            }
 
             Core.Attitude.SetOmegaTarget(roll: RollAngularVelocity);
             Core.Attitude.SetActuationControl(false, false);
@@ -109,13 +107,13 @@ namespace MuMech
             Core.Attitude.SetOmegaTarget(roll: double.NaN);
             Core.Attitude.SetActuationControl();
             Core.Staging.AutoStageLimitRemove(this);
-            Core.RCS.Users.Remove(this);
+            Core.RCS?.Users.Remove(this);
         }
 
         /// <summary>Spins the vessel up, then holds the spin. Asked each tick the spin is wanted.</summary>
         public void AssertStart()
         {
-            _askedAt = VesselState.Time;
+            _asked = true;
             if (_state == SpinupState.INITIALIZED)
                 _state = SpinupState.STARTING;
         }

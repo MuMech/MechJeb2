@@ -171,7 +171,7 @@ namespace MechJebLib.PSG
         // the KSP stage the plan's spin-up is done in, -1 without one
         public int SpinupStage;
 
-        // how long before the end of the coast the spin-up starts: until then the coast steers the vessel to the next burn
+        // how long before the end of the coast the spin-up starts (see SpinWanted)
         public double SpinupLeadTime;
     }
 
@@ -214,7 +214,7 @@ namespace MechJebLib.PSG
         // drop out of time warp
         public bool MinimumWarp;
 
-        // spin up for the coast's staging, then hold the spin through the unguided burns after it (asked each tick it is wanted)
+        // spin up, or hold the spin: asked each tick it is wanted (see SpinWanted)
         public bool Spinup;
 
         public static AscentCommand None => new AscentCommand { AutostageLimit = -1 };
@@ -624,8 +624,9 @@ namespace MechJebLib.PSG
         }
 
         // The plan's spin-up rides on its coast: in its last SpinupLeadTime seconds in the coast's KSP stage the vessel turns to the
-        // burn after it (SpinupLead), spins up there, and staging waits for the spin.  A spin-stabilised stack keeps its spin after
-        // the coast, through the unguided burns after it: a guided burn, or the end of the ascent, ends it.
+        // burn after it (UpdateSteering), as the spin-up needs a still target and a spinning vessel keeps its attitude, then spins
+        // up, and staging waits for the spin.  The spin is held through the unguided burns after the coast: a guided burn, or the
+        // end of the ascent, ends it.
         private bool SpinWanted()
         {
             if (_in.SpinupStage < 0 || Solution == null)
@@ -1373,8 +1374,7 @@ namespace MechJebLib.PSG
 
             int p = CurrentPhase(IsCoasting);
 
-            // A spin-up coast's lead time points the vessel along the burn after it, from its start: the spin-up needs a still
-            // target, and once spinning the vessel keeps the attitude it spun up in (pitch and yaw are let go)
+            // a spin-up coast's lead time points the vessel along the burn after it, at its start (see SpinWanted)
             if (SpinupLead(p))
             {
                 int next = Solution.NextPhase(p);
