@@ -14,7 +14,7 @@ From a MechJeb2 checkout (https://github.com/MuMech/MechJeb2, branch `dev`), cop
 
 | From MechJeb2 | To your project | What |
 |---|---|---|
-| `MechJeb2.UI/KodeKit/` (all of it, `Headless/` and `Agent/` included) | `KodeKit/` | the widgets, their headless models, the agent bridge, `LAYOUTS.md` (the reference), this guide |
+| `MechJeb2.UI/KodeKit/` (all of it, `Headless/` and `Agent/` included) | `KodeKit/` | the widgets, their headless models, the agent bridge and its MCP server (`Agent/mcp/`), `LAYOUTS.md` (the reference), this guide |
 | `MechJeb2.UI/KodeUI/` | `KodeUI/` | KodeUI, as MechJeb uses it |
 | `Localization/KodeKit-*.cfg` | your `GameData/<YourMod>/Localization/` | KodeKit's own texts (step 3) |
 
@@ -182,6 +182,49 @@ public class MyWindows : MonoBehaviour
 bridge"). It is off unless KSP is started with your `AgentArgument` and a port. To offer it, call
 `KodeKit.Agent.AgentServer.StartFromLaunch()` once (in `Start`), `AgentServer.Pump()` every frame while `AgentServer.Running`,
 and `AgentServer.HostGone()` when your host is destroyed. Without those calls it costs nothing.
+
+```csharp
+void Start()  { /* ... your windows ... */ KodeKit.Agent.AgentServer.StartFromLaunch(); }
+void Update() { /* ... Sync() ... */ if (KodeKit.Agent.AgentServer.Running) KodeKit.Agent.AgentServer.Pump(); }
+void OnDestroy() { KodeKit.Agent.AgentServer.HostGone(); /* ... */ }
+```
+
+Each copy has its own bridge: it lists and drives only the windows of its own copy, on its own port. Give each window a name
+that doesn't change with the language, `window.ModuleName = "MyMod.Planner"`, so an agent can name it (`within`) whatever the
+language; without one it names the window by its title or ref.
+
+### Driving it from Claude Code (MCP)
+
+`KodeKit/Agent/mcp/server.py` is an MCP server (stdio, Python 3.7 or later, standard library only) that turns the bridge into
+five tools: `ui_snapshot` (the open windows and their controls), `ui_query` (find a control by text), `ui_act` (flip, select,
+type, press... in order), `ui_changes` (what changed since a sequence number, and who changed it) and `ui_undo`. Its defaults
+are MechJeb's; for your copy, pass your own values:
+
+| Option | Your value |
+|---|---|
+| `--port` | the port you start KSP with |
+| `--token-file` | `<KSP>/GameData/YourMod/Plugins/PluginData/agent-token`: the bridge writes a new token at each launch in `PluginData/` beside the DLL that holds your copy, and deletes it when the game quits |
+| `--token-variable` | your `AgentTokenVariable`, read first if it's set (set the same value for KSP and the server to skip the file) |
+| `--name` | the server's name for the client, e.g. `yourmod-ui` |
+
+1. Register it once (from your project's folder; `claude mcp add --scope project ...` shares it through `.mcp.json`):
+   ```bash
+   claude mcp add yourmod-ui -- python KodeKit/Agent/mcp/server.py --port 8650 \
+       --token-file "<KSP>/GameData/YourMod/Plugins/PluginData/agent-token" --token-variable YOURMOD_UI_AGENT_TOKEN --name yourmod-ui
+   ```
+2. Start KSP with the bridge: `KSP_x64.exe -yourmod-ui-agent 8650` (your `AgentArgument`), or with `YOURMOD_UI_AGENT_PORT=8650`
+   set. KSP's log shows `[YourMod] agent server on http://127.0.0.1:8650/ ..., token in <file>`.
+3. Start Claude Code and ask it to look: it calls `ui_snapshot` first, then acts by ref (`w3.Switch#2`), by id (the same in
+   every language) or by label, as in `ui_act` with `[{"within": "MyMod.Planner", "ref": "<a ref from the snapshot>",
+   "action": "select", "args": ["Mun"]}]`. A failed step answers with `isError` and the game's message.
+
+To drive MechJeb's windows in the same game, register a second server with MechJeb's values (`--port` of its
+`-mechjeb-ui-agent`, the rest as the defaults). The bridge has no confirmation step: it is for tests and for a player who asked
+an agent to drive the game, never for a release to start by itself. It listens on 127.0.0.1 only and refuses a request without
+the token.
+
+Without MCP, any HTTP client works: `GET /snapshot`, `/query?text=`, `/changes?since=`, `POST /act` and `/undo` with JSON, each
+with the token in an `X-Agent-Token` header (LAYOUTS.md, "The agent bridge").
 
 ## 7. Beside MechJeb (what two copies share)
 

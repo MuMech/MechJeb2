@@ -2385,7 +2385,8 @@ point stays under the pointer. The frame's public API is what a program or a tes
 For tests and full control of MechJeb from an agent (an MCP client, a test, curl): `UiAgent` lists and drives the windows on
 screen, `AgentServer` serves it over HTTP on 127.0.0.1. **Off unless KSP is launched with `-mechjeb-ui-agent <port>`** (or `-mechjeb-ui-agent=<port>`, or the environment variable `MECHJEB_UI_AGENT_PORT`): `KodeHost` starts the
 server from it, and while it is off the bridge costs one `Running` check a frame. No confirmation step (`UiAgent.Allow` is an
-optional hook).
+optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, `ui_query`, `ui_act`, `ui_changes`, `ui_undo`;
+`--port`, `--token-file`, `--token-variable` and `--name` for another mod's copy, USING.md step 6).
 
 - **What it lists** (`UiAgent.Collect(window)`, made fresh for each request; nothing is registered at build but the scroll lists a view names): every commit target
   whose control is shown (ref `w<serial>.<Kind#n>`, kind, label, description, value, entries and actions from
