@@ -1048,6 +1048,61 @@ namespace MechJebLibTest.PSGTests
             Assert.Equal(2, flight.Log.Where(t => t.Met >= after).Select(t => t.Stage).Distinct().Count(s => s < 2));
         }
 
+        // the spin-up on each kind of coast, the burns after it unguided (a spin-stabilised upper stack): asked in the coast's
+        // last SpinupLeadTime seconds in its KSP stage, and held from the coast's end to the end of the ascent
+        [Theory]
+        [InlineData(BEFORE)]
+        [InlineData(DURING)]
+        [InlineData(AFTER)]
+        [InlineData(DEDICATED)]
+        public void SpinupOnEachKindOfCoast(PlanEditor.CoastKind kind)
+        {
+            AscentFlight flight;
+            Solution     solution;
+            switch (kind)
+            {
+                case BEFORE:
+                    flight = ThreeStages();
+                    // BURN:0 COAST_BEFORE:1 BURN:1 BURN:2
+                    solution = Solve(flight.Plan(BEFORE, 1), MET0, Cut(50), Coast(30), Fixed(40), Fixed(30));
+                    break;
+                case DURING:
+                    flight = ThreeStages(middle: 80);
+                    // BURN:0 BURN:1 COAST_DURING:1 BURN:1 BURN:2
+                    solution = Solve(flight.Plan(DURING, 1), MET0, Fixed(60), Cut(30), Coast(20), Fixed(50), Fixed(30));
+                    break;
+                case AFTER:
+                    flight = ThreeStages();
+                    // BURN:0 BURN:1 COAST_AFTER:1 BURN:2
+                    solution = Solve(flight.Plan(AFTER, 1), MET0, Fixed(60), Cut(30), Coast(20), Fixed(30));
+                    break;
+                default:
+                    // KSP stage 1 only drops the booster
+                    flight = new AscentFlight(2);
+                    flight.AddEngine(1, 0, -1, 30);
+                    flight.AddEngine(3, 2, 1, 60);
+                    // BURN:0 COAST_DEDICATED:1 BURN:2
+                    solution = Solve(flight.Plan(DEDICATED, 1), MET0, Cut(50), Coast(20), Fixed(30));
+                    break;
+            }
+
+            int coast = Enumerable.Range(0, solution.Phases.Count).Single(p => solution.Phases[p].Coast);
+            for (int p = coast + 1; p < solution.Phases.Count; p++)
+                solution.Phases[p].Unguided = true;
+            flight.SpinupStage = solution.Phases[coast].KSPStage;
+            double coastEnd = solution.EndTime(coast);
+            double spinFrom = coastEnd - flight.SpinupLeadTime;
+            flight.Engage(solution);
+
+            flight.Fly();
+
+            Assert.Contains("COASTING", flight.Sequence());
+            Assert.All(flight.Log.Where(t => t.Met < spinFrom - DT), t => Assert.False(t.Command.Spinup));
+            Assert.All(flight.Log.Where(t => t.Met > spinFrom + DT && t.State != PSGState.FINISHED), t => Assert.True(t.Command.Spinup));
+            Assert.Contains(flight.Log, t => t.Met > coastEnd + 10 && t.Command.Spinup);
+            Assert.All(flight.In(PSGState.FINISHED), t => Assert.False(t.Command.Spinup));
+        }
+
         [Fact]
         public void CoastAfterJettisonsTheCarriedBurn()
         {
