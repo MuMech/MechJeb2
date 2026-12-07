@@ -39,14 +39,19 @@ namespace KodeKit
         }
 
         /// <summary>The point on its display of a raw screen position, and that display's index.</summary>
-        public static Vector2 Pointer(Vector2 raw, out int display)
+        public static Vector2 Pointer(Vector2 raw, out int display) => Pointer(raw, out display, out _);
+
+        // known: Unity placed the position on a display (false with one display, or no answer: a platform without the call)
+        static Vector2 Pointer(Vector2 raw, out int display, out bool known)
         {
             if (!Multiple)
             {
                 display = 0;
+                known = false;
                 return raw;
             }
             Vector3 rel = Display.RelativeMouseAt(raw);
+            known = rel != Vector3.zero;
             display = DisplayPoint.Resolve(raw.x, raw.y, rel.x, rel.y, rel.z, out float x, out float y);
             return new Vector2(x, y);
         }
@@ -59,11 +64,12 @@ namespace KodeKit
 
         /// <summary>
         /// The point of a raw position on <paramref name="display"/>; false (and <see cref="Away"/>) when the pointer is on another one.
+        /// A position Unity places on no display is taken as on it (uGUI's raycaster doesn't filter it either).
         /// </summary>
         public static bool On(Vector2 raw, int display, out Vector2 point)
         {
-            point = Pointer(raw, out int d);
-            if (d == display) return true;
+            point = Pointer(raw, out int d, out bool known);
+            if (d == display || !known) return true;
             point = Away;
             return false;
         }

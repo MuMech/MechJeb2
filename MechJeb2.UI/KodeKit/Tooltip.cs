@@ -343,6 +343,8 @@ namespace KodeKit
             {
                 if (hover.Hovered != null) model.Reset();
                 pointer = Displays.Pointer(Input.mousePosition);
+                // the text that follows the pointer is about the game's view (a target to pick): on the windows' canvas
+                near = null;
                 if (Visible && label.text == follow) Place();
                 else Show(follow);
                 return;
