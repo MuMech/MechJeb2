@@ -13,7 +13,7 @@ namespace KodeKit.Headless
     /// Stats, PSG Stages) and of a custom info window's read-outs (name and value).
     /// <list type="bullet">
     /// <item><see cref="Header"/> writes the header row and the alignment row: <c>---:</c> for a right-aligned column (numbers),
-    /// <c>---</c> otherwise.</item>
+    /// <c>---</c> otherwise; given a <see cref="TableAlignment"/> per column, <c>---:</c>, <c>:---</c> or <c>:---:</c>.</item>
     /// <item><see cref="Row"/> writes one line, a cell per column: a missing cell is empty, an extra one is dropped.</item>
     /// <item>In headers and cells, <c>|</c> is written <c>\|</c> and a line break becomes a space (a cell holds one line); spaces
     /// at either end are trimmed; null is empty.</item>
@@ -29,6 +29,19 @@ namespace KodeKit.Headless
             into.Append('|');
             for (int i = 0; i < headers.Count; i++)
                 into.Append(right != null && i < right.Count && right[i] ? " ---: |" : " --- |");
+            into.Append('\n');
+        }
+
+        /// <summary>The header row of <paramref name="headers"/>, then the alignment row from each column's <paramref name="alignments"/>[i] (missing: right).</summary>
+        public static void Header(StringBuilder into, IReadOnlyList<string> headers, IReadOnlyList<TableAlignment> alignments)
+        {
+            Row(into, headers, headers.Count);
+            into.Append('|');
+            for (int i = 0; i < headers.Count; i++)
+            {
+                TableAlignment a = alignments != null && i < alignments.Count ? alignments[i] : TableAlignment.Right;
+                into.Append(a == TableAlignment.Left ? " :--- |" : a == TableAlignment.Center ? " :---: |" : " ---: |");
+            }
             into.Append('\n');
         }
 

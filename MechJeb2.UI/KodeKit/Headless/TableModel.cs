@@ -23,6 +23,19 @@ namespace KodeKit.Headless
         Content
     }
 
+    /// <summary>Where a table column's header and cells sit in it, and its Markdown copy's alignment.</summary>
+    public enum TableAlignment
+    {
+        /// <summary>At the right end: numbers, whose digits then line up (the default).</summary>
+        Right,
+
+        /// <summary>At the left end: names and other text, where leading spaces show as an indent.</summary>
+        Left,
+
+        /// <summary>In the middle.</summary>
+        Center
+    }
+
     /// <summary>What a <see cref="TableModel.Sync"/> changed, for the host that draws it.</summary>
     [Flags]
     public enum TableChange
@@ -91,6 +104,13 @@ namespace KodeKit.Headless
         public string Unit { get; set; }
 
         public TableWidthRule WidthRule { get; }
+
+        /// <summary>
+        /// Where its header and cells sit: <see cref="TableAlignment.Right"/> (numbers) unless set; a text column is
+        /// <see cref="TableAlignment.Left"/>. Set it while the table is made: the grid reads it when it is built. The Markdown copy
+        /// follows it.
+        /// </summary>
+        public TableAlignment Alignment { get; set; } = TableAlignment.Right;
 
         /// <summary>A fixed column's width; a content column's least width (layout units).</summary>
         public float Width { get; }
@@ -846,19 +866,23 @@ namespace KodeKit.Headless
         /// <summary>
         /// The Copy as Markdown button's text: the rows <see cref="CopyRows"/> copies (the selected ones, every row when nothing is
         /// selected) as a GitHub-flavoured Markdown table (<see cref="MarkdownTable"/>): the copied columns' headers, an alignment row
-        /// with every column right-aligned (<c>---:</c>, as the grid draws its cells), one line per row; cells as shown, units kept,
-        /// an unselected cell inside the block empty. Returns the number of rows written (nothing at all when no column is shown).
+        /// with each column's <see cref="TableColumn.Alignment"/> (<c>---:</c>, <c>:---</c> or <c>:---:</c>, as the grid draws its
+        /// cells), one line per row; cells as shown, units kept, an unselected cell inside the block empty. Returns the number of rows
+        /// written (nothing at all when no column is shown).
         /// </summary>
         public int CopyMarkdown(StringBuilder into)
         {
             bool all = NothingSelected;
             var headerTexts = new List<string>();
+            var alignments = new List<TableAlignment>();
             for (int col = 0; col < columns.Count; col++)
-                if (CopiedColumn(col, all)) headerTexts.Add(columns[col].Header);
+                if (CopiedColumn(col, all))
+                {
+                    headerTexts.Add(columns[col].Header);
+                    alignments.Add(columns[col].Alignment);
+                }
             if (headerTexts.Count == 0) return 0;
-            var right = new bool[headerTexts.Count];
-            for (int i = 0; i < right.Length; i++) right[i] = true;
-            MarkdownTable.Header(into, headerTexts, right);
+            MarkdownTable.Header(into, headerTexts, alignments);
             var cells = new string[headerTexts.Count];
             var cell = new StringBuilder();
             int rows = 0;
