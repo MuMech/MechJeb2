@@ -312,6 +312,22 @@ namespace MechJebLibTest.KodeKitTests
             }
         }
 
+        // a list row that can't be picked (an out-of-range entry, a seat that can't be filled) fades as a button does, selected or not,
+        // and so do the parts built on it
+        [Fact]
+        public void AListRowAndTheRowsBuiltOnItFadeWhileDisabledSelectedOrNotInEverySkin()
+        {
+            string[] rows = { StyleParts.ListRow, StyleParts.HeaderButton, StyleParts.TreeBranch, StyleParts.MenuEntry, StyleParts.PaletteRow };
+            foreach (StyleSheet s in Skins.All())
+            foreach (string part in rows)
+            {
+                Assert.Equal(1f, s.Resolve(part, StyleFlags.None).Alpha);
+                Assert.Equal(1f, s.Resolve(part, StyleFlags.On).Alpha);
+                Assert.Equal(Skins.UnavailableAlpha, s.Resolve(part, StyleFlags.Disabled).Alpha);
+                Assert.Equal(Skins.UnavailableAlpha, s.Resolve(part, StyleFlags.On | StyleFlags.Disabled).Alpha);
+            }
+        }
+
         // a menu entry's dimmed look (a CanvasGroup at 0.4 at build) and its check (SetSelected at build) are rules now, in every skin
         [Fact]
         public void AMenuEntryIsAListRowDimmedWhileDisabledAndInTheSelectedLookWhenOnOrOpenInEverySkin()
