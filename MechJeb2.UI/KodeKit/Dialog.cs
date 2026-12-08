@@ -97,8 +97,8 @@ namespace KodeKit
         /// Tells the player something they must see: a dialog with <paramref name="message"/> and one button, <paramref name="okText"/>
         /// (null: OK). Enter, Escape and the button close it; <paramref name="onClose"/> (null: nothing) runs then, however it closed.
         /// <paramref name="styleFrom"/> (null: the default look) gives only its scale and theme: the dialog is not tied to it, and stays
-        /// when that window closes. A scene change still closes it. Returns the dialog, or null when it was refused (the same message
-        /// already waiting).
+        /// when that window closes. A scene change still closes it. Returns the dialog, or null when it was refused (the same title and
+        /// message already shown or waiting, or <see cref="DialogQueue.MaxPending"/> waiting): <paramref name="onClose"/> then never runs.
         /// </summary>
         public static DialogModel Message(GameObject styleFrom, string title, string message, string okText = null, Action onClose = null)
         {
@@ -106,7 +106,6 @@ namespace KodeKit
             {
                 ConfirmText = okText ?? KodeKitHost.LocPrefix + "OK",
                 CancelText  = null,
-                Destructive = false,
                 StyleFrom   = styleFrom
             };
             if (onClose != null) d.Closed += _ => onClose();
@@ -359,13 +358,13 @@ namespace KodeKit
         // a message taller than its share of the screen (in the window's units, at the dialog's scale) scrolls in a box of that height
         void ScrollLongMessage(UIText message)
         {
-            float max = Mathf.Floor(Dialogs.MaxMessageShare * canvasRt.rect.height / (scale > 0 ? scale : 1));
+            float max = Mathf.Floor(Dialogs.MaxMessageShare * canvasRt.rect.height / scale);
             if (message.rectTransform.rect.height <= max) return;
             int at = message.transform.GetSiblingIndex();
+            // styled as it is made, in the dialog's theme (its override is set)
             MessageScroll = KodeWindow.ScrollList(Window.Root, max, out Layout content);
             MessageScroll.transform.SetSiblingIndex(at);
             message.transform.SetParent(content.transform, false);
-            Window.Behaviour.Restyle();
             LayoutRebuilder.ForceRebuildLayoutImmediate(Window.Root.rectTransform);
         }
 

@@ -115,15 +115,12 @@ namespace KodeKit.Headless
 
         public void SetDuration(ToastSeverity severity, float seconds) => durations[(int)severity] = seconds;
 
-        /// <summary>Posts a notice. Null when the text is empty.</summary>
-        public Toast Show(string text, ToastSeverity severity, double now) => Show(text, severity, now, false);
-
         /// <summary>
         /// Posts a notice; <paramref name="sticky"/> keeps it on screen until it is dismissed (a long text to read), whatever its
         /// severity's duration. A repeat counts the toast of the same text and severity; a sticky repeat counts only a toast that
         /// stays too (a timed one is posted again as a sticky one). Null when the text is empty.
         /// </summary>
-        public Toast Show(string text, ToastSeverity severity, double now, bool sticky)
+        public Toast Show(string text, ToastSeverity severity, double now, bool sticky = false)
         {
             if (string.IsNullOrWhiteSpace(text)) return null;
             Advance(now);

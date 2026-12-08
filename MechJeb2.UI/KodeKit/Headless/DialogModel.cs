@@ -471,8 +471,13 @@ namespace KodeKit.Headless
             return true;
         }
 
-        /// <summary>Whether two dialogs ask the same thing: the same owner and title (a second click on the same button).</summary>
-        public bool SameAs(DialogModel other) => other != null && Equals(Owner, other.Owner) && Title == other.Title;
+        /// <summary>
+        /// Whether two dialogs ask the same thing: the same owner and title (a second click on the same button); without an owner (a
+        /// message), the same title and message. A dialog that has ended (its Closed running) asks nothing: the same one shown again
+        /// from its Closed waits and shows next.
+        /// </summary>
+        public bool SameAs(DialogModel other) =>
+            other != null && other.Result == DialogResult.None && Equals(Owner, other.Owner) && Title == other.Title && (Owner != null || Message == other.Message);
 
         public override string ToString() => $"dialog \"{Title}\" ({Result})";
     }

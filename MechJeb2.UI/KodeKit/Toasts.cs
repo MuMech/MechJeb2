@@ -87,7 +87,9 @@ namespace KodeKit
             public int Id;
             public RectTransform Rect;
             public Image Background, Strip;
-            public TextMeshProUGUI Message, Count, Close;
+            public TextMeshProUGUI Message, Count;
+            public Image Close;
+            public LayoutElement CloseSize;
 
             public void OnPointerClick(PointerEventData e) => Toasts.Queue.Dismiss(Id, KodeWindow.Pointer, (double)Time.unscaledTime);
         }
@@ -187,10 +189,15 @@ namespace KodeKit
             row.Count = Text(rect, "Count");
             row.Count.enableWordWrapping = false;
             row.Count.alignment = TextAlignmentOptions.Right;
-            // a toast that stays until clicked says so: a click anywhere on it closes it
-            row.Close = Text(rect, "Close");
-            row.Close.enableWordWrapping = false;
-            row.Close.text = "×";
+            // a toast that stays until clicked says so with the windows' close cross (a "×" would read as the count's "×3"): a click
+            // anywhere on it closes it
+            var close = new GameObject("Close", typeof(RectTransform), typeof(Image), typeof(LayoutElement)) { layer = rect.gameObject.layer };
+            close.transform.SetParent(rect, false);
+            row.Close = close.GetComponent<Image>();
+            row.Close.sprite = KodeUI.Sprites.Cross;
+            row.Close.preserveAspect = true;
+            row.Close.raycastTarget = false;
+            row.CloseSize = close.GetComponent<LayoutElement>();
             go.SetActive(false);
             return row;
         }
@@ -285,7 +292,11 @@ namespace KodeKit
                 th.ApplyText(row.Count, th.Dim);
                 row.Count.text = CountText(t.Count);
                 row.Count.gameObject.SetActive(t.Count > 1);
-                th.ApplyText(row.Close, th.Dim);
+                if (t.Sticky)
+                {
+                    row.Close.color = th.Dim;
+                    row.CloseSize.minWidth = row.CloseSize.preferredWidth = row.CloseSize.minHeight = row.CloseSize.preferredHeight = Mathf.Round(th.FontSize * 0.75f);
+                }
                 row.Close.gameObject.SetActive(t.Sticky);
                 row.gameObject.SetActive(true);
             }

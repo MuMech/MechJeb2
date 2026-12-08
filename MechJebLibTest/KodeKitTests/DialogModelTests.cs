@@ -642,5 +642,46 @@ namespace MechJebLibTest.KodeKitTests
             Assert.Same(d, q.Current);
             Assert.Null(d.Owner);
         }
+
+        [Fact]
+        public void TwoMessagesWithTheSameTitleAndAnotherTextBothShow()
+        {
+            var q = new DialogQueue();
+            Assert.True(q.Show(new DialogModel("MechJeb", "first") { CancelText = null }));
+            Assert.True(q.Show(new DialogModel("MechJeb", "second") { CancelText = null }));
+            Assert.Single(q.Pending);
+        }
+
+        [Fact]
+        public void TheSameMessageTwiceIsRefused()
+        {
+            var q = new DialogQueue();
+            Assert.True(q.Show(new DialogModel("MechJeb", "same") { CancelText = null }));
+            Assert.False(q.Show(new DialogModel("MechJeb", "same") { CancelText = null }));
+            Assert.Empty(q.Pending);
+        }
+
+        [Fact]
+        public void TheSameMessageShownFromItsClosedShowsNext()
+        {
+            var q = new DialogQueue();
+            var first = new DialogModel("MechJeb", "same") { CancelText = null };
+            var again = new DialogModel("MechJeb", "same") { CancelText = null };
+            bool shown = false;
+            first.Closed += _ => shown = q.Show(again);
+            q.Show(first);
+            first.Confirm();
+            Assert.True(shown);
+            Assert.Same(again, q.Current);
+        }
+
+        [Fact]
+        public void AnOwnedDialogIsStillTheSameQuestionWhateverItsText()
+        {
+            var q = new DialogQueue();
+            object button = new object();
+            Assert.True(q.Show(new DialogModel("Delete?", "one") { Owner = button }));
+            Assert.False(q.Show(new DialogModel("Delete?", "two") { Owner = button }));
+        }
     }
 }

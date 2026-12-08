@@ -650,7 +650,7 @@ restored. Their behaviour is in `Headless/ToastQueue.cs` (tested in `ToastQueueT
 - each severity has its own duration (Info 4 s, Success 3 s, Warning 6 s, Error 8 s; `Toasts.Queue.SetDuration`, 0 keeps
   the toast until a click), and the time starts when
   the toast becomes visible; `Toasts.Show(text, severity, sticky: true)` keeps that one toast until it is clicked, whatever its
-  severity, and shows a "×" on it (a sticky repeat counts only a sticky toast). A text the player must read or act on, or one too
+  severity, and shows the windows' close cross on it (a sticky repeat counts only a sticky toast). A text the player must read or act on, or one too
   long for a few seconds, is a message dialog instead (Dialogs, below);
 - the pointer over any toast stops all timers; a click dismisses the toast, and the host counts the pointer over a toast as
   over a window (`Toasts.PointerOver`), so MechJeb's click-through lock keeps that click from the part or map under it;

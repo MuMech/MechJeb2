@@ -1142,8 +1142,8 @@ namespace KodeKit.Agent
                 case "confirm":
                     return d.Press(DialogStop.Confirm, Agent) ? null : "the dialog can't be confirmed now" + (d.HasInput ? " (its input is not valid)" : "");
                 case "cancel":
-                    // a message has no Cancel button: cancel closes it as Escape does (dismissed, no action)
-                    return (d.Has(DialogStop.Cancel) ? d.Press(DialogStop.Cancel, Agent) : d.Cancel(Agent)) ? null : "the dialog can't be cancelled";
+                    // as Escape: a message, which has no Cancel button, is dismissed (no action)
+                    return d.Cancel(Agent) ? null : "the dialog can't be cancelled";
                 case "other":
                     return d.Press(DialogStop.Other, Agent) ? null : "the dialog has no third answer";
                 case "type":
