@@ -132,6 +132,16 @@ namespace KodeKit
             PartCount++;
         }
 
+        /// <summary>
+        /// Moves a registered part's repaint to the end of the restyles, as if added now: a plain button's fade part made whole later
+        /// (a role, a title icon) repaints after the restyles added since the button was made (its icon's), as when it was added then.
+        /// </summary>
+        public void MovePartLast(StyledPart p)
+        {
+            Action a = p.Restyle;
+            if (restyles.Remove(a)) restyles.Add(a);
+        }
+
         /// <summary>How many styled parts the window has registered.</summary>
         public int PartCount { get; private set; }
 

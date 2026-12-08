@@ -133,7 +133,11 @@ combinations per part.
   only when they change, so a click's flash isn't cut by a hover. Followers (a switch's knob, a tab's underline) take their
   owner's flags. A part registers with its window in the restyles' order, so a skin switch repaints it after its widget's own
   restyle and before a tone text added later.
-- **Still on closures:** the plain skin elements (`ElementStyle`: buttons, toggles, fields, boxes with the skin's sprite swap,
+- **A plain button fades from the rules too:** every `KodeWindow.Button` (icon and repeat buttons included) gets a fade-only part
+  (`StyledPart.Fade`, part `button`): it paints only the opacity, `Skins.UnavailableAlpha` while disabled, and leaves the theme's
+  look, its transition and its tint alone. Its CanvasGroup is made the first time it fades; a group already on the button is its
+  owner's (a combo box's lock, an undo icon's dim) and is left alone. A role (`Role`, `BindRole`) makes the same part whole.
+- **Still on closures:** the plain skin elements (`ElementStyle`: buttons apart from their fade, toggles, fields, boxes with the skin's sprite swap,
   or `InstantTint` where a skin gives no state sprites), sizes and fonts (layout tokens, not looks), tone texts, badges and
   status bars (their colour is a state the view gives, not a skin's), graphs, the timeline, and the inline edit's look (a
   state machine of its own, drawn on a field).
@@ -2388,7 +2392,8 @@ point stays under the pointer. The frame's public API is what a program or a tes
   for mode names, which are capitals everywhere they appear (Smart A.S.S.'s and Translatron's modes, AUTO).
 - **Empty states.** "No X: do Y." in the dim tone ("No target: select a vessel or docking port.").
 - **Headers.** A header over two controls or more; one control needs none.
-- **Buttons.** One Primary per window, the main action. A disabled button is grey whatever its role: give it the Primary role
+- **Buttons.** One Primary per window, the main action. A disabled button fades whole, its label and icon too (`Skins.UnavailableAlpha`, a
+  CanvasGroup the skin's rule sets), in its role's colours: give it the Primary role
   only while it can be pressed, and say why it is off on a dim line under it.
 
 ## The agent bridge (KodeKit/Agent)
@@ -2425,8 +2430,10 @@ optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, 
   windows' controls refuse, as behind a dialog), the open menus (`menu`, `menu.1` for its open submenu, in the snapshot's `menus`:
   the entries as items with their state; `pick <label|#n>` as a click on the entry, `close`; it blocks nothing, as a person's menu
   doesn't) and the widgets of an open popover's panel (controls of the window that owns the popover). A hidden control is absent; a disabled one (its model, its Selectable or a CanvasGroup above it) has no actions.
-  **Where it acts as a person can, and where not:** while a dialog is open only the dialog takes a step (a window's step is an
-  error naming the dialog, `/undo` too, and the snapshot marks the windows `blocked`), as its blocker takes a person's clicks.
+  **Where it acts as a person can, and where not:** while a dialog is open only the dialog and the controls of its own window
+  take a step (what its content drew, a list to pick a row from: the snapshot marks that window `dialog`, and the dialog's `window` names
+  it); any other window's step is an error naming the dialog, `/undo` too, and the snapshot marks those windows `blocked`, as its
+  blocker takes a person's clicks.
   It differs on purpose, for tests and full control: it acts on a control covered by another window or scrolled out of its
   list, runs up to 100 steps in one frame (Engage and Disengage with no frame between), undoes over every window's history
   (closed windows included), and acts with no confirmation.

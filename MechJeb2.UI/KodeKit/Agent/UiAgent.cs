@@ -81,7 +81,8 @@ namespace KodeKit.Agent
     /// tables select rows and hide columns through their model (view state: no commit); the open dialog is answered through its model
     /// (its answer is no commit; the action it runs is).</item>
     /// <item>Where it acts as a person can: a hidden control is absent; a disabled one has no actions and refuses; while a dialog is
-    /// open, only the dialog takes a step (its blocker takes every click), and undo is refused. Where it differs, on purpose: it acts on
+    /// open, only the dialog and the controls of its own window (what its content drew: a list to pick from) take a step (its blocker
+    /// takes every click meant for the other windows), and undo is refused. Where it differs, on purpose: it acts on
     /// a control covered by another window or scrolled out of its list, runs up to <see cref="MaxSteps"/> steps in one frame, and undoes
     /// over every window's history, closed ones included.</item>
     /// <item>The change feed subscribes to <see cref="KodeWindow.AnyCommit"/> and <see cref="KodeWindow.AnySettled"/> while the bridge
@@ -445,6 +446,9 @@ namespace KodeKit.Agent
             };
         }
 
+        /// <summary>Whether <paramref name="w"/> is the window of the dialog shown (<see cref="Dialogs.View"/>): its controls are in front of the dialog's blocker.</summary>
+        public static bool InDialog(KodeWindow w) => w != null && Dialogs.View?.Window == w;
+
         // a dialog's text as it shows: its '#key' localized, rich text out
         static string Shown(string s) => s == null ? null : Clean(KodeWindow.Loc(s));
 
@@ -733,6 +737,9 @@ namespace KodeKit.Agent
             {
                 j.Open("dialog");
                 Fields(j, dialog, null);
+                // the window that holds its content's controls, in "windows" below
+                KodeWindow dw = Dialogs.View?.Window;
+                if (dw != null) j.Prop("window", RefOf(dw));
                 j.Close();
             }
             Control palette = PaletteControl();
@@ -762,8 +769,10 @@ namespace KodeKit.Agent
                 j.Open().Prop("ref", RefOf(w)).Prop("title", TitleOf(w));
                 // its name in every language, which "within" takes: the module, also as the window's id
                 if (w.ModuleName != null) j.Prop("module", w.ModuleName).Prop("id", w.ModuleName);
-                // behind the open dialog: its controls refuse until it is answered
-                if (dialog != null) j.Prop("blocked", true);
+                // the open dialog's own window: its controls (what its content drew) take steps; the other windows are behind it, and
+                // their controls refuse until it is answered
+                if (InDialog(w)) j.Prop("dialog", true);
+                else if (dialog != null) j.Prop("blocked", true);
                 j.OpenArray("controls");
                 foreach (Control c in Collect(w))
                 {
@@ -905,7 +914,8 @@ namespace KodeKit.Agent
                 }
                 if (!c.Enabled) error = c.Ref + " (" + c.Label + ") is disabled";
                 else if (c.Busy) error = c.Ref + " (" + c.Label + ") is busy: the action is under way";
-                else if (c.Kind != "dialog" && Dialogs.Queue.Current is DialogModel open)
+                // the dialog's own window (what its content drew: a list of sites, a field) is in front of the blocker, as for a person
+                else if (c.Kind != "dialog" && Dialogs.Queue.Current is DialogModel open && !InDialog(c.Window))
                     error = "the dialog \"" + Shown(open.Title) + "\" is open: answer it first (ref \"dialog\": confirm, cancel" + (open.OtherText != null ? ", other" : "") + ")";
                 // the palette's blocker covers the windows, as a dialog's does
                 else if (c.Kind != "palette" && c.Kind != "dialog" && CommandPalette.IsOpen)
