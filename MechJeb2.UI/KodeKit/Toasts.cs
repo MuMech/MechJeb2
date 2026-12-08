@@ -37,11 +37,14 @@ namespace KodeKit
         /// <summary>The corner the stack sits in; takes effect when the stack is next built.</summary>
         public static ToastCorner Corner = ToastCorner.BottomRight;
 
-        /// <summary>Posts a notice and logs it. Returns the toast (null for an empty text).</summary>
-        public static Toast Show(string textOrKey, ToastSeverity severity = ToastSeverity.Info)
+        /// <summary>
+        /// Posts a notice and logs it. <paramref name="sticky"/> keeps it until the player clicks it (a long text to read; it shows
+        /// a ×). For a message the player must acknowledge, <see cref="Dialogs.Message"/>. Returns the toast (null for an empty text).
+        /// </summary>
+        public static Toast Show(string textOrKey, ToastSeverity severity = ToastSeverity.Info, bool sticky = false)
         {
             string text = KodeWindow.Loc(textOrKey);
-            return Queue.Show(text, severity, (double)Time.unscaledTime);
+            return Queue.Show(text, severity, (double)Time.unscaledTime, sticky);
         }
 
         // every post, through Show or straight into the queue (the agent bridge): logged, and the stack that draws it exists
@@ -85,6 +88,8 @@ namespace KodeKit
             public RectTransform Rect;
             public Image Background, Strip;
             public TextMeshProUGUI Message, Count;
+            public Image Close;
+            public LayoutElement CloseSize;
 
             public void OnPointerClick(PointerEventData e) => Toasts.Queue.Dismiss(Id, KodeWindow.Pointer, (double)Time.unscaledTime);
         }
@@ -184,6 +189,15 @@ namespace KodeKit
             row.Count = Text(rect, "Count");
             row.Count.enableWordWrapping = false;
             row.Count.alignment = TextAlignmentOptions.Right;
+            // a toast that stays until clicked says so with the windows' close cross (a "×" would read as the count's "×3"): a click
+            // anywhere on it closes it
+            var close = new GameObject("Close", typeof(RectTransform), typeof(Image), typeof(LayoutElement)) { layer = rect.gameObject.layer };
+            close.transform.SetParent(rect, false);
+            row.Close = close.GetComponent<Image>();
+            row.Close.sprite = KodeUI.Sprites.Cross;
+            row.Close.preserveAspect = true;
+            row.Close.raycastTarget = false;
+            row.CloseSize = close.GetComponent<LayoutElement>();
             go.SetActive(false);
             return row;
         }
@@ -278,6 +292,12 @@ namespace KodeKit
                 th.ApplyText(row.Count, th.Dim);
                 row.Count.text = CountText(t.Count);
                 row.Count.gameObject.SetActive(t.Count > 1);
+                if (t.Sticky)
+                {
+                    row.Close.color = th.Dim;
+                    row.CloseSize.minWidth = row.CloseSize.preferredWidth = row.CloseSize.minHeight = row.CloseSize.preferredHeight = Mathf.Round(th.FontSize * 0.75f);
+                }
+                row.Close.gameObject.SetActive(t.Sticky);
                 row.gameObject.SetActive(true);
             }
             LayoutRebuilder.ForceRebuildLayoutImmediate(container);
