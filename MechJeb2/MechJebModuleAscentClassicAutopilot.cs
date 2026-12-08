@@ -180,6 +180,34 @@ namespace MuMech
 
         private AscentMode _mode;
 
+        /// <summary>The phase flown now: the launch lasts until the vessel leaves the ground, as its "Awaiting liftoff" status says.</summary>
+        public AscentPhase Phase
+        {
+            get
+            {
+                if (!Enabled) return AscentPhase.NONE;
+
+                switch (_mode)
+                {
+                    case AscentMode.PRELAUNCH:
+                        return AscentPhase.LAUNCH;
+                    case AscentMode.VERTICAL_ASCENT:
+                        return Countdown.Active || !Vessel.LiftedOff() || Vessel.Landed ? AscentPhase.LAUNCH : AscentPhase.RISE;
+                    case AscentMode.GRAVITY_TURN:
+                        return AscentPhase.TURN;
+                    case AscentMode.COAST_TO_APOAPSIS:
+                        return AscentPhase.COAST;
+                    default:
+                        return AscentPhase.ORBIT;
+                }
+            }
+        }
+
+        /// <summary>The circularization is skipped by its setting, and without an upgraded Tracking Station (DriveCircularizationBurn).</summary>
+        public bool Skips(AscentPhase phase) => phase == AscentPhase.ORBIT && (SkipCircularization || !Vessel.patchedConicsUnlocked());
+
+        public string Diagnostics => _mode.ToString();
+
         public override void Drive(FlightCtrlState s)
         {
             AscentSettings.LimitingAoA = false;

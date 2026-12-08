@@ -16,6 +16,12 @@ namespace MuMech
         }
     }
 
+    /// <summary>
+    ///     The ascent's phases, the same for both ascent types, in the order they are flown: the strip of the Ascent window. NONE
+    ///     while the autopilot is off.
+    /// </summary>
+    public enum AscentPhase { NONE, LAUNCH, RISE, TURN, COAST, ORBIT }
+
     /// <summary>What the rest of MechJeb needs from whichever ascent autopilot is selected (see MechJebCore.Ascent).</summary>
     public interface IAscentAutopilot
     {
@@ -24,5 +30,14 @@ namespace MuMech
         UserPool Users { get; }
 
         AscentStatus Status { get; }
+
+        /// <summary>The phase flown now.</summary>
+        AscentPhase Phase { get; }
+
+        /// <summary>Whether this ascent will not fly <paramref name="phase" /> (a plan with no coast, a skipped circularization).</summary>
+        bool Skips(AscentPhase phase);
+
+        /// <summary>The autopilot's own state, for a bug report.</summary>
+        string Diagnostics { get; }
     }
 }

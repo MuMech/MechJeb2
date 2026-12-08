@@ -64,6 +64,43 @@ namespace MuMech
 
         public PSGState State => _machine.State;
 
+        /// <summary>
+        ///     The phase flown now. The burns before the coast are the turn and those after it the orbit; in a plan with no coast the
+        ///     orbit is the last stage's burn.
+        /// </summary>
+        public AscentPhase Phase
+        {
+            get
+            {
+                if (!Enabled) return AscentPhase.NONE;
+
+                switch (State)
+                {
+                    case PSGState.PRELAUNCH:
+                        return AscentPhase.LAUNCH;
+                    case PSGState.VERTICAL_ASCENT:
+                        return AscentPhase.RISE;
+                    case PSGState.PITCH_PROGRAM:
+                        return AscentPhase.TURN;
+                    case PSGState.BURNING:
+                    case PSGState.JETTISON:
+                        return HasCoasted || (Solution != null && Solution.CoastIndex() < 0 &&
+                            Vessel.currentStage <= Solution.TerminalKSPStage())
+                            ? AscentPhase.ORBIT
+                            : AscentPhase.TURN;
+                    case PSGState.COASTING:
+                        return AscentPhase.COAST;
+                    default:
+                        return AscentPhase.ORBIT;
+                }
+            }
+        }
+
+        /// <summary>The coast, once the Solution flown has none.</summary>
+        public bool Skips(AscentPhase phase) => phase == AscentPhase.COAST && !HasCoasted && Solution != null && Solution.CoastIndex() < 0;
+
+        public string Diagnostics => State.ToString();
+
         /// <summary>kOS GUIDANCESTATUS: see AscentStateMachine.GuidanceStatus.</summary>
         public string GuidanceStatus => _machine.GuidanceStatus;
 

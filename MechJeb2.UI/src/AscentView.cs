@@ -150,11 +150,13 @@ namespace MuMech.UI
             KodeWindow.Role(engage, ButtonRole.Primary);
             KodeWindow.Role(disengage, ButtonRole.Danger);
 
-            // the autopilot's state and the avionics warning, in status bars
+            // the autopilot's phase and state, and the avionics warning, in status bars
             Layout statusBar = w.StatusBar(r, StatusTone);
             w.Visible(statusBar.gameObject, () => menu._autopilot.Enabled);
+            BuildPhaseStrip(w, statusBar);
             UIText apStatus = w.Wrap(w.BoundLabel(statusBar, () => menu.autopilotStatus ?? " ", true)); //Autopilot status:
             w.ToneText(apStatus, StatusTone);
+            BuildSolveSteps(w, statusBar);
 
             Layout disabledBar = w.StatusBar(r, () => KodeWindow.Tone.Bad);
             w.Visible(disabledBar.gameObject, () => Core.DeactivateControl);
@@ -178,6 +180,61 @@ namespace MuMech.UI
             }, 100);
             KodeWindow.Label(refresh, "Hz");
             w.Visible(refresh.gameObject, () => GuiUtils.ShowAdvancedWindowSettings);
+        }
+
+        static readonly string[] phaseKeys =
+        {
+            "#MechJeb_NewUI_AscentPhaseLaunch", "#MechJeb_NewUI_AscentPhaseRise", "#MechJeb_NewUI_AscentPhaseTurn",
+            "#MechJeb_NewUI_AscentPhaseCoast", "#MechJeb_NewUI_AscentPhaseOrbit"
+        }; //Launch, Rise, Turn, Coast, Orbit
+
+        /// <summary>
+        /// The ascent's phases as a strip, the same for both ascent types: the one flown now stands out, those done plain, those to
+        /// come dim, and one the ascent won't fly struck through. The autopilot's own state, for a bug report, is in the bar's tooltip.
+        /// </summary>
+        void BuildPhaseStrip(KodeWindow w, Layout bar)
+        {
+            Layout strip = KodeWindow.Row(bar);
+            for (int i = 0; i < phaseKeys.Length; i++)
+            {
+                var phase = (AscentPhase)(i + 1);
+                UIText t = KodeWindow.Label(strip, phaseKeys[i], true);
+                t.tmpText.alignment = TMPro.TextAlignmentOptions.Center;
+                w.ToneText(t, () =>
+                {
+                    AscentPhase now = menu._autopilot.Phase;
+                    return now == phase ? Tone.Good : now > phase ? Tone.Normal : Tone.Dim;
+                });
+                bool struck = false;
+                w.AddSync(() =>
+                {
+                    bool s = menu._autopilot.Enabled && menu._autopilot.Skips(phase);
+                    if (s == struck) return;
+                    struck = s;
+                    if (s) t.tmpText.fontStyle |= TMPro.FontStyles.Strikethrough;
+                    else t.tmpText.fontStyle &= ~TMPro.FontStyles.Strikethrough;
+                });
+            }
+
+            Tooltips.Add(bar.gameObject, () => menu._autopilot.Diagnostics);
+        }
+
+        /// <summary>
+        /// PSG's first solve, under the status line that says which step runs: a pip per step, done ones full, the one running half,
+        /// and what that step does. Shown only while a first solve runs.
+        /// </summary>
+        void BuildSolveSteps(KodeWindow w, Layout bar)
+        {
+            Layout steps = KodeWindow.Row(bar);
+            w.Visible(steps.gameObject, () => psg && Psgs.ProgressSteps > 0);
+            var model = new KodeKit.Headless.PipsModel(() => Psgs.ProgressStepsDone, () => Psgs.ProgressSteps, true)
+            {
+                Label = KodeWindow.Loc("#MechJeb_NewUI_AscentSolveSteps") //Steps
+            };
+            w.Behaviour.AddRelocalize(() => model.Label = KodeWindow.Loc("#MechJeb_NewUI_AscentSolveSteps"));
+            w.Pips(steps, model);
+            UIText name = w.BoundLabel(steps, () => Psgs.ProgressStepName ?? " ", true);
+            KodeWindow.ToneText(name, Tone.Dim);
         }
 
         // [ Classic | PSG ]: a change of type turns the engaged autopilot off, so the type is fixed while the ascent is engaged
