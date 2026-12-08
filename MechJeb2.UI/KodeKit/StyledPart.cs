@@ -77,7 +77,8 @@ namespace KodeKit
     /// Selectable's <c>interactable</c> (with its CanvasGroups) Disabled, caught by one shared check a frame, as InstantTint did.</item>
     /// <item>Every change paints from the table: an array index, no rule matching, no allocation. The state tint goes to the canvas
     /// renderer, so hover and press rebuild no mesh; the fill, sprite, text colour and weight are written only when they change.</item>
-    /// <item>A part with a Selectable takes over its transition (None) and turns its InstantTint off: the rules have its states.</item>
+    /// <item>A part with a Selectable takes over its transition (None) and turns its InstantTint off: the rules have its states. A
+    /// fade-only part (<see cref="Fade"/>: a plain button, whose look is the theme's) paints only the opacity and leaves both.</item>
     /// <item>Followers (a switch's knob, a tab's underline) take their owner's flags with their own part's rules.</item>
     /// <item>The window repaints its parts after its restyles (a skin switch): the new theme's table, the whole look written again.</item>
     /// </list>
@@ -100,6 +101,9 @@ namespace KodeKit
         // the widget's flags (On, Invalid; Focus for a part a widget focuses itself) and the pointer's and selection's
         StyleFlags flags;
         bool inside, down, selected, paintedInteractable, tracked;
+
+        // a part that paints only the fade (Fade): the Selectable keeps its transition; a CanvasGroup it didn't make is its owner's
+        bool fadeOnly, groupOwned;
         int painted = -1;
         StyleLook look;
 
@@ -142,6 +146,9 @@ namespace KodeKit
             p.selectable = s;
             p.labels = texts ?? NoLabels;
             p.icons = iconImages ?? NoIcons;
+            // a fade-only part made whole (a plain button given a role): the group is looked at again
+            p.fadeOnly = false;
+            p.group = null;
             if (s != null)
             {
                 s.targetGraphic = img;
@@ -149,6 +156,29 @@ namespace KodeKit
                 InstantTint.Off(s);
                 if (p.isActiveAndEnabled) p.Track(true);
             }
+            p.Register();
+            return p;
+        }
+
+        /// <summary>
+        /// A part that paints only the opacity of <paramref name="go"/> as <paramref name="partName"/>'s rules set it (a plain
+        /// button fading while <paramref name="s"/> is disabled), over a look that stays the theme's: no graphic, text or icon, and
+        /// <paramref name="s"/> keeps its own transition. Its CanvasGroup is made when the opacity first leaves 1; a group already on
+        /// <paramref name="go"/> is its owner's (a combo box's lock, an undo icon's dim) and is left alone. <see cref="Add"/> on the
+        /// same object later makes it a whole part (a role). A part already whole is returned as it is.
+        /// </summary>
+        public static StyledPart Fade(GameObject go, string partName, Selectable s)
+        {
+            StyledPart existing = go.GetComponent<StyledPart>();
+            if (existing != null && !existing.fadeOnly) return existing;
+            StyledPart p = existing ?? go.AddComponent<StyledPart>();
+            p.part = partName;
+            p.image = null;
+            p.selectable = s;
+            p.labels = NoLabels;
+            p.icons = NoIcons;
+            p.fadeOnly = true;
+            if (s != null && p.isActiveAndEnabled) p.Track(true);
             p.Register();
             return p;
         }
@@ -237,7 +267,7 @@ namespace KodeKit
             if (th == null) return;
             theme = th;
             table = Styling.SheetOf(th).Table(part);
-            if (selectable != null)
+            if (selectable != null && !fadeOnly)
             {
                 // a restyle of the widget under the part (its skin look: sprite swap or InstantTint) gave the Selectable a transition again
                 selectable.transition = Selectable.Transition.None;
@@ -292,9 +322,19 @@ namespace KodeKit
                     labels[k].fontStyle = l.Bold ? labels[k].fontStyle | FontStyles.Bold : labels[k].fontStyle & ~FontStyles.Bold;
             if (l.SetsAlpha && (all || l.Alpha != old.Alpha || !old.SetsAlpha))
             {
-                // the part with all it holds (its texts, icons and overlays), as uGUI fades a group
-                if (group == null) group = GetComponent<CanvasGroup>() ?? gameObject.AddComponent<CanvasGroup>();
-                group.alpha = l.Alpha;
+                // the part with all it holds (its texts, icons and overlays), as uGUI fades a group; made only once it fades (no group
+                // reads as 1), and a fade-only part leaves a group it found to that group's owner
+                if (group == null)
+                {
+                    group = GetComponent<CanvasGroup>();
+                    if (group != null) groupOwned = !fadeOnly;
+                    else if (l.Alpha != 1)
+                    {
+                        group = gameObject.AddComponent<CanvasGroup>();
+                        groupOwned = true;
+                    }
+                }
+                if (group != null && groupOwned) group.alpha = l.Alpha;
             }
             if (followers == null) return;
             StyleFlags owned = f & ~(StyleFlags.Hover | StyleFlags.Press);

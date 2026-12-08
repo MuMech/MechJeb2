@@ -291,9 +291,10 @@ namespace MechJebLibTest.KodeKitTests
         // uGUI's disabled tint greyed only the cell, which a dark skin hid: a disabled button fades whole (its label and icon too), in
         // every role and pointer state, its cell in its look at rest under the fade
         [Fact]
-        public void ADisabledButtonFadesWholeInEveryRoleAndSkin()
+        public void ADisabledButtonFadesWholeWithOrWithoutARoleInEverySkin()
         {
-            string[] roles = { StyleParts.ButtonNormal, StyleParts.ButtonPrimary, StyleParts.ButtonDanger, StyleParts.ButtonSelected };
+            // the plain button (no role: its fade only, StyledPart.Fade) and each role
+            string[] roles = { StyleParts.Button, StyleParts.ButtonNormal, StyleParts.ButtonPrimary, StyleParts.ButtonDanger, StyleParts.ButtonSelected };
             foreach (StyleSheet s in Skins.All())
             foreach (string role in roles)
             {

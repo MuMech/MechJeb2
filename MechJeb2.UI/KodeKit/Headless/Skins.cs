@@ -11,6 +11,12 @@ namespace KodeKit.Headless
     /// </summary>
     public static class StyleParts
     {
+        /// <summary>
+        /// Every button: the rules each role refines (its state tints, its fade while disabled). A plain button (no role) paints only
+        /// its fade from them (<c>StyledPart.Fade</c>), its look being the theme's.
+        /// </summary>
+        public const string Button = "button";
+
         /// <summary>The plain button (a role button whose role is Normal now, <c>BindRole</c>).</summary>
         public const string ButtonNormal = "button.normal";
 
@@ -154,7 +160,7 @@ namespace KodeKit.Headless
         /// <summary>Every part a KodeKit widget paints through a sheet.</summary>
         public static readonly string[] All =
         {
-            ButtonNormal, ButtonPrimary, ButtonDanger, ButtonSelected, Switch, SwitchKnob, Segment, Tab, TabAttention, TabLine, Pill, StepperField,
+            Button, ButtonNormal, ButtonPrimary, ButtonDanger, ButtonSelected, Switch, SwitchKnob, Segment, Tab, TabAttention, TabLine, Pill, StepperField,
             StepperButton, Chip, TitleIcon, TitleClose, ListRow, HeaderButton, TreeBranch, FocusFrame, ComboRow, PaletteRow, PaletteBar,
             RangeThumb, RangeSlider, ComboChip, ComboCheck, Kbd, HoldFill, ListStatus, MenuEntry, MenuBar, BusyBar, Spinner, Pip, PipFill, Swatch, SplitHandle,
             TreeCheck, TreeCheckTick, TreeCheckDash, Crumb, CanvasArea, CanvasNode, CanvasPort, CanvasLink
@@ -365,8 +371,8 @@ namespace KodeKit.Headless
             // a disabled button fades whole, its label and icon with its cell, as a menu entry does: the disabled tint alone greys only
             // the cell, which on a dark window reads as enabled. The fade (a CanvasGroup) keeps a toned label's colour; the cell keeps
             // its look at rest under it, so the two don't compound
-            s.Rule("button").Alpha(1);
-            s.Rule("button", StyleFlags.Disabled).Tint(white).Alpha(UnavailableAlpha);
+            s.Rule(StyleParts.Button).Alpha(1);
+            s.Rule(StyleParts.Button, StyleFlags.Disabled).Tint(white).Alpha(UnavailableAlpha);
 
             // switch: a pill track, dim when off, the accent when on; its knob white when on
             s.Rule(StyleParts.Switch).Sprite(SpriteIds.Pill).Fill(p.Dim.WithAlpha(0.35f));

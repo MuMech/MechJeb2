@@ -133,7 +133,11 @@ combinations per part.
   only when they change, so a click's flash isn't cut by a hover. Followers (a switch's knob, a tab's underline) take their
   owner's flags. A part registers with its window in the restyles' order, so a skin switch repaints it after its widget's own
   restyle and before a tone text added later.
-- **Still on closures:** the plain skin elements (`ElementStyle`: buttons, toggles, fields, boxes with the skin's sprite swap,
+- **A plain button fades from the rules too:** every `KodeWindow.Button` (icon and repeat buttons included) gets a fade-only part
+  (`StyledPart.Fade`, part `button`): it paints only the opacity, `Skins.UnavailableAlpha` while disabled, and leaves the theme's
+  look, its transition and its tint alone. Its CanvasGroup is made the first time it fades; a group already on the button is its
+  owner's (a combo box's lock, an undo icon's dim) and is left alone. A role (`Role`, `BindRole`) makes the same part whole.
+- **Still on closures:** the plain skin elements (`ElementStyle`: buttons apart from their fade, toggles, fields, boxes with the skin's sprite swap,
   or `InstantTint` where a skin gives no state sprites), sizes and fonts (layout tokens, not looks), tone texts, badges and
   status bars (their colour is a state the view gives, not a skin's), graphs, the timeline, and the inline edit's look (a
   state machine of its own, drawn on a field).

@@ -1060,6 +1060,9 @@ namespace KodeKit
                 th.ApplyText(label, th.Button.TextColor);
                 buttonLe.minHeight = th.LineHeight;
             });
+            // its look is the theme's (above); the skin's "button" rules fade it whole while it is disabled. Registered after the
+            // theme's restyle: a role (Role, BindRole) makes this same part whole, which must repaint after the theme's look
+            StyledPart.Fade(b.gameObject, Headless.StyleParts.Button, button);
             return b;
         }
 
