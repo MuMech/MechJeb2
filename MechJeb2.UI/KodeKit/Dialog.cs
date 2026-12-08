@@ -284,9 +284,11 @@ namespace KodeKit
             Window = new KodeWindow(rt, d.Title, d.Width > 0 ? d.Width : 340, Vector2.zero);
             KodeWindow w = Window;
             // the owner's theme (a custom window's own Compact setting), set before the widgets are made; a message's style window may
-            // close while it is shown: it keeps that window's last theme
-            Theme lastTheme = owner != null ? KodeWindow.ThemeOf(owner) : null;
-            w.Behaviour.ThemeOverride = () => owner != null ? lastTheme = KodeWindow.ThemeOf(owner) : lastTheme;
+            // close while it is shown: hidden, its theme is still read (ThemeOf would skip it); destroyed, its last theme stays
+            WindowBehaviour[] found = owner != null ? owner.GetComponentsInParent<WindowBehaviour>(true) : null;
+            WindowBehaviour styleWindow = found != null && found.Length > 0 ? found[0] : null;
+            Theme lastTheme = styleWindow != null ? styleWindow.Theme : null;
+            w.Behaviour.ThemeOverride = () => styleWindow != null ? lastTheme = styleWindow.Theme : lastTheme;
             w.Root.name = "Dialog";
             w.TitleRow.GetComponent<DragHandle>().Enabled = () => false;
             w.BodyDrag.Enabled = () => false;
