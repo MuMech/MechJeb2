@@ -32,8 +32,21 @@ namespace MuMech
         public int SelectedBurn;
         public bool CoastSelected;
 
-        /// <summary>The current plan as an editor, read from the stage stats and the saved or default plan.</summary>
-        public PlanEditor Read() => new PlanEditor(Psgs.LogicalPlan?.Plan ?? new LogicalPlan(), VacStats, Psgs.MinDeltaV);
+        /// <summary>
+        ///     The current plan as an editor, read from the stage stats and the saved or default plan. While the plan is locked,
+        ///     through a copy of the flight plan reconciled with the stage stats: the stages flown are gone from them.
+        /// </summary>
+        public PlanEditor Read()
+        {
+            FlightPlan? flown = null;
+            if (Psgs.PlanLocked && Psgs.FlightPlan != null)
+            {
+                flown = Psgs.FlightPlan.DeepCopy();
+                flown.ReconcileStages(VacStats, Core.StageStats.AtmoStats, Psgs.MinDeltaV);
+            }
+
+            return new PlanEditor(Psgs.LogicalPlan?.Plan ?? new LogicalPlan(), VacStats, Psgs.MinDeltaV, flown);
+        }
 
         /// <summary>Keeps editor's plan as the vessel's own, edited plan.</summary>
         public void Apply(PlanEditor editor)

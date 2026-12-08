@@ -10,10 +10,10 @@ namespace KodeKit
     /// <summary>
     /// Draws a <see cref="Headless.TableModel"/> as a retained grid (Delta-V Stats): one vertical layout per column, built once,
     /// its header a flat <see cref="KodeWindow.HeaderButton"/> that hides the column (<see cref="Headless.TableModel.Hide"/>), then
-    /// a pool of right-aligned cells that only grows. A shape change (<see cref="Headless.TableModel.ShapeVersion"/>) shows and
+    /// a pool of cells, aligned as the column says (<see cref="Headless.TableColumn.Alignment"/>: right unless set), that only grows. A shape change (<see cref="Headless.TableModel.ShapeVersion"/>) shows and
     /// hides columns and cells; each <see cref="Draw"/> pushes the cells' buffers with <see cref="CharText.Commit"/> (nothing
-    /// allocated when nothing changed), widens a content column to its widest cell and its header, and paints the highlighted
-    /// row in the theme's accent.
+    /// allocated when nothing changed), widens a content column to its widest cell and its header, paints the highlighted
+    /// row in the theme's accent and draws the emphasised rows (<see cref="Headless.TableModel.WithEmphasis"/>) bold.
     /// <para>
     /// A column the model made sortable (<see cref="Headless.TableColumn.SortWith"/>) sorts on a press of its header instead of hiding
     /// (<see cref="Headless.TableModel.SortBy"/>) and shows a ▲ or ▼ (a sprite: KSP's fonts have none) while it is the sorted one;
@@ -89,7 +89,7 @@ namespace KodeKit
                 else if (model.Hide(index, KodeWindow.Pointer)) Draw();
             });
             TMP_Text text = c.Header.GetComponentInChildren<TMP_Text>();
-            text.alignment = TextAlignmentOptions.Right;
+            text.alignment = AlignmentOf(m);
             text.enableWordWrapping = false; // one line, so the rows of every column line up
             c.HeaderShown = m.Header;
             if (!string.IsNullOrEmpty(m.Tooltip)) Tooltips.Add(c.Header.gameObject, m.Tooltip);
@@ -98,14 +98,21 @@ namespace KodeKit
             return c;
         }
 
-        // the ▲ or ▼ at the header's left end, a sprite tinted with the text colour; shown while the column is the sorted one
+        // a column's header and cells as its model aligns them
+        static TextAlignmentOptions AlignmentOf(Headless.TableColumn m) =>
+            m.Alignment == Headless.TableAlignment.Left ? TextAlignmentOptions.Left :
+            m.Alignment == Headless.TableAlignment.Center ? TextAlignmentOptions.Center : TextAlignmentOptions.Right;
+
+        // the ▲ or ▼ at the header's end away from its text (the left end; the right one for a left-aligned column), a sprite tinted
+        // with the text colour; shown while the column is the sorted one
         Image BuildSortMark(Column c)
         {
             var go = new GameObject("SortMark", typeof(RectTransform), typeof(Image), typeof(LayoutElement)) { layer = c.Header.gameObject.layer };
             go.transform.SetParent(c.Header.transform, false);
             go.GetComponent<LayoutElement>().ignoreLayout = true;
             var rt = (RectTransform)go.transform;
-            rt.anchorMin = rt.anchorMax = new Vector2(0, 0.5f);
+            bool atRight = c.Model.Alignment == Headless.TableAlignment.Left;
+            rt.anchorMin = rt.anchorMax = new Vector2(atRight ? 1 : 0, 0.5f);
             rt.pivot = new Vector2(0.5f, 0.5f);
             Image img = go.GetComponent<Image>();
             img.raycastTarget = false;
@@ -114,7 +121,8 @@ namespace KodeKit
             {
                 float size = Mathf.Round(th.FontSize * MarkScale);
                 rt.sizeDelta = new Vector2(size, size);
-                rt.anchoredPosition = new Vector2(4 + size / 2, 0);
+                float x = 4 + size / 2;
+                rt.anchoredPosition = new Vector2(atRight ? -x : x, 0);
                 img.color = th.Text;
             });
             return img;
@@ -149,8 +157,15 @@ namespace KodeKit
         // the width of a column's header and cells as they are: what a double-click on its edge fits to
         float ContentWidth(Column c)
         {
-            float value = TextMeasure.Measure(new string('0', c.Model.ContentChars), Theme.Current).x;
+            float value = MeasureCells(c.Model.ContentChars);
             return Mathf.Max(value, HeaderWidth(c));
+        }
+
+        // the width of a cell of so many characters; in bold when the table has emphasised rows, which are wider
+        float MeasureCells(int chars)
+        {
+            string zeros = new string('0', chars);
+            return TextMeasure.Measure(model.HasEmphasis ? "<b>" + zeros + "</b>" : zeros, Theme.Current).x;
         }
 
         float HeaderWidth(Column c) =>
@@ -240,7 +255,7 @@ namespace KodeKit
             while (c.Cells.Count < rows)
             {
                 UIText t = KodeWindow.LiveLabel(c.Root, "0", true);
-                t.tmpText.alignment = TextAlignmentOptions.Right;
+                t.tmpText.alignment = AlignmentOf(c.Model);
                 if (c.Truncating) TruncateText(t.tmpText);
                 c.Cells.Add(t);
                 c.Texts.Add(new CharText(t.tmpText, model.Cell(c.Cells.Count - 1, c.Model.Index)));
@@ -347,6 +362,8 @@ namespace KodeKit
                     Color want = row == current ? th.Accent : th.Text;
                     TMP_Text t = c.Cells[row].tmpText;
                     if (t.color != want) t.color = want;
+                    FontStyles style = model.IsEmphasised(row) ? t.fontStyle | FontStyles.Bold : t.fontStyle & ~FontStyles.Bold;
+                    if (t.fontStyle != style) t.fontStyle = style;
                 }
             }
         }
@@ -365,7 +382,7 @@ namespace KodeKit
         void FitWidth(Column c)
         {
             c.MeasuredChars = c.Model.ContentChars;
-            float value = TextMeasure.Measure(new string('0', c.MeasuredChars), Theme.Current).x;
+            float value = MeasureCells(c.MeasuredChars);
             float header = HeaderWidth(c); // + button padding, + the sort mark's room
             c.Size.preferredWidth = Mathf.Max(Mathf.Max(value, header), c.Model.Width);
         }

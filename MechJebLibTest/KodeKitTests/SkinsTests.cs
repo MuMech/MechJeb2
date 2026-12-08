@@ -288,6 +288,46 @@ namespace MechJebLibTest.KodeKitTests
                 Assert.Equal(s.Resolve(StyleParts.ListRow, pointer).Tint, s.Resolve(StyleParts.PaletteRow, pointer | StyleFlags.Disabled).Tint);
         }
 
+        // uGUI's disabled tint greyed only the cell, which a dark skin hid: a disabled button fades whole (its label and icon too), in
+        // every role and pointer state, its cell in its look at rest under the fade
+        [Fact]
+        public void ADisabledButtonFadesWholeWithOrWithoutARoleInEverySkin()
+        {
+            // the plain button (no role: its fade only, StyledPart.Fade) and each role
+            string[] roles = { StyleParts.Button, StyleParts.ButtonNormal, StyleParts.ButtonPrimary, StyleParts.ButtonDanger, StyleParts.ButtonSelected };
+            foreach (StyleSheet s in Skins.All())
+            foreach (string role in roles)
+            {
+                StyleLook rest = s.Resolve(role, StyleFlags.None);
+                Assert.Equal(1f, rest.Alpha);
+                foreach (StyleFlags pointer in new[] { StyleFlags.None, StyleFlags.Hover, StyleFlags.Press, StyleFlags.Highlighted })
+                {
+                    StyleLook off = s.Resolve(role, pointer | StyleFlags.Disabled);
+                    Assert.Equal(Skins.UnavailableAlpha, off.Alpha);
+                    Assert.Equal(rest.Tint, off.Tint);
+                    // the role's own look stays: a disabled primary button is still the primary colour, faded
+                    Assert.Equal(rest.Fill, off.Fill);
+                    Assert.Equal(rest.Text, off.Text);
+                }
+            }
+        }
+
+        // a list row that can't be picked (an out-of-range entry, a seat that can't be filled) fades as a button does, selected or not,
+        // and so do the parts built on it
+        [Fact]
+        public void AListRowAndTheRowsBuiltOnItFadeWhileDisabledSelectedOrNotInEverySkin()
+        {
+            string[] rows = { StyleParts.ListRow, StyleParts.HeaderButton, StyleParts.TreeBranch, StyleParts.MenuEntry, StyleParts.PaletteRow };
+            foreach (StyleSheet s in Skins.All())
+            foreach (string part in rows)
+            {
+                Assert.Equal(1f, s.Resolve(part, StyleFlags.None).Alpha);
+                Assert.Equal(1f, s.Resolve(part, StyleFlags.On).Alpha);
+                Assert.Equal(Skins.UnavailableAlpha, s.Resolve(part, StyleFlags.Disabled).Alpha);
+                Assert.Equal(Skins.UnavailableAlpha, s.Resolve(part, StyleFlags.On | StyleFlags.Disabled).Alpha);
+            }
+        }
+
         // a menu entry's dimmed look (a CanvasGroup at 0.4 at build) and its check (SetSelected at build) are rules now, in every skin
         [Fact]
         public void AMenuEntryIsAListRowDimmedWhileDisabledAndInTheSelectedLookWhenOnOrOpenInEverySkin()

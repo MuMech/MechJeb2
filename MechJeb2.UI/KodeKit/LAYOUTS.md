@@ -17,6 +17,34 @@ The images of the opt-in widgets (Numbers, Choices, Panels, Trees, Time field, M
 shot the same way on the launch pad, in English, each widget in a state worth seeing: a menu or a drop-down open, a sorted table, a
 checked tree, a form showing its errors. A popup is cropped with the window it opens from.
 
+## Another mod's copy (KodeKitHost)
+
+KodeKit and KodeUI are shared as source, not as a DLL: a mod that uses them copies `KodeKit/` and `KodeUI/` into its own project
+and compiles them into its own assembly, so no player install has to match two mods' DLL versions. Two copies in one game are two
+sets of types (an assembly's types are its own, whatever their names) and run side by side (Spike 225 of MechJeb2_UI). The
+other mod's author follows [USING.md](USING.md), step by step. The copies meet only where the game is shared, and each of those
+places is settled:
+
+- **The copy's settings:** a class `KodeKit.KodeKitHost`, which each mod writes outside the shared folders (MechJeb's:
+  `MechJeb2.UI/src/KodeKitHost.cs`). KodeKit reads it and has no default, so a copy without it doesn't build. Each constant must
+  differ between copies:
+  - `LocPrefix`: the start of KodeKit's own text keys (`#MechJeb_NewUI_` for MechJeb: a dialog's OK and Cancel, a list's
+    states, the meters' words `Meter_*`, the modifier names `Key*`): 80 keys, in files of their own beside MechJeb's,
+    `Localization/KodeKit-<language>.cfg` (en-us and zh-cn). KSP keeps one text per key, so another mod ships those files with
+    its own prefix in place of `#MechJeb_NewUI_`. A few MechJeb views reuse some of them (the palette's name, Undo and Redo).
+  - `LogTag`: the start of every line KodeKit writes to KSP's log (`[MechJeb2.UI]`), so a log says which copy wrote it.
+    `KodeLog.Info`, `Warning` and `Error` (`Error(message, exception)` logs the exception after it) add it: KodeKit logs only
+    through them, never with `Debug.Log` or a bare `Debug.LogException`.
+  - `AgentArgument`, `AgentPortVariable`, `AgentTokenVariable`: what starts the agent bridge and gives it its token, so the
+    bridge of one mod never takes the other's port.
+  - `OverlayOrderOffset`: added to every overlay's order (Overlays), so two copies' overlays never share an order. Keep the
+    copies 20 apart (MechJeb: 0).
+- **KSP's control locks:** each lock id holds its object's instance id, so no copy lets go of another's lock; a copy's
+  shortcuts stay quiet while another copy's field holds KSP's keyboard lock.
+- **uGUI's navigation** (Keyboard scopes): the copies share the value to put back through a record under the event system.
+- **KodeUI's resources** load on first use in each copy (KodeUI's `ResourceLoader`): no KSPAddon, no step on the loading screen.
+- **Left to each copy:** Escape closes the open menus of both copies' windows, and a shortcut can be bound in both.
+
 ## Settings
 
 The Settings window (`SettingsView`) has these settings for the windows. All are saved globally (`MechJebModuleSettings`).
@@ -105,7 +133,11 @@ combinations per part.
   only when they change, so a click's flash isn't cut by a hover. Followers (a switch's knob, a tab's underline) take their
   owner's flags. A part registers with its window in the restyles' order, so a skin switch repaints it after its widget's own
   restyle and before a tone text added later.
-- **Still on closures:** the plain skin elements (`ElementStyle`: buttons, toggles, fields, boxes with the skin's sprite swap,
+- **A plain button fades from the rules too:** every `KodeWindow.Button` (icon and repeat buttons included) gets a fade-only part
+  (`StyledPart.Fade`, part `button`): it paints only the opacity, `Skins.UnavailableAlpha` while disabled, and leaves the theme's
+  look, its transition and its tint alone. Its CanvasGroup is made the first time it fades; a group already on the button is its
+  owner's (a combo box's lock, an undo icon's dim) and is left alone. A role (`Role`, `BindRole`) makes the same part whole.
+- **Still on closures:** the plain skin elements (`ElementStyle`: buttons apart from their fade, toggles, fields, boxes with the skin's sprite swap,
   or `InstantTint` where a skin gives no state sprites), sizes and fonts (layout tokens, not looks), tone texts, badges and
   status bars (their colour is a state the view gives, not a skin's), graphs, the timeline, and the inline edit's look (a
   state machine of its own, drawn on a field).
@@ -287,13 +319,22 @@ void Format(int row, int key, CharBuffer into, ref string unit)   // the value i
 - **Columns:** a key (the owner's id), a header, a unit, a tooltip, `Visible`, `Hideable`, and a width rule: `Fixed`
   (`Width`) or `Content` (as wide as its header and its widest cell so far, never narrower: it only grows, so changing values
   never lay the table out again; a new header fits it afresh).
+- **Alignment:** `TableColumn.Alignment` places a column's header and cells: `Right` unless set (numbers, whose digits line
+  up), `Left` for names and other text (leading spaces then show as an indent), or `Center`. Set it while the table is made:
+  the grid reads it when it is built. A sortable left-aligned column shows its ▲ or ▼ at the header's right end.
 - **Shape and values:** `ShapeVersion` changes with the row count, a column shown or hidden, or a header's text; the grid
   then shows or makes cells (a pool that only grows). Without a source version every sync formats the visible cells (live
   values); with one (`WithVersion`), only when it changes.
 - **Cells:** each keeps its `Headless.CharBuffer` (CharText's formatting without Unity), so formatting allocates nothing;
   `TableGrid` pushes it with a `CharText` over the same buffer (`new CharText(tmp, buffer)`), only when it changed. A cell is
-  its value, then, for a non-empty unit, `UnitMarkup` and the unit.
+  its value, then, for a non-empty unit, `UnitMarkup` and the unit. A cell the formatter leaves empty shows nothing: TMP's
+  `SetCharArray` ignores a length of 0, so `CharText.Commit` (every live label's, not only a table's) pushes an empty text as
+  one zero-width space.
 - **Highlighted row:** the owner's (the stage that burns now), drawn in the theme's accent.
+- **Emphasised rows:** `WithEmphasis(row => …)` marks the owner's rows that are headings or totals; `TableGrid` draws them bold,
+  and sizes the columns of such a table for bold text. The model reads them with the cells (`IsEmphasised(row)`, by shown row,
+  so they follow a sort), and the copies write them as plain text. Don't write `<b>` into a cell instead: the copies would
+  keep the tag and the column would be sized for its characters.
 - **Hiding a column:** `TableGrid`'s header buttons call `model.Hide(column, Pointer)`, which asks the owner (`WithHide`); a
   column that isn't `Hideable` (the stage column) refuses.
 - **Selection** (no modifier key): `model.Selection` toggles rows (kept by row key, `WithRowKeys`: a row that goes leaves it),
@@ -301,7 +342,7 @@ void Format(int row, int key, CharBuffer into, ref string unit)   // the value i
   no row check boxes): a host or an agent sets it, and the copies honour it.
 - **Copies:** `model.CopyText(sb, headers)` writes the selected cells as shown, tab and newline separated; `model.CopyRows(sb)`
   the same, or every row when nothing is selected (the Copy button, which copies every row); `model.CopyMarkdown(sb)` those rows as a GitHub Markdown
-  table (`Headless.MarkdownTable`: the headers, an alignment row with every column right-aligned `---:`, `|` written `\|`, a
+  table (`Headless.MarkdownTable`: the headers, an alignment row from each column's `Alignment`, `---:`, `:---` or `:---:`, `|` written `\|`, a
   line break a space, units kept). A column with `Copied = false` (PSG Stages' buttons) and a hidden column are left out,
   and the rows are written in the model's order. `StageStatsTable.CopyButtons(parent,
   () => model)` adds Copy and Copy table as Markdown, each with a toast of the row count. The rule: a copy writes what the table draws, so
@@ -612,7 +653,9 @@ restored. Their behaviour is in `Headless/ToastQueue.cs` (tested in `ToastQueueT
   stacked, and gets its full time again;
 - each severity has its own duration (Info 4 s, Success 3 s, Warning 6 s, Error 8 s; `Toasts.Queue.SetDuration`, 0 keeps
   the toast until a click), and the time starts when
-  the toast becomes visible;
+  the toast becomes visible; `Toasts.Show(text, severity, sticky: true)` keeps that one toast until it is clicked, whatever its
+  severity, and shows the windows' close cross on it (a sticky repeat counts only a sticky toast). A text the player must read or act on, or one too
+  long for a few seconds, is a message dialog instead (Dialogs, below);
 - the pointer over any toast stops all timers; a click dismisses the toast, and the host counts the pointer over a toast as
   over a window (`Toasts.PointerOver`), so MechJeb's click-through lock keeps that click from the part or map under it;
 - the stack's update runs only while a toast is on screen or waiting; a scene change dismisses every toast; the toasts draw
@@ -1753,7 +1796,12 @@ scope: a `KeyboardScope` component on an object that lives as long as its owner,
   back after Enter with no match or a click on the scrollbar only while the popup's scope is on top: a dialog opened over the
   open list keeps the keyboard, and letters typed then don't filter the list under it.
 - **uGUI's navigation:** off while an open scope takes it (a drop-down: the arrows and Enter would move and submit an unseen
-  EventSystem selection), put back when the last one closes. A field leaves it on.
+  EventSystem selection), put back when the last one closes. A field leaves it on. Another mod's copy of KodeKit turns the same
+  event system's navigation off for its own scopes, so the value to put back is shared (`Headless.SharedOff`, tested in
+  `SharedOffTests`): the first copy to turn it off saves the value it finds in an inactive object under the event system
+  (`KodeKit.NavigationOff`, with a child `saved:<value>` and a child `claim:<assembly>` per copy that wants it off), and the last
+  copy to close puts that value back and deletes the record, in either order. Each copy alone used to save the value it found,
+  so a copy that turned it off after another saved "off" and, closing last, left it off.
 - **API:** `Lock()` opens the scope on top, `UnlockAfterKeys()` closes it, `Unlock()` drops it at once; `Locked` and `LockId`
   for tests; `KeyboardScope.Scopes` is the stack (`Top`, `OpenScopes`, `LockWanted`, `NavigationOff`).
 - **Cost:** nothing runs per frame while no scope holds a lock: one shared driver reads the keys and lets locks go, enabled only
@@ -1870,11 +1918,16 @@ or from a keyboard shortcut bound to its action (`palette:open`, kind `UiActionK
 - **zh-cn and other languages:** the query matches the localized label character by character (the matcher has no word
   boundaries in Chinese, so a run of characters matches as a subsequence), and the English key too, so "ascent" finds 上升制导.
 
-## Dialogs (confirmations and prompts)
+## Dialogs (confirmations, prompts and messages)
 
 A modal dialog asks before a destructive action, or for a short text: `Dialogs.Confirm(owner, title, message, confirmText,
 onConfirm, destructive = true)` and `Dialogs.Prompt(owner, title, message, initial, valid, confirmText, onConfirm)`. `owner` is
-the button that opens it. The behaviour is `Headless.DialogModel` and its `Headless.DialogQueue` (tested in MechJebLibTest);
+the button that opens it. `Dialogs.Message(styleFrom, title, message, okText = null, onClose = null)` tells the player something
+they must see (an action refused, with the list of why): one OK button, no Cancel (`DialogModel.CancelText = null`); Enter, Escape and
+OK close it, and `onClose` runs however it closed. It has no owner: `styleFrom` (any object of a window, or null) gives only its
+scale and theme (`DialogModel.StyleFrom`), so the message stays when that window closes (a window that closes on commit can still
+say why), at that window's last scale and theme. A message taller than `Dialogs.MaxMessageShare` (60 %) of the screen scrolls inside
+the dialog (`DialogView.MessageScroll`). The behaviour is `Headless.DialogModel` and its `Headless.DialogQueue` (tested in MechJebLibTest);
 `KodeKit.Dialogs` draws them.
 
 - **Look:** a window centred on the screen, on its own canvas on `dialogCanvas` (sorting order +105, `Overlay.DialogOrder`: above the combo
@@ -1883,7 +1936,7 @@ the button that opens it. The behaviour is `Headless.DialogModel` and its `Headl
   takes every click meant for the windows, the toasts and the game; a click there does nothing. KodeHost's hover check counts an open dialog,
   so MechJeb's click-through lock is on.
 - **Answer:** once: confirm (its action runs), cancel, the optional third button, or dismissed (no action). It has no close
-  button: Cancel is the way out. Its owner hidden or destroyed (its window closed or rebuilt) dismisses it, and so does a scene change.
+  button: Cancel is the way out (a message's Escape dismisses it). Its owner hidden or destroyed (its window closed or rebuilt) dismisses it, and so does a scene change.
   A prompt's confirm is disabled while its text isn't valid.
 - **Keyboard:** the dialogs' own `KeyboardScope` (Enter, Escape, Tab, Left, Right, navigation off), which outlives each dialog:
   KSP's keyboard lock while one is open (a digit doesn't fire an action group), released once Escape and Enter are up (Escape
@@ -1916,7 +1969,9 @@ share an order (two canvases of the same order draw in the order they were made 
 | +100 `PopupOrder` | an open drop-down's list | over every window |
 | 0 | the windows | |
 
-Toasts are dimmed under a dialog, not hidden (Design notes). A new overlay takes a free order in that table.
+Toasts are dimmed under a dialog, not hidden (Design notes). A new overlay takes a free order in that table. `Overlay.Setup`
+adds the copy's `KodeKitHost.OverlayOrderOffset` to each order (0 in MechJeb), so another mod's copy of KodeKit, 20 apart, never
+shares an order with these.
 
 ### Where a popup goes and what closes it (PopupPlacer, PopupLayers)
 
@@ -2344,7 +2399,8 @@ point stays under the pointer. The frame's public API is what a program or a tes
   for mode names, which are capitals everywhere they appear (Smart A.S.S.'s and Translatron's modes, AUTO).
 - **Empty states.** "No X: do Y." in the dim tone ("No target: select a vessel or docking port.").
 - **Headers.** A header over two controls or more; one control needs none.
-- **Buttons.** One Primary per window, the main action. A disabled button is grey whatever its role: give it the Primary role
+- **Buttons.** One Primary per window, the main action. A disabled button fades whole, its label and icon too (`Skins.UnavailableAlpha`, a
+  CanvasGroup the skin's rule sets), in its role's colours: give it the Primary role
   only while it can be pressed, and say why it is off on a dim line under it.
 
 ## The agent bridge (KodeKit/Agent)
@@ -2352,7 +2408,8 @@ point stays under the pointer. The frame's public API is what a program or a tes
 For tests and full control of MechJeb from an agent (an MCP client, a test, curl): `UiAgent` lists and drives the windows on
 screen, `AgentServer` serves it over HTTP on 127.0.0.1. **Off unless KSP is launched with `-mechjeb-ui-agent <port>`** (or `-mechjeb-ui-agent=<port>`, or the environment variable `MECHJEB_UI_AGENT_PORT`): `KodeHost` starts the
 server from it, and while it is off the bridge costs one `Running` check a frame. No confirmation step (`UiAgent.Allow` is an
-optional hook).
+optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, `ui_query`, `ui_act`, `ui_changes`, `ui_undo`;
+`--port`, `--token-file`, `--token-variable` and `--name` for another mod's copy, USING.md step 6).
 
 - **What it lists** (`UiAgent.Collect(window)`, made fresh for each request; nothing is registered at build but the scroll lists a view names): every commit target
   whose control is shown (ref `w<serial>.<Kind#n>`, kind, label, description, value, entries and actions from
@@ -2380,8 +2437,10 @@ optional hook).
   windows' controls refuse, as behind a dialog), the open menus (`menu`, `menu.1` for its open submenu, in the snapshot's `menus`:
   the entries as items with their state; `pick <label|#n>` as a click on the entry, `close`; it blocks nothing, as a person's menu
   doesn't) and the widgets of an open popover's panel (controls of the window that owns the popover). A hidden control is absent; a disabled one (its model, its Selectable or a CanvasGroup above it) has no actions.
-  **Where it acts as a person can, and where not:** while a dialog is open only the dialog takes a step (a window's step is an
-  error naming the dialog, `/undo` too, and the snapshot marks the windows `blocked`), as its blocker takes a person's clicks.
+  **Where it acts as a person can, and where not:** while a dialog is open only the dialog and the controls of its own window
+  take a step (what its content drew, a list to pick a row from: the snapshot marks that window `dialog`, and the dialog's `window` names
+  it); any other window's step is an error naming the dialog, `/undo` too, and the snapshot marks those windows `blocked`, as its
+  blocker takes a person's clicks.
   It differs on purpose, for tests and full control: it acts on a control covered by another window or scrolled out of its
   list, runs up to 100 steps in one frame (Engage and Disengage with no frame between), undoes over every window's history
   (closed windows included), and acts with no confirmation.
@@ -2761,6 +2820,7 @@ Tests: `MechJebLibTest/KodeKitTests/`.
 | `WindowFrameModel.cs` | `WindowFrameModel`, `ResizeModel`, `FrameBox` | move, clamp, snap and resize windows | `WindowBehaviour`, `ResizeGrip` |
 | `InputLockModel.cs` | `InputLockModel`, `InputLockAction`, `InputLockReason` | a window's click-through lock policy: hover, right button, host-owned lock, hidden window; one status part | `WindowBehaviour` |
 | `KeyboardScopes.cs` | `KeyboardScopes`, `KeyScope` | who has the keyboard | `KeyboardScope`, `FieldKeyboardLock` |
+| `SharedOff.cs` | `SharedOff`, `ISharedClaims` | uGUI's navigation turned off by several mods' copies of KodeKit: the first saves its value, the last puts it back | `KeyboardScope` |
 | `TableModel.cs`, `CharBuffer.cs` | `TableModel`, `TableSelection`, `CharBuffer` | a table of live cells, its selection and copies; opt-in sorting and column resize | `TableGrid` |
 | `SplitModel.cs` | `SplitModel` | two or more panels with a handle between each pair: fractions, limits, collapse, one save per drag | `Split`, `MasterDetail` (with a split) |
 | `BreadcrumbModel.cs` | `BreadcrumbModel` | a path of places, a press cuts it after the crumb; a long path folds its middle into a menu | `Breadcrumb` |

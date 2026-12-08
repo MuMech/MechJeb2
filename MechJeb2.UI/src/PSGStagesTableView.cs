@@ -394,12 +394,8 @@ namespace MuMech.UI
             label.tmpText.overflowMode = TMPro.TextOverflowModes.Overflow;
             KodeWindow.ToneText(label, Tone.Caution);
             for (int i = 0; i < 3; i++) Cell(line, "", NumberWidth);
-            if (!m.CanEdit)
-            {
-                KodeWindow.FlexibleSpace(line);
-                return;
-            }
 
+            // shown in flight too, as the stage rows' options are: the plan is locked then, and Edit takes no change
             Option(w, line, Col.Guided, "coast", () => ed.CoastGuided, v => Edit(e => e.SetCoastGuided(v)));
             Blank(line, 1);
             // a coast during a stage can't spin up: its cell says so, with no check box
@@ -415,6 +411,12 @@ namespace MuMech.UI
                 UIText never = Cell(line, "no", OptionWidth);
                 KodeWindow.ToneText(never, Tone.Dim);
                 Tooltips.Add(never.gameObject, CoastDuringSpinTooltip);
+            }
+
+            if (!m.CanEdit)
+            {
+                KodeWindow.FlexibleSpace(line);
+                return;
             }
 
             int at = ed.SlotIndex(c);

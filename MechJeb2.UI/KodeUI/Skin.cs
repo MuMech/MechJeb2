@@ -66,38 +66,58 @@ namespace KodeUI
 			}
 		}
 
-		public static Skin defaultSkin { get; private set; }
+		static Skin _defaultSkin;
+		static Dictionary<string, Skin> _skins;
 
-		public static Dictionary<string, Skin> skins { get; private set; }
+		public static Skin defaultSkin
+		{
+			get {
+				ResourceLoader.EnsureLoaded ();
+				return _defaultSkin;
+			}
+		}
+
+		public static Dictionary<string, Skin> skins
+		{
+			get {
+				ResourceLoader.EnsureLoaded ();
+				return _skins;
+			}
+		}
 
 		public static Skin GetSkin(string name)
 		{
 			if (String.IsNullOrEmpty (name)) {
 				return null;
 			}
+			var all = skins;
+			if (all == null) {
+				return null;
+			}
 			Skin s;
-			skins.TryGetValue (name, out s);
+			all.TryGetValue (name, out s);
 			Debug.Log ($"[Skin] GetSkin {name} {s}");
 			return s;
 		}
 
 		public static IEnumerator LoadSkins()
 		{
-			skins = new Dictionary<string, Skin> ();
+			// the fields, not the properties: their getters would start a load of their own
+			_skins = new Dictionary<string, Skin> ();
 
 			var dbase = GameDatabase.Instance;
 			var node_list = dbase.GetConfigNodes ("KodeUI_Skin");
-			defaultSkin = new Skin ();
+			_defaultSkin = new Skin ();
 			for (int i = 0; i < node_list.Length; i++) {
 				Skin skin;
 				var node = node_list[i];
 				string name = node.GetValue ("name");
 				if (String.IsNullOrEmpty (name) || name == "default") {
-					skin = defaultSkin;
+					skin = _defaultSkin;
 					skin.Load (node);
 				} else {
 					skin = new Skin(node);
-					skins[name] = skin;
+					_skins[name] = skin;
 				}
 				yield return null;
 			}

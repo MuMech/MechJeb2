@@ -163,9 +163,9 @@ namespace KodeKit
         // the segments' names the parts carry, in the player's language, again after a language switch
         static void Segments(KodeWindow w, Headless.TimeFieldModel time)
         {
-            void Names() => time.SetSegmentLabels(KodeWindow.ShownLabel("#MechJeb_NewUI_TimeField_Year"), KodeWindow.ShownLabel("#MechJeb_NewUI_TimeField_Day"),
-                KodeWindow.ShownLabel("#MechJeb_NewUI_TimeField_Hour"), KodeWindow.ShownLabel("#MechJeb_NewUI_TimeField_Minute"),
-                KodeWindow.ShownLabel("#MechJeb_NewUI_TimeField_Second"));
+            void Names() => time.SetSegmentLabels(KodeWindow.ShownLabel(KodeKitHost.LocPrefix + "TimeField_Year"), KodeWindow.ShownLabel(KodeKitHost.LocPrefix + "TimeField_Day"),
+                KodeWindow.ShownLabel(KodeKitHost.LocPrefix + "TimeField_Hour"), KodeWindow.ShownLabel(KodeKitHost.LocPrefix + "TimeField_Minute"),
+                KodeWindow.ShownLabel(KodeKitHost.LocPrefix + "TimeField_Second"));
             Names();
             w.Behaviour.AddRelocalize(Names);
         }

@@ -23,6 +23,19 @@ namespace KodeKit.Headless
         Content
     }
 
+    /// <summary>Where a table column's header and cells sit in it, and its Markdown copy's alignment.</summary>
+    public enum TableAlignment
+    {
+        /// <summary>At the right end: numbers, whose digits then line up (the default).</summary>
+        Right,
+
+        /// <summary>At the left end: names and other text, where leading spaces show as an indent.</summary>
+        Left,
+
+        /// <summary>In the middle.</summary>
+        Center
+    }
+
     /// <summary>What a <see cref="TableModel.Sync"/> changed, for the host that draws it.</summary>
     [Flags]
     public enum TableChange
@@ -45,7 +58,10 @@ namespace KodeKit.Headless
         Selection = 16,
 
         /// <summary>The rows are in another order (<see cref="TableModel.OrderVersion"/>): a sort was set or cleared, or the values sorted differently.</summary>
-        Order = 32
+        Order = 32,
+
+        /// <summary>A row was emphasised or no longer is (<see cref="TableModel.IsEmphasised"/>).</summary>
+        Emphasis = 64
     }
 
     /// <summary>
@@ -91,6 +107,13 @@ namespace KodeKit.Headless
         public string Unit { get; set; }
 
         public TableWidthRule WidthRule { get; }
+
+        /// <summary>
+        /// Where its header and cells sit: <see cref="TableAlignment.Right"/> (numbers) unless set; a text column is
+        /// <see cref="TableAlignment.Left"/>. Set it while the table is made: the grid reads it when it is built. The Markdown copy
+        /// follows it.
+        /// </summary>
+        public TableAlignment Alignment { get; set; } = TableAlignment.Right;
 
         /// <summary>A fixed column's width; a content column's least width (layout units).</summary>
         public float Width { get; }
@@ -164,6 +187,8 @@ namespace KodeKit.Headless
     /// <item>A content column's width only grows: <see cref="TableColumn.ContentChars"/> is its widest cell so far, reset when
     /// its header changes (and by <see cref="ResetWidths"/>).</item>
     /// <item>The highlighted row (<see cref="Highlight"/>, -1 for none) is the owner's: a value outside the rows highlights none.</item>
+    /// <item>Emphasised rows (<see cref="WithEmphasis"/>: a heading, a total) are the owner's, read with the cells, so a row's
+    /// emphasis always matches its values; KodeKit draws them bold. The copies write them as plain text.</item>
     /// <item><see cref="Hide"/> hides a column through the owner (Delta-V Stats: a click on its header); a column that isn't
     /// hideable, or a table without a hide callback, refuses.</item>
     /// <item>The selection (<see cref="Selection"/>: rows toggled, a cell range) is kept by row key; rows that vanish leave it.
@@ -191,6 +216,8 @@ namespace KodeKit.Headless
         readonly List<TableColumn> columns = new List<TableColumn>();
         Func<long> version;
         Func<int> highlight;
+        Func<int, bool> emphasis;
+        bool[] emphasised = new bool[0]; // by shown row, made with the cells
         Func<int, bool> visible;
         Func<int, string> header;
         Func<int, long> rowKey;
@@ -227,6 +254,22 @@ namespace KodeKit.Headless
             highlight = row;
             return this;
         }
+
+        /// <summary>
+        /// Whether a row of the owner's is emphasised (a heading, a subtotal: drawn bold), read for every row whenever the cells are
+        /// formatted, so with a source version it is read again only when the version changes.
+        /// </summary>
+        public TableModel WithEmphasis(Func<int, bool> row)
+        {
+            emphasis = row;
+            return this;
+        }
+
+        /// <summary>Whether the table has an emphasis source (<see cref="WithEmphasis"/>): the host then sizes its columns for bold text.</summary>
+        public bool HasEmphasis => emphasis != null;
+
+        /// <summary>Whether a shown row is emphasised (false outside the rows, and for every row of a table without an emphasis source).</summary>
+        public bool IsEmphasised(int row) => row >= 0 && row < RowCount && row < emphasised.Length && emphasised[row];
 
         /// <summary>Each column's visibility and header text by key, pulled at each sync (null: the column's own).</summary>
         public TableModel WithColumnState(Func<int, bool> isVisible, Func<int, string> headerText)
@@ -618,6 +661,7 @@ namespace KodeKit.Headless
                 formatted = true;
                 dirty = false;
                 if (Format()) change |= TableChange.Widths;
+                if (ReadEmphasis(rows)) change |= TableChange.Emphasis;
                 change |= TableChange.Values;
             }
 
@@ -722,6 +766,28 @@ namespace KodeKit.Headless
                 }
             }
             return grew;
+        }
+
+        // each shown row's emphasis, from the owner's row; true when one changed. Entries past the rows are left as they are:
+        // IsEmphasised ignores them, and a row that comes back is read again
+        bool ReadEmphasis(int rows)
+        {
+            if (emphasis == null) return false;
+            if (emphasised.Length < rows)
+            {
+                var bigger = new bool[Math.Max(rows, emphasised.Length * 2)];
+                Array.Copy(emphasised, bigger, emphasised.Length);
+                emphasised = bigger;
+            }
+            bool changed = false;
+            for (int r = 0; r < rows; r++)
+            {
+                bool e = emphasis(SourceRow(r));
+                if (e == emphasised[r]) continue;
+                emphasised[r] = e;
+                changed = true;
+            }
+            return changed;
         }
 
         static void Ensure(TableColumn c, int rows)
@@ -846,19 +912,23 @@ namespace KodeKit.Headless
         /// <summary>
         /// The Copy as Markdown button's text: the rows <see cref="CopyRows"/> copies (the selected ones, every row when nothing is
         /// selected) as a GitHub-flavoured Markdown table (<see cref="MarkdownTable"/>): the copied columns' headers, an alignment row
-        /// with every column right-aligned (<c>---:</c>, as the grid draws its cells), one line per row; cells as shown, units kept,
-        /// an unselected cell inside the block empty. Returns the number of rows written (nothing at all when no column is shown).
+        /// with each column's <see cref="TableColumn.Alignment"/> (<c>---:</c>, <c>:---</c> or <c>:---:</c>, as the grid draws its
+        /// cells), one line per row; cells as shown, units kept, an unselected cell inside the block empty. Returns the number of rows
+        /// written (nothing at all when no column is shown).
         /// </summary>
         public int CopyMarkdown(StringBuilder into)
         {
             bool all = NothingSelected;
             var headerTexts = new List<string>();
+            var alignments = new List<TableAlignment>();
             for (int col = 0; col < columns.Count; col++)
-                if (CopiedColumn(col, all)) headerTexts.Add(columns[col].Header);
+                if (CopiedColumn(col, all))
+                {
+                    headerTexts.Add(columns[col].Header);
+                    alignments.Add(columns[col].Alignment);
+                }
             if (headerTexts.Count == 0) return 0;
-            var right = new bool[headerTexts.Count];
-            for (int i = 0; i < right.Length; i++) right[i] = true;
-            MarkdownTable.Header(into, headerTexts, right);
+            MarkdownTable.Header(into, headerTexts, alignments);
             var cells = new string[headerTexts.Count];
             var cell = new StringBuilder();
             int rows = 0;

@@ -336,9 +336,9 @@ namespace KodeKit
         {
             switch (state)
             {
-                case ListState.Loading: return KodeWindow.Loc("#MechJeb_NewUI_ListLoading");
-                case ListState.Failed: return KodeWindow.Loc("#MechJeb_NewUI_ListFailed");
-                case ListState.Empty: return KodeWindow.Loc("#MechJeb_NewUI_ListEmpty");
+                case ListState.Loading: return KodeWindow.Loc(KodeKitHost.LocPrefix + "ListLoading");
+                case ListState.Failed: return KodeWindow.Loc(KodeKitHost.LocPrefix + "ListFailed");
+                case ListState.Empty: return KodeWindow.Loc(KodeKitHost.LocPrefix + "ListEmpty");
                 default: return null;
             }
         }

@@ -11,7 +11,8 @@ namespace KodeKit
 {
     /// <summary>
     /// KodeKit's modal dialogs: a <see cref="DialogModel"/> drawn over every window and drop-down, one at a time
-    /// (<see cref="Queue"/>). <see cref="Confirm"/> asks before a destructive action, <see cref="Prompt"/> asks for a text (a rename).
+    /// (<see cref="Queue"/>). <see cref="Confirm"/> asks before a destructive action, <see cref="Prompt"/> asks for a text (a rename),
+    /// <see cref="Message"/> tells something the player must see (one button, not tied to a window).
     /// <list type="bullet">
     /// <item>The dialog is a window centred on the screen, on its own canvas on <see cref="Overlay.Root"/> (above the combo popups and the
     /// toasts, under the tooltips: <see cref="Overlay.DialogOrder"/>), at its owner's scale and in its owner's theme. A dimmed full-screen
@@ -24,7 +25,8 @@ namespace KodeKit
     /// <item>Opening it takes the focus from any field (the field's edit ends); a prompt's field gets the focus, its Enter confirms and its
     /// Escape cancels the dialog.</item>
     /// <item>Its owner (the button that opened it) hidden or destroyed dismisses it: no action runs. A scene change dismisses every
-    /// dialog. The dialog shown is a modal layer on the shared popup stack (<see cref="Popups.Layers"/>): a press outside it closes
+    /// dialog. A message has no owner: the window it takes its look from (<see cref="DialogModel.StyleFrom"/>) may close under it. A message
+    /// longer than <see cref="MaxMessageShare"/> of the screen's height scrolls. The dialog shown is a modal layer on the shared popup stack (<see cref="Popups.Layers"/>): a press outside it closes
     /// nothing, the scene change comes from there, and a drop-down opened while it is shown is above it on the layer stack (on screen the popup canvas, order 100, draws under the dialog's, 105: no dialog holds a drop-down today).</item>
     /// <item>It is centred on the screen by <see cref="PopupPlacer.Centre"/>, on whole units.</item>
     /// <item>Nothing runs per frame while no dialog is shown or waiting.</item>
@@ -63,8 +65,8 @@ namespace KodeKit
         {
             var d = new DialogModel(title, message)
             {
-                ConfirmText = confirmText ?? "#MechJeb_NewUI_OK",
-                CancelText  = "#MechJeb_NewUI_Cancel",
+                ConfirmText = confirmText ?? KodeKitHost.LocPrefix + "OK",
+                CancelText  = KodeKitHost.LocPrefix + "Cancel",
                 Destructive = destructive,
                 OnConfirm   = onConfirm
             };
@@ -80,12 +82,34 @@ namespace KodeKit
         {
             var d = new DialogModel(title, message)
             {
-                ConfirmText = confirmText ?? "#MechJeb_NewUI_OK",
-                CancelText  = "#MechJeb_NewUI_Cancel"
+                ConfirmText = confirmText ?? KodeKitHost.LocPrefix + "OK",
+                CancelText  = KodeKitHost.LocPrefix + "Cancel"
             };
             d.MakePrompt(initial, valid);
             d.OnConfirm = () => onConfirm?.Invoke(d.Input);
             return Show(d, owner) ? d : null;
+        }
+
+        /// <summary>The share of the screen's height a dialog's message may take; a longer one scrolls inside the dialog.</summary>
+        public const float MaxMessageShare = 0.6f;
+
+        /// <summary>
+        /// Tells the player something they must see: a dialog with <paramref name="message"/> and one button, <paramref name="okText"/>
+        /// (null: OK). Enter, Escape and the button close it; <paramref name="onClose"/> (null: nothing) runs then, however it closed.
+        /// <paramref name="styleFrom"/> (null: the default look) gives only its scale and theme: the dialog is not tied to it, and stays
+        /// when that window closes. A scene change still closes it. Returns the dialog, or null when it was refused (the same title and
+        /// message already shown or waiting, or <see cref="DialogQueue.MaxPending"/> waiting): <paramref name="onClose"/> then never runs.
+        /// </summary>
+        public static DialogModel Message(GameObject styleFrom, string title, string message, string okText = null, Action onClose = null)
+        {
+            var d = new DialogModel(title, message)
+            {
+                ConfirmText = okText ?? KodeKitHost.LocPrefix + "OK",
+                CancelText  = null,
+                StyleFrom   = styleFrom
+            };
+            if (onClose != null) d.Closed += _ => onClose();
+            return Show(d, null) ? d : null;
         }
 
         /// <summary>
@@ -125,13 +149,12 @@ namespace KodeKit
             };
             try
             {
-                View = new DialogView(d, d.Owner as GameObject);
+                View = new DialogView(d, (d.Owner ?? d.StyleFrom) as GameObject);
                 Log(d, "shown");
             }
             catch (Exception e)
             {
-                Debug.LogError("[KodeKit] a dialog could not be drawn, dismissed:");
-                Debug.LogException(e);
+                KodeLog.Error("a dialog could not be drawn, dismissed:", e);
                 View?.Destroy();
                 View = null;
                 d.Dismiss();
@@ -157,11 +180,10 @@ namespace KodeKit
 
         static void LogFailure(DialogModel d, Exception e)
         {
-            Debug.LogError($"[KodeKit] the action of dialog \"{KodeWindow.Loc(d.Title)}\" ({d.Result}) threw; the dialog has ended:");
-            Debug.LogException(e);
+            KodeLog.Error($"the action of dialog \"{KodeWindow.Loc(d.Title)}\" ({d.Result}) threw; the dialog has ended:", e);
         }
 
-        static void Log(DialogModel d, string what) => Debug.Log($"[KodeKit] dialog \"{KodeWindow.Loc(d.Title)}\" {what}");
+        static void Log(DialogModel d, string what) => KodeLog.Info($"dialog \"{KodeWindow.Loc(d.Title)}\" {what}");
 
         /// <summary>The dialogs' object: their keyboard scope, which outlives each dialog, and their per-frame driver.</summary>
         sealed class Host : MonoBehaviour
@@ -228,6 +250,7 @@ namespace KodeKit
         readonly GameObject owner;
         readonly RectTransform canvasRt;
         float scale = 1;
+        bool styled; // its scale has come from a live owner or style window
         int shownVersion = int.MinValue;
         Vector2 placedSize = new Vector2(-1, -1);
 
@@ -260,8 +283,12 @@ namespace KodeKit
 
             Window = new KodeWindow(rt, d.Title, d.Width > 0 ? d.Width : 340, Vector2.zero);
             KodeWindow w = Window;
-            // the owner's theme (a custom window's own Compact setting), set before the widgets are made
-            w.Behaviour.ThemeOverride = () => owner != null ? KodeWindow.ThemeOf(owner) : null;
+            // the owner's theme (a custom window's own Compact setting), set before the widgets are made; a message's style window may
+            // close while it is shown: hidden, its theme is still read (ThemeOf would skip it); destroyed, its last theme stays
+            WindowBehaviour[] found = owner != null ? owner.GetComponentsInParent<WindowBehaviour>(true) : null;
+            WindowBehaviour styleWindow = found != null && found.Length > 0 ? found[0] : null;
+            Theme lastTheme = styleWindow != null ? styleWindow.Theme : null;
+            w.Behaviour.ThemeOverride = () => styleWindow != null ? lastTheme = styleWindow.Theme : lastTheme;
             w.Root.name = "Dialog";
             w.TitleRow.GetComponent<DragHandle>().Enabled = () => false;
             w.BodyDrag.Enabled = () => false;
@@ -270,7 +297,7 @@ namespace KodeKit
             // no title menu either: its Close would be a way out besides Cancel, and the menu would draw under the dialog
             w.TitleMenu.enabled = false;
 
-            if (!string.IsNullOrEmpty(d.Message)) KodeWindow.Paragraph(w.Root, d.Message);
+            UIText message = string.IsNullOrEmpty(d.Message) ? null : KodeWindow.Paragraph(w.Root, d.Message);
 
             // a dialog that holds more than a question (a file picker's tree): its owner draws it
             if (d.Content is Action<KodeWindow, UIObject> content) content(w, w.Root);
@@ -323,7 +350,24 @@ namespace KodeKit
 
             if (d.HasInput && d.Highlight == DialogStop.Input && EventSystem.current != null) EventSystem.current.SetSelectedGameObject(Field.gameObject);
             LayoutRebuilder.ForceRebuildLayoutImmediate(w.Root.rectTransform);
+            if (message != null) ScrollLongMessage(message);
             Sync();
+        }
+
+        /// <summary>The scroll area a long message was put in (null: the message fits).</summary>
+        public ScrollView MessageScroll { get; private set; }
+
+        // a message taller than its share of the screen (in the window's units, at the dialog's scale) scrolls in a box of that height
+        void ScrollLongMessage(UIText message)
+        {
+            float max = Mathf.Floor(Dialogs.MaxMessageShare * canvasRt.rect.height / scale);
+            if (message.rectTransform.rect.height <= max) return;
+            int at = message.transform.GetSiblingIndex();
+            // styled as it is made, in the dialog's theme (its override is set)
+            MessageScroll = KodeWindow.ScrollList(Window.Root, max, out Layout content);
+            MessageScroll.transform.SetSiblingIndex(at);
+            message.transform.SetParent(content.transform, false);
+            LayoutRebuilder.ForceRebuildLayoutImmediate(Window.Root.rectTransform);
         }
 
         static void Stretch(RectTransform rt)
@@ -333,9 +377,12 @@ namespace KodeKit
             rt.offsetMin = rt.offsetMax = Vector2.zero;
         }
 
-        // the owner's scale (MechJeb's UI scale), followed when it changes while the dialog is open
+        // the owner's scale (MechJeb's UI scale), followed when it changes while the dialog is open; a message whose style window
+        // closed keeps its last scale
         void FollowScale()
         {
+            if (owner == null && styled) return;
+            styled = owner != null;
             float canvasScale = canvasRt != null ? canvasRt.lossyScale.x : 0;
             float s = owner != null && canvasScale > 0 ? owner.transform.lossyScale.x / canvasScale : 1;
             if (s <= 0) s = 1;

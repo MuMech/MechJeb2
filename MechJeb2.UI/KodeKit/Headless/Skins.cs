@@ -11,6 +11,12 @@ namespace KodeKit.Headless
     /// </summary>
     public static class StyleParts
     {
+        /// <summary>
+        /// Every button: the rules each role refines (its state tints, its fade while disabled). A plain button (no role) paints only
+        /// its fade from them (<c>StyledPart.Fade</c>), its look being the theme's.
+        /// </summary>
+        public const string Button = "button";
+
         /// <summary>The plain button (a role button whose role is Normal now, <c>BindRole</c>).</summary>
         public const string ButtonNormal = "button.normal";
 
@@ -154,7 +160,7 @@ namespace KodeKit.Headless
         /// <summary>Every part a KodeKit widget paints through a sheet.</summary>
         public static readonly string[] All =
         {
-            ButtonNormal, ButtonPrimary, ButtonDanger, ButtonSelected, Switch, SwitchKnob, Segment, Tab, TabAttention, TabLine, Pill, StepperField,
+            Button, ButtonNormal, ButtonPrimary, ButtonDanger, ButtonSelected, Switch, SwitchKnob, Segment, Tab, TabAttention, TabLine, Pill, StepperField,
             StepperButton, Chip, TitleIcon, TitleClose, ListRow, HeaderButton, TreeBranch, FocusFrame, ComboRow, PaletteRow, PaletteBar,
             RangeThumb, RangeSlider, ComboChip, ComboCheck, Kbd, HoldFill, ListStatus, MenuEntry, MenuBar, BusyBar, Spinner, Pip, PipFill, Swatch, SplitHandle,
             TreeCheck, TreeCheckTick, TreeCheckDash, Crumb, CanvasArea, CanvasNode, CanvasPort, CanvasLink
@@ -316,7 +322,7 @@ namespace KodeKit.Headless
         /// <summary>How far a drop-down's highlighted entry's fill moves toward the accent.</summary>
         public const float ComboHighlightMix = 0.6f;
 
-        /// <summary>The opacity of a palette's unavailable command.</summary>
+        /// <summary>The opacity of what can't be used now: a disabled button, a menu entry, a palette's unavailable command.</summary>
         public const float UnavailableAlpha = 0.45f;
 
         /// <summary>The text of an invalid status line: the bad tone of KodeKit's theme.</summary>
@@ -354,14 +360,20 @@ namespace KodeKit.Headless
             StyleColor white = StyleColor.White, clear = StyleColor.Clear;
 
             // buttons with a role: the skin's sprite by role, its fill and text (icons too); one set of tints for every role
-            Tints(s, "button", StyleFlags.None, white, Grey92, Grey78);
+            Tints(s, StyleParts.Button, StyleFlags.None, white, Grey92, Grey78);
             // a button whose menu or panel is open (a split button's arrow, a popover's trigger; the binder paints Expanded as Highlighted)
             // stays in the pressed tint
-            s.Rule("button", StyleFlags.Highlighted).Tint(Grey78);
+            s.Rule(StyleParts.Button, StyleFlags.Highlighted).Tint(Grey78);
             s.Rule(StyleParts.ButtonNormal).Sprite(SpriteIds.RoleNormal).Fill(p.NormalFill).Text(p.NormalText);
             s.Rule(StyleParts.ButtonPrimary).Sprite(SpriteIds.RolePrimary).Fill(p.PrimaryFill).Text(p.PrimaryText);
             s.Rule(StyleParts.ButtonDanger).Sprite(SpriteIds.RoleDanger).Fill(p.DangerFill).Text(p.DangerText);
             s.Rule(StyleParts.ButtonSelected).Sprite(SpriteIds.RoleSelected).Fill(p.SelectedFill).Text(p.SelectedText);
+            // a disabled button fades whole, its label and icon with its cell, as a menu entry does: the disabled tint alone greys only
+            // the cell, which on a dark window reads as enabled. The fade (a CanvasGroup) keeps a toned label's colour. A role's cell keeps
+            // its look at rest under it (the white tint replaces the disabled one), so the two don't compound; a plain button keeps
+            // the theme's own disabled look under the fade
+            s.Rule(StyleParts.Button).Alpha(1);
+            s.Rule(StyleParts.Button, StyleFlags.Disabled).Tint(white).Alpha(UnavailableAlpha);
 
             // switch: a pill track, dim when off, the accent when on; its knob white when on
             s.Rule(StyleParts.Switch).Sprite(SpriteIds.Pill).Fill(p.Dim.WithAlpha(0.35f));
@@ -410,19 +422,19 @@ namespace KodeKit.Headless
             Tints(s, StyleParts.TitleIcon, StyleFlags.None, clear, iconHover, iconHover);
             Tints(s, StyleParts.TitleClose, StyleFlags.None, clear, CloseRed, CloseRed);
 
-            // list rows: a wash under the pointer, the selected row's text in its bar's colour; column headers dim
-            s.Rule(StyleParts.ListRow).Sprite(null).Fill(white).Text(p.Text);
+            // list rows: a wash under the pointer, the selected row's text in its bar's colour, dimmed while they can't be picked (selected
+            // or not); column headers dim
+            s.Rule(StyleParts.ListRow).Sprite(null).Fill(white).Text(p.Text).Alpha(1);
             s.Rule(StyleParts.ListRow, StyleFlags.On).Text(RowSelected);
+            s.Rule(StyleParts.ListRow, StyleFlags.Disabled).Alpha(UnavailableAlpha);
             Tints(s, StyleParts.ListRow, StyleFlags.None, clear, RowHover, RowPress);
             s.Rule(StyleParts.HeaderButton).Text(p.Dim);
             s.Rule(StyleParts.HeaderButton, StyleFlags.On).Text(RowSelected);
             s.Rule(StyleParts.TreeBranch).Text(p.Header);
 
-            // a menu entry is a list row: dimmed while it can't be picked, and an entry or a bar's trigger whose menu is open keeps the
+            // a menu entry is a list row (dimmed while it can't be picked), and an entry or a bar's trigger whose menu is open keeps the
             // pointer's wash and the selected text (Highlighted: the binder paints Expanded as it)
-            s.Rule(StyleParts.MenuEntry).Alpha(1);
             s.Rule(StyleParts.MenuEntry, StyleFlags.Highlighted).Text(RowSelected).Tint(RowHover);
-            s.Rule(StyleParts.MenuEntry, StyleFlags.Disabled).Alpha(UnavailableAlpha);
             s.Rule(StyleParts.MenuBar).Fill(RowSelected).Hidden(true);
             s.Rule(StyleParts.MenuBar, StyleFlags.On).Hidden(false);
 

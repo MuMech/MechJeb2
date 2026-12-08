@@ -125,7 +125,7 @@ namespace KodeKit
             }
             catch (Exception e)
             {
-                Debug.LogException(e);
+                KodeLog.Error("a context menu's entries threw; the menu doesn't open:", e);
                 return false;
             }
             string label = t.Label?.Invoke();
@@ -168,7 +168,8 @@ namespace KodeKit
             Canvas own = t != null ? t.GetComponentInParent<Canvas>() : null;
             Canvas root = Overlay.Root;
             if (own == null || root == null || !own.overrideSorting) return Overlay.MenuOrder;
-            return Mathf.Max(Overlay.MenuOrder, own.sortingOrder - root.sortingOrder + 1);
+            // own's order holds this copy's offset already (Overlay.Setup adds it again)
+            return Mathf.Max(Overlay.MenuOrder, own.sortingOrder - root.sortingOrder - KodeKitHost.OverlayOrderOffset + 1);
         }
 
         static Vector2 Local(Vector2 screen)

@@ -175,9 +175,9 @@ namespace KodeKit
         /// <summary>A chord as shown (<c>RightControl+Y</c>), empty for none.</summary>
         public static string Show(Chord c) => c.Format(KeyName);
 
-        // a hint's key: a modifier by its localized short name (#MechJeb_NewUI_KeyRShift...), any other key as KSP's settings name it
+        // a hint's key: a modifier by its localized short name (the KeyRShift key...), any other key as KSP's settings name it
         static string HintKeyName(int key) =>
-            ShortcutKeys.ModOf(key) != ShortcutMods.None ? Localizer.Format("#MechJeb_NewUI_Key" + ShortcutKeys.ShortName(key)) : KeyName(key);
+            ShortcutKeys.ModOf(key) != ShortcutMods.None ? Localizer.Format(KodeKitHost.LocPrefix + "Key" + ShortcutKeys.ShortName(key)) : KeyName(key);
 
         // one delegate, so the map's table of hints for it (per binding version) is kept between asks
         static readonly Func<int, string> keyNames = HintKeyName;
@@ -217,7 +217,7 @@ namespace KodeKit
             string name = id ?? "";
             if (name.StartsWith("window:custom:")) name = name.Substring("window:custom:".Length);
             else if (name.StartsWith("window:")) name = name.Substring("window:".Length);
-            return Localizer.Format("#MechJeb_NewUI_ShortcutMissing", name);
+            return Localizer.Format(KodeKitHost.LocPrefix + "ShortcutMissing", name);
         }
 
         /// <summary>Why a chord can't be bound, or doesn't fire, in words (empty when it is fine).</summary>
@@ -226,20 +226,20 @@ namespace KodeKit
             switch (k.Problem)
             {
                 case ChordProblem.None: return "";
-                case ChordProblem.NoKey: return Localizer.Format("#MechJeb_NewUI_ShortcutNoKey");
-                case ChordProblem.NotAKey: return Localizer.Format("#MechJeb_NewUI_ShortcutNotAKey", KeyName(k.Key != 0 ? k.Key : c.Key));
-                case ChordProblem.UiKey: return Localizer.Format("#MechJeb_NewUI_ShortcutUiKey", KeyName(k.Key));
-                case ChordProblem.AltChord: return Localizer.Format("#MechJeb_NewUI_ShortcutAlt");
-                case ChordProblem.SystemChord: return Localizer.Format("#MechJeb_NewUI_ShortcutSystem");
+                case ChordProblem.NoKey: return Localizer.Format(KodeKitHost.LocPrefix + "ShortcutNoKey");
+                case ChordProblem.NotAKey: return Localizer.Format(KodeKitHost.LocPrefix + "ShortcutNotAKey", KeyName(k.Key != 0 ? k.Key : c.Key));
+                case ChordProblem.UiKey: return Localizer.Format(KodeKitHost.LocPrefix + "ShortcutUiKey", KeyName(k.Key));
+                case ChordProblem.AltChord: return Localizer.Format(KodeKitHost.LocPrefix + "ShortcutAlt");
+                case ChordProblem.SystemChord: return Localizer.Format(KodeKitHost.LocPrefix + "ShortcutSystem");
                 case ChordProblem.Taken:
-                    return Localizer.Format("#MechJeb_NewUI_ShortcutTaken", Show(c), ActionName(k.Other));
+                    return Localizer.Format(KodeKitHost.LocPrefix + "ShortcutTaken", Show(c), ActionName(k.Other));
                 case ChordProblem.Reserved:
                     // KSP's own name for the binding when it has one (its localization), else "a key KSP uses": a GameSettings field
                     // name or a file and line of KSP's code is for the log, not the player
                     string named = BindingName(k.Source);
                     return named != null
-                        ? Localizer.Format("#MechJeb_NewUI_ShortcutKspBinding", KeyName(k.Key), named)
-                        : Localizer.Format("#MechJeb_NewUI_ShortcutKspKey", KeyName(k.Key));
+                        ? Localizer.Format(KodeKitHost.LocPrefix + "ShortcutKspBinding", KeyName(k.Key), named)
+                        : Localizer.Format(KodeKitHost.LocPrefix + "ShortcutKspKey", KeyName(k.Key));
                 default: return k.Problem.ToString();
             }
         }
