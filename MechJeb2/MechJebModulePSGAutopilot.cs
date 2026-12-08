@@ -96,8 +96,9 @@ namespace MuMech
             }
         }
 
-        /// <summary>The coast, once the Solution flown has none.</summary>
-        public bool Skips(AscentPhase phase) => phase == AscentPhase.COAST && !HasCoasted && Solution != null && Solution.CoastIndex() < 0;
+        /// <summary>While engaged, the coast, once the Solution flown has none.</summary>
+        public bool Skips(AscentPhase phase) =>
+            Enabled && phase == AscentPhase.COAST && !HasCoasted && Solution != null && Solution.CoastIndex() < 0;
 
         public string Diagnostics => State.ToString();
 

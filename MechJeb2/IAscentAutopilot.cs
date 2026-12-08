@@ -34,7 +34,10 @@ namespace MuMech
         /// <summary>The phase flown now.</summary>
         AscentPhase Phase { get; }
 
-        /// <summary>Whether this ascent will not fly <paramref name="phase" /> (a plan with no coast, a skipped circularization).</summary>
+        /// <summary>
+        ///     Whether this ascent, engaged, will not fly <paramref name="phase" /> (a plan with no coast, a skipped circularization).
+        ///     False while it is off.
+        /// </summary>
         bool Skips(AscentPhase phase);
 
         /// <summary>The autopilot's own state, for a bug report.</summary>

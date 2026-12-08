@@ -203,8 +203,12 @@ namespace MuMech
             }
         }
 
-        /// <summary>The circularization is skipped by its setting, and without an upgraded Tracking Station (DriveCircularizationBurn).</summary>
-        public bool Skips(AscentPhase phase) => phase == AscentPhase.ORBIT && (SkipCircularization || !Vessel.patchedConicsUnlocked());
+        /// <summary>
+        ///     While engaged, the circularization is skipped by its setting, and without an upgraded Tracking Station
+        ///     (DriveCircularizationBurn).
+        /// </summary>
+        public bool Skips(AscentPhase phase) =>
+            Enabled && phase == AscentPhase.ORBIT && (SkipCircularization || !Vessel.patchedConicsUnlocked());
 
         public string Diagnostics => _mode.ToString();
 

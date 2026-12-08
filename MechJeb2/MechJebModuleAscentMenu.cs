@@ -40,6 +40,9 @@ namespace MuMech
 
         internal IAscentAutopilot                   _autopilot       => Core.Ascent;
 
+        /// <summary>Whether the Ascent window shows the steps of PSG's first solve: with PSG selected, while one runs.</summary>
+        internal bool ShowsSolveSteps => _ascentSettings.AscentType == AscentType.PSG && Core.PSGSimulation.ProgressSteps > 0;
+
         protected override bool AutopilotEngaged => Core.Ascent != null && Core.Ascent.Enabled;
         internal MechJebModuleAscentSettings        _ascentSettings  => Core.AscentSettings;
         internal MechJebModuleAscentClassicPathMenu _classicPathMenu => Core.GetComputerModule<MechJebModuleAscentClassicPathMenu>();

@@ -205,12 +205,11 @@ namespace MuMech.UI
                     AscentPhase now = menu._autopilot.Phase;
                     return now == phase ? Tone.Good : now > phase ? Tone.Normal : Tone.Dim;
                 });
-                bool struck = false;
+                // read against the label's own style each frame, so a restyle that resets it is struck through again
                 w.AddSync(() =>
                 {
-                    bool s = menu._autopilot.Enabled && menu._autopilot.Skips(phase);
-                    if (s == struck) return;
-                    struck = s;
+                    bool s = menu._autopilot.Skips(phase);
+                    if (s == ((t.tmpText.fontStyle & TMPro.FontStyles.Strikethrough) != 0)) return;
                     if (s) t.tmpText.fontStyle |= TMPro.FontStyles.Strikethrough;
                     else t.tmpText.fontStyle &= ~TMPro.FontStyles.Strikethrough;
                 });
@@ -226,7 +225,7 @@ namespace MuMech.UI
         void BuildSolveSteps(KodeWindow w, Layout bar)
         {
             Layout steps = KodeWindow.Row(bar);
-            w.Visible(steps.gameObject, () => psg && Psgs.ProgressSteps > 0);
+            w.Visible(steps.gameObject, () => menu.ShowsSolveSteps);
             var model = new KodeKit.Headless.PipsModel(() => Psgs.ProgressStepsDone, () => Psgs.ProgressSteps, true)
             {
                 Label = KodeWindow.Loc("#MechJeb_NewUI_AscentSolveSteps") //Steps
