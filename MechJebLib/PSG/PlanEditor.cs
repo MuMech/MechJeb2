@@ -95,7 +95,12 @@ namespace MechJebLib.PSG
 
         private readonly List<CoastSlot> _slots = new List<CoastSlot>();
 
-        public PlanEditor(LogicalPlan plan, List<FuelStats> vacStats, double minDeltaV)
+        /// <summary>
+        ///     The editor of plan on the vessel's stage stats.  In flight the plan is locked and the stages flown are gone from the
+        ///     stats, so plan no longer maps onto them from the bottom: flown, the flight plan reconciled with these stats, says
+        ///     where each of the plan's stages is now, and the stages it has done are left out.
+        /// </summary>
+        public PlanEditor(LogicalPlan plan, List<FuelStats> vacStats, double minDeltaV, FlightPlan? flown = null)
         {
             for (int i = vacStats.Count - 1; i >= 0; i--)
             {
@@ -113,12 +118,16 @@ namespace MechJebLib.PSG
                 Rows.Add(row);
             }
 
-            Read(plan, vacStats, minDeltaV);
+            _flown = flown != null;
+            Read(plan, vacStats, minDeltaV, flown);
             BuildSlots();
         }
 
-        // the description of plan: which burn rows, their flags and the coast, from FlightPlan's mapping of it
-        private void Read(LogicalPlan plan, List<FuelStats> vacStats, double minDeltaV)
+        // read in flight: the coast is the one flown, even where no editable slot is left (before the first burn left)
+        private readonly bool _flown;
+
+        // the description of plan: which burn rows, their flags and the coast, from FlightPlan's mapping of it (or flown's)
+        private void Read(LogicalPlan plan, List<FuelStats> vacStats, double minDeltaV, FlightPlan? flown)
         {
             if (plan.Stages.Count == 0)
             {
@@ -128,7 +137,8 @@ namespace MechJebLib.PSG
                 return;
             }
 
-            FlightPlan? mapped = FlightPlan.FromLogicalPlan(plan, vacStats, vacStats, minDeltaV);
+            // the flight plan is made from plan, stage for stage
+            FlightPlan? mapped = flown ?? FlightPlan.FromLogicalPlan(plan, vacStats, vacStats, minDeltaV);
             if (mapped == null || mapped.Stages.Count != plan.Stages.Count)
             {
                 Fits = false;
@@ -142,6 +152,10 @@ namespace MechJebLib.PSG
             {
                 LogicalPlanStage stage = plan.Stages[i];
                 FlightPlanStage at = mapped.Stages[i];
+                // flown already: its rows are gone
+                if (at.Done)
+                    continue;
+
                 if (stage.StageType == StageType.BURN)
                 {
                     Row? row = BurnRowAt(at.MJStage);
@@ -157,6 +171,10 @@ namespace MechJebLib.PSG
                     row.FullBurn = !stage.AllowShutdown;
                     continue;
                 }
+
+                // a coast after a burn that is over was never flown (PSG gave it no length): it isn't after the stages left
+                if (stage.StageType == StageType.COAST_AFTER && i + 1 < mapped.Stages.Count && mapped.Stages[i + 1].Done)
+                    continue;
 
                 Coast       = new CoastSlot(KindOf(stage.StageType), at.MJStage);
                 CoastGuided = !stage.Unguided;
@@ -209,7 +227,7 @@ namespace MechJebLib.PSG
                         _slots.Add(new CoastSlot(CoastKind.DEDICATED, x.VacIndex));
             }
 
-            if (Coast.HasValue && SlotIndex(Coast.Value) < 0)
+            if (Coast.HasValue && SlotIndex(Coast.Value) < 0 && !_flown)
                 RemoveCoast();
         }
 

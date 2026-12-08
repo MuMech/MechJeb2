@@ -392,17 +392,18 @@ namespace MuMech.UI
             label.tmpText.overflowMode = TMPro.TextOverflowModes.Overflow;
             KodeWindow.ToneText(label, Tone.Caution);
             for (int i = 0; i < 3; i++) Cell(line, "", NumberWidth);
-            if (!m.CanEdit)
-            {
-                KodeWindow.FlexibleSpace(line);
-                return;
-            }
 
+            // shown in flight too, as the stage rows' options are: the plan is locked then, and Edit takes no change
             Option(w, line, Col.Guided, "coast", () => ed.CoastGuided, v => Edit(e => e.SetCoastGuided(v)));
             Blank(line, 1);
             UnityEngine.UI.Toggle spin = Option(w, line, Col.Spin, "coast", () => ed.CoastSpinup, v => Edit(e => e.SetCoastSpinup(v)), false);
             Tooltips.Add(KodeWindow.RowOf(spin), $"Spin the vessel up during the coast, in stage {row.KSPStage}: staging waits until it " +
                 "spins at the spin-up rate (ω under Plan options). Turning it on makes the coast guided.");
+            if (!m.CanEdit)
+            {
+                KodeWindow.FlexibleSpace(line);
+                return;
+            }
 
             int at = ed.SlotIndex(c);
             Layout buttons = Action(line);
