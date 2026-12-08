@@ -62,8 +62,8 @@ namespace MuMech.UI
 
     /// <summary>
     /// MechJebModuleAscentMenu ("Ascent Guidance") in KodeKit, top to bottom: the ascent type, TARGET, LAUNCH (on the ground: the
-    /// launch Engage starts and the countdown), Engage, the status bars, the buttons of the ascent's windows, and PSG's solver
-    /// numbers in a fold. Both ascent types are built once; the rows that only apply to one of them are shown or hidden.
+    /// launch Engage starts and the countdown), Engage, the buttons of the ascent's windows, PSG's solver numbers in a fold, and
+    /// the status bars last. Both ascent types are built once; the rows that only apply to one of them are shown or hidden.
     /// </summary>
     [KodeViewFor(typeof(MechJebModuleAscentMenu))]
     public class AscentView : KodeView
@@ -150,6 +150,22 @@ namespace MuMech.UI
             KodeWindow.Role(engage, ButtonRole.Primary);
             KodeWindow.Role(disengage, ButtonRole.Danger);
 
+            // the ascent's windows and the solver's numbers, then the status bars at the end of the window, where they stay put
+            BuildWindowButtons(w, r);
+            BuildGuidanceDetails(w, r);
+
+            // RefreshRateGUI
+            Layout refresh = KodeWindow.Row(r);
+            KodeWindow.Label(refresh, "Update Interval");
+            EditFields.Field(w, refresh, () => menu._refreshRate.Text, s =>
+            {
+                int old = menu._refreshRate;
+                menu._refreshRate.Text = s;
+                menu.RefreshRateChanged(old);
+            }, 100);
+            KodeWindow.Label(refresh, "Hz");
+            w.Visible(refresh.gameObject, () => GuiUtils.ShowAdvancedWindowSettings);
+
             // the autopilot's phase and state, and the avionics warning, in status bars
             Layout statusBar = w.StatusBar(r, StatusTone);
             w.Visible(statusBar.gameObject, () => menu._autopilot.Enabled);
@@ -167,20 +183,6 @@ namespace MuMech.UI
             w.Visible(noTracking.gameObject, () => HasVessel && !Core.vessel.patchedConicsUnlocked() && !psg);
 
             BuildGuidanceStatus(w, r);
-            BuildWindowButtons(w, r);
-            BuildGuidanceDetails(w, r);
-
-            // RefreshRateGUI
-            Layout refresh = KodeWindow.Row(r);
-            KodeWindow.Label(refresh, "Update Interval");
-            EditFields.Field(w, refresh, () => menu._refreshRate.Text, s =>
-            {
-                int old = menu._refreshRate;
-                menu._refreshRate.Text = s;
-                menu.RefreshRateChanged(old);
-            }, 100);
-            KodeWindow.Label(refresh, "Hz");
-            w.Visible(refresh.gameObject, () => GuiUtils.ShowAdvancedWindowSettings);
         }
 
         static readonly string[] phaseKeys =
