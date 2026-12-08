@@ -422,19 +422,19 @@ namespace KodeKit.Headless
             Tints(s, StyleParts.TitleIcon, StyleFlags.None, clear, iconHover, iconHover);
             Tints(s, StyleParts.TitleClose, StyleFlags.None, clear, CloseRed, CloseRed);
 
-            // list rows: a wash under the pointer, the selected row's text in its bar's colour; column headers dim
-            s.Rule(StyleParts.ListRow).Sprite(null).Fill(white).Text(p.Text);
+            // list rows: a wash under the pointer, the selected row's text in its bar's colour, dimmed while they can't be picked (selected
+            // or not); column headers dim
+            s.Rule(StyleParts.ListRow).Sprite(null).Fill(white).Text(p.Text).Alpha(1);
             s.Rule(StyleParts.ListRow, StyleFlags.On).Text(RowSelected);
+            s.Rule(StyleParts.ListRow, StyleFlags.Disabled).Alpha(UnavailableAlpha);
             Tints(s, StyleParts.ListRow, StyleFlags.None, clear, RowHover, RowPress);
             s.Rule(StyleParts.HeaderButton).Text(p.Dim);
             s.Rule(StyleParts.HeaderButton, StyleFlags.On).Text(RowSelected);
             s.Rule(StyleParts.TreeBranch).Text(p.Header);
 
-            // a menu entry is a list row: dimmed while it can't be picked, and an entry or a bar's trigger whose menu is open keeps the
+            // a menu entry is a list row (dimmed while it can't be picked), and an entry or a bar's trigger whose menu is open keeps the
             // pointer's wash and the selected text (Highlighted: the binder paints Expanded as it)
-            s.Rule(StyleParts.MenuEntry).Alpha(1);
             s.Rule(StyleParts.MenuEntry, StyleFlags.Highlighted).Text(RowSelected).Tint(RowHover);
-            s.Rule(StyleParts.MenuEntry, StyleFlags.Disabled).Alpha(UnavailableAlpha);
             s.Rule(StyleParts.MenuBar).Fill(RowSelected).Hidden(true);
             s.Rule(StyleParts.MenuBar, StyleFlags.On).Hidden(false);
 
