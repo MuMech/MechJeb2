@@ -129,26 +129,38 @@ namespace MuMech
             }
         }
 
-        // "Stage 2 of 3, burn ends in 2m 05s", or "Final burn, cutoff in 34s" on the Solution's last burn: the stages counted are
-        // the Solution's burns, the skipped ones left out
+        // "Stage 2 of 3, burn ends in 2m 05s", or "Final burn, cutoff in 34s" on the Solution's last burn. The stages counted are
+        // the KSP stages the Solution burns in (one stage may be several of its phases), the skipped ones left out; the burn ends
+        // with the stage's last phase
         private string? BurnDetail(Solution solution)
         {
             int idx = solution.IndexForKSPStage(Vessel.currentStage, false);
             if (idx < 0) return null;
 
-            if (idx == solution.TerminalIndex())
+            if (solution.KSPStage(idx) == solution.TerminalKSPStage())
                 return Localizer.Format("#MechJeb_NewUI_AscentDetailFinalBurn", GuiUtils.TimeToDHMS(Math.Max(Tgo, 0))); //Final burn, cutoff in <<1>>
 
-            int burns = 0, current = 0;
+            int stage = solution.KSPStage(idx);
+            int stages = 0, current = 0, last = int.MinValue;
+            double end = double.NaN;
             for (int p = 0; p < solution.Segments; p++)
             {
                 if (solution.Skip(p) || solution.CoastPhase(p)) continue;
-                burns++;
-                if (p <= idx) current = burns;
+                if (solution.KSPStage(p) != last)
+                {
+                    stages++;
+                    last = solution.KSPStage(p);
+                }
+
+                if (last == stage)
+                {
+                    current = stages;
+                    end     = solution.EndTime(p);
+                }
             }
 
-            return Localizer.Format("#MechJeb_NewUI_AscentDetailStageBurn", current, burns, //Stage <<1>> of <<2>>, burn ends in <<3>>
-                GuiUtils.TimeToDHMS(Math.Max(CurrentPhaseTgo, 0)));
+            return Localizer.Format("#MechJeb_NewUI_AscentDetailStageBurn", current, stages, //Stage <<1>> of <<2>>, burn ends in <<3>>
+                GuiUtils.TimeToDHMS(Math.Max(end - VesselState.MET, 0)));
         }
 
         /// <summary>kOS GUIDANCESTATUS: see AscentStateMachine.GuidanceStatus.</summary>

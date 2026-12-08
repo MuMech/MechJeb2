@@ -154,7 +154,7 @@ namespace MuMech.UI
             Layout statusBar = w.StatusBar(r, StatusTone);
             w.Visible(statusBar.gameObject, () => menu._autopilot.Enabled);
             BuildPhaseStrip(w, statusBar);
-            // what the ascent does now with its numbers, or the autopilot's status ("Autopilot status: …") where it has none
+            // what the ascent does now with its numbers, or the autopilot's status where it has none
             UIText apStatus = w.Wrap(w.BoundLabel(statusBar, () => menu.autopilotLine ?? " ", true));
             w.ToneText(apStatus, StatusTone);
             BuildSolveSteps(w, statusBar);
