@@ -141,23 +141,32 @@ namespace KodeKit
         public static StyledPart Add(GameObject go, string partName, Image img, Selectable s = null, TMP_Text[] texts = null, Image[] iconImages = null)
         {
             StyledPart p = go.GetComponent<StyledPart>() ?? go.AddComponent<StyledPart>();
-            p.part = partName;
-            p.image = img;
-            p.selectable = s;
-            p.labels = texts ?? NoLabels;
-            p.icons = iconImages ?? NoIcons;
-            // a fade-only part made whole (a plain button given a role): the group is looked at again
-            p.fadeOnly = false;
-            p.group = null;
+            // a fade-only part made whole (a plain button given a role, a title icon): it repaints after the restyles added since the
+            // button was made (its icon's colour), as a part added now does
+            bool wasFade = p.fadeOnly;
+            p.Init(partName, img, s, texts, iconImages, false);
             if (s != null)
             {
                 s.targetGraphic = img;
                 s.transition = Selectable.Transition.None;
                 InstantTint.Off(s);
-                if (p.isActiveAndEnabled) p.Track(true);
             }
+            if (wasFade && p.window != null) p.window.MovePartLast(p);
             p.Register();
             return p;
+        }
+
+        // the part's name, graphics and selectable; the group is looked at again (a fade-only part made whole owns the one it finds)
+        void Init(string partName, Image img, Selectable s, TMP_Text[] texts, Image[] iconImages, bool fade)
+        {
+            part = partName;
+            image = img;
+            selectable = s;
+            labels = texts ?? NoLabels;
+            icons = iconImages ?? NoIcons;
+            fadeOnly = fade;
+            group = null;
+            if (s != null && isActiveAndEnabled) Track(true);
         }
 
         /// <summary>
@@ -172,13 +181,7 @@ namespace KodeKit
             StyledPart existing = go.GetComponent<StyledPart>();
             if (existing != null && !existing.fadeOnly) return existing;
             StyledPart p = existing ?? go.AddComponent<StyledPart>();
-            p.part = partName;
-            p.image = null;
-            p.selectable = s;
-            p.labels = NoLabels;
-            p.icons = NoIcons;
-            p.fadeOnly = true;
-            if (s != null && p.isActiveAndEnabled) p.Track(true);
+            p.Init(partName, null, s, null, null, true);
             p.Register();
             return p;
         }
@@ -327,12 +330,9 @@ namespace KodeKit
                 if (group == null)
                 {
                     group = GetComponent<CanvasGroup>();
-                    if (group != null) groupOwned = !fadeOnly;
-                    else if (l.Alpha != 1)
-                    {
-                        group = gameObject.AddComponent<CanvasGroup>();
-                        groupOwned = true;
-                    }
+                    bool made = group == null && l.Alpha != 1;
+                    if (made) group = gameObject.AddComponent<CanvasGroup>();
+                    groupOwned = made || !fadeOnly;
                 }
                 if (group != null && groupOwned) group.alpha = l.Alpha;
             }

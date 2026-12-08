@@ -447,7 +447,7 @@ namespace KodeKit.Agent
         }
 
         /// <summary>Whether <paramref name="w"/> is the window of the dialog shown (<see cref="Dialogs.View"/>): its controls are in front of the dialog's blocker.</summary>
-        public static bool InDialog(KodeWindow w) => w != null && Dialogs.View != null && Dialogs.View.Window == w;
+        public static bool InDialog(KodeWindow w) => w != null && Dialogs.View?.Window == w;
 
         // a dialog's text as it shows: its '#key' localized, rich text out
         static string Shown(string s) => s == null ? null : Clean(KodeWindow.Loc(s));
@@ -738,7 +738,8 @@ namespace KodeKit.Agent
                 j.Open("dialog");
                 Fields(j, dialog, null);
                 // the window that holds its content's controls, in "windows" below
-                if (Dialogs.View != null && Dialogs.View.Window != null) j.Prop("window", RefOf(Dialogs.View.Window));
+                KodeWindow dw = Dialogs.View?.Window;
+                if (dw != null) j.Prop("window", RefOf(dw));
                 j.Close();
             }
             Control palette = PaletteControl();

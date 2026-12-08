@@ -360,17 +360,18 @@ namespace KodeKit.Headless
             StyleColor white = StyleColor.White, clear = StyleColor.Clear;
 
             // buttons with a role: the skin's sprite by role, its fill and text (icons too); one set of tints for every role
-            Tints(s, "button", StyleFlags.None, white, Grey92, Grey78);
+            Tints(s, StyleParts.Button, StyleFlags.None, white, Grey92, Grey78);
             // a button whose menu or panel is open (a split button's arrow, a popover's trigger; the binder paints Expanded as Highlighted)
             // stays in the pressed tint
-            s.Rule("button", StyleFlags.Highlighted).Tint(Grey78);
+            s.Rule(StyleParts.Button, StyleFlags.Highlighted).Tint(Grey78);
             s.Rule(StyleParts.ButtonNormal).Sprite(SpriteIds.RoleNormal).Fill(p.NormalFill).Text(p.NormalText);
             s.Rule(StyleParts.ButtonPrimary).Sprite(SpriteIds.RolePrimary).Fill(p.PrimaryFill).Text(p.PrimaryText);
             s.Rule(StyleParts.ButtonDanger).Sprite(SpriteIds.RoleDanger).Fill(p.DangerFill).Text(p.DangerText);
             s.Rule(StyleParts.ButtonSelected).Sprite(SpriteIds.RoleSelected).Fill(p.SelectedFill).Text(p.SelectedText);
             // a disabled button fades whole, its label and icon with its cell, as a menu entry does: the disabled tint alone greys only
-            // the cell, which on a dark window reads as enabled. The fade (a CanvasGroup) keeps a toned label's colour; the cell keeps
-            // its look at rest under it, so the two don't compound
+            // the cell, which on a dark window reads as enabled. The fade (a CanvasGroup) keeps a toned label's colour. A role's cell keeps
+            // its look at rest under it (the white tint replaces the disabled one), so the two don't compound; a plain button keeps
+            // the theme's own disabled look under the fade
             s.Rule(StyleParts.Button).Alpha(1);
             s.Rule(StyleParts.Button, StyleFlags.Disabled).Tint(white).Alpha(UnavailableAlpha);
 
