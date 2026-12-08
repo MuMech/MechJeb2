@@ -463,9 +463,18 @@ namespace KodeKit.Agent
             return new Control
             {
                 Ref = "dialog", Kind = "dialog", Label = Shown(d.Title), Description = description, Value = d.HasInput ? d.Input : picker?.Selected, Dialog = d,
-                Items = d.OtherText != null ? new[] { Shown(d.ConfirmText), Shown(d.OtherText), Shown(d.CancelText) } : new[] { Shown(d.ConfirmText), Shown(d.CancelText) },
+                Items = ButtonTexts(d),
                 Actions = actions.ToArray(), Enabled = true
             };
+        }
+
+        // the dialog's buttons as shown, in order (a message has no Cancel; its "cancel" action still closes it, as Escape does)
+        static string[] ButtonTexts(DialogModel d)
+        {
+            var texts = new List<string> { Shown(d.ConfirmText) };
+            if (d.OtherText != null) texts.Add(Shown(d.OtherText));
+            if (d.Has(DialogStop.Cancel)) texts.Add(Shown(d.CancelText));
+            return texts.ToArray();
         }
 
         // the open command palette: its query as the value, its results as the items ("(highlighted)", "(can't run: why)"), its status line
@@ -1133,7 +1142,8 @@ namespace KodeKit.Agent
                 case "confirm":
                     return d.Press(DialogStop.Confirm, Agent) ? null : "the dialog can't be confirmed now" + (d.HasInput ? " (its input is not valid)" : "");
                 case "cancel":
-                    return d.Press(DialogStop.Cancel, Agent) ? null : "the dialog can't be cancelled";
+                    // a message has no Cancel button: cancel closes it as Escape does (dismissed, no action)
+                    return (d.Has(DialogStop.Cancel) ? d.Press(DialogStop.Cancel, Agent) : d.Cancel(Agent)) ? null : "the dialog can't be cancelled";
                 case "other":
                     return d.Press(DialogStop.Other, Agent) ? null : "the dialog has no third answer";
                 case "type":

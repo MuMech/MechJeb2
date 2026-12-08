@@ -562,5 +562,85 @@ namespace MechJebLibTest.KodeKitTests
             Assert.Null(new DialogModel("Plain", "x").Content);
             Assert.Null(new DialogModel("Plain", "x").Subject);
         }
+
+        // ---- a message: no Cancel button ----
+
+        private static Asked Message()
+        {
+            var a = new Asked("Can't modify");
+            a.Dialog.CancelText = null;
+            return a;
+        }
+
+        [Fact]
+        public void AMessageHasOnlyItsConfirmStop()
+        {
+            var a = Message();
+            AssertionExtensions.EqualSequence(new[] { DialogStop.Confirm }, a.Dialog.Stops);
+            Assert.False(a.Dialog.Has(DialogStop.Cancel));
+            Assert.Equal(DialogStop.Confirm, a.Dialog.Highlight);
+        }
+
+        [Fact]
+        public void ADestructiveMessageStillStartsOnItsOnlyButton()
+        {
+            var a = Message();
+            a.Dialog.Destructive = true;
+            Assert.Equal(DialogStop.Confirm, a.Dialog.Highlight);
+        }
+
+        [Fact]
+        public void EscapeDismissesAMessageWithoutTheCancelAction()
+        {
+            var a = Message();
+            a.Dialog.Key(ScopeKeys.Escape, false, ChangeSource.Keyboard);
+            Assert.Equal(DialogResult.Dismissed, a.Dialog.Result);
+            Assert.Equal(new[] { "closed Dismissed" }, a.Calls);
+        }
+
+        [Fact]
+        public void CancelDismissesAMessageButItsCancelPressIsRefused()
+        {
+            var a = Message();
+            Assert.False(a.Dialog.Press(DialogStop.Cancel, ChangeSource.Pointer));
+            Assert.Equal(DialogResult.None, a.Dialog.Result);
+            Assert.True(a.Dialog.Cancel(ChangeSource.Program));
+            Assert.Equal(DialogResult.Dismissed, a.Dialog.Result);
+        }
+
+        [Fact]
+        public void EnterAndTabOnAMessageStayOnItsButton()
+        {
+            var a = Message();
+            a.Dialog.Key(ScopeKeys.Tab);
+            Assert.Equal(DialogStop.Confirm, a.Dialog.Highlight);
+            a.Dialog.Key(ScopeKeys.Right);
+            Assert.Equal(DialogStop.Confirm, a.Dialog.Highlight);
+            a.Dialog.Key(ScopeKeys.Enter);
+            Assert.Equal(new[] { "confirm", "closed Confirmed" }, a.Calls);
+        }
+
+        [Fact]
+        public void SettingCancelTextChangesTheStopsAndTheVersion()
+        {
+            var d = new DialogModel("t", "m");
+            int v = d.Version;
+            d.CancelText = null;
+            Assert.NotEqual(v, d.Version);
+            AssertionExtensions.EqualSequence(new[] { DialogStop.Confirm }, d.Stops);
+            d.CancelText = "Close";
+            AssertionExtensions.EqualSequence(new[] { DialogStop.Confirm, DialogStop.Cancel }, d.Stops);
+        }
+
+        [Fact]
+        public void AStyleFromIsNotAnOwner()
+        {
+            var q = new DialogQueue();
+            var d = new DialogModel("t", "m") { CancelText = null, StyleFrom = new object() };
+            Assert.True(q.Show(d));
+            q.Tick();
+            Assert.Same(d, q.Current);
+            Assert.Null(d.Owner);
+        }
     }
 }

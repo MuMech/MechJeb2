@@ -649,7 +649,9 @@ restored. Their behaviour is in `Headless/ToastQueue.cs` (tested in `ToastQueueT
   stacked, and gets its full time again;
 - each severity has its own duration (Info 4 s, Success 3 s, Warning 6 s, Error 8 s; `Toasts.Queue.SetDuration`, 0 keeps
   the toast until a click), and the time starts when
-  the toast becomes visible;
+  the toast becomes visible; `Toasts.Show(text, severity, sticky: true)` keeps that one toast until it is clicked, whatever its
+  severity, and shows a "×" on it (a sticky repeat counts only a sticky toast). A text the player must read or act on, or one too
+  long for a few seconds, is a message dialog instead (Dialogs, below);
 - the pointer over any toast stops all timers; a click dismisses the toast, and the host counts the pointer over a toast as
   over a window (`Toasts.PointerOver`), so MechJeb's click-through lock keeps that click from the part or map under it;
 - the stack's update runs only while a toast is on screen or waiting; a scene change dismisses every toast; the toasts draw
@@ -1912,11 +1914,16 @@ or from a keyboard shortcut bound to its action (`palette:open`, kind `UiActionK
 - **zh-cn and other languages:** the query matches the localized label character by character (the matcher has no word
   boundaries in Chinese, so a run of characters matches as a subsequence), and the English key too, so "ascent" finds 上升制导.
 
-## Dialogs (confirmations and prompts)
+## Dialogs (confirmations, prompts and messages)
 
 A modal dialog asks before a destructive action, or for a short text: `Dialogs.Confirm(owner, title, message, confirmText,
 onConfirm, destructive = true)` and `Dialogs.Prompt(owner, title, message, initial, valid, confirmText, onConfirm)`. `owner` is
-the button that opens it. The behaviour is `Headless.DialogModel` and its `Headless.DialogQueue` (tested in MechJebLibTest);
+the button that opens it. `Dialogs.Message(styleFrom, title, message, okText = null, onClose = null)` tells the player something
+they must see (an action refused, with the list of why): one OK button, no Cancel (`DialogModel.CancelText = null`); Enter, Escape and
+OK close it, and `onClose` runs however it closed. It has no owner: `styleFrom` (any object of a window, or null) gives only its
+scale and theme (`DialogModel.StyleFrom`), so the message stays when that window closes (a window that closes on commit can still
+say why), at that window's last scale and theme. A message taller than `Dialogs.MaxMessageShare` (60 %) of the screen scrolls inside
+the dialog (`DialogView.MessageScroll`). The behaviour is `Headless.DialogModel` and its `Headless.DialogQueue` (tested in MechJebLibTest);
 `KodeKit.Dialogs` draws them.
 
 - **Look:** a window centred on the screen, on its own canvas on `dialogCanvas` (sorting order +105, `Overlay.DialogOrder`: above the combo
@@ -1925,7 +1932,7 @@ the button that opens it. The behaviour is `Headless.DialogModel` and its `Headl
   takes every click meant for the windows, the toasts and the game; a click there does nothing. KodeHost's hover check counts an open dialog,
   so MechJeb's click-through lock is on.
 - **Answer:** once: confirm (its action runs), cancel, the optional third button, or dismissed (no action). It has no close
-  button: Cancel is the way out. Its owner hidden or destroyed (its window closed or rebuilt) dismisses it, and so does a scene change.
+  button: Cancel is the way out (a message's Escape dismisses it). Its owner hidden or destroyed (its window closed or rebuilt) dismisses it, and so does a scene change.
   A prompt's confirm is disabled while its text isn't valid.
 - **Keyboard:** the dialogs' own `KeyboardScope` (Enter, Escape, Tab, Left, Right, navigation off), which outlives each dialog:
   KSP's keyboard lock while one is open (a digit doesn't fire an action group), released once Escape and Enter are up (Escape

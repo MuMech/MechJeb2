@@ -37,11 +37,14 @@ namespace KodeKit
         /// <summary>The corner the stack sits in; takes effect when the stack is next built.</summary>
         public static ToastCorner Corner = ToastCorner.BottomRight;
 
-        /// <summary>Posts a notice and logs it. Returns the toast (null for an empty text).</summary>
-        public static Toast Show(string textOrKey, ToastSeverity severity = ToastSeverity.Info)
+        /// <summary>
+        /// Posts a notice and logs it. <paramref name="sticky"/> keeps it until the player clicks it (a long text to read; it shows
+        /// a ×). For a message the player must acknowledge, <see cref="Dialogs.Message"/>. Returns the toast (null for an empty text).
+        /// </summary>
+        public static Toast Show(string textOrKey, ToastSeverity severity = ToastSeverity.Info, bool sticky = false)
         {
             string text = KodeWindow.Loc(textOrKey);
-            return Queue.Show(text, severity, (double)Time.unscaledTime);
+            return Queue.Show(text, severity, (double)Time.unscaledTime, sticky);
         }
 
         // every post, through Show or straight into the queue (the agent bridge): logged, and the stack that draws it exists
@@ -84,7 +87,7 @@ namespace KodeKit
             public int Id;
             public RectTransform Rect;
             public Image Background, Strip;
-            public TextMeshProUGUI Message, Count;
+            public TextMeshProUGUI Message, Count, Close;
 
             public void OnPointerClick(PointerEventData e) => Toasts.Queue.Dismiss(Id, KodeWindow.Pointer, (double)Time.unscaledTime);
         }
@@ -184,6 +187,10 @@ namespace KodeKit
             row.Count = Text(rect, "Count");
             row.Count.enableWordWrapping = false;
             row.Count.alignment = TextAlignmentOptions.Right;
+            // a toast that stays until clicked says so: a click anywhere on it closes it
+            row.Close = Text(rect, "Close");
+            row.Close.enableWordWrapping = false;
+            row.Close.text = "×";
             go.SetActive(false);
             return row;
         }
@@ -278,6 +285,8 @@ namespace KodeKit
                 th.ApplyText(row.Count, th.Dim);
                 row.Count.text = CountText(t.Count);
                 row.Count.gameObject.SetActive(t.Count > 1);
+                th.ApplyText(row.Close, th.Dim);
+                row.Close.gameObject.SetActive(t.Sticky);
                 row.gameObject.SetActive(true);
             }
             LayoutRebuilder.ForceRebuildLayoutImmediate(container);
