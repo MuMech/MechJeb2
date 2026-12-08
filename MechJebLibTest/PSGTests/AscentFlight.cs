@@ -177,6 +177,7 @@ namespace MechJebLibTest.PSGTests
         public double PitchRate        = 1;
         public double UllageLeadTime   = 2;
         public int    SpinupStage      = -1;
+        public double SpinupLeadTime   = 5;
 
         public int    Ticks;
         public double Met  => MET0 + Ticks * DT;
@@ -300,16 +301,25 @@ namespace MechJebLibTest.PSGTests
 
         /// <summary>
         ///     The stage editor's plan over the stage stats now: the bottom planned burn rows (all of them by default), and the
-        ///     coast in the slot of its kind at the stats row coastRow.
+        ///     coast in the slot of its kind at the stats row coastRow, with the spin-up if spinup; the last unguided burn rows
+        ///     unguided and full.
         /// </summary>
-        public FlightPlan Plan(PlanEditor.CoastKind? coast = null, int coastRow = -1, int planned = 0)
+        public FlightPlan Plan(PlanEditor.CoastKind? coast = null, int coastRow = -1, int planned = 0, int unguided = 0, bool spinup = false)
         {
             List<FuelStats> rows = Stats();
             var editor = new PlanEditor(new LogicalPlan(), rows, MIN_DV);
             if (planned > 0)
                 editor.EndAt(planned - 1);
+            for (int i = editor.BurnRows.Count - unguided; i < editor.BurnRows.Count; i++)
+            {
+                editor.SetGuided(i, false);
+                editor.SetFullBurn(i, true);
+            }
+
             if (coast.HasValue)
                 Assert.True(editor.SetCoast(new PlanEditor.CoastSlot(coast.Value, coastRow)));
+            if (spinup)
+                editor.SetCoastSpinup(true);
 
             FlightPlan? plan = FlightPlan.FromLogicalPlan(editor.Plan(), rows, rows, MIN_DV);
             Assert.NotNull(plan);
@@ -396,6 +406,7 @@ namespace MechJebLibTest.PSGTests
                     m /= 4;
                 }
 
+                phase.Unguided        = stage.Unguided;
                 phase.FlightPlanIndex = indices[k];
                 phase.PreciseShutdown = k == precise;
                 phase.TerminalStage = k == legs.Length - 1;
@@ -491,7 +502,8 @@ namespace MechJebLibTest.PSGTests
                 PitchStartHeight = PitchStartHeight,
                 PitchRate = PitchRate,
                 UllageLeadTime = UllageLeadTime,
-                SpinupStage = SpinupStage
+                SpinupStage = SpinupStage,
+                SpinupLeadTime = SpinupLeadTime
             };
 
         // as MechJebModulePSGAutopilot.Apply, with no countdown holding for liftoff

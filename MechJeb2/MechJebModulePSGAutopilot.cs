@@ -250,7 +250,8 @@ namespace MuMech
                 PitchStartHeight = _ascentSettings.PitchStartHeight,
                 PitchRate        = _ascentSettings.PitchRate,
                 UllageLeadTime   = UllageLeadTime,
-                SpinupStage      = Core.PSGSimulation.PlannedSpinupStage()
+                SpinupStage      = Core.PSGSimulation.PlannedSpinupStage(),
+                SpinupLeadTime   = _ascentSettings.SpinupLeadTime
             };
         }
 
@@ -311,7 +312,8 @@ namespace MuMech
 
             if (cmd.Spinup)
             {
-                Core.Spinup.AssertStart();
+                if (cmd.SpinupHoldOnly) Core.Spinup.AssertHold();
+                else Core.Spinup.AssertStart();
                 Core.Spinup.RollAngularVelocity = _ascentSettings.SpinupAngularVelocity;
             }
         }

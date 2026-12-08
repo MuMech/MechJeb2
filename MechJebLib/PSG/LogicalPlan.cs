@@ -10,7 +10,7 @@ namespace MechJebLib.PSG
 
         public bool Unguided;
 
-        // only on a coast, which must be guided: spin the vessel up during it, at the spin-up rate, before the next stage
+        // only on a guided coast, not one during a stage: spin the vessel up during it, at the spin-up rate, before the next stage
         public bool Spinup;
 
         // This leaks KSPStage information into the logical plan and is only valid for COAST_DEDICATED
@@ -57,9 +57,9 @@ namespace MechJebLib.PSG
             ComputeSkipToNextBurn();
             GuideFirstBurn();
 
-            // the spin-up rides on a guided coast only
+            // the spin-up rides on a guided coast only, and not on one during a stage, whose stage burns on guided after it
             foreach (LogicalPlanStage stage in Stages)
-                if (stage.StageType == StageType.BURN || stage.Unguided)
+                if (stage.StageType == StageType.BURN || stage.StageType == StageType.COAST_DURING || stage.Unguided)
                     stage.Spinup = false;
         }
 

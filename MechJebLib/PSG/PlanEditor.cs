@@ -90,6 +90,10 @@ namespace MechJebLib.PSG
         // spin the vessel up during the coast, before the stage after it: only on a guided coast
         public bool CoastSpinup { get; private set; }
 
+        // The coast can take the spin-up: not one during a stage, whose stage burns on guided after it, so the spin would start
+        // only in the unguided burns, under thrust (PSG keeps the spin-up to a guided coast right before them).
+        public bool CanSpinup => Coast.HasValue && Coast.Value.Kind != CoastKind.DURING;
+
         // false when the LogicalPlan it was read from can't be mapped onto these stage stats (the vessel changed)
         public bool Fits { get; private set; } = true;
 
@@ -178,7 +182,7 @@ namespace MechJebLib.PSG
 
                 Coast       = new CoastSlot(KindOf(stage.StageType), at.MJStage);
                 CoastGuided = !stage.Unguided;
-                CoastSpinup = stage.Spinup && CoastGuided;
+                CoastSpinup = stage.Spinup && CoastGuided && CanSpinup;
             }
 
             PlannedCount = planned;
@@ -289,6 +293,7 @@ namespace MechJebLib.PSG
             }
 
             Coast = slot;
+            if (!CanSpinup) CoastSpinup = false;
             return true;
         }
 
@@ -305,6 +310,7 @@ namespace MechJebLib.PSG
             int i = SlotIndex(Coast.Value) + direction;
             if (i < 0 || i >= _slots.Count) return false;
             Coast = _slots[i];
+            if (!CanSpinup) CoastSpinup = false;
             return true;
         }
 
@@ -315,10 +321,10 @@ namespace MechJebLib.PSG
             if (!guided) CoastSpinup = false;
         }
 
-        /// <summary>The spin-up needs a guided coast: turning it on makes the coast guided.</summary>
+        /// <summary>The spin-up needs a guided coast: turning it on makes the coast guided. Refused on a coast during a stage (CanSpinup).</summary>
         public void SetCoastSpinup(bool spinup)
         {
-            if (!Coast.HasValue) return;
+            if (!Coast.HasValue || spinup && !CanSpinup) return;
             CoastSpinup = spinup;
             if (spinup) CoastGuided = true;
         }

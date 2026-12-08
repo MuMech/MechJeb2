@@ -142,8 +142,8 @@ namespace MuMech.UI
                 "the coast holds its attitude too.");
             Add(t, Col.Full, "Full", OptionWidth, null, "Full burn: the stage burns until it's empty, a fixed burn time, for solids or engines " +
                 "that can't be shut down. Off: PSG may cut it off early to reach the orbit.");
-            Add(t, Col.Spin, "Spin", OptionWidth, null, "On the coast: spin the vessel up while it coasts, at the spin-up rate (ω under Plan " +
-                "options), and wait for the spin before staging, for spin-stabilised upper stages. Only on a guided coast.");
+            Add(t, Col.Spin, "Spin", OptionWidth, null, "On the coast: spin the vessel up at the end of the coast, at the spin-up rate (ω under " +
+                "Plan options), for spin-stabilised upper stages. Only on a guided coast, not one during a stage.");
             TableColumn actions = Add(t, Col.Action, "", ActionWidth, null, null);
             actions.Name = "Actions"; // no header text: its description's label
             actions.Copied = false;
@@ -230,7 +230,9 @@ namespace MuMech.UI
 
         public const string ResetTooltip = "Forget the edits: the default plan, every burn guided, with no coast.";
 
-        const string FirstBurnGuidedTooltip = "The first burn is always guided: PSG steers the ascent from the pad.";
+        const string CoastDuringSpinTooltip = "A coast during a stage can't spin up: the rest of its stage burns guided after it. " +
+            "Move the coast after the stage, or before the first unguided one.";
+        const string FirstBurnGuidedTooltip ="The first burn is always guided: PSG steers the ascent from the pad.";
 
         const string RelightNote = "An engine of the coast stage can't light again after the coast (no restart, or no ignitions left).";
 
@@ -396,9 +398,21 @@ namespace MuMech.UI
             // shown in flight too, as the stage rows' options are: the plan is locked then, and Edit takes no change
             Option(w, line, Col.Guided, "coast", () => ed.CoastGuided, v => Edit(e => e.SetCoastGuided(v)));
             Blank(line, 1);
-            UnityEngine.UI.Toggle spin = Option(w, line, Col.Spin, "coast", () => ed.CoastSpinup, v => Edit(e => e.SetCoastSpinup(v)), false);
-            Tooltips.Add(KodeWindow.RowOf(spin), $"Spin the vessel up during the coast, in stage {row.KSPStage}: staging waits until it " +
-                "spins at the spin-up rate (ω under Plan options). Turning it on makes the coast guided.");
+            // a coast during a stage can't spin up: its cell says so, with no check box
+            if (ed.CanSpinup)
+            {
+                UnityEngine.UI.Toggle spin = Option(w, line, Col.Spin, "coast", () => ed.CoastSpinup, v => Edit(e => e.SetCoastSpinup(v)), false);
+                Tooltips.Add(KodeWindow.RowOf(spin), $"Spin the vessel up at the end of the coast, in stage {row.KSPStage}, and hold the " +
+                    "spin through the unguided stages after it (ω under Plan options). A spin not reached by the end of the coast is " +
+                    "dropped. Turning it on makes the coast guided.");
+            }
+            else
+            {
+                UIText never = Cell(line, "no", OptionWidth);
+                KodeWindow.ToneText(never, Tone.Dim);
+                Tooltips.Add(never.gameObject, CoastDuringSpinTooltip);
+            }
+
             if (!m.CanEdit)
             {
                 KodeWindow.FlexibleSpace(line);
