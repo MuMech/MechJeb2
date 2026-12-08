@@ -42,5 +42,11 @@ namespace MuMech
 
         /// <summary>The autopilot's own state, for a bug report.</summary>
         string Diagnostics { get; }
+
+        /// <summary>
+        ///     What the ascent does now, in the player's words with its live numbers ("Gravity turn: apoapsis 48.2 of 80 km"), or null
+        ///     where the status says it all. Made at each call: read it at the window's refresh rate.
+        /// </summary>
+        string Detail { get; }
     }
 }

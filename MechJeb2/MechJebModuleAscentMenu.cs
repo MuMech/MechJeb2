@@ -178,6 +178,10 @@ namespace MuMech
         // the severity that goes with autopilotStatus, which MechJeb2.UI turns into a colour
         internal AscentStatusLevel autopilotStatusLevel;
 
+        // the Ascent window's status line: what the ascent does now with its numbers (IAscentAutopilot.Detail), or the status where
+        // it has none, and always while the status is a warning or an error
+        internal string autopilotLine;
+
         [UsedImplicitly]
         [Persistent(pass = (int)Pass.GLOBAL)]
         public EditableInt _refreshRate = 10;
@@ -234,6 +238,7 @@ namespace MuMech
 
             autopilotStatus      = CachedLocalizer.Instance.MechJebAscentLabel35 + _autopilot.Status.Text;
             autopilotStatusLevel = _autopilot.Status.Severity;
+            autopilotLine        = autopilotStatusLevel == AscentStatusLevel.NORMAL && _autopilot.Enabled ? _autopilot.Detail ?? autopilotStatus : autopilotStatus;
             UpdatePhaseLines();
             Profiler.EndSample();
         }

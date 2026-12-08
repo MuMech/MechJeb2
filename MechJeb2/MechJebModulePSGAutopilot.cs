@@ -102,6 +102,55 @@ namespace MuMech
 
         public string Diagnostics => State.ToString();
 
+        /// <summary>
+        ///     What guidance does now, with its numbers, or null where the status says it all (the pad, the vertical ascent, the
+        ///     pitch program, a jettison, the terminal cut). Made at each call: read it at the window's refresh rate, not per frame.
+        /// </summary>
+        public string? Detail
+        {
+            get
+            {
+                Solution? solution = Solution;
+                if (!Enabled || solution == null) return null;
+
+                switch (State)
+                {
+                    case PSGState.BURNING:
+                        return BurnDetail(solution);
+                    case PSGState.COASTING:
+                        int coast = solution.CoastIndex();
+                        return coast < 0
+                            ? null
+                            : Localizer.Format("#MechJeb_NewUI_AscentDetailPsgCoast", //Coasting, the next burn in <<1>>
+                                GuiUtils.TimeToDHMS(Math.Max(solution.EndTime(coast) - VesselState.MET, 0)));
+                    default:
+                        return null;
+                }
+            }
+        }
+
+        // "Stage 2 of 3, burn ends in 2m 05s", or "Final burn, cutoff in 34s" on the Solution's last burn: the stages counted are
+        // the Solution's burns, the skipped ones left out
+        private string? BurnDetail(Solution solution)
+        {
+            int idx = solution.IndexForKSPStage(Vessel.currentStage, false);
+            if (idx < 0) return null;
+
+            if (idx == solution.TerminalIndex())
+                return Localizer.Format("#MechJeb_NewUI_AscentDetailFinalBurn", GuiUtils.TimeToDHMS(Math.Max(Tgo, 0))); //Final burn, cutoff in <<1>>
+
+            int burns = 0, current = 0;
+            for (int p = 0; p < solution.Segments; p++)
+            {
+                if (solution.Skip(p) || solution.CoastPhase(p)) continue;
+                burns++;
+                if (p <= idx) current = burns;
+            }
+
+            return Localizer.Format("#MechJeb_NewUI_AscentDetailStageBurn", current, burns, //Stage <<1>> of <<2>>, burn ends in <<3>>
+                GuiUtils.TimeToDHMS(Math.Max(CurrentPhaseTgo, 0)));
+        }
+
         /// <summary>kOS GUIDANCESTATUS: see AscentStateMachine.GuidanceStatus.</summary>
         public string GuidanceStatus => _machine.GuidanceStatus;
 

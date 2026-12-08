@@ -154,7 +154,8 @@ namespace MuMech.UI
             Layout statusBar = w.StatusBar(r, StatusTone);
             w.Visible(statusBar.gameObject, () => menu._autopilot.Enabled);
             BuildPhaseStrip(w, statusBar);
-            UIText apStatus = w.Wrap(w.BoundLabel(statusBar, () => menu.autopilotStatus ?? " ", true)); //Autopilot status:
+            // what the ascent does now with its numbers, or the autopilot's status ("Autopilot status: …") where it has none
+            UIText apStatus = w.Wrap(w.BoundLabel(statusBar, () => menu.autopilotLine ?? " ", true));
             w.ToneText(apStatus, StatusTone);
             BuildSolveSteps(w, statusBar);
 
@@ -190,7 +191,8 @@ namespace MuMech.UI
 
         /// <summary>
         /// The ascent's phases as a strip, the same for both ascent types: the one flown now stands out, those done plain, those to
-        /// come dim, and one the ascent won't fly struck through. The autopilot's own state, for a bug report, is in the bar's tooltip.
+        /// come dim, and one the ascent won't fly struck through. The autopilot's status and own state, for a bug report, are in the
+        /// bar's tooltip.
         /// </summary>
         void BuildPhaseStrip(KodeWindow w, Layout bar)
         {
@@ -215,7 +217,7 @@ namespace MuMech.UI
                 });
             }
 
-            Tooltips.Add(bar.gameObject, () => menu._autopilot.Diagnostics);
+            Tooltips.Add(bar.gameObject, () => menu.autopilotStatus + "\n" + menu._autopilot.Diagnostics);
         }
 
         /// <summary>

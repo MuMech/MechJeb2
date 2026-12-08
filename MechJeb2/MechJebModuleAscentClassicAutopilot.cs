@@ -212,6 +212,48 @@ namespace MuMech
 
         public string Diagnostics => _mode.ToString();
 
+        /// <summary>
+        ///     What the ascent does now, with its numbers, or null where the status says it all (on the pad). Made at each call: read it
+        ///     at the window's refresh rate, not per frame.
+        /// </summary>
+        public string Detail
+        {
+            get
+            {
+                switch (Phase)
+                {
+                    case AscentPhase.RISE:
+                        return Localizer.Format("#MechJeb_NewUI_AscentDetailRise", //Vertical ascent: <<1>> m to the turn
+                            Math.Max(VerticalAscentEnd() - VesselState.AltitudeASL, 0).ToString("F0"));
+                    case AscentPhase.TURN:
+                        return Localizer.Format("#MechJeb_NewUI_AscentDetailTurn", Status.Text, //<<1>>: apoapsis <<2>> of <<3>> km
+                            (Orbit.ApA / 1000).ToString("F1"), (AscentSettings.DesiredOrbitAltitude / 1000).ToString("F0"));
+                    case AscentPhase.COAST:
+                        return Localizer.Format("#MechJeb_NewUI_AscentDetailCoast", //Coasting to the edge of the atmosphere: <<1>> of <<2>> km
+                            (VesselState.AltitudeASL / 1000).ToString("F1"), (MainBody.RealMaxAtmosphereAltitude() / 1000).ToString("F0"));
+                    case AscentPhase.ORBIT:
+                        return CircularizationDetail();
+                    default:
+                        return null;
+                }
+            }
+        }
+
+        // "Apoapsis in 22s, circularization: 412 m/s" (the node is at the apoapsis; the burn starts before it), then "Circularizing:
+        // 85 m/s to go"; null before the node is placed
+        private string CircularizationDetail()
+        {
+            if (!_placedCircularizeNode || Vessel.patchedConicSolver == null || Vessel.patchedConicSolver.maneuverNodes.Count == 0)
+                return null;
+
+            ManeuverNode node = Vessel.patchedConicSolver.maneuverNodes[0];
+            string dv = node.GetBurnVector(Orbit).magnitude.ToString("F0");
+            return Core.Node.State == MechJebModuleNodeExecutor.States.BURN
+                ? Localizer.Format("#MechJeb_NewUI_AscentDetailCircularizing", dv) //Circularizing: <<1>> m/s to go
+                : Localizer.Format("#MechJeb_NewUI_AscentDetailCircularizeIn", //Apoapsis in <<1>>, circularization: <<2>> m/s
+                    GuiUtils.TimeToDHMS(Math.Max(node.UT - VesselState.Time, 0)), dv);
+        }
+
         public override void Drive(FlightCtrlState s)
         {
             AscentSettings.LimitingAoA = false;
