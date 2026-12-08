@@ -121,7 +121,7 @@ TOOLS = [
                        "\"dialog\") confirm|cancel|other|type [text]; palette (ref \"palette\", while the command palette is open: in MechJeb, open it with the "
                        "MechJeb menu's Command palette button) type [query]|enter|pick [result #]|up|down|close: a command that changes "
                        "the flight (an autopilot, a node) runs only on a second enter (or pick), the first arms it and shows what it will do. "
-                       "While a dialog is open only the dialog takes a step; while the palette is open the windows' controls refuse. Each value "
+                       "While a dialog is open only the dialog and the controls of its own window (marked dialog in the snapshot) take a step; while the palette is open the windows' controls refuse. Each value "
                        "change is one commit with the source agent; a set that didn't take is an error. Returns ok, error {step, "
                        "message}, and the acted controls' new values.",
         "inputSchema": {

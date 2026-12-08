@@ -316,7 +316,7 @@ namespace KodeKit.Headless
         /// <summary>How far a drop-down's highlighted entry's fill moves toward the accent.</summary>
         public const float ComboHighlightMix = 0.6f;
 
-        /// <summary>The opacity of a palette's unavailable command.</summary>
+        /// <summary>The opacity of what can't be used now: a disabled button, a menu entry, a palette's unavailable command.</summary>
         public const float UnavailableAlpha = 0.45f;
 
         /// <summary>The text of an invalid status line: the bad tone of KodeKit's theme.</summary>
@@ -362,6 +362,11 @@ namespace KodeKit.Headless
             s.Rule(StyleParts.ButtonPrimary).Sprite(SpriteIds.RolePrimary).Fill(p.PrimaryFill).Text(p.PrimaryText);
             s.Rule(StyleParts.ButtonDanger).Sprite(SpriteIds.RoleDanger).Fill(p.DangerFill).Text(p.DangerText);
             s.Rule(StyleParts.ButtonSelected).Sprite(SpriteIds.RoleSelected).Fill(p.SelectedFill).Text(p.SelectedText);
+            // a disabled button fades whole, its label and icon with its cell, as a menu entry does: the disabled tint alone greys only
+            // the cell, which on a dark window reads as enabled. The fade (a CanvasGroup) keeps a toned label's colour; the cell keeps
+            // its look at rest under it, so the two don't compound
+            s.Rule("button").Alpha(1);
+            s.Rule("button", StyleFlags.Disabled).Tint(white).Alpha(UnavailableAlpha);
 
             // switch: a pill track, dim when off, the accent when on; its knob white when on
             s.Rule(StyleParts.Switch).Sprite(SpriteIds.Pill).Fill(p.Dim.WithAlpha(0.35f));
