@@ -208,6 +208,14 @@ namespace MuMech
             if (Vessel == v) RegenerateCaches();
         }
 
+        // KSP makes neither of these a vessel modification: a part's stage changes when KSP sorts the stages again after a stage
+        // fires (a part with no staging icon takes its parent's), and a crossfeed toggle changes the crossfeed sets. The SimVessel
+        // reads both only when it is built.
+        private void OnPartStagingOrFlowChanged(Part p)
+        {
+            if (p != null && p.vessel == Vessel) _stagingVesselStale = true;
+        }
+
         private void BuildEnginesCache(List<ModuleEngines> engines)
         {
             engines.Clear();
@@ -251,6 +259,8 @@ namespace MuMech
             GameEvents.onVesselResumeStaging.Remove(VesselResumeStage);
             GameEvents.onVesselWasModified.Remove(OnVesselModified);
             GameEvents.StageManager.OnGUIStageSequenceModified.Remove(OnGUIStageSequenceModified);
+            GameEvents.onPartPriorityChanged.Remove(OnPartStagingOrFlowChanged);
+            GameEvents.onPartCrossfeedStateChange.Remove(OnPartStagingOrFlowChanged);
             _stagingVessel.Release();
         }
 
@@ -406,6 +416,8 @@ namespace MuMech
                 {
                     GameEvents.onVesselWasModified.Add(OnVesselModified);
                     GameEvents.StageManager.OnGUIStageSequenceModified.Add(OnGUIStageSequenceModified);
+                    GameEvents.onPartPriorityChanged.Add(OnPartStagingOrFlowChanged);
+                    GameEvents.onPartCrossfeedStateChange.Add(OnPartStagingOrFlowChanged);
                 }
 
                 _initializedOnce = true;
