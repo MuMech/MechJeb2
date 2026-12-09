@@ -14,6 +14,11 @@ namespace MechJebLib.FuelFlowSimulation.PartModules
 
         public bool IsDecoupled = false;
 
+        // the staging rules' unfired decoupler, as KSP has it: Procedural Fairings loaded, not decoupled, staging on for the
+        // part; it releases its own part
+        public bool IsUnfired;
+        public SimPart? DecoupledPart;
+
         public override void Dispose() => _pool.Release(this);
 
         public static SimProceduralFairingDecoupler Borrow(SimPart part)
@@ -31,6 +36,8 @@ namespace MechJebLib.FuelFlowSimulation.PartModules
         {
             base.Clear();
             IsDecoupled = false;
+            IsUnfired = false;
+            DecoupledPart = null;
         }
 
         public override string ToString()
