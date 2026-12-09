@@ -261,5 +261,39 @@ namespace MechJebLibTest.KodeKitTests
             Assert.True(c.IsOn(2));
             Assert.Equal(1, shown);
         }
+
+        private static int HighlightedItems(ChoiceModel c)
+        {
+            int n = 0;
+            for (int i = 0; i < c.Count; i++)
+                if ((c.Flags(ChoiceModel.ItemSlot, i) & PartFlags.Highlighted) != 0) n++;
+            return n;
+        }
+
+        [Fact]
+        public void AChoiceShowsNoCursorUntilAKeyMovesIt()
+        {
+            (Model m, ChoiceModel c) = Make(4);
+            Assert.Equal(0, HighlightedItems(c));
+            c.Press(ChoiceModel.ItemSlot, 2, ChangeSource.Pointer);
+            Assert.Equal(0, HighlightedItems(c));
+            int version = c.PartsVersion;
+            c.Key(PartKey.Right, ChangeSource.Keyboard);
+            Assert.Equal(1, HighlightedItems(c));
+            Assert.Equal(PartFlags.Highlighted, c.Flags(ChoiceModel.ItemSlot, 3) & PartFlags.Highlighted);
+            Assert.True(c.PartsVersion > version);
+            version = c.PartsVersion;
+            c.Press(ChoiceModel.ItemSlot, 3, ChangeSource.Pointer); // the entry already shown: only the cursor changes
+            Assert.Equal(0, HighlightedItems(c));
+            Assert.True(c.PartsVersion > version);
+            c.Key(PartKey.Left, ChangeSource.Keyboard);
+            Assert.Equal(1, HighlightedItems(c));
+            m.Value = 0; // the host's value changes
+            c.Sync();
+            Assert.Equal(0, HighlightedItems(c));
+            // the keys go on from the cell they reached
+            c.Key(PartKey.Right, ChangeSource.Keyboard);
+            Assert.Equal(3, m.Value);
+        }
     }
 }

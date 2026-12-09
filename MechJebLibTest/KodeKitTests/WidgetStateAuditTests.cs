@@ -75,7 +75,8 @@ namespace MechJebLibTest.KodeKitTests
             }
         }
 
-        private const string ThemeTransition = "the theme's own transition on the button", FieldText = "EditField's text in the bad tone";
+        private const string ThemeTransition = "the theme's own transition on the button", FieldText = "EditField's text in the bad tone",
+            ThemeTransitionBox = "the theme's own transition on the box", ThemeTransitionField = "the theme's own transition on the field";
 
         private static Site S(string widget, string part, Ch ch, StyleFlags own, StyleFlags raised, StyleFlags mask, string source, bool control = false) =>
             new Site { Widget = widget, Part = part, Channels = ch, Own = own, Raised = raised, Mask = mask, Control = control, Source = source };
@@ -110,6 +111,9 @@ namespace MechJebLibTest.KodeKitTests
             S("Switch3", StyleParts.Switch, Img, Selectable, O | D, All, "KodeWindow.Layouts.cs Switch3 (On: right position)"),
             Follow("Switch3", StyleParts.SwitchKnob, Img, "KodeWindow.Layouts.cs Switch3: knob"),
 
+            // a check box: its look is the theme's (Toggle style), its "check-box" part only fades the box with its tick (Fade)
+            S("Check box", StyleParts.CheckBox, Ch.Alpha, Selectable, N, N, "KodeWindow.cs CheckBox: StyledPart.Fade").Shows(H | P, ThemeTransitionBox),
+
             // a choice's cells and a toggle group's: On, Disabled (with the cell's button) and Highlighted (the keys' item) from the model
             S("Choice (Joined)", StyleParts.Segment, IT, Selectable, O | D | L, All, "KodeWindow.Layouts.cs Choice", true),
             S("Choice (Tabs)", StyleParts.Tab, IT, Selectable, O | D | L, All, "KodeWindow.Layouts.cs Choice", true),
@@ -121,7 +125,8 @@ namespace MechJebLibTest.KodeKitTests
             S("Toggle group (Chips)", StyleParts.Chip, IT, Selectable, O | D | L, All, "KodeWindow.Choices.cs ToggleGroup", true),
             S("Chip", StyleParts.Chip, IT, Selectable, O | D, All, "KodeWindow.Layouts.cs Chip (binder without its control)"),
 
-            // a stepper: its field (no binder: the field's Invalid is EditField's text colour) and its two buttons
+            // a stepper: its field (the field's Invalid is EditField's text colour) and its two buttons; the stepper's binder paints no
+            // part, it writes the three controls' interactable from the model's Disabled, which their Selectables give their parts
             S("Stepper field", StyleParts.StepperField, Img, Selectable, I, N, "KodeWindow.Layouts.cs Stepper: field").Shows(I, FieldText),
             S("Stepper button", StyleParts.StepperButton, IT, Selectable, N, N, "KodeWindow.Layouts.cs StepButton"),
 
@@ -141,27 +146,33 @@ namespace MechJebLibTest.KodeKitTests
             S("Menu entry", StyleParts.MenuBar, Img, N, O | D | L, All | L, "MenuPopup.cs: its bar, bound beside the entry"),
             S("Menu bar trigger", StyleParts.MenuEntry, IT, Selectable, D | L, All | L, "KodeWindow.MenuWidgets.cs MenuBar trigger", true),
             S("Breadcrumb crumb", StyleParts.Crumb, IT, Selectable, O | D, All, "Breadcrumb.cs: crumbs (On: the place now)", true),
-            S("Breadcrumb more", StyleParts.Crumb, IT, Selectable, D, All, "Breadcrumb.cs: the … crumb (its Expanded has no style)", true),
+            S("Breadcrumb more", StyleParts.Crumb, IT, Selectable, D | L, All | L, "Breadcrumb.cs: the … crumb (Expanded as Highlighted)", true),
 
             // the focus frame: an edit field's (Set) and a dialog stop's (mask Focus; Confirm's Disabled through its button)
-            S("Edit field focus", StyleParts.FocusFrame, Img, N, F, F, "EditField.cs: frame.Set(Focus)"),
+            S("Edit field", StyleParts.Field, Ch.Alpha, Selectable, N, N, "EditField.cs: StyledPart.Fade").Shows(H | P, ThemeTransitionField),
+            S("Edit field", StyleParts.FocusFrame, Img, N, F, F, "EditField.cs: frame.Set(Focus)"),
             S("Dialog button", StyleParts.FocusFrame, Img, N, F | D, F, "Dialog.cs: stop frames (mask Focus), Confirm's interactable", true),
             S("Dialog button", StyleParts.ButtonPrimary, IT, Selectable, N, N, "Dialog.cs: the stop's button"),
             S("Dialog input", StyleParts.FocusFrame, Img, N, F | I, F, "Dialog.cs: the input's frame (mask Focus; Invalid is EditField's text colour)").Shows(I, FieldText),
 
-            // drop-downs: rows (their fill only: the skin's button keeps its sprite and pointer states), the multi-select's check,
+            // drop-downs: rows (their sprite, fill and label: the skin's button keeps its pointer states), the multi-select's check,
             // its chips and the status line
-            S("Drop-down row", StyleParts.ComboRow, Img, Pointer, O | L, All, "ComboBox.cs: rows (On: the value now)").Shows(H | P, ThemeTransition),
-            S("Drop-down row (multi)", StyleParts.ComboRow, Img, Pointer, O | L, All, "ComboBox.cs: rows (On: picked)").Shows(H | P, ThemeTransition),
+            S("Drop-down row", StyleParts.ComboRow, IT, Pointer, O | L, All, "ComboBox.cs: rows (On: the value now)").Shows(H | P, ThemeTransition),
+            S("Drop-down row (multi)", StyleParts.ComboRow, IT, Pointer, O | L, All, "ComboBox.cs: rows (On: picked)").Shows(H | P, ThemeTransition),
             Follow("Drop-down row (multi)", StyleParts.ComboCheck, Img, "ComboBox.cs: check"),
             S("Drop-down chip", StyleParts.ComboChip, IT, Selectable, D, All, "ComboBox.cs: chips (bound without their control)"),
             S("Drop-down status", StyleParts.ListStatus, Txt, N, I, All, "ComboBox.cs: status line (Invalid: failed)"),
+            S("Drop-down caret", StyleParts.ComboCaret, Img, N, I, All, "ComboBox.cs: the button's caret (Invalid: the list failed)"),
+            S("Drop-down spinner", StyleParts.Spinner, Img, N, B, All, "ComboBox.cs ListStates: the button's spinner (Busy: the list is loading)"),
             S("List status", StyleParts.ListStatus, Txt, N, I, I, "VirtualList.cs: statusPart.Set(Invalid)"),
 
             // a range slider: the root's fade (Disabled from the model and from the groups above, FollowGroups), the thumbs'
             // Highlighted (the keys' thumb), the pointer's states on a thumb
             S("Range slider", StyleParts.RangeSlider, Ch.Alpha, D, D, All, "KodeWindow.Numbers.cs RangeSlider: root"),
             S("Range thumb", StyleParts.RangeThumb, Img, Pointer, L, All, "KodeWindow.Numbers.cs RangeSlider: thumbs"),
+
+            // a slider: its handle painted as a range thumb from the slider's root (the whole slider takes the pointer), the root fading it all
+            S("Slider", StyleParts.Slider, Img, Selectable, N, N, "KodeWindow.cs Slider: the handle, StyledPart.Add on the root"),
 
             // feedback
             S("Busy meter", StyleParts.BusyBar, Img, N, B, B, "KodeWindow.Feedback.cs BusyMeter: driver Set(Busy)"),
@@ -353,63 +364,23 @@ namespace MechJebLibTest.KodeKitTests
         /// <summary>The findings open on dev: each one a state that doesn't show, a value left behind, or a flag never painted.</summary>
         private static readonly string[] Known =
         {
-            "invisible: Breadcrumb crumb: Disabled over On",
-            "invisible: Breadcrumb crumb: Disabled over rest",
-            "invisible: Breadcrumb more: Disabled over rest",
-            "invisible: Canvas node remove: Disabled over rest",
             "invisible: Canvas node remove: Press over rest (hovered)",
             "invisible: Canvas port: Hover over On",
             "invisible: Canvas port: Press over On (hovered)",
             "invisible: Canvas port: Press over rest (hovered)",
             "invisible: Chip: Press over On (hovered)",
             "invisible: Chip: Press over rest (hovered)",
-            "invisible: Choice (Joined): Disabled over Highlighted",
-            "invisible: Choice (Joined): Disabled over rest",
-            "invisible: Choice (Joined): Highlighted over On",
-            "invisible: Choice (Joined): Highlighted over rest",
-            "invisible: Choice (Joined): Highlighted while Disabled over On",
-            "invisible: Choice (Joined): Highlighted while Disabled over rest",
-            "invisible: Choice (Pills): Highlighted over On",
-            "invisible: Choice (Pills): Highlighted over rest",
-            "invisible: Choice (Pills): Highlighted while Disabled over On",
-            "invisible: Choice (Pills): Highlighted while Disabled over rest",
             "invisible: Choice (Pills): Press over Highlighted (hovered)",
             "invisible: Choice (Pills): Press over rest (hovered)",
-            "invisible: Choice (Tabs): Disabled over Highlighted",
-            "invisible: Choice (Tabs): Disabled over On",
-            "invisible: Choice (Tabs): Disabled over On|Highlighted",
-            "invisible: Choice (Tabs): Disabled over rest",
             "invisible: Choice (Tabs): Highlighted over On",
             "invisible: Choice (Tabs): Highlighted over rest",
             "invisible: Choice (Tabs): Highlighted while Disabled over On",
             "invisible: Choice (Tabs): Highlighted while Disabled over rest",
-            "invisible: Choice (Tabs): Hover over Highlighted",
-            "invisible: Choice (Tabs): Hover over On",
-            "invisible: Choice (Tabs): Hover over On|Highlighted",
-            "invisible: Choice (Tabs): Hover over rest",
-            "invisible: Choice (Tabs): Press over Highlighted (hovered)",
-            "invisible: Choice (Tabs): Press over On (hovered)",
-            "invisible: Choice (Tabs): Press over On|Highlighted (hovered)",
-            "invisible: Choice (Tabs): Press over rest (hovered)",
-            "invisible: Choice (Tabs, attention): Disabled over Highlighted",
-            "invisible: Choice (Tabs, attention): Disabled over On",
-            "invisible: Choice (Tabs, attention): Disabled over On|Highlighted",
-            "invisible: Choice (Tabs, attention): Disabled over rest",
             "invisible: Choice (Tabs, attention): Highlighted over On",
             "invisible: Choice (Tabs, attention): Highlighted over rest",
             "invisible: Choice (Tabs, attention): Highlighted while Disabled over On",
             "invisible: Choice (Tabs, attention): Highlighted while Disabled over rest",
-            "invisible: Choice (Tabs, attention): Hover over Highlighted",
-            "invisible: Choice (Tabs, attention): Hover over On",
-            "invisible: Choice (Tabs, attention): Hover over On|Highlighted",
-            "invisible: Choice (Tabs, attention): Hover over rest",
-            "invisible: Choice (Tabs, attention): Press over Highlighted (hovered)",
-            "invisible: Choice (Tabs, attention): Press over On (hovered)",
-            "invisible: Choice (Tabs, attention): Press over On|Highlighted (hovered)",
-            "invisible: Choice (Tabs, attention): Press over rest (hovered)",
             "invisible: Colour swatch: Press over rest (hovered)",
-            "invisible: Drop-down row: On over Highlighted",
-            "invisible: Drop-down row: On over rest",
             "invisible: Menu bar trigger: Hover over Highlighted",
             "invisible: Menu bar trigger: Press over Highlighted (hovered)",
             "invisible: Menu entry: Hover over Highlighted",
@@ -419,31 +390,13 @@ namespace MechJebLibTest.KodeKitTests
             "invisible: Popover trigger (plain button): Highlighted over rest",
             "invisible: Popover trigger (plain button): Highlighted while Disabled over rest",
             "invisible: Popover trigger (role button): Highlighted while Disabled over rest",
-            "invisible: Popover trigger (role button): Hover over Highlighted",
-            "invisible: Popover trigger (role button): Press over Highlighted (hovered)",
             "invisible: Split button arrow: Highlighted while Disabled over rest",
-            "invisible: Split button arrow: Hover over Highlighted",
-            "invisible: Split button arrow: Press over Highlighted (hovered)",
-            "invisible: Stepper button: Disabled over rest",
-            "invisible: Stepper field: Disabled over rest",
-            "invisible: Title close: Disabled over rest",
             "invisible: Title close: Press over rest (hovered)",
-            "invisible: Title icon: Disabled over rest",
             "invisible: Title icon: Press over rest (hovered)",
-            "invisible: Toggle group (Chips): Highlighted over On",
-            "invisible: Toggle group (Chips): Highlighted over rest",
-            "invisible: Toggle group (Chips): Highlighted while Disabled over On",
-            "invisible: Toggle group (Chips): Highlighted while Disabled over rest",
             "invisible: Toggle group (Chips): Press over Highlighted (hovered)",
             "invisible: Toggle group (Chips): Press over On (hovered)",
             "invisible: Toggle group (Chips): Press over On|Highlighted (hovered)",
             "invisible: Toggle group (Chips): Press over rest (hovered)",
-            "invisible: Toggle group (Joined): Disabled over Highlighted",
-            "invisible: Toggle group (Joined): Disabled over rest",
-            "invisible: Toggle group (Joined): Highlighted over On",
-            "invisible: Toggle group (Joined): Highlighted over rest",
-            "invisible: Toggle group (Joined): Highlighted while Disabled over On",
-            "invisible: Toggle group (Joined): Highlighted while Disabled over rest",
             "invisible: Tree check box: Hover over Highlighted",
             "invisible: Tree check box: Hover over On",
             "invisible: Tree check box: Hover over On|Highlighted",
@@ -451,9 +404,6 @@ namespace MechJebLibTest.KodeKitTests
             "invisible: Tree check box: Press over On (hovered)",
             "invisible: Tree check box: Press over On|Highlighted (hovered)",
             "invisible: Tree check box: Press over rest (hovered)",
-            "stuck: Colour swatch (swatch): opacity set in Disabled, not at rest: it stays when the state ends",
-            "stuck: Drop-down chip (combo-chip): opacity set in Disabled, not at rest: it stays when the state ends",
-            "stuck: Tree check box (tree-check): opacity set in Disabled, not at rest: it stays when the state ends",
             "gap: File picker row (list-row): Disabled raised by the model, never painted"
         };
 
@@ -465,6 +415,7 @@ namespace MechJebLibTest.KodeKitTests
         {
             "invisible: Breadcrumb crumb: Focus over On",
             "invisible: Breadcrumb crumb: Focus over rest",
+            "invisible: Breadcrumb more: Focus over Highlighted",
             "invisible: Breadcrumb crumb: Hover over On",
             "invisible: Breadcrumb crumb: Press over On (hovered)",
             "invisible: Breadcrumb more: Focus over rest",
@@ -474,6 +425,7 @@ namespace MechJebLibTest.KodeKitTests
             "invisible: Button (Selected): Focus over rest",
             "invisible: Button (plain): Focus over rest",
             "invisible: Canvas node remove: Focus over rest",
+            "invisible: Check box: Focus over rest",
             "invisible: Chip: Focus over On",
             "invisible: Chip: Focus over rest",
             "invisible: Choice (Joined): Focus over Highlighted",
@@ -488,10 +440,26 @@ namespace MechJebLibTest.KodeKitTests
             "invisible: Choice (Tabs): Focus over On",
             "invisible: Choice (Tabs): Focus over On|Highlighted",
             "invisible: Choice (Tabs): Focus over rest",
+            "invisible: Choice (Tabs): Hover over Highlighted",
+            "invisible: Choice (Tabs): Hover over On",
+            "invisible: Choice (Tabs): Hover over On|Highlighted",
+            "invisible: Choice (Tabs): Hover over rest",
+            "invisible: Choice (Tabs): Press over Highlighted (hovered)",
+            "invisible: Choice (Tabs): Press over On (hovered)",
+            "invisible: Choice (Tabs): Press over On|Highlighted (hovered)",
+            "invisible: Choice (Tabs): Press over rest (hovered)",
             "invisible: Choice (Tabs, attention): Focus over Highlighted",
             "invisible: Choice (Tabs, attention): Focus over On",
             "invisible: Choice (Tabs, attention): Focus over On|Highlighted",
             "invisible: Choice (Tabs, attention): Focus over rest",
+            "invisible: Choice (Tabs, attention): Hover over Highlighted",
+            "invisible: Choice (Tabs, attention): Hover over On",
+            "invisible: Choice (Tabs, attention): Hover over On|Highlighted",
+            "invisible: Choice (Tabs, attention): Hover over rest",
+            "invisible: Choice (Tabs, attention): Press over Highlighted (hovered)",
+            "invisible: Choice (Tabs, attention): Press over On (hovered)",
+            "invisible: Choice (Tabs, attention): Press over On|Highlighted (hovered)",
+            "invisible: Choice (Tabs, attention): Press over rest (hovered)",
             "invisible: Drop-down chip: Focus over rest",
             "invisible: File picker row: Focus over On",
             "invisible: File picker row: Focus over rest",
@@ -517,6 +485,7 @@ namespace MechJebLibTest.KodeKitTests
             "invisible: Popover trigger (role button): Focus over rest",
             "invisible: Split button arrow: Focus over Highlighted",
             "invisible: Split button arrow: Focus over rest",
+            "invisible: Slider: Focus over rest",
             "invisible: Split button main: Focus over rest",
             "invisible: Stepper button: Focus over rest",
             "invisible: Stepper field: Focus over rest",
@@ -543,9 +512,12 @@ namespace MechJebLibTest.KodeKitTests
         };
 
         // a focused part keeps its tint at rest (Skins: uGUI's selected is the button just clicked); the breadcrumb's place now is plain
-        // text, no link (Skins: crumb)
+        // text, no link (Skins: crumb); a tab has no cell, so the pointer changes nothing (the chosen one's bold text and its underline say
+        // which it is)
         private static bool IsByDesign(string finding) =>
             finding.StartsWith("invisible: ") && (finding.Contains(": Focus over ") ||
+                                                  finding.StartsWith("invisible: Choice (Tabs") &&
+                                                  (finding.Contains(": Hover over ") || finding.Contains(": Press over ")) ||
                                                   finding.StartsWith("invisible: Breadcrumb crumb: Hover over On") ||
                                                   finding.StartsWith("invisible: Breadcrumb crumb: Press over On"));
 
@@ -584,20 +556,20 @@ namespace MechJebLibTest.KodeKitTests
         private static readonly Dictionary<string, int> SitesPerFile = new Dictionary<string, int>
         {
             { "Breadcrumb.cs", 2 },
-            { "ComboBox.cs", 6 },
+            { "ComboBox.cs", 7 },
             { "CommandPalette.cs", 2 },
             { "Dialog.cs", 2 },
-            { "EditField.cs", 1 },
+            { "EditField.cs", 2 },
             { "FilePicker.cs", 1 },
             { "Graphs.cs", 1 },
             { "KodeWindow.Choices.cs", 1 },
             { "KodeWindow.Feedback.cs", 7 },
             { "KodeWindow.Forms.cs", 1 },
-            { "KodeWindow.Layouts.cs", 11 },
+            { "KodeWindow.Layouts.cs", 12 },
             { "KodeWindow.MenuWidgets.cs", 6 },
             { "KodeWindow.Numbers.cs", 3 },
             { "KodeWindow.Split.cs", 2 },
-            { "KodeWindow.cs", 3 },
+            { "KodeWindow.cs", 6 },
             { "MenuPopup.cs", 2 },
             { "NodeCanvas.cs", 6 },
             { "TreeList.cs", 4 },

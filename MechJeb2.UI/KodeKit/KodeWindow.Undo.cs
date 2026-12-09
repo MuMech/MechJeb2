@@ -70,18 +70,15 @@ namespace KodeKit
             if (UndoIcon == null) UndoIcon = b;
             else RedoIcon = b;
             var button = b.GetComponent<Button>();
-            // a CanvasGroup dims the icon: the theme repaints the icon's colour, not the group's alpha
-            var group = b.gameObject.AddComponent<CanvasGroup>();
+            // nothing to undo turns the icon off; the title icon's part fades it (the skin's disabled look)
             bool shown = can();
             button.interactable = shown;
-            group.alpha = shown ? 1 : 0.35f;
             syncs.Add(() =>
             {
                 bool c = can();
                 if (c == shown) return;
                 shown = c;
                 button.interactable = c;
-                group.alpha = c ? 1 : 0.35f;
             });
         }
     }

@@ -407,5 +407,76 @@ namespace MechJebLibTest.KodeKitTests
                 h.Model.Toggle(3, ChangeSource.Pointer);
             });
         }
+
+        private static int HighlightedItems(ToggleGroupModel g)
+        {
+            int n = 0;
+            for (int i = 0; i < g.Count; i++)
+                if ((g.Flags(ToggleGroupModel.ItemSlot, i) & PartFlags.Highlighted) != 0) n++;
+            return n;
+        }
+
+        [Fact]
+        public void AToggleGroupShowsNoCursorUntilAKeyMovesIt()
+        {
+            var h = new Host(multiple: true);
+            h.Model.Sync();
+            Assert.Equal(0, HighlightedItems(h.Model));
+            h.Model.Set(new[] { 2 }, ChangeSource.Program);
+            h.Model.Sync();
+            Assert.Equal(0, HighlightedItems(h.Model));
+            h.Model.Press(ToggleGroupModel.ItemSlot, 1, ChangeSource.Pointer);
+            h.Model.Sync();
+            Assert.Equal(0, HighlightedItems(h.Model));
+            int version = h.Model.PartsVersion;
+            h.Model.Key(PartKey.Right, ChangeSource.Keyboard);
+            Assert.Equal(1, HighlightedItems(h.Model));
+            Assert.Equal(PartFlags.Highlighted, h.Model.Flags(ToggleGroupModel.ItemSlot, 2) & PartFlags.Highlighted);
+            Assert.True(h.Model.PartsVersion > version);
+            version = h.Model.PartsVersion;
+            h.Model.Press(ToggleGroupModel.ItemSlot, 2, ChangeSource.Pointer);
+            Assert.Equal(0, HighlightedItems(h.Model));
+            Assert.True(h.Model.PartsVersion > version);
+            h.Model.Key(PartKey.Right, ChangeSource.Keyboard);
+            Assert.Equal(1, HighlightedItems(h.Model));
+            h.Model.Set(new[] { 0 }, ChangeSource.Program);
+            Assert.Equal(0, HighlightedItems(h.Model));
+            h.Model.Key(PartKey.Space, ChangeSource.Keyboard);
+            Assert.Equal(1, HighlightedItems(h.Model));
+            h.Model.Selection.Set(1, true, ChangeSource.Program); // a change from outside
+            Assert.Equal(0, HighlightedItems(h.Model));
+        }
+
+        [Fact]
+        public void ASyncPlacesNoHighlightAndTheFirstKeyStartsFromTheFirstItemOn()
+        {
+            var h = new Host();
+            h.Model.Selection.Set(2, true, ChangeSource.Program); // from outside: the highlight isn't placed yet
+            h.Model.Sync();
+            Assert.Equal(-1, h.Model.Highlight);
+            h.Model.Key(PartKey.Right, ChangeSource.Keyboard); // the first key starts from the first item that is on
+            Assert.Equal(3, h.Model.Highlight);
+        }
+
+        [Fact]
+        public void OnlyAKeyOfTheModelsShowsTheCursorAlsoAtAnEdge()
+        {
+            // a row group: Up and Down are not its keys; Left on the first item moves nothing but shows the cursor
+            var h = new Host();
+            Assert.False(h.Model.Key(PartKey.Up, ChangeSource.Keyboard));
+            Assert.False(h.Model.Key(PartKey.Escape, ChangeSource.Keyboard));
+            Assert.Equal(0, HighlightedItems(h.Model));
+            Assert.False(h.Model.Key(PartKey.Left, ChangeSource.Keyboard));
+            Assert.Equal(PartFlags.Highlighted, h.Model.Flags(ToggleGroupModel.ItemSlot, 0) & PartFlags.Highlighted);
+
+            // a choice drawn as a grid: Right on the row's last cell picks nothing but shows the cursor
+            int v = 2;
+            var c = new ChoiceModel(6, () => v, i => v = i) { Columns = 3 };
+            Assert.False(c.Key(PartKey.Escape, ChangeSource.Keyboard));
+            Assert.False(c.CursorShown);
+            Assert.False(c.Key(PartKey.Right, ChangeSource.Keyboard));
+            Assert.Equal(2, v);
+            Assert.Equal(PartFlags.On | PartFlags.Highlighted, c.Flags(ChoiceModel.ItemSlot, 2));
+        }
     }
 }

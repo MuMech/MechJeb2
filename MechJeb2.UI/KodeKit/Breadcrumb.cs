@@ -39,7 +39,7 @@ namespace KodeKit
         {
             Row = row;
             Model = model;
-            binder = new PartBinder(model);
+            binder = new PartBinder(model, StyleStates.FromModel, StyleFlags.Highlighted);
             model.MoreRequested += OpenMore;
             // the model outlives the view (a file picker's, a host's): the window closing detaches both
             DestroyHook.On(row.gameObject, () =>

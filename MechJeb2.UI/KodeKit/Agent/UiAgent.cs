@@ -637,7 +637,7 @@ namespace KodeKit.Agent
             return -1;
         }
 
-        // a composite with no Selectable of its own (a segmented bar): the CanvasGroups above it (a view dims a locked choice's group)
+        // a composite with no Selectable of its own (a segmented bar): the CanvasGroups above it (a view turns a locked choice's group off)
         static bool GroupsAllow(Transform t) => StyledPart.GroupsAllow(t);
 
         static string TooltipOf(GameObject go)

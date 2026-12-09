@@ -59,11 +59,19 @@ namespace KodeKit
                 case SpriteIds.RolePrimary: return th.Role(ButtonRole.Primary).Normal;
                 case SpriteIds.RoleDanger: return th.Role(ButtonRole.Danger).Normal;
                 case SpriteIds.RoleSelected: return th.Role(ButtonRole.Selected).Normal;
+                case SpriteIds.RoleNormalHover: return HoverOf(th.Role(ButtonRole.Normal));
+                case SpriteIds.RoleNormalPress: return PressOf(th.Role(ButtonRole.Normal));
+                case SpriteIds.RoleDangerHover: return HoverOf(th.Role(ButtonRole.Danger));
+                case SpriteIds.RoleDangerPress: return PressOf(th.Role(ButtonRole.Danger));
                 default:
                     KodeLog.Warning("style sheet " + th.Name + ": no sprite " + id);
                     return null;
             }
         }
+
+        // a role's sprite under the pointer and pressed, as uGUI's sprite swap shows them: its own, or the one before it
+        static Sprite HoverOf(ElementStyle s) => s.Highlight != null ? s.Highlight : s.Normal;
+        static Sprite PressOf(ElementStyle s) => s.Active != null ? s.Active : HoverOf(s);
 
         public static StyleColor C(Color c) => new StyleColor(c.r, c.g, c.b, c.a);
         public static Color C(StyleColor c) => new Color(c.R, c.G, c.B, c.A);
@@ -105,6 +113,7 @@ namespace KodeKit
 
         // a part that paints only the fade (Fade): the Selectable keeps its transition; a CanvasGroup it didn't make is its owner's
         bool fadeOnly, groupOwned;
+        float hostAlpha = 1;
 
         // a part with no Selectable that follows the CanvasGroups above it (FollowGroups), and their answer at their last change
         bool followsGroups, groupsAllow = true;
@@ -199,7 +208,7 @@ namespace KodeKit
         /// A part that paints only the opacity of <paramref name="go"/> as <paramref name="partName"/>'s rules set it (a plain
         /// button fading while <paramref name="s"/> is disabled), over a look that stays the theme's: no graphic, text or icon, and
         /// <paramref name="s"/> keeps its own transition. Its CanvasGroup is made when the opacity first leaves 1; a group already on
-        /// <paramref name="go"/> is its owner's (a combo box's lock, an undo icon's dim) and is left alone. <see cref="Add"/> on the
+        /// <paramref name="go"/> is its owner's (the <c>Dim</c> look option of a property grid's cell) and is left alone. <see cref="Add"/> on the
         /// same object later makes it a whole part (a role). A part already whole is returned as it is.
         /// </summary>
         public static StyledPart Fade(GameObject go, string partName, Selectable s)
@@ -355,6 +364,36 @@ namespace KodeKit
             return f;
         }
 
+        /// <summary>
+        /// An alpha the part's host lays over its look, as a dimmed option's field (<see cref="KodeWindow.PropertyGrid.Dim"/>): the
+        /// part's group shows the look's alpha times this, so the host's dim and the part's own disabled fade share one group.
+        /// </summary>
+        public float HostAlpha
+        {
+            get => hostAlpha;
+            set
+            {
+                if (hostAlpha == value) return;
+                hostAlpha = value;
+                WriteAlpha();
+            }
+        }
+
+        // the part with all it holds (its texts, icons and overlays), as uGUI fades a group; made only once it fades (no group reads
+        // as 1), and a fade-only part leaves a group it found to that group's owner
+        void WriteAlpha()
+        {
+            float a = (look.SetsAlpha ? look.Alpha : 1) * hostAlpha;
+            if (group == null)
+            {
+                group = GetComponent<CanvasGroup>();
+                bool made = group == null && a != 1;
+                if (made) group = gameObject.AddComponent<CanvasGroup>();
+                groupOwned = made || !fadeOnly;
+            }
+            if (group != null && groupOwned) group.alpha = a;
+        }
+
         void Paint(bool force)
         {
             if (table == null) return;
@@ -389,19 +428,7 @@ namespace KodeKit
             if (l.SetsBold && (all || l.Bold != old.Bold))
                 for (int k = 0; k < labels.Length; k++)
                     labels[k].fontStyle = l.Bold ? labels[k].fontStyle | FontStyles.Bold : labels[k].fontStyle & ~FontStyles.Bold;
-            if (l.SetsAlpha && (all || l.Alpha != old.Alpha || !old.SetsAlpha))
-            {
-                // the part with all it holds (its texts, icons and overlays), as uGUI fades a group; made only once it fades (no group
-                // reads as 1), and a fade-only part leaves a group it found to that group's owner
-                if (group == null)
-                {
-                    group = GetComponent<CanvasGroup>();
-                    bool made = group == null && l.Alpha != 1;
-                    if (made) group = gameObject.AddComponent<CanvasGroup>();
-                    groupOwned = made || !fadeOnly;
-                }
-                if (group != null && groupOwned) group.alpha = l.Alpha;
-            }
+            if (l.SetsAlpha && (all || l.Alpha != old.Alpha || !old.SetsAlpha)) WriteAlpha();
             if (followers == null) return;
             StyleFlags owned = f & ~(StyleFlags.Hover | StyleFlags.Press);
             for (int k = 0; k < followers.Count; k++)
