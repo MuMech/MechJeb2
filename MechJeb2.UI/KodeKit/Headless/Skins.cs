@@ -97,6 +97,8 @@ namespace KodeKit.Headless
 
         /// <summary>A drop-down button's caret (Invalid: its list failed to load, in the bad tone).</summary>
         public const string ComboCaret = "combo-caret";
+        /// <summary>A plain slider's root: its handle painted as a range thumb (the pointer's states), the whole slider fading while Disabled.</summary>
+        public const string Slider = "slider";
 
         /// <summary>A multi-select drop-down's chip in its button: a light pill with an x (Disabled with the drop-down).</summary>
         public const string ComboChip = "combo-chip";
@@ -177,7 +179,7 @@ namespace KodeKit.Headless
         {
             Button, ButtonNormal, ButtonPrimary, ButtonDanger, ButtonSelected, Switch, SwitchKnob, Segment, Tab, TabAttention, TabLine, Pill, StepperField,
             StepperButton, Chip, TitleIcon, TitleClose, ListRow, HeaderButton, TreeBranch, FocusFrame, ComboRow, PaletteRow, PaletteBar,
-            RangeThumb, RangeSlider, ComboChip, ComboCheck, Kbd, HoldFill, ListStatus, MenuEntry, MenuBar, BusyBar, Spinner, Pip, PipFill, Swatch, SplitHandle,
+            RangeThumb, RangeSlider, Slider, ComboChip, ComboCheck, Kbd, HoldFill, ListStatus, MenuEntry, MenuBar, BusyBar, Spinner, Pip, PipFill, Swatch, SplitHandle,
             TreeCheck, TreeCheckTick, TreeCheckDash, Crumb, CheckBox, Field, ComboCaret, CanvasArea, CanvasNode, CanvasPort, CanvasLink
         };
     }
@@ -572,6 +574,11 @@ namespace KodeKit.Headless
             // a range slider as a whole: half see-through while it is disabled
             s.Rule(StyleParts.RangeSlider).Alpha(1);
             s.Rule(StyleParts.RangeSlider, StyleFlags.Disabled).Alpha(DisabledSliderAlpha);
+
+            // a plain slider: its handle as a range thumb, but disabled it keeps its tint at rest and the whole slider fades once
+            s.Rule(StyleParts.Slider).Fill(p.Text);
+            FadedTints(s, StyleParts.Slider, StyleFlags.None, white, Grey92, Pressed);
+            Fades(s, StyleParts.Slider);
 
             // a key chip: a thin frame and dim text, a part that takes no pointer (no state tints)
             s.Rule(StyleParts.Kbd).Sprite(SpriteIds.Frame).Fill(p.Dim.WithAlpha(0.7f)).Text(p.Dim);

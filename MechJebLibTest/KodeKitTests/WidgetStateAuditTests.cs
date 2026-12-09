@@ -169,8 +169,8 @@ namespace MechJebLibTest.KodeKitTests
             S("Range slider", StyleParts.RangeSlider, Ch.Alpha, N, D, All, "KodeWindow.Numbers.cs RangeSlider: root"),
             S("Range thumb", StyleParts.RangeThumb, Img, Pointer, L, All, "KodeWindow.Numbers.cs RangeSlider: thumbs"),
 
-            // a slider: its handle painted as a range thumb from the slider's root (the whole slider takes the pointer)
-            S("Slider", StyleParts.RangeThumb, Img, Selectable, N, N, "KodeWindow.cs Slider: the handle, StyledPart.Add on the root"),
+            // a slider: its handle painted as a range thumb from the slider's root (the whole slider takes the pointer), the root fading it all
+            S("Slider", StyleParts.Slider, Img, Selectable, N, N, "KodeWindow.cs Slider: the handle, StyledPart.Add on the root"),
 
             // feedback
             S("Busy meter", StyleParts.BusyBar, Img, N, B, B, "KodeWindow.Feedback.cs BusyMeter: driver Set(Busy)"),
