@@ -86,14 +86,16 @@ namespace MechJebLibBindings.FuelFlowSimulation
                     if (!(kspPart.parent is null) && _partMapping.TryGetValue(kspPart.parent, out SimPart parent))
                     {
                         p.Links.Add(parent);
-                        p.Parent = parent;
+                        if (_manager.FillStagingFacts)
+                            p.Parent = parent;
                     }
 
                     foreach (Part child in kspPart.children)
                         if (_partMapping.TryGetValue(child, out SimPart simChild))
                         {
                             p.Links.Add(simChild);
-                            p.Children.Add(simChild);
+                            if (_manager.FillStagingFacts)
+                                p.Children.Add(simChild);
                         }
                 }
             }
@@ -165,10 +167,13 @@ namespace MechJebLibBindings.FuelFlowSimulation
                 part.ModulesUnstagedMass = GetModuleMass(kspPart, kspPart.prefabMass, ModifierStagingSituation.UNSTAGED);
 
                 // the staging rules' part facts that change only with the vessel (a rebuild)
-                part.CraftId = kspPart.craftID;
-                part.HasStagingIcon = kspPart.hasStagingIcon;
-                part.IsParachute = KspPartFacts.IsParachute(kspPart);
-                part.IsSepratronKsp = KspPartFacts.IsSepratron(kspPart);
+                if (_manager.FillStagingFacts)
+                {
+                    part.CraftId = kspPart.craftID;
+                    part.HasStagingIcon = kspPart.hasStagingIcon;
+                    part.IsParachute = KspPartFacts.IsParachute(kspPart);
+                    part.IsSepratronKsp = KspPartFacts.IsSepratron(kspPart);
+                }
 
                 HandleCrewMass(part, kspPart);
 
@@ -391,7 +396,7 @@ namespace MechJebLibBindings.FuelFlowSimulation
                 rcs.ISPMult = kspModuleRCS.ispMult;
                 rcs.ThrustPercentage = kspModuleRCS.thrustPercentage;
                 rcs.MaxFuelFlow = kspModuleRCS.maxFuelFlow;
-                rcs.IsJustForShow = kspModuleRCS.isJustForShow;
+                rcs.IsJustForShow = _manager.FillStagingFacts && kspModuleRCS.isJustForShow;
 
                 rcs.AtmosphereCurve.LoadFromFloatCurve(kspModuleRCS.atmosphereCurve);
 
