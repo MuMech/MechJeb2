@@ -106,7 +106,8 @@ namespace MechJebLibTest.KodeKitTests
             // switches: the track from the model (On, Disabled with its control), the knob follows
             S("Switch", StyleParts.Switch, Img, Selectable, O | D, All, "KodeWindow.Layouts.cs Switch", true),
             Follow("Switch", StyleParts.SwitchKnob, Img, "KodeWindow.Layouts.cs Switch: knob"),
-            S("Switch3", StyleParts.Switch, Img, Selectable, O | D, All, "KodeWindow.Layouts.cs Switch3 (On: right position)", true),
+            // Switch3's model reads its button, so its binder holds no control (Disabled is painted, never written back)
+            S("Switch3", StyleParts.Switch, Img, Selectable, O | D, All, "KodeWindow.Layouts.cs Switch3 (On: right position)"),
             Follow("Switch3", StyleParts.SwitchKnob, Img, "KodeWindow.Layouts.cs Switch3: knob"),
 
             // a choice's cells and a toggle group's: On, Disabled (with the cell's button) and Highlighted (the keys' item) from the model
