@@ -2,7 +2,6 @@ extern alias JetBrainsAnnotations;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.Linq;
 using JetBrainsAnnotations::JetBrains.Annotations;
 using KSP.Localization;
 using MechJebLibBindings;
@@ -583,23 +582,19 @@ namespace MuMech
             else Core.RCS.Users.Remove(this);
 
             /* prevent unstable ignitions */
-            bool preventingIgnition = false;
-            if (limits.LimitToPreventUnstableIgnition && s.mainThrottle > 0.0F && ThrottleLimit > 0.0F)
+            // prevent ignition if there is any chance of failure
+            bool wasPreventingIgnition = _preventingIgnition;
+            _preventingIgnition = limits.LimitToPreventUnstableIgnition && s.mainThrottle > 0.0F && ThrottleLimit > 0.0F &&
+                                  VesselState.LowestUllage < 0.996;
+            if (_preventingIgnition)
             {
-                if (VesselState.LowestUllage < 0.996) // prevent ignition if there is any chance of failure
-                {
-                    preventingIgnition = true;
+                // re-posting the same message keeps it on screen; the log line once as the cut starts
+                ScreenMessages.PostScreenMessage(_preventingUnstableIgnitionsMessage);
+                if (!wasPreventingIgnition)
+                    Debug.Log("MechJeb Unstable Ignitions: preventing ignition in state: " + VesselState.LowestUllage);
 
-                    // re-posting the same message keeps it on screen; the log line once as the cut starts
-                    ScreenMessages.PostScreenMessage(_preventingUnstableIgnitionsMessage);
-                    if (!_preventingIgnition)
-                        Debug.Log("MechJeb Unstable Ignitions: preventing ignition in state: " + VesselState.LowestUllage);
-
-                    SetTempLimit(0.0F, LimitMode.UNSTABLE_IGNITION);
-                }
+                SetTempLimit(0.0F, LimitMode.UNSTABLE_IGNITION);
             }
-
-            _preventingIgnition = preventingIgnition;
 
             // we have to force the throttle here so that rssMode can work, otherwise we don't get our last throttle command
             // back on the next tick after disabling.  we save this before applying the throttle limits so that we preserve
@@ -992,8 +987,8 @@ namespace MuMech
             return Mathf.Clamp((float)((curElectric - lowJuice) / (highJuice - lowJuice)), 0, 1);
         }
 
-        // The lowest throttle the acceleration limit gives: at 0 an engine shuts down (and in RealFuels spends an ignition), so a limit
-        // under the engines' minimum thrust keeps them at their minimum instead
+        // The lowest throttle the acceleration limit gives: at 0 a RealFuels engine shuts down and spends an ignition, so a limit under
+        // the engines' minimum thrust keeps them at their minimum instead (a stock engine gives its minimum thrust at 0 as well)
         private const float MIN_ACCELERATION_LIMITED_THROTTLE = 0.01f;
 
         //The throttle setting that will give an acceleration of maxAcceleration
@@ -1001,7 +996,7 @@ namespace MuMech
         {
             double range = VesselState.MaxThrustAcceleration - VesselState.MinThrustAcceleration;
 
-            // no throttle range (throttle-locked SRBs): the throttle changes nothing, so it is not limited
+            // no throttle range (throttle-locked SRBs, engines that can't throttle): the throttle can only shut them down, so it is not limited
             if (range <= 0)
                 return 1;
 
@@ -1010,26 +1005,23 @@ namespace MuMech
         }
 
         // Neutral controls for this vessel when the player flies it, with the player's trims kept. SetNeutralControls acts on the
-        // active vessel, whichever vessel's MechJeb changed mode.
+        // active vessel, whichever vessel's MechJeb changed mode. The trims are the player's input state, which KSP copies into the
+        // active vessel's controls every FixedUpdate.
         private void NeutralizeControlsKeepTrims()
         {
             if (Vessel != FlightGlobals.ActiveVessel)
                 return;
 
-            FlightCtrlState ctrl = Vessel.ctrlState;
-            float pitchTrim = ctrl.pitchTrim, yawTrim = ctrl.yawTrim, rollTrim = ctrl.rollTrim;
-            float wheelSteerTrim = ctrl.wheelSteerTrim, wheelThrottleTrim = ctrl.wheelThrottleTrim;
+            FlightCtrlState old = FlightInputHandler.state;
 
             FlightInputHandler.SetNeutralControls();
 
-            foreach (FlightCtrlState state in new[] { FlightInputHandler.state, Vessel.ctrlState })
-            {
-                state.pitchTrim         = pitchTrim;
-                state.yawTrim           = yawTrim;
-                state.rollTrim          = rollTrim;
-                state.wheelSteerTrim    = wheelSteerTrim;
-                state.wheelThrottleTrim = wheelThrottleTrim;
-            }
+            FlightCtrlState state = FlightInputHandler.state;
+            state.pitchTrim         = old.pitchTrim;
+            state.yawTrim           = old.yawTrim;
+            state.rollTrim          = old.rollTrim;
+            state.wheelSteerTrim    = old.wheelSteerTrim;
+            state.wheelThrottleTrim = old.wheelThrottleTrim;
         }
 
         public override void OnUpdate()
