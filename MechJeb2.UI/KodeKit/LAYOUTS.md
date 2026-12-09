@@ -238,7 +238,7 @@ g.Switch("Electric limit", get, set, suffix: "Lo");    // a word at the label ce
 g.Value("Apoapsis", ApoapsisText);
 g.Note("Stage fairings when:");                    // one cell across the grid
 Layout row = g.Row();                              // any cells, in column order
-g.Dim(fieldGo, unitGo, () => !enabled);            // fade cells while a condition holds
+g.Dim(fieldGo, unitGo, () => !enabled);            // fade cells while a condition holds (a field or button through its own part)
 g.FlexibleColumn = 0;                              // for label | control | unit rows, without a switch
 ```
 

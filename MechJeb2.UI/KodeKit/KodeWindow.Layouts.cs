@@ -1261,16 +1261,20 @@ namespace KodeKit
                 return row;
             }
 
-            /// <summary>Fade some cells while a condition holds (the field of a switched-off option).</summary>
+            /// <summary>
+            /// Fade some cells while a condition holds (the field of a switched-off option). A control with a part of its own (a field, a
+            /// button) takes the dim through that part (<see cref="StyledPart.HostAlpha"/>), which keeps its own disabled fade with it.
+            /// </summary>
             public void Dim(GameObject a, GameObject b, Func<bool> dim)
             {
-                CanvasGroup ga = a.GetComponent<CanvasGroup>() ?? a.AddComponent<CanvasGroup>();
-                CanvasGroup gb = b == null ? null : b.GetComponent<CanvasGroup>() ?? b.AddComponent<CanvasGroup>();
+                Action<float> fa = Fader(a);
+                Action<float> fb = b == null ? null : Fader(b);
                 bool shown = !dim();
                 void Apply()
                 {
-                    ga.alpha = shown ? 1 : 0.4f;
-                    if (gb != null) gb.alpha = ga.alpha;
+                    float alpha = shown ? 1 : 0.4f;
+                    fa(alpha);
+                    fb?.Invoke(alpha);
                 }
                 Apply();
                 w.AddSync(() =>
@@ -1280,6 +1284,15 @@ namespace KodeKit
                     shown = v;
                     Apply();
                 });
+            }
+
+            // the part's group when the cell has a part (one writer for both fades), else a group of the dim's own
+            static Action<float> Fader(GameObject go)
+            {
+                StyledPart part = go.GetComponent<StyledPart>();
+                if (part != null) return alpha => part.HostAlpha = alpha;
+                CanvasGroup g = go.GetComponent<CanvasGroup>() ?? go.AddComponent<CanvasGroup>();
+                return alpha => g.alpha = alpha;
             }
         }
 
