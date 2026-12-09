@@ -457,5 +457,26 @@ namespace MechJebLibTest.KodeKitTests
             h.Model.Key(PartKey.Right, ChangeSource.Keyboard); // the first key starts from the first item that is on
             Assert.Equal(3, h.Model.Highlight);
         }
+
+        [Fact]
+        public void OnlyAKeyOfTheModelsShowsTheCursorAlsoAtAnEdge()
+        {
+            // a row group: Up and Down are not its keys; Left on the first item moves nothing but shows the cursor
+            var h = new Host();
+            Assert.False(h.Model.Key(PartKey.Up, ChangeSource.Keyboard));
+            Assert.False(h.Model.Key(PartKey.Escape, ChangeSource.Keyboard));
+            Assert.Equal(0, HighlightedItems(h.Model));
+            Assert.False(h.Model.Key(PartKey.Left, ChangeSource.Keyboard));
+            Assert.Equal(PartFlags.Highlighted, h.Model.Flags(ToggleGroupModel.ItemSlot, 0) & PartFlags.Highlighted);
+
+            // a choice drawn as a grid: Right on the row's last cell picks nothing but shows the cursor
+            int v = 2;
+            var c = new ChoiceModel(6, () => v, i => v = i) { Columns = 3 };
+            Assert.False(c.Key(PartKey.Escape, ChangeSource.Keyboard));
+            Assert.False(c.CursorShown);
+            Assert.False(c.Key(PartKey.Right, ChangeSource.Keyboard));
+            Assert.Equal(2, v);
+            Assert.Equal(PartFlags.On | PartFlags.Highlighted, c.Flags(ChoiceModel.ItemSlot, 2));
+        }
     }
 }
