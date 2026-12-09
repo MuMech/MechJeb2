@@ -353,13 +353,23 @@ namespace KodeKit.Headless
         }
 
         /// <summary>The state tints of <paramref name="part"/> when the flags of <paramref name="need"/> are set (None: every state).</summary>
-        public static void Tints(StyleSheet s, string part, StyleFlags need, StyleColor normal, StyleColor hover, StyleColor press)
+        public static void Tints(StyleSheet s, string part, StyleFlags need, StyleColor normal, StyleColor hover, StyleColor press) =>
+            Tints(s, part, need, normal, hover, press, DisabledTint(normal));
+
+        /// <summary>
+        /// The state tints of a part that fades while disabled (<see cref="Fades"/>): as <see cref="Tints(StyleSheet, string, StyleFlags, StyleColor, StyleColor, StyleColor)"/>,
+        /// but disabled it keeps its tint at rest, so only the fade dims it (as a role button's cell does).
+        /// </summary>
+        public static void FadedTints(StyleSheet s, string part, StyleFlags need, StyleColor normal, StyleColor hover, StyleColor press) =>
+            Tints(s, part, need, normal, hover, press, normal);
+
+        static void Tints(StyleSheet s, string part, StyleFlags need, StyleColor normal, StyleColor hover, StyleColor press, StyleColor disabled)
         {
             s.Rule(part, need).Tint(normal);
             s.Rule(part, need | StyleFlags.Hover).Tint(hover);
             s.Rule(part, need | StyleFlags.Focus).Tint(normal);
             s.Rule(part, need | StyleFlags.Press).Tint(press);
-            s.Rule(part, need | StyleFlags.Disabled).Tint(DisabledTint(normal));
+            s.Rule(part, need | StyleFlags.Disabled).Tint(disabled);
         }
 
         /// <summary>The opacity of <paramref name="part"/>: opaque at rest, <see cref="UnavailableAlpha"/> while disabled (the rest rule ends the fade with the state).</summary>
@@ -401,11 +411,10 @@ namespace KodeKit.Headless
             s.Rule(StyleParts.Segment).Sprite(null).Fill(white).Text(p.Text);
             Tints(s, StyleParts.Segment, StyleFlags.None, clear, HoverWash, PressWash);
             s.Rule(StyleParts.Segment, StyleFlags.On).Sprite(SpriteIds.RoleSelected).Fill(p.SelectedFill).Text(p.SelectedText);
-            Tints(s, StyleParts.Segment, StyleFlags.On, white, Grey92, Grey80);
+            FadedTints(s, StyleParts.Segment, StyleFlags.On, white, Grey92, Grey80);
             // the cell the keys highlight: a stronger wash, the chosen one's fill a step darker
-            Tints(s, StyleParts.Segment, StyleFlags.Highlighted, PressWash, HighlightHoverWash, HighlightPressWash);
-            Tints(s, StyleParts.Segment, StyleFlags.On | StyleFlags.Highlighted, Grey85, Grey92, Grey80);
-            s.Rule(StyleParts.Segment, StyleFlags.On | StyleFlags.Highlighted | StyleFlags.Disabled).Tint(DisabledTint(white) * Grey85);
+            FadedTints(s, StyleParts.Segment, StyleFlags.Highlighted, PressWash, HighlightHoverWash, HighlightPressWash);
+            FadedTints(s, StyleParts.Segment, StyleFlags.On | StyleFlags.Highlighted, Grey85, Grey92, Grey80);
             Fades(s, StyleParts.Segment);
 
             // tabs: no cell at all, the chosen one's text bold and bright over an accent underline
@@ -423,13 +432,11 @@ namespace KodeKit.Headless
 
             // pills: an outline when off, the accent when chosen
             s.Rule(StyleParts.Pill).Sprite(SpriteIds.PillOutline).Fill(p.Dim.WithAlpha(0.8f)).Text(p.Text);
-            Tints(s, StyleParts.Pill, StyleFlags.None, Dimmed, white, white);
+            FadedTints(s, StyleParts.Pill, StyleFlags.None, Dimmed, white, white);
             s.Rule(StyleParts.Pill, StyleFlags.On).Sprite(SpriteIds.Pill).Fill(p.Accent).Text(p.AccentText);
-            Tints(s, StyleParts.Pill, StyleFlags.On, white, Grey92, Grey80);
-            Tints(s, StyleParts.Pill, StyleFlags.Highlighted, Grey92, white, white);
-            Tints(s, StyleParts.Pill, StyleFlags.On | StyleFlags.Highlighted, Grey85, Grey92, Grey80);
-            s.Rule(StyleParts.Pill, StyleFlags.Highlighted | StyleFlags.Disabled).Tint(DisabledTint(white) * Grey85);
-            s.Rule(StyleParts.Pill, StyleFlags.On | StyleFlags.Highlighted | StyleFlags.Disabled).Tint(DisabledTint(white) * Grey85);
+            FadedTints(s, StyleParts.Pill, StyleFlags.On, white, Grey92, Grey80);
+            FadedTints(s, StyleParts.Pill, StyleFlags.Highlighted, Grey92, white, white);
+            FadedTints(s, StyleParts.Pill, StyleFlags.On | StyleFlags.Highlighted, Grey85, Grey92, Grey80);
             Fades(s, StyleParts.Pill);
 
             // a stepper: its field and buttons drawn on its background, washed under the pointer
@@ -443,9 +450,8 @@ namespace KodeKit.Headless
             // chips: an outline and dim text when off, a light pill when on
             s.Rule(StyleParts.Chip).Sprite(SpriteIds.PillOutline).Fill(p.Dim.WithAlpha(0.55f)).Text(p.Dim);
             s.Rule(StyleParts.Chip, StyleFlags.On).Sprite(SpriteIds.Pill).Fill(p.Text.WithAlpha(0.2f)).Text(p.Text);
-            Tints(s, StyleParts.Chip, StyleFlags.None, Dimmed, white, white);
-            Tints(s, StyleParts.Chip, StyleFlags.Highlighted, Grey92, white, white);
-            s.Rule(StyleParts.Chip, StyleFlags.Highlighted | StyleFlags.Disabled).Tint(DisabledTint(white) * Grey85);
+            FadedTints(s, StyleParts.Chip, StyleFlags.None, Dimmed, white, white);
+            FadedTints(s, StyleParts.Chip, StyleFlags.Highlighted, Grey92, white, white);
             Fades(s, StyleParts.Chip);
 
             // title-bar buttons: nothing at rest, a light box under the pointer; the close button's is red
@@ -484,7 +490,7 @@ namespace KodeKit.Headless
 
             // a multi-select drop-down: a chip is a light pill; a row's check mark shows while it is on
             s.Rule(StyleParts.ComboChip).Sprite(SpriteIds.Pill).Fill(p.Text.WithAlpha(0.2f)).Text(p.Text);
-            Tints(s, StyleParts.ComboChip, StyleFlags.None, white, Grey92, Grey80);
+            FadedTints(s, StyleParts.ComboChip, StyleFlags.None, white, Grey92, Grey80);
             Fades(s, StyleParts.ComboChip);
             s.Rule(StyleParts.ComboCheck).Fill(p.Accent).Hidden(true);
             s.Rule(StyleParts.ComboCheck, StyleFlags.On).Hidden(false);
@@ -557,7 +563,7 @@ namespace KodeKit.Headless
             s.Rule(StyleParts.Crumb, StyleFlags.On).Text(p.Text).Bold(true);
             Tints(s, StyleParts.Crumb, StyleFlags.On, clear, clear, clear);
             // the crumb whose menu is open keeps a stronger wash (Highlighted: the binder paints Expanded as it)
-            Tints(s, StyleParts.Crumb, StyleFlags.Highlighted, PressWash, HighlightHoverWash, HighlightPressWash);
+            FadedTints(s, StyleParts.Crumb, StyleFlags.Highlighted, PressWash, HighlightHoverWash, HighlightPressWash);
             Fades(s, StyleParts.Crumb);
 
             // a node canvas: a faint field, nodes as the skin's buttons (the selected one as a selected button), ports lit by the pointer

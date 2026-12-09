@@ -71,6 +71,30 @@ namespace MechJebLibTest.KodeKitTests
         }
 
         [Fact]
+        public void APartThatFadesWhileDisabledKeepsItsTintAtRestSoTheTwoDontCompound()
+        {
+            var cases = new[]
+            {
+                (StyleParts.Segment, StyleFlags.On), (StyleParts.Segment, StyleFlags.Highlighted), (StyleParts.Segment, StyleFlags.On | StyleFlags.Highlighted),
+                (StyleParts.Pill, StyleFlags.None), (StyleParts.Pill, StyleFlags.On), (StyleParts.Pill, StyleFlags.Highlighted),
+                (StyleParts.Pill, StyleFlags.On | StyleFlags.Highlighted), (StyleParts.Chip, StyleFlags.None), (StyleParts.Chip, StyleFlags.Highlighted),
+                (StyleParts.ComboChip, StyleFlags.None), (StyleParts.Crumb, StyleFlags.Highlighted)
+            };
+            foreach (string name in Skins.Names)
+            {
+                StyleSheet s = Skins.For(name);
+                foreach ((string part, StyleFlags f) in cases)
+                {
+                    StyleLook rest = s.Resolve(part, f), disabled = s.Resolve(part, f | StyleFlags.Disabled);
+                    Assert.True(rest.Tint == disabled.Tint, $"{name} {part} {f}: disabled keeps the tint at rest");
+                    Assert.Equal(Skins.UnavailableAlpha, disabled.Alpha);
+                    // hovered or pressed, disabled still wins
+                    Assert.True(rest.Tint == s.Resolve(part, f | StyleFlags.Hover | StyleFlags.Press | StyleFlags.Disabled).Tint, $"{name} {part} {f}: pressed");
+                }
+            }
+        }
+
+        [Fact]
         public void EveryRuleOfEverySkinIsForAPartAWidgetDraws()
         {
             var stray = new List<string>();
@@ -141,7 +165,8 @@ namespace MechJebLibTest.KodeKitTests
             Assert.Equal(StyleColor.White, s.Resolve(StyleParts.Segment, StyleFlags.On).Tint);
             Assert.Equal(StyleColor.Grey(0.92f), s.Resolve(StyleParts.Segment, StyleFlags.On | StyleFlags.Hover).Tint);
             Assert.Equal(StyleColor.Grey(0.8f), s.Resolve(StyleParts.Segment, StyleFlags.On | StyleFlags.Hover | StyleFlags.Press).Tint);
-            Assert.Equal(Skins.DisabledTint(StyleColor.White), s.Resolve(StyleParts.Segment, StyleFlags.On | StyleFlags.Hover | StyleFlags.Disabled).Tint);
+            // disabled, it keeps its tint at rest: its fade alone dims it
+            Assert.Equal(StyleColor.White, s.Resolve(StyleParts.Segment, StyleFlags.On | StyleFlags.Hover | StyleFlags.Disabled).Tint);
             Assert.Equal(SpriteIds.RoleSelected, s.Resolve(StyleParts.Segment, StyleFlags.On | StyleFlags.Hover).Sprite);
             Assert.Null(s.Resolve(StyleParts.Segment, StyleFlags.Hover).Sprite);
         }
