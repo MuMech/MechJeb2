@@ -225,7 +225,8 @@ namespace KodeKit.Headless
             int old = Shown;
             Shown = s;
             if (Highlight < 0 || Highlight >= n) nav.Reset(s);
-            // a value the model changed by itself hides the cursor
+            // a value the model changed by itself hides the cursor; this takes the setter to apply a pick at once, so a key's pick
+            // is seen here while picking
             if (!picking) CursorShown = false;
             ValueChanged?.Invoke(picking
                 ? new ValueChange<int>(old, s, LastSource, LastReason)
@@ -290,7 +291,8 @@ namespace KodeKit.Headless
             int at = Highlight >= 0 ? Highlight : Math.Max(Shown, 0);
             if (columns > 0 && GridNav.IsGridKey(key))
             {
-                // a grid: a move to another cell picks it; at an edge the pick stays
+                // a grid: a move to another cell picks it; at an edge the pick stays (false), and the key shows the cursor all the same
+                ShowCursor(true);
                 int to = grid.KeyTarget(at, key);
                 return to != at && Move(to, source);
             }
