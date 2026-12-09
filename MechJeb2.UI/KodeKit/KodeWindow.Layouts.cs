@@ -759,13 +759,14 @@ namespace KodeKit
                 pill.color = Alpha(c, 0.2f);
                 pill.enabled = true;
                 th.ApplyText(t.tmpText, c);
-                t.tmpText.fontSize = Mathf.Round(th.FontSize * 0.8f);
+                float fontSize = Mathf.Round(th.FontSize * 0.8f);
+                t.tmpText.fontSize = fontSize;
                 t.tmpText.fontStyle = FontStyles.Bold | FontStyles.UpperCase;
                 t.GetComponent<LayoutElement>().minHeight = 0;
                 // a sliced sprite is as tall as its two ends at least (the pill's 10 + 10 px), and the badge takes the tallest of its
                 // image and its text: drawn at the text's height instead, the ends stay round (half the height each)
                 // the height the rect gets (whole pixels), so the ends are exactly half of it
-                float height = Mathf.Ceil(t.tmpText.GetPreferredValues(t.tmpText.text).y + 2 * pad);
+                float height = Mathf.Ceil(TextMeasure.MeasureStyled(t.tmpText.text, th, fontSize, FontStyles.Bold | FontStyles.UpperCase).y + 2 * pad);
                 Vector4 border = pill.sprite != null ? pill.sprite.border : Vector4.zero;
                 float ends = border.y + border.w;
                 pill.pixelsPerUnitMultiplier = ends > 0 && height > 0 ? Mathf.Max(1, ends / height) : 1;

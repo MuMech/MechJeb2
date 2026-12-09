@@ -246,21 +246,28 @@ namespace MuMech.UI
             if (!MapView.MapIsEnabled) card.Text("#MechJeb_NewUI_PreviewOpenMap", true); //Its orbit shows dashed in the map view.
         }
 
-        // the button's text gets the width of its longest label, measured again when the theme changes the font or its size
+        // the button's text gets the width of its longest label, measured again when the theme changes the font or its size, and on a language change
         static void WidestLabel(KodeWindow w, UIButton b, string[] keys)
         {
             TMPro.TMP_Text t = b.ChildText.tmpText;
             UnityEngine.UI.LayoutElement le = b.ChildText.GetComponent<UnityEngine.UI.LayoutElement>() ?? b.ChildText.gameObject.AddComponent<UnityEngine.UI.LayoutElement>();
             float size = -1;
             TMPro.TMP_FontAsset font = null;
+            Theme theme = null;
+            KodeWindow.Styled(b.gameObject, th =>
+            {
+                theme = th;
+                size = -1;
+            });
+            w.Behaviour.AddRelocalize(() => size = -1);
             w.AddSync(() =>
             {
-                if (t.fontSize == size && t.font == font) return;
+                if (theme == null || t.fontSize == size && t.font == font) return;
                 size = t.fontSize;
                 font = t.font;
                 float widest = 0;
                 for (int i = 0; i < keys.Length; i++)
-                    widest = UnityEngine.Mathf.Max(widest, t.GetPreferredValues(Localizer.Format(keys[i])).x);
+                    widest = UnityEngine.Mathf.Max(widest, TextMeasure.MeasureStyled(Localizer.Format(keys[i]), theme, t.fontSize, t.fontStyle).x);
                 le.minWidth = UnityEngine.Mathf.Ceil(widest);
             });
         }

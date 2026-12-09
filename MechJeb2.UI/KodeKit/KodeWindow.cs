@@ -1398,6 +1398,16 @@ namespace KodeKit
                 measurer.enabled = false; // never drawn
             }
             theme.ApplyText(measurer);
+            measurer.fontStyle = FontStyles.Normal; // ApplyText leaves the style alone: a styled measure must not leak
+            return measurer.GetPreferredValues(text);
+        }
+
+        /// <summary>The size of text at the theme's font, with a font size and style of its own. A new name, so a float never binds to the word-wrap overload's maxWidth.</summary>
+        public static Vector2 MeasureStyled(string text, Theme theme, float fontSize, FontStyles style)
+        {
+            Measure("", theme);
+            measurer.fontSize = fontSize;
+            measurer.fontStyle = style;
             return measurer.GetPreferredValues(text);
         }
 
