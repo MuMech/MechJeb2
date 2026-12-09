@@ -59,6 +59,7 @@ namespace KodeKit
                 case SpriteIds.RolePrimary: return th.Role(ButtonRole.Primary).Normal;
                 case SpriteIds.RoleDanger: return th.Role(ButtonRole.Danger).Normal;
                 case SpriteIds.RoleSelected: return th.Role(ButtonRole.Selected).Normal;
+                case SpriteIds.RoleNormalHover: return th.Role(ButtonRole.Normal).Highlight ?? th.Role(ButtonRole.Normal).Normal;
                 default:
                     KodeLog.Warning("style sheet " + th.Name + ": no sprite " + id);
                     return null;

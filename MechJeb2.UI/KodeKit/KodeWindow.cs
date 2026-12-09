@@ -1314,6 +1314,8 @@ namespace KodeKit
             // the items follow a language switch, like their buttons
             Behaviour.AddRelocalize(ItemLabels);
             var images = new Image[items.Length];
+            // the cells' interactable from the model's Disabled (the choice's EnabledWhen); each cell's own part fades it from there
+            var binder = new Headless.PartBinder(choice);
             for (int i = 0; i < items.Length; i++)
             {
                 int k = i;
@@ -1321,6 +1323,7 @@ namespace KodeKit
                 if (i == 0) target.Control = b;
                 if (padding > 0) Padded(b, padding);
                 images[i] = b.GetComponent<Image>();
+                binder.Bind(Headless.ChoiceModel.ItemSlot, i, (StyledPart)null, b.GetComponent<Button>());
             }
 
             // the green is written in the window's sync, a frame after the model changed: the buttons' own state tints (pressed,

@@ -185,7 +185,10 @@ namespace KodeKit.Headless
         /// <summary>The skin's button by role: its own sprite, or the plain button's (KodeKit's <c>Theme.Role</c>).</summary>
         public const string RoleNormal = "role.normal", RolePrimary = "role.primary", RoleDanger = "role.danger", RoleSelected = "role.selected";
 
-        public static readonly string[] All = { Pill, PillOutline, Rounded, Frame, RoleNormal, RolePrimary, RoleDanger, RoleSelected };
+        /// <summary>The skin's plain button under the pointer: its hover sprite, or its sprite at rest when it has none.</summary>
+        public const string RoleNormalHover = "role.normal.hover";
+
+        public static readonly string[] All = { Pill, PillOutline, Rounded, Frame, RoleNormal, RolePrimary, RoleDanger, RoleSelected, RoleNormalHover };
     }
 
     /// <summary>
@@ -447,9 +450,12 @@ namespace KodeKit.Headless
             Fades(s, StyleParts.StepperField);
             Fades(s, StyleParts.StepperButton);
 
-            // chips: an outline and dim text when off, a light pill when on
+            // chips: an outline and dim text when off, a light pill when on; the one the keys highlight brighter: its outline and text
+            // in the text colour when off, a denser pill when on
             s.Rule(StyleParts.Chip).Sprite(SpriteIds.PillOutline).Fill(p.Dim.WithAlpha(0.55f)).Text(p.Dim);
             s.Rule(StyleParts.Chip, StyleFlags.On).Sprite(SpriteIds.Pill).Fill(p.Text.WithAlpha(0.2f)).Text(p.Text);
+            s.Rule(StyleParts.Chip, StyleFlags.Highlighted).Fill(p.Text.WithAlpha(0.8f)).Text(p.Text);
+            s.Rule(StyleParts.Chip, StyleFlags.On | StyleFlags.Highlighted).Fill(p.Text.WithAlpha(0.35f));
             FadedTints(s, StyleParts.Chip, StyleFlags.None, Dimmed, white, white);
             FadedTints(s, StyleParts.Chip, StyleFlags.Highlighted, Grey92, white, white);
             Fades(s, StyleParts.Chip);
@@ -482,10 +488,12 @@ namespace KodeKit.Headless
             s.Rule(StyleParts.FocusFrame, StyleFlags.Focus).Hidden(false);
 
             // a drop-down's entry: the button's fill, mixed toward the accent: a little on the entry that is the value now, more on the row
-            // the keys highlight, most on both
-            s.Rule(StyleParts.ComboRow).Fill(p.NormalFill);
-            s.Rule(StyleParts.ComboRow, StyleFlags.On).Fill(p.NormalFill * StyleColor.Lerp(white, p.Accent, ComboOnMix));
-            s.Rule(StyleParts.ComboRow, StyleFlags.Highlighted).Fill(p.NormalFill * StyleColor.Lerp(white, p.Accent, ComboHighlightMix));
+            // the keys highlight, most on both. The entry that is the value now has the selected row's text, and the highlighted one the
+            // button's hover sprite, as the pointer's
+            s.Rule(StyleParts.ComboRow).Sprite(SpriteIds.RoleNormal).Fill(p.NormalFill).Text(p.NormalText);
+            s.Rule(StyleParts.ComboRow, StyleFlags.On).Fill(p.NormalFill * StyleColor.Lerp(white, p.Accent, ComboOnMix)).Text(RowSelected);
+            s.Rule(StyleParts.ComboRow, StyleFlags.Highlighted).Sprite(SpriteIds.RoleNormalHover)
+                .Fill(p.NormalFill * StyleColor.Lerp(white, p.Accent, ComboHighlightMix));
             s.Rule(StyleParts.ComboRow, StyleFlags.On | StyleFlags.Highlighted).Fill(p.NormalFill * StyleColor.Lerp(white, p.Accent, ComboOnHighlightMix));
 
             // a multi-select drop-down: a chip is a light pill; a row's check mark shows while it is on

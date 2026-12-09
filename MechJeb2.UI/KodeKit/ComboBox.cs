@@ -672,8 +672,9 @@ namespace KodeKit
                 lastGroup = g;
                 int k = i;
                 UIButton b = rows[i] = KodeWindow.Button(panel, e[i], () => Model.Press(Headless.ComboModel.RowSlot, k, KodeWindow.Pointer), true);
-                // its fill only: the skin's button keeps its sprite and pointer states
-                painted[i] = StyledPart.Add(b.gameObject, Headless.StyleParts.ComboRow, b.GetComponent<Image>());
+                // its sprite, fill and label; the skin's button keeps its pointer states
+                painted[i] = StyledPart.Add(b.gameObject, Headless.StyleParts.ComboRow, b.GetComponent<Image>(), null,
+                    new[] { b.GetComponentInChildren<TMP_Text>() });
                 ReportHover(b.gameObject, this, () => k);
                 b.GetComponentInChildren<TMP_Text>().alignment = TextAlignmentOptions.Left;
                 if (Group != null) b.Content.Padding(14, 6, 1, 1);
@@ -895,7 +896,8 @@ namespace KodeKit
             row.Entry.Content.ChildAlignment(TextAnchor.MiddleLeft);
             if (Group != null) row.Entry.Content.Padding(14, 6, 1, 1);
             if (dots != null) row.Dot = Dot(row.Entry, () => row.DotColor);
-            row.Part = StyledPart.Add(row.Entry.gameObject, Headless.StyleParts.ComboRow, row.Entry.GetComponent<Image>());
+            row.Part = StyledPart.Add(row.Entry.gameObject, Headless.StyleParts.ComboRow, row.Entry.GetComponent<Image>(), null,
+                new[] { row.Entry.GetComponentInChildren<TMP_Text>() });
             // chips: a check mark before the text, shown while the row is On (the skin's combo-check rules)
             if (Model.MultiSelect)
             {

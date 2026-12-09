@@ -110,12 +110,13 @@ combinations per part.
 - **Parts:** `button.normal|primary|danger|selected` (role buttons and `BindRole`), `switch` and `switch-knob` (Switch,
   Switch3), `segmented`, `segmented-tab` and `segmented-tab-line`, `segmented-pill`, `stepper-field`, `stepper-button`, `chip`,
   `title-icon` and `title-icon.close`, `list-row`, `list-row.header` and `list-row.branch` (ListRow, HeaderButton, the virtual list's and tree's
-  rows; a tree's branch row in the header colour), `focus-frame` (a field's and a dialog button's keyboard focus), `combo-row` (a drop-down's entry: its fill only, mixed
-  toward the accent: 30 % on the entry that is the value now (On), 60 % while Highlighted, 85 % while both; the skin's button keeps its sprite and pointer states), `list-row.palette` and
+  rows; a tree's branch row in the header colour), `focus-frame` (a field's and a dialog button's keyboard focus), `combo-row` (a drop-down's entry: its fill mixed
+  toward the accent: 30 % on the entry that is the value now (On), 60 % while Highlighted, 85 % while both; On also has the selected row's text, and Highlighted the plain button's hover sprite; the skin's button keeps its pointer states), `list-row.palette` and
   `palette-bar` (a palette's result: Highlighted as a selected row with its bar, at 45 % with all it holds while Disabled). A
   '.' refines a part (`button.primary` takes `button`'s rules first); a '-' names a part of its own. `segmented`,
   `segmented-pill`, `chip` and `crumb` have a Highlighted look of their own (a stronger wash on a clear cell, a grey one step
-  from rest on an outlined one, the chosen segment or pill a step darker). Tabs, segments, pills, chips, the stepper's field and buttons,
+  from rest on an outlined one, the chosen segment or pill a step darker; a chip's outline and text in the text colour, a chosen
+  chip's pill denser). Tabs, segments, pills, chips, the stepper's field and buttons,
   title icons and crumbs fade to `Skins.UnavailableAlpha` while Disabled (`Skins.Fades`; a tab's underline fades with its tab);
   such a part keeps its tint at rest while Disabled (`Skins.FadedTints`), so the fade alone dims it.
 - **Highlighted** is the active option of a list, the row the keys act on (`PartFlags.Highlighted`), apart from the pointer's
@@ -125,7 +126,7 @@ combinations per part.
   focused (uGUI's selected: a button just clicked shows its normal tint) over hovered.
 - **Values:** the fill is the graphic's colour; the tint is the state colour on its canvas renderer, so hover and press
   rebuild no mesh. Sprites are ids (`Headless.SpriteIds`): `Styling.SpriteOf` maps them to the theme's sprites (a role's
-  sprite is `Theme.Role(role).Normal`). An opacity (`Alpha`) fades the part with everything inside it, through a CanvasGroup
+  sprite is `Theme.Role(role).Normal`, `role.normal.hover` the plain button's `Highlight`, or its `Normal` when it has none). An opacity (`Alpha`) fades the part with everything inside it, through a CanvasGroup
   the part adds at its first alpha (its texts, icons and overlays, which the part's other values don't reach).
 - **Palettes:** a skin's rules take the theme's colours (`SkinPalette`: text, dim, accent, the buttons by role), read from
   the live theme by `Styling.PaletteOf`; `SkinPalette.Classic()` and the others are the same values for the tests (they must

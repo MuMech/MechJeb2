@@ -551,7 +551,7 @@ namespace KodeKit
             LabelTarget(target, rowLabel);
             // its parts' version follows a change from outside (the text no longer parses, an owner turned it off)
             syncs.Add(() => made.Sync());
-            StepButton(box, "-", () => made.PressButton(-1, Modifiers(), Pointer), repeat, target);
+            UIButton dec = StepButton(box, "-", () => made.PressButton(-1, Modifiers(), Pointer), repeat, target);
             // its field is a text field written as typed, through the stepper's rules (Allow, the source); it shows the stepper's text,
             // which is the model's own unless the stepper shows a percentage
             Headless.TextFieldModel fieldModel = null;
@@ -563,7 +563,7 @@ namespace KodeKit
             // a number centred between - and + (FieldKind.Centred), in the middle of the stepper's box, which is taller than the text
             EditFields.SetAlignment(field.textComponent, TextAlignmentOptions.Center);
             EditFields.SetAlignment((TMP_Text)field.placeholder, TextAlignmentOptions.Center);
-            StepButton(box, "+", () => made.PressButton(1, Modifiers(), Pointer), repeat, target);
+            UIButton inc = StepButton(box, "+", () => made.PressButton(1, Modifiers(), Pointer), repeat, target);
             // while the field has the keyboard (and KodeKit's keyboard lock: these keys don't reach KSP), Up/Down nudge
             field.gameObject.AddComponent<StepperKeys>().Init(made, field, () => made.Text);
             box.gameObject.AddComponent<StepperHandle>().Init(made, field);
@@ -572,6 +572,12 @@ namespace KodeKit
             Styled(box.gameObject, th => th.Field.ApplyImage(box.BackGround));
             // the field draws on the stepper's background
             Part(field, fieldBg, Headless.StyleParts.StepperField);
+            // the buttons' and the field's interactable from the model's Disabled (an owner turned it off); each one's own part fades
+            // it from there, and the field's own model writes its Invalid
+            var binder = new Headless.PartBinder(made);
+            binder.Bind(Headless.StepperModel.DecSlot, 0, (StyledPart)null, dec.GetComponent<Button>());
+            binder.Bind(Headless.StepperModel.FieldSlot, 0, (StyledPart)null, field);
+            binder.Bind(Headless.StepperModel.IncSlot, 0, (StyledPart)null, inc.GetComponent<Button>());
             return box;
         }
 
