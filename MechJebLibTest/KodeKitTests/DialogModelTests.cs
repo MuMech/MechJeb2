@@ -545,6 +545,26 @@ namespace MechJebLibTest.KodeKitTests
         }
 
         [Fact]
+        public void AConfirmWhenChangeAloneRepaintsConfirmAtTheNextSync()
+        {
+            bool ready = false;
+            var d = new DialogModel("Open", "") { ConfirmWhen = () => ready };
+            d.Sync();
+            int confirm = 0;
+            for (int i = 0; i < d.Stops.Count; i++)
+                if (d.Stops[i] == DialogStop.Confirm)
+                    confirm = i;
+            Assert.True((d.Flags(DialogModel.StopSlot, confirm) & PartFlags.Disabled) != 0);
+            ready = true;
+            Assert.True(d.Sync());
+            Assert.False((d.Flags(DialogModel.StopSlot, confirm) & PartFlags.Disabled) != 0);
+            ready = false;
+            Assert.True(d.Sync());
+            Assert.True((d.Flags(DialogModel.StopSlot, confirm) & PartFlags.Disabled) != 0);
+            Assert.False(d.Sync());
+        }
+
+        [Fact]
         public void ConfirmWhenAlsoGatesAnEnterOnTheConfirmButton()
         {
             var d = new DialogModel("Open", "") { ConfirmWhen = () => false, Default = DialogStop.Confirm };

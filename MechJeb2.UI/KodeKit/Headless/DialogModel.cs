@@ -67,19 +67,22 @@ namespace KodeKit.Headless
         /// Takes a stamp of what its parts show (the focused stop, the input's validity, the result). True when their flags changed. It
         /// reads the focus as stored: the default focus is chosen at its first read, once the dialog is set up. Every change of the
         /// input, the focus or the result moves <see cref="Version"/>, so a frame where neither it nor the stored focus moved asks
-        /// nothing (a prompt's validator runs on a change, not every frame).
+        /// nothing (a prompt's validator runs on a change, not every frame). <see cref="ConfirmWhen"/> is asked at each Sync (it is cheap and
+        /// its owner changes it without telling the dialog), so an answer that changes alone repaints Confirm at the next one.
         /// </summary>
         public bool Sync()
         {
             int focus = focused.HasValue ? (int)focused.Value : -1;
-            if (synced && Version == syncedVersion && focus == syncedFocus) return false;
+            bool when = ConfirmWhen == null || ConfirmWhen();
+            if (synced && Version == syncedVersion && focus == syncedFocus && when == syncedWhen) return false;
             synced = true;
             syncedVersion = Version;
             syncedFocus = focus;
+            syncedWhen = when;
             return clock.Touch(PartsClock.Mix(PartsClock.Mix(Version, CanConfirm ? 1 : 0), focus));
         }
 
-        bool synced;
+        bool synced, syncedWhen;
         int syncedVersion, syncedFocus;
 
         // ---- part props: the dialog (slot 0) and its focus stops (slot 1: the input, then the buttons) ----
