@@ -228,7 +228,9 @@ namespace KodeKit
                 krt.anchoredPosition = new Vector2(shown == 0 ? 2 : on ? -2 : 0, 0);
             }
 
-            go.GetComponent<ThirdsClick>().Clicked = i => model.Press(Headless.Switch3Model.PositionSlot, i, Pointer);
+            var thirds = go.GetComponent<ThirdsClick>();
+            thirds.Clicked = i => model.Press(Headless.Switch3Model.PositionSlot, i, Pointer);
+            thirds.Submitted = () => model.Step(Source(Headless.ChangeSource.Keyboard));
             model.Value.ValueChanged += _ => Look(Th);
             Styled(go, th =>
             {
@@ -244,9 +246,17 @@ namespace KodeKit
         }
 
         /// <summary>Tells which third of a control a click landed on, from the left.</summary>
-        sealed class ThirdsClick : MonoBehaviour, IPointerClickHandler
+        sealed class ThirdsClick : MonoBehaviour, IPointerClickHandler, ISubmitHandler
         {
             public Action<int> Clicked;
+            public Action Submitted;
+
+            public void OnSubmit(BaseEventData e)
+            {
+                var button = GetComponent<Button>();
+                if (button != null && !button.IsInteractable()) return;
+                Submitted?.Invoke();
+            }
 
             public void OnPointerClick(PointerEventData e)
             {

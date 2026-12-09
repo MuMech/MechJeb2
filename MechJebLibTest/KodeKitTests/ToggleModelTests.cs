@@ -138,6 +138,34 @@ namespace MechJebLibTest.KodeKitTests
         }
 
         [Fact]
+        public void StepMovesToTheNextPositionAndWrapsFromTheLast()
+        {
+            int at    = 0;
+            int calls = 0;
+            var m     = new Switch3Model(Names, () => at, (v, s) =>
+            {
+                calls++;
+                at = v;
+            });
+            Assert.True(m.Step(ChangeSource.Keyboard));
+            Assert.Equal(1, at);
+            Assert.True(m.Step(ChangeSource.Keyboard));
+            Assert.Equal(2, at);
+            Assert.True(m.Step(ChangeSource.Keyboard));
+            Assert.Equal(0, at);
+            Assert.Equal(3, calls);
+        }
+
+        [Fact]
+        public void ADisabledSwitch3RefusesStep()
+        {
+            int calls = 0;
+            var m     = new Switch3Model(Names, () => 0, (v, s) => calls++, () => false);
+            Assert.False(m.Step(ChangeSource.Keyboard));
+            Assert.Equal(0, calls);
+        }
+
+        [Fact]
         public void ADisabledSwitch3RefusesPickPressAndKeys()
         {
             bool on    = false;
