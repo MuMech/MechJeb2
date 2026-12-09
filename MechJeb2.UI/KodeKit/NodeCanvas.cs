@@ -96,8 +96,9 @@ namespace KodeKit
         public RectTransform Area => area;
 
         /// <summary>
-        /// Whether the CanvasGroups above the canvas allow interaction, as its nodes last read them (<see cref="StyledPart.GroupsAllowed"/>;
-        /// true with no node shown). The first node is shown whenever any is: the hidden ones are the last.
+        /// Whether the CanvasGroups above the canvas allowed interaction at their last change: true with no node shown, else the first
+        /// node's <see cref="StyledPart.GroupsAllowed"/>, the same for every node since they share their parents. The first node is
+        /// shown whenever any is: the hidden ones are the last.
         /// </summary>
         public bool GroupsAllowed => nodes.Count == 0 || nodes[0].Part.GroupsAllowed;
 
