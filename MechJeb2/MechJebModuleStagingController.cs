@@ -159,7 +159,7 @@ namespace MuMech
         private List<FuelStats>         _vacStats => _stats.VacStats;
 
         // the vessel as the staging rules read it: rebuilt when the vessel or its staging changes, refreshed each tick
-        private readonly SimVesselManager _stagingVessel = new SimVesselManager();
+        private readonly SimVesselManager _stagingVessel = new SimVesselManager(fillStagingFacts: true);
         private bool _stagingVesselStale = true;
 
         private enum RemoteStagingState

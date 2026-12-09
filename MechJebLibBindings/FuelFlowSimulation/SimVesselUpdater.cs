@@ -69,20 +69,21 @@ namespace MechJebLibBindings.FuelFlowSimulation
 
                 part.EngineResiduals = 0;
 
-                if (kspPart.inverseStage != part.InverseStage)
-                    _manager._stagingChanged = true;
-
                 UpdateResources(part, kspPart);
 
                 UpdateModules(part);
 
-                UpdateStagingFacts(part, kspPart);
+                if (_manager.FillStagingFacts)
+                    UpdateStagingFacts(part, kspPart);
             }
 
             // the staging rules' part facts that change from tick to tick
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            private static void UpdateStagingFacts(SimPart part, Part kspPart)
+            private void UpdateStagingFacts(SimPart part, Part kspPart)
             {
+                if (kspPart.inverseStage != part.InverseStage)
+                    _manager._stagingChanged = true;
+
                 part.State = ToSimPartState(kspPart.State);
                 part.KspMass = kspPart.mass;
                 part.KspResourceMass = kspPart.GetResourceMass();
@@ -95,8 +96,10 @@ namespace MechJebLibBindings.FuelFlowSimulation
 
                 ModuleEngines? current = KspPartFacts.CurrentEngine(kspPart);
                 part.EngineHasFuel = KspPartFacts.PartEngineHasFuel(current);
-                part.UnstableUllage = KspPartFacts.PartUnstableUllage(current);
                 part.IsThrottleLockedEngine = KspPartFacts.PartIsThrottleLockedEngine(current);
+
+                // the rules ask it of the next stage's engines only, and with RealFuels each answer boxes (reflection)
+                part.UnstableUllage = part.InverseStage == _manager.KspCurrentStage - 1 && KspPartFacts.PartUnstableUllage(current);
             }
 
             private static SimPartState ToSimPartState(PartStates state) =>
@@ -129,7 +132,8 @@ namespace MechJebLibBindings.FuelFlowSimulation
                         part.DisabledResourcesMass += kspResource.amount * kspResource.info.density;
 
                         // the staging rules still read them
-                        part.DisabledResources[kspResource.info.id] = new SimResource
+                        if (_manager.FillStagingFacts)
+                            part.DisabledResources[kspResource.info.id] = new SimResource
                         {
                             Amount = kspResource.amount,
                             MaxAmount = kspResource.maxAmount,
@@ -209,8 +213,8 @@ namespace MechJebLibBindings.FuelFlowSimulation
 
                 // we need to check for launch clamps since non-airlightable engines have zero restarts but magically start
                 // when the vessel has a launch clamp
-                engine.IsUnrestartableDeadEngineKsp = kspEngine.IsUnrestartableDeadEngine();
-                engine.IsUnrestartableDeadEngine = engine.IsUnrestartableDeadEngineKsp && !_vessel.HasLaunchClamp;
+                bool unrestartableDead = kspEngine.IsUnrestartableDeadEngine();
+                engine.IsUnrestartableDeadEngine = unrestartableDead && !_vessel.HasLaunchClamp;
                 engine.IsEnabled = kspEngine.isEnabled;
                 engine.IsOperational = kspEngine.isOperational;
                 engine.ThrottleLimiter = kspEngine.thrustPercentage;
@@ -222,9 +226,14 @@ namespace MechJebLibBindings.FuelFlowSimulation
                 engine.CurrentThrottle = kspEngine.currentThrottle;
                 engine.EngineIgnited = kspEngine.EngineIgnited;
                 engine.Flameout = kspEngine.flameout;
-                engine.FinalThrust = kspEngine.finalThrust;
-                engine.EngineShutdown = kspEngine.engineShutdown;
-                engine.AllowShutdown = kspEngine.allowShutdown;
+                if (_manager.FillStagingFacts)
+                {
+                    engine.IsUnrestartableDeadEngineKsp = unrestartableDead;
+                    engine.FinalThrust = kspEngine.finalThrust;
+                    engine.EngineShutdown = kspEngine.engineShutdown;
+                    engine.AllowShutdown = kspEngine.allowShutdown;
+                }
+
                 // in flight KSP has already fired the current stage: an engine of it that is not ignited was shut down
                 // (or never lit, with its staging turned off), and stays off
                 engine.IsShutdown = !HighLogic.LoadedSceneIsEditor && part.InverseStage >= _vessel.CurrentStage &&
@@ -256,6 +265,9 @@ namespace MechJebLibBindings.FuelFlowSimulation
                 // null when nothing is attached, or the part isn't one of the ship's
                 Part? attached = kspModuleDockingNode.referenceNode?.attachedPart;
                 decoupler.AttachedPart = !(attached is null) && _partMapping.TryGetValue(attached, out SimPart simAttached) ? simAttached : null;
+
+                if (!_manager.FillStagingFacts)
+                    return;
 
                 decoupler.IsUnfired = KspPartFacts.IsUnfiredDecoupler(kspModuleDockingNode, out Part? decoupled);
                 decoupler.DecoupledPart = SimPartOf(decoupled);
@@ -296,6 +308,9 @@ namespace MechJebLibBindings.FuelFlowSimulation
                     ? simAttached
                     : null;
 
+                if (!_manager.FillStagingFacts)
+                    return;
+
                 decoupler.IsUnfired = KspPartFacts.IsUnfiredDecoupler(kspModuleDecouple, out Part? decoupled);
                 decoupler.DecoupledPart = SimPartOf(decoupled);
             }
@@ -318,8 +333,11 @@ namespace MechJebLibBindings.FuelFlowSimulation
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             private void UpdateProceduralFairingDecoupler(SimProceduralFairingDecoupler decoupler, PartModule kspPartModule)
             {
-                decoupler.IsUnfired = KspPartFacts.IsUnfiredProceduralFairingDecoupler(kspPartModule, out Part? decoupled);
-                decoupler.DecoupledPart = SimPartOf(decoupled);
+                if (_manager.FillStagingFacts)
+                {
+                    decoupler.IsUnfired = KspPartFacts.IsUnfiredProceduralFairingDecoupler(kspPartModule, out Part? decoupled);
+                    decoupler.DecoupledPart = SimPartOf(decoupled);
+                }
 
                 if (!_isProcFairingsLoadedCorrectly)
                     return;

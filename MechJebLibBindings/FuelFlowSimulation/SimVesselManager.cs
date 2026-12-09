@@ -42,16 +42,26 @@ namespace MechJebLibBindings.FuelFlowSimulation
         // icon takes its parent's): the last Update() found a part whose stage is not the one the vessel was built with
         private bool _stagingChanged;
 
-        /// <summary>Whether the last Update() found a part in another stage than at the Build(), which then needs doing again.</summary>
+        /// <summary>
+        ///     Whether the last Update() found a part in another stage than at the Build(), which then needs doing again (with
+        ///     FillStagingFacts only).
+        /// </summary>
         public bool StagingChanged => _stagingChanged;
+
+        /// <summary>
+        ///     Whether Build() and Update() fill the facts only the staging rules read (SimPart.State, HasStagingIcon, the
+        ///     decouplers' IsUnfired, and so on). Off, they stay at their defaults and cost nothing.
+        /// </summary>
+        public readonly bool FillStagingFacts;
 
         public double T => _vessel.T;
         public V3     R => _vessel.R;
         public V3     V => _vessel.V;
         public V3     U => _vessel.U;
 
-        public SimVesselManager()
+        public SimVesselManager(bool fillStagingFacts = false)
         {
+            FillStagingFacts = fillStagingFacts;
             _builder = new SimVesselBuilder(this);
             _updater = new SimVesselUpdater(this);
             _vessel = SimVessel.Borrow();
