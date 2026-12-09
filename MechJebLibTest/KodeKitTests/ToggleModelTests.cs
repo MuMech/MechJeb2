@@ -138,6 +138,21 @@ namespace MechJebLibTest.KodeKitTests
         }
 
         [Fact]
+        public void ADisabledSwitch3RefusesPickPressAndKeys()
+        {
+            bool on    = false;
+            int  calls = 0;
+            var  m     = new Switch3Model(Names, () => 0, (v, s) => calls++, () => on);
+            Assert.False(m.Pick(2, ChangeSource.Pointer));
+            Assert.False(m.Press(Switch3Model.PositionSlot, 2, ChangeSource.Pointer));
+            m.Key(PartKey.Right, ChangeSource.Keyboard);
+            Assert.Equal(0, calls);
+            on = true;
+            Assert.True(m.Pick(2, ChangeSource.Pointer));
+            Assert.Equal(1, calls);
+        }
+
+        [Fact]
         public void TheSwitch3DescribesOneRadioOnForThePositionShown()
         {
             var m = new Switch3Model(Names, () => 1, (v, s) => { }) { Label = "Mode" };

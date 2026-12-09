@@ -210,7 +210,7 @@ namespace KodeKit
             Headless.CommitTarget<int> target = Target("Switch3", get, set);
             target.Control = button;
             // the behaviour: a click on a third and an agent's pick both go through the model (the knob's own third does nothing)
-            var model = new Headless.Switch3Model(names, get, target.Set);
+            var model = new Headless.Switch3Model(names, get, target.Set, () => button.IsInteractable());
             target.Model = model;
             LabelTarget(target, label);
             StyledPart trackPart = Part(button, track, Headless.StyleParts.Switch);
@@ -248,6 +248,8 @@ namespace KodeKit
 
             public void OnPointerClick(PointerEventData e)
             {
+                var button = GetComponent<Button>();
+                if (button != null && !button.IsInteractable()) return;
                 var rt = (RectTransform)transform;
                 if (RectTransformUtility.ScreenPointToLocalPointInRectangle(rt, e.position, e.pressEventCamera, out Vector2 p))
                     Clicked?.Invoke(Mathf.Clamp(Mathf.FloorToInt(3 * (p.x / rt.rect.width + rt.pivot.x)), 0, 2));
