@@ -2291,6 +2291,8 @@ list and a colour picker with none of the options are as they were. Tests: `Feed
   ![](doc/Flat_Stick_to_the_end.jpg)
 
   Scrolled up by the wheel, then four lines added: the view stays, and the "New lines" button shows.
+- **Colour picker** (`new ColorPicker(w, p, get, set, label, enabled)` (`enabled`: an optional `Func<bool>`), its `ColorModel`):
+  the square, the hue bar, the channel bars and the hex text; while `enabled` is false the model refuses picks and its parts are Disabled.
 - **Colour swatches** (`ColorModel.SetPresets`, `SetRecent`; `colourPicker.Presets(colours, names)` and `.Recent(history, key, max)`
   add the rows): `PickPreset(i, source)` sets the whole colour as one commit with the reason `ItemPress`; the host's `InputHistory`,
   kept per key and shared by pickers that use the key, holds the recent colours as `#RRGGBBAA` (a drag that changed the colour when it
