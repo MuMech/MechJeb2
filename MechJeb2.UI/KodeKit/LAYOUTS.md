@@ -149,8 +149,9 @@ combinations per part.
 - **Role buttons under the pointer:** `button.normal` and `button.danger` take the skin's own hover and press sprites
   (`SpriteIds.RoleNormalHover` and the like: `Theme.Role(role).Highlight`, and `Active` for a press, each falling back to the
   sprite before it), as uGUI's sprite swap shows them, besides the tints; none while disabled or focused.
-- **A slider's handle** is a `range-thumb` part painted from the slider's root (the whole slider takes the pointer; a part on the
-  handle would take the press from it): the text colour, a step darker under the pointer and pressed, the disabled tint.
+- **A slider's handle** is painted from the slider's root by its `slider` part (the whole slider takes the pointer; a part on the
+  handle would take the press from it): the text colour, a step darker under the pointer and pressed. While the slider is
+  disabled the part fades the whole slider (handle, track and fill) to the skin's unavailable alpha, once: the handle keeps its tint.
 - **Still on closures:** the plain skin elements (`ElementStyle`: buttons, check boxes and fields apart from their fade, boxes with the skin's sprite swap,
   or `InstantTint` where a skin gives no state sprites), sizes and fonts (layout tokens, not looks), tone texts, badges and
   status bars (their colour is a state the view gives, not a skin's), graphs, the timeline, and the inline edit's look (a

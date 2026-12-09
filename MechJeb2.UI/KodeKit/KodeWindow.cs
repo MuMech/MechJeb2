@@ -541,10 +541,11 @@ namespace KodeKit
                     else img.color = img.gameObject.name == "Fill" ? th.Good * 0.8f : new Color(1, 1, 1, 0.25f);
                 }
             });
-            // the handle is the skin's range thumb (its colour, hover, press and disabled tints), painted from the slider's root: the
-            // whole slider takes the pointer, and a part on the handle would take the press from the slider
+            // the handle takes the skin's range thumb colours (hover and press tints), painted from the slider's root: the whole slider
+            // takes the pointer, and a part on the handle would take the press from the slider. The root's part also fades the whole
+            // slider while it is disabled
             Image handleImage = slider.handleRect.GetComponent<Image>();
-            StyledPart.Add(go, Headless.StyleParts.RangeThumb, handleImage, slider);
+            StyledPart.Add(go, Headless.StyleParts.Slider, handleImage, slider);
             syncs.Add(() => made.Sync());
             return slider;
         }
