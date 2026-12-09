@@ -174,17 +174,12 @@ namespace KodeKit
             Color dotColor = Color.white;
             Image dot = dots != null ? Dot(Button, () => dotColor) : null;
 
-            // a locked selector is dimmed: the field look has no disabled state of its own
-            CanvasGroup dim = Button.gameObject.AddComponent<CanvasGroup>();
+            // a locked selector is off: its button part fades it with all it holds
             string shown = null;
             w.AddSync(() =>
             {
                 bool on = IsEnabled;
-                if (Button.interactable != on)
-                {
-                    Button.interactable = on;
-                    dim.alpha = on ? 1 : LockedAlpha;
-                }
+                if (Button.interactable != on) Button.interactable = on;
                 if (!on && IsOpen) Close();
                 Model.Sync();
 
@@ -262,7 +257,8 @@ namespace KodeKit
                 int n = this.entries().Length;
                 if (n > 0) this.set((Mathf.Clamp(this.get(), 0, n - 1) + 1) % n);
             });
-            CanvasGroup dimArrows = arrows.gameObject.AddComponent<CanvasGroup>();
+            // the arrows fade through their button part; the entry is plain text, so its cell takes the fade
+            CanvasGroup dimEntry = KodeWindow.CellOf(current).AddComponent<CanvasGroup>();
             bool useArrows = !UseArrowSelector();
             w.AddSync(() =>
             {
@@ -270,7 +266,7 @@ namespace KodeKit
                 if (previous.interactable != on)
                 {
                     previous.interactable = next.interactable = on;
-                    dimArrows.alpha = on ? 1 : LockedAlpha;
+                    dimEntry.alpha = on ? 1 : LockedAlpha;
                 }
 
                 // the arrows step the single value: a drop-down of chips or a typed text has none
@@ -336,8 +332,8 @@ namespace KodeKit
 
         bool IsEnabled => Enabled == null || Enabled();
 
-        /// <summary>The opacity of a control that is shown but locked.</summary>
-        public const float LockedAlpha = 0.45f;
+        /// <summary>The opacity of a control that is shown but locked: the skins' <see cref="Headless.Skins.UnavailableAlpha"/>.</summary>
+        public const float LockedAlpha = Headless.Skins.UnavailableAlpha;
 
         /// <summary>When set and true, combos show as [&lt;] entry [&gt;] arrow selectors instead (checked every frame).</summary>
         public static Func<bool> UseArrowSelector;

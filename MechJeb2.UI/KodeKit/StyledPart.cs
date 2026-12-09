@@ -181,7 +181,7 @@ namespace KodeKit
         /// A part that paints only the opacity of <paramref name="go"/> as <paramref name="partName"/>'s rules set it (a plain
         /// button fading while <paramref name="s"/> is disabled), over a look that stays the theme's: no graphic, text or icon, and
         /// <paramref name="s"/> keeps its own transition. Its CanvasGroup is made when the opacity first leaves 1; a group already on
-        /// <paramref name="go"/> is its owner's (a combo box's lock, an undo icon's dim) and is left alone. <see cref="Add"/> on the
+        /// <paramref name="go"/> is its owner's (the <c>Dim</c> look option of a property grid's cell) and is left alone. <see cref="Add"/> on the
         /// same object later makes it a whole part (a role). A part already whole is returned as it is.
         /// </summary>
         public static StyledPart Fade(GameObject go, string partName, Selectable s)
