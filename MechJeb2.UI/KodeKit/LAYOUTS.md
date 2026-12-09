@@ -1972,7 +1972,8 @@ the dialog (`DialogView.MessageScroll`). The behaviour is `Headless.DialogModel`
   dialog (Tab, Shift+Tab, Left and Right move it, with a frame in the accent, and wrap; in a prompt Tab also goes into
   and out of the field, which then takes or lets go of the keyboard). Escape cancels. Opening a dialog ends
   any field's edit; a prompt's field takes the focus, on top of the dialog's scope: its Enter confirms, its Escape cancels in one
-  key. Over an open drop-down the dialog's scope is on top: Escape closes the dialog, a second one the list.
+  key. Over an open drop-down the dialog's scope is on top: Escape closes the dialog, a second one the list. While the focus is on
+  the field and the dialog is the top layer, a selection cleared or moved outside the dialog (a click on empty space) goes back to the field.
 - **One at a time:** a second, different question waits in a queue (at most 8) and shows when the first ends; the same question
   again (same owner and title: a second click) is refused.
 - **For a host without a pointer or keys** (the agent bridge, a test): `Dialogs.Queue.Current` is the model shown

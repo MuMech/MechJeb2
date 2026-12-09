@@ -407,6 +407,7 @@ namespace KodeKit
                 shownVersion = Model.Version;
                 FollowFocus(Model.Highlight);
             }
+            else KeepFocus();
             // the frames and Confirm repaint when the focus, the input's validity or the result moved (the binder)
             Model.Sync();
             RectTransform rt = Window.Root.rectTransform;
@@ -438,6 +439,20 @@ namespace KodeKit
             bool selected = es.currentSelectedGameObject == Field.gameObject;
             if (focused == DialogStop.Input && !selected) es.SetSelectedGameObject(Field.gameObject);
             else if (focused != DialogStop.Input && selected) es.SetSelectedGameObject(null);
+        }
+
+        // while the model's focus is on the input and this dialog is the top layer, the selection goes back to the field when it was
+        // cleared (a click on empty space, another script's SetSelectedGameObject(null)) or moved outside the dialog. Left alone: the
+        // field itself or anything inside the dialog, and any selection while another layer (a drop-down's list) is above the dialog
+        void KeepFocus()
+        {
+            EventSystem es = EventSystem.current;
+            if (Field == null || es == null || es.alreadySelecting || Model.Highlight != DialogStop.Input) return;
+            PopupLayer layer = Dialogs.Layer;
+            if (layer == null || Popups.Layers.Top != layer) return;
+            GameObject selected = es.currentSelectedGameObject;
+            if (selected != null && selected.transform.IsChildOf(Overlay.transform)) return;
+            es.SetSelectedGameObject(Field.gameObject);
         }
 
         internal void Destroy()

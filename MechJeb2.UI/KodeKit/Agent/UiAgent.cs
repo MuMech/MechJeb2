@@ -475,7 +475,7 @@ namespace KodeKit.Agent
         // the dialog's buttons as shown, in order (a message has no Cancel; its "cancel" action still closes it, as Escape does)
         static string[] ButtonTexts(DialogModel d)
         {
-            var texts = new List<string> { Shown(d.ConfirmText) };
+            var texts = new List<string> { Shown(d.ConfirmText) + (d.CanConfirm ? "" : " (can't confirm now)") };
             if (d.OtherText != null) texts.Add(Shown(d.OtherText));
             if (d.Has(DialogStop.Cancel)) texts.Add(Shown(d.CancelText));
             return texts.ToArray();
