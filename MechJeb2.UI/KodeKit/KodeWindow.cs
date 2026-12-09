@@ -1303,12 +1303,21 @@ namespace KodeKit
         /// <summary>GUILayout.SelectionGrid with one row: a button per item, the selected one tinted green (<see cref="Segmented"/> is the joined control).</summary>
         /// <param name="padding">0: normal buttons; else like <see cref="Padded"/>.</param>
         /// <param name="label">The choice's name (a '#key' or a text; null: the label right before it in its row).</param>
-        public void SelectionGrid(UIObject parent, string[] items, Func<int> get, Action<int> set, int padding = 0, string label = null)
+        public void SelectionGrid(UIObject parent, string[] items, Func<int> get, Action<int> set, int padding = 0, string label = null) =>
+            SelectionGrid(parent, items, get, set, out _, padding, label);
+
+        /// <summary>
+        /// <see cref="SelectionGrid(UIObject, string[], Func{int}, Action{int}, int, string)"/> with the model it draws, for a caller that
+        /// sets its <see cref="Headless.ChoiceModel.EnabledWhen"/> or reads it.
+        /// </summary>
+        public void SelectionGrid(UIObject parent, string[] items, Func<int> get, Action<int> set, out Headless.ChoiceModel model,
+            int padding = 0, string label = null)
         {
             label = label ?? LabelBefore(parent);
             Headless.CommitTarget<int> target = Target("SelectionGrid", get, set);
             // the behaviour (what is selected, what a click does) is Headless.ChoiceModel, which this draws
             var choice = new Headless.ChoiceModel(items.Length, get, target.Set) { ItemLabels = new string[items.Length] };
+            model = choice;
             void ItemLabels()
             {
                 for (int i = 0; i < items.Length; i++) choice.ItemLabels[i] = ShownLabel(items[i]) ?? "";
