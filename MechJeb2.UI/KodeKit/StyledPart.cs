@@ -105,6 +105,7 @@ namespace KodeKit
 
         // a part that paints only the fade (Fade): the Selectable keeps its transition; a CanvasGroup it didn't make is its owner's
         bool fadeOnly, groupOwned;
+        float hostAlpha = 1;
         int painted = -1;
         StyleLook look;
 
@@ -290,6 +291,36 @@ namespace KodeKit
             return f;
         }
 
+        /// <summary>
+        /// An alpha the part's host lays over its look, as a dimmed option's field (<see cref="KodeWindow.PropertyGrid.Dim"/>): the
+        /// part's group shows the look's alpha times this, so the host's dim and the part's own disabled fade share one group.
+        /// </summary>
+        public float HostAlpha
+        {
+            get => hostAlpha;
+            set
+            {
+                if (hostAlpha == value) return;
+                hostAlpha = value;
+                WriteAlpha();
+            }
+        }
+
+        // the part with all it holds (its texts, icons and overlays), as uGUI fades a group; made only once it fades (no group reads
+        // as 1), and a fade-only part leaves a group it found to that group's owner
+        void WriteAlpha()
+        {
+            float a = (look.SetsAlpha ? look.Alpha : 1) * hostAlpha;
+            if (group == null)
+            {
+                group = GetComponent<CanvasGroup>();
+                bool made = group == null && a != 1;
+                if (made) group = gameObject.AddComponent<CanvasGroup>();
+                groupOwned = made || !fadeOnly;
+            }
+            if (group != null && groupOwned) group.alpha = a;
+        }
+
         void Paint(bool force)
         {
             if (table == null) return;
@@ -324,19 +355,7 @@ namespace KodeKit
             if (l.SetsBold && (all || l.Bold != old.Bold))
                 for (int k = 0; k < labels.Length; k++)
                     labels[k].fontStyle = l.Bold ? labels[k].fontStyle | FontStyles.Bold : labels[k].fontStyle & ~FontStyles.Bold;
-            if (l.SetsAlpha && (all || l.Alpha != old.Alpha || !old.SetsAlpha))
-            {
-                // the part with all it holds (its texts, icons and overlays), as uGUI fades a group; made only once it fades (no group
-                // reads as 1), and a fade-only part leaves a group it found to that group's owner
-                if (group == null)
-                {
-                    group = GetComponent<CanvasGroup>();
-                    bool made = group == null && l.Alpha != 1;
-                    if (made) group = gameObject.AddComponent<CanvasGroup>();
-                    groupOwned = made || !fadeOnly;
-                }
-                if (group != null && groupOwned) group.alpha = l.Alpha;
-            }
+            if (l.SetsAlpha && (all || l.Alpha != old.Alpha || !old.SetsAlpha)) WriteAlpha();
             if (followers == null) return;
             StyleFlags owned = f & ~(StyleFlags.Hover | StyleFlags.Press);
             for (int k = 0; k < followers.Count; k++)
