@@ -169,6 +169,7 @@ namespace KodeKit
                 Look();
             });
 
+            bool lastEnabled = editable;
             input.interactable = editable;
             hitImage.raycastTarget = editable;
             input.onSelect.AddListener(_ =>
@@ -187,11 +188,17 @@ namespace KodeKit
             {
                 // the field's own sync ran first: a value read-only now ended the edit without writing, before the field is made
                 // non-interactable (which deselects it, and a focus loss would write the draft)
-                bool e = model.Enabled;
+                bool enabled = model.Enabled;
+                if (enabled != lastEnabled)
+                {
+                    lastEnabled = enabled;
+                    input.interactable = enabled;
+                }
+                // a parent CanvasGroup that turns interaction off stops the edit and shows it too
+                bool e = input.IsInteractable();
                 if (e != editable)
                 {
                     editable = e;
-                    input.interactable = e;
                     hitImage.raycastTarget = e;
                 }
                 Look();

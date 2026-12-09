@@ -176,13 +176,18 @@ namespace KodeKit
             // a locked selector is dimmed: the field look has no disabled state of its own
             CanvasGroup dim = Button.gameObject.AddComponent<CanvasGroup>();
             string shown = null;
+            bool dimmedOff = false;
+            Selectable buttonSelectable = Button.GetComponent<Selectable>();
             w.AddSync(() =>
             {
                 bool on = IsEnabled;
-                if (Button.interactable != on)
+                if (Button.interactable != on) Button.interactable = on;
+                // dimmed for either cause: the model's, or a parent CanvasGroup that turns interaction off
+                bool usable = buttonSelectable.IsInteractable();
+                if (dimmedOff == usable)
                 {
-                    Button.interactable = on;
-                    dim.alpha = on ? 1 : LockedAlpha;
+                    dimmedOff = !usable;
+                    dim.alpha = usable ? 1 : LockedAlpha;
                 }
                 if (!on && IsOpen) Close();
                 Model.Sync();
@@ -263,13 +268,17 @@ namespace KodeKit
             });
             CanvasGroup dimArrows = arrows.gameObject.AddComponent<CanvasGroup>();
             bool useArrows = !UseArrowSelector();
+            bool arrowsDimmed = false;
+            Selectable previousSelectable = previous.GetComponent<Selectable>();
             w.AddSync(() =>
             {
                 bool on = IsEnabled;
-                if (previous.interactable != on)
+                if (previous.interactable != on) previous.interactable = next.interactable = on;
+                bool usable = previousSelectable.IsInteractable();
+                if (arrowsDimmed == usable)
                 {
-                    previous.interactable = next.interactable = on;
-                    dimArrows.alpha = on ? 1 : LockedAlpha;
+                    arrowsDimmed = !usable;
+                    dimArrows.alpha = usable ? 1 : LockedAlpha;
                 }
 
                 // the arrows step the single value: a drop-down of chips or a typed text has none
