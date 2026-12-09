@@ -542,9 +542,10 @@ namespace KodeKit
         /// </summary>
         public NodeCanvasView NodeCanvas(UIObject parent, float height, IReadOnlyList<CanvasNode> nodes, IReadOnlyList<CanvasLink> links,
             Action<CanvasNode, float, float, ChangeSource> move, Func<CanvasPort, CanvasPort, bool> canConnect,
-            Action<CanvasPort, CanvasPort, ChangeSource> connect, Action<CanvasSelection, string, ChangeSource> remove, out CanvasModel model, string label = null)
+            Action<CanvasPort, CanvasPort, ChangeSource> connect, Action<CanvasSelection, string, ChangeSource> remove, out CanvasModel model, string label = null,
+            Func<bool> enabled = null)
         {
-            var made = new CanvasModel(nodes, links, move, canConnect, connect, remove) { Label = ShownLabel(label ?? LabelBefore(parent)) ?? Behaviour.Frame.Label };
+            var made = new CanvasModel(nodes, links, move, canConnect, connect, remove, enabled) { Label = ShownLabel(label ?? LabelBefore(parent)) ?? Behaviour.Frame.Label };
             model = made;
             return NodeCanvas(parent, height, made);
         }

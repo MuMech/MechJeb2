@@ -977,12 +977,13 @@ namespace KodeKit
         public Headless.ColorModel Model => model;
 
         /// <param name="label">What the picker is called, for its description and the bridge (null: none).</param>
-        public ColorPicker(KodeWindow w, UIObject parent, Func<Color> get, Action<Color> set, string label = null)
+        /// <param name="enabled">Whether the picker takes input (null: always).</param>
+        public ColorPicker(KodeWindow w, UIObject parent, Func<Color> get, Action<Color> set, string label = null, Func<bool> enabled = null)
         {
             window = w;
             host = parent;
             target = w.Target("ColorPicker", get, set, null, false);
-            model = new Headless.ColorModel(() => ToStyle(get()), (c, source) => target.Set(ToColor(c), source), null,
+            model = new Headless.ColorModel(() => ToStyle(get()), (c, source) => target.Set(ToColor(c), source), enabled,
                 () => target.BeginGroup(true), target.EndGroup) { Label = label };
             target.Model = model;
             Layout top = KodeWindow.Row(parent);

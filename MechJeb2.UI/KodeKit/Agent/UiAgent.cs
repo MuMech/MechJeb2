@@ -377,7 +377,7 @@ namespace KodeKit.Agent
             }
             return new Control
             {
-                Ref = r, Kind = "split", Label = m.Label, Window = w, Split = v, Anchor = v.gameObject, Enabled = m.Enabled, Items = sizes,
+                Ref = r, Kind = "split", Label = m.Label, Window = w, Split = v, Anchor = v.gameObject, Enabled = m.Enabled && GroupsAllow(v.transform), Items = sizes,
                 Value = fractions.ToString(), Actions = new[] { "size", "collapse" }
             };
         }
@@ -440,7 +440,7 @@ namespace KodeKit.Agent
             CanvasModel m = v.Model;
             return new Control
             {
-                Ref = r, Kind = "canvas", Label = Clean(m.Label ?? ""), Window = w, Canvas = v, Anchor = v.Area.gameObject, Enabled = m.Enabled,
+                Ref = r, Kind = "canvas", Label = Clean(m.Label ?? ""), Window = w, Canvas = v, Anchor = v.Area.gameObject, Enabled = m.Enabled && GroupsAllow(v.Area.transform),
                 Description = m.Nodes.Count + " nodes, " + m.Links.Count + " links", Value = ControlActions.CanvasValue(m),
                 Items = ControlActions.CanvasItems(m), Actions = ControlActions.CanvasActions
             };

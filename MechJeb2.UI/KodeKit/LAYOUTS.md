@@ -545,7 +545,7 @@ A linear and a log slider, a range slider (20 to 60, the gap 5) and a stepper wi
   the step grid, rounded inward. A drag is `BeginDrag(thumb)` (refused while disabled or read-only), `SetThumb` (reason Drag), `EndDrag`: one commit. `ActiveThumb` is the thumb last dragged or keyed: `Key`
   (model only, as the slider's) moves it by a step (arrows; Up/Down when `Vertical`), `LargeStep` (PageUp/PageDown), to its limit
   (Home/End), and Tab hands the keys to the other thumb.
-  `w.RangeSlider(p, get, set, min, max, step, minGap, label, scale)` returns a `RangeSliderView` (its `Model`): one track, an
+  `w.RangeSlider(p, get, set, min, max, step, minGap, label, scale, enabled)` (`enabled`: an optional `Func<bool>`) returns a `RangeSliderView` (its `Model`): one track, an
   indicator between two round thumbs. A press on the track picks the nearer thumb, a press on a thumb takes it (the pointer's
   offset from its centre is kept; when the two overlap on screen, the first move of the drag picks: left the low one, right the
   high one), one drag is one commit. The thumbs' `Highlighted` (the active one) and the pointer's press
@@ -1156,7 +1156,7 @@ Opt-in widgets and extras (ui-sdk roadmap item 39, group `choices`). No MechJeb 
 Opt-in widgets and extras (ui-sdk roadmap item 39, group `panels`). No MechJeb window uses them; a table with no option and a
 `MasterDetail` called as before are as they were. Tests: `SplitModelTests`, `TableSortTests`.
 
-- **Split** (`w.Split(p, panels, horizontal, height, out SplitModel model, label, id, load, save)`, a `SplitView`): two or more
+- **Split** (`w.Split(p, panels, horizontal, height, out SplitModel model, label, id, load, save, enabled)`, a `SplitView`; `enabled` an optional `Func<bool>`): two or more
   panels side by side or one above the other with a handle between each pair, `view.PanelOf(i)` the panels' content roots.
   The model holds the sizes as fractions of `Available` (the split's length less its handles, which the view reads each sync and
   hands in with `SetExtent`), so a window resize scales the panels with no work. Each panel gets its fraction as a layout weight
@@ -1246,7 +1246,7 @@ is the tree of "Trees" above, as it was (the Custom Window Editor's). Tests: `Tr
 - **Reorder** (`.Reorder()`): a drag on a row moves it, with its subtree, among its siblings only (`TreeReorder` through
   `ListDrag.ForReorder`: the rows of other parents are walls; no reorder during a search); a fold cancels a drag in progress.
   `list.Reorderer.Moved` and `ValueChanged` report a drop (reason Drag), `list.Drag` is the drag's view.
-- **Breadcrumb** (`w.Breadcrumb(p, out BreadcrumbModel model, maxShown, label)`, or `w.Breadcrumb(p, model)` for a model the host
+- **Breadcrumb** (`w.Breadcrumb(p, out BreadcrumbModel model, maxShown, label, enabled)` (`enabled`: an optional `Func<bool>`), or `w.Breadcrumb(p, model)` for a model the host
   made): a row of links to the places of a path, the last one the place now. `model.SetPath(keys, labels)` or
   `model.SetPath(tree, key)` (a node's ancestors, then itself); a press is `Go(index, source)`: the path is cut after that crumb and
   `ValueChanged` (reason ItemPress) reports the place before and after. A path longer than `MaxShown` (4) keeps its first crumb and
@@ -1281,7 +1281,7 @@ is the tree of "Trees" above, as it was (the Custom Window Editor's). Tests: `Tr
   ![](doc/Flat_File_picker.jpg)
 
   The Ships folder of a save, VAB opened and a craft selected (OK enabled).
-- **Node canvas** (`w.NodeCanvas(p, height, nodes, links, move, canConnect, connect, remove, out CanvasModel model)`, or
+- **Node canvas** (`w.NodeCanvas(p, height, nodes, links, move, canConnect, connect, remove, out CanvasModel model, label, enabled)` (`enabled`: an optional `Func<bool>`), or
   `w.NodeCanvas(p, height, model)`): a clipped area with the nodes as panels (`canvas-node`), their ports as dots (`canvas-port`),
   the links as curves (`canvas-link`, a `LineSeriesGraphic` on a graphic larger than the area so a curve leaving the view keeps its
   shape; a hidden Image beside it takes the part's fill, which the line copies) and a × (the `title-icon.close` part) on the selected

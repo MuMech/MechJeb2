@@ -112,14 +112,15 @@ namespace KodeKit
         /// <paramref name="load"/>. A split is pointer-only in game: its keys are the model's, for the bridge and the tests.
         /// </summary>
         public SplitView Split(UIObject parent, int panels, bool horizontal, float height, string label = null, string id = null,
-            Func<string, float[]> load = null, Action<string, float[], Headless.ChangeSource, Headless.ChangeReason> save = null) =>
-            Split(parent, panels, horizontal, height, out _, label, id, load, save);
+            Func<string, float[]> load = null, Action<string, float[], Headless.ChangeSource, Headless.ChangeReason> save = null, Func<bool> enabled = null) =>
+            Split(parent, panels, horizontal, height, out _, label, id, load, save, enabled);
 
-        /// <summary><see cref="Split(UIObject, int, bool, float, string, string, Func{string, float[]}, Action{string, float[], Headless.ChangeSource, Headless.ChangeReason})"/> that also gives the model it draws.</summary>
+        /// <summary><see cref="Split(UIObject, int, bool, float, string, string, Func{string, float[]}, Action{string, float[], Headless.ChangeSource, Headless.ChangeReason}, Func{bool})"/> that also gives the model it draws.</summary>
         public SplitView Split(UIObject parent, int panels, bool horizontal, float height, out Headless.SplitModel model, string label = null,
-            string id = null, Func<string, float[]> load = null, Action<string, float[], Headless.ChangeSource, Headless.ChangeReason> save = null)
+            string id = null, Func<string, float[]> load = null, Action<string, float[], Headless.ChangeSource, Headless.ChangeReason> save = null,
+            Func<bool> enabled = null)
         {
-            var made = new Headless.SplitModel(panels, horizontal, id, load, save);
+            var made = new Headless.SplitModel(panels, horizontal, id, load, save, enabled);
             made.Label = Loc(label ?? LabelBefore(parent) ?? Behaviour.Frame.Label);
             model = made;
             int n = made.PanelCount;
