@@ -112,6 +112,7 @@ namespace KodeKit
             string name = null)
         {
             this.get = get;
+            fitsText = !flexible;
             window = w;
             string rowLabel = nameLabel = name ?? KodeWindow.LabelBefore(parent);
             Headless.CommitTarget<int> target = w.Target("ComboBox", get, set);
@@ -147,7 +148,7 @@ namespace KodeKit
 
             // a dropdown field: dark field background, entry on the left, a caret on the right
             Button.Content.ChildAlignment(TextAnchor.MiddleLeft);
-            Button.Content.Padding(6, 18, 1, 1);
+            Button.Content.Padding(6, RestRightPadding, 1, 1);
             label.alignment = TextAlignmentOptions.Left;
             var caretGo = new GameObject("Caret", typeof(RectTransform), typeof(UnityEngine.UI.Image), typeof(UnityEngine.UI.LayoutElement));
             caretGo.layer = Button.gameObject.layer;
@@ -515,8 +516,14 @@ namespace KodeKit
 
         bool loadingSpinner;
 
-        // a spinner on the closed button, left of the caret, while the list loads (the button's Busy, painted by the binder); it takes
-        // no room in the button, so the entry keeps its width
+        // the button's right padding at rest: room for the caret
+        const int RestRightPadding = 18;
+
+        // a drop-down whose button is as wide as its entry (not flexible): while the spinner shows, the button keeps the width it had
+        readonly bool fitsText;
+
+        // a spinner on the closed button, left of the caret, while the list loads (the button's Busy, painted by the binder). It is an
+        // overlay, so while it shows the button's right padding is raised to clear it and the entry's text ends in an ellipsis before it
         void AddLoadingSpinner()
         {
             loadingSpinner = true;
@@ -524,22 +531,75 @@ namespace KodeKit
             RectTransform rt = spinner.Rect;
             rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(1, 0.5f);
             parts.Bind(Headless.ComboModel.ButtonSlot, 0, spinner.Part);
+            var buttonRt = (RectTransform)Button.transform;
+            var buttonLe = Button.GetComponent<LayoutElement>() ?? Button.gameObject.AddComponent<LayoutElement>();
+            // the right padding that keeps the text clear of the spinner (the theme's size), and whether the spinner shows
+            float room = RestRightPadding;
+            bool shown = false;
+            // a restyle while it shows lets the button take its new natural width before the next frame pins it again
+            bool repin = false;
+            float pinMin = 0, pinPreferred = 0;
+            bool wrap = false;
+            TextOverflowModes overflow = TextOverflowModes.Overflow;
+            void ApplyPadding() => Button.Content.Padding(6, shown && !repin ? Mathf.CeilToInt(room) : RestRightPadding, 1, 1);
+            void Unpin()
+            {
+                buttonLe.minWidth = pinMin;
+                buttonLe.preferredWidth = pinPreferred;
+            }
+            void Pin()
+            {
+                pinMin = buttonLe.minWidth;
+                pinPreferred = buttonLe.preferredWidth;
+                float width = buttonRt.rect.width;
+                if (width <= 0) return;
+                buttonLe.minWidth = buttonLe.preferredWidth = width;
+            }
             KodeWindow.Styled(spinner.gameObject, th =>
             {
                 float size = Mathf.Round(th.FontSize * 0.85f);
+                float fromRight = 5 + th.FontSize * 0.7f + 4;
                 rt.sizeDelta = new Vector2(size, size);
-                rt.anchoredPosition = new Vector2(-(5 + th.FontSize * 0.7f + 4), 0);
+                rt.anchoredPosition = new Vector2(-fromRight, 0);
+                room = Mathf.Max(RestRightPadding, fromRight + size + 4);
+                if (!shown) return;
+                if (fitsText)
+                {
+                    Unpin();
+                    repin = true;
+                }
+                ApplyPadding();
             });
-            bool shown = false;
             window.AddSync(() =>
             {
                 if (spinner == null) return;
+                if (repin && shown)
+                {
+                    repin = false;
+                    Pin();
+                    ApplyPadding();
+                }
                 bool now = Model.State == Headless.ListState.Loading;
                 if (now == shown) return;
                 shown = now;
                 spinner.SetBusy(now);
                 // the spinner is an overlay on the button: SetBusy's choice of a place in the layout is overridden
                 spinner.Layout.ignoreLayout = true;
+                if (now)
+                {
+                    wrap = label.enableWordWrapping;
+                    overflow = label.overflowMode;
+                    label.enableWordWrapping = false;
+                    label.overflowMode = TextOverflowModes.Ellipsis;
+                    if (fitsText) Pin();
+                }
+                else
+                {
+                    label.enableWordWrapping = wrap;
+                    label.overflowMode = overflow;
+                    if (fitsText) Unpin();
+                }
+                ApplyPadding();
             });
         }
 

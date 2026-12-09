@@ -1151,7 +1151,8 @@ Opt-in widgets and extras (ui-sdk roadmap item 39, group `choices`). No MechJeb 
   pick does nothing while a status row shows; the offset and anchor of a virtual list are kept, so it comes back where it was.
   **The closed drop-down shows it too:** its button part is Busy while `Loading` and Invalid while `Failed`; `.ListStates()` puts a
   spinner (`spinner`, painted from Busy) on the button, left of the caret, and the caret is a `combo-caret` part (the text colour; the
-  bad tone while Invalid). Both are overlays, so the entry keeps its width.
+  bad tone while Invalid). Both are overlays, so the button keeps its width (a drop-down that is not flexible is pinned to the
+  width it had); while the spinner shows the button's right padding is raised to clear it and a long entry ends in an ellipsis.
   **Handing the rows over:** the host's entries function returns the new array and the host sets `State = Loaded`, in either
   order (the same frame or not). An open drop-down that showed its status row since it opened (`ComboModel.FillsInPlace`) takes the
   new array in place: it stays open, filtered again by what was typed (a free text keeps its draft), with the selected entry
