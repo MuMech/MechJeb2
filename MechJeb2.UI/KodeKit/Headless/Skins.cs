@@ -314,13 +314,21 @@ namespace KodeKit.Headless
 
         // the tints of uGUI's transitions that KodeKit used: a grey at rest so hover can brighten to white, a white wash over a clear cell
         static readonly StyleColor Dimmed = StyleColor.Grey(0.8f), Pressed = StyleColor.Grey(0.7f), Grey92 = StyleColor.Grey(0.92f),
-            Grey80 = StyleColor.Grey(0.8f), Grey78 = StyleColor.Grey(0.78f),
+            Grey80 = StyleColor.Grey(0.8f), Grey78 = StyleColor.Grey(0.78f), Grey85 = StyleColor.Grey(0.85f),
             HoverWash = new StyleColor(1, 1, 1, 0.1f), PressWash = new StyleColor(1, 1, 1, 0.18f),
+            // the wash of the cell the keys highlight, as light as a press, and its hover and press a step above
+            HighlightHoverWash = new StyleColor(1, 1, 1, 0.26f), HighlightPressWash = new StyleColor(1, 1, 1, 0.34f),
             RowHover = new StyleColor(1, 1, 1, 0.12f), RowPress = new StyleColor(1, 1, 1, 0.2f),
             CloseRed = new StyleColor(0.85f, 0.25f, 0.2f, 0.85f), RowSelected = new StyleColor(0.95f, 0.82f, 0.35f);
 
         /// <summary>How far a drop-down's highlighted entry's fill moves toward the accent.</summary>
         public const float ComboHighlightMix = 0.6f;
+
+        /// <summary>How far the fill of a drop-down's entry that is the value now moves toward the accent.</summary>
+        public const float ComboOnMix = 0.3f;
+
+        /// <summary>How far the fill of the highlighted entry that is the value now moves toward the accent.</summary>
+        public const float ComboOnHighlightMix = 0.85f;
 
         /// <summary>The opacity of what can't be used now: a disabled button, a menu entry, a palette's unavailable command.</summary>
         public const float UnavailableAlpha = 0.45f;
@@ -394,6 +402,11 @@ namespace KodeKit.Headless
             Tints(s, StyleParts.Segment, StyleFlags.None, clear, HoverWash, PressWash);
             s.Rule(StyleParts.Segment, StyleFlags.On).Sprite(SpriteIds.RoleSelected).Fill(p.SelectedFill).Text(p.SelectedText);
             Tints(s, StyleParts.Segment, StyleFlags.On, white, Grey92, Grey80);
+            // the cell the keys highlight: a stronger wash, the chosen one's fill a step darker
+            Tints(s, StyleParts.Segment, StyleFlags.Highlighted, PressWash, HighlightHoverWash, HighlightPressWash);
+            Tints(s, StyleParts.Segment, StyleFlags.On | StyleFlags.Highlighted, Grey85, Grey92, Grey80);
+            s.Rule(StyleParts.Segment, StyleFlags.On | StyleFlags.Highlighted | StyleFlags.Disabled).Tint(DisabledTint(white) * Grey85);
+            Fades(s, StyleParts.Segment);
 
             // tabs: no cell at all, the chosen one's text bold and bright over an accent underline
             s.Rule(StyleParts.Tab).Sprite(null).Fill(white).Text(p.Dim).Bold(false);
@@ -405,29 +418,43 @@ namespace KodeKit.Headless
             Tints(s, StyleParts.TabAttention, StyleFlags.None, clear, clear, clear);
             s.Rule(StyleParts.TabLine).Fill(p.Accent).Hidden(true);
             s.Rule(StyleParts.TabLine, StyleFlags.On).Hidden(false);
+            Fades(s, StyleParts.Tab);
+            Fades(s, StyleParts.TabAttention);
+            Fades(s, StyleParts.TabLine);
 
             // pills: an outline when off, the accent when chosen
             s.Rule(StyleParts.Pill).Sprite(SpriteIds.PillOutline).Fill(p.Dim.WithAlpha(0.8f)).Text(p.Text);
             Tints(s, StyleParts.Pill, StyleFlags.None, Dimmed, white, white);
             s.Rule(StyleParts.Pill, StyleFlags.On).Sprite(SpriteIds.Pill).Fill(p.Accent).Text(p.AccentText);
             Tints(s, StyleParts.Pill, StyleFlags.On, white, Grey92, Grey80);
+            Tints(s, StyleParts.Pill, StyleFlags.Highlighted, Grey92, white, white);
+            Tints(s, StyleParts.Pill, StyleFlags.On | StyleFlags.Highlighted, Grey85, Grey92, Grey80);
+            s.Rule(StyleParts.Pill, StyleFlags.Highlighted | StyleFlags.Disabled).Tint(DisabledTint(white) * Grey85);
+            s.Rule(StyleParts.Pill, StyleFlags.On | StyleFlags.Highlighted | StyleFlags.Disabled).Tint(DisabledTint(white) * Grey85);
+            Fades(s, StyleParts.Pill);
 
             // a stepper: its field and buttons drawn on its background, washed under the pointer
             s.Rule(StyleParts.StepperField).Sprite(null).Fill(white);
             Tints(s, StyleParts.StepperField, StyleFlags.None, clear, HoverWash, clear);
             s.Rule(StyleParts.StepperButton).Sprite(null).Fill(white).Text(p.Text).Bold(true);
             Tints(s, StyleParts.StepperButton, StyleFlags.None, clear, HoverWash, PressWash);
+            Fades(s, StyleParts.StepperField);
+            Fades(s, StyleParts.StepperButton);
 
             // chips: an outline and dim text when off, a light pill when on
             s.Rule(StyleParts.Chip).Sprite(SpriteIds.PillOutline).Fill(p.Dim.WithAlpha(0.55f)).Text(p.Dim);
             s.Rule(StyleParts.Chip, StyleFlags.On).Sprite(SpriteIds.Pill).Fill(p.Text.WithAlpha(0.2f)).Text(p.Text);
             Tints(s, StyleParts.Chip, StyleFlags.None, Dimmed, white, white);
+            Tints(s, StyleParts.Chip, StyleFlags.Highlighted, Grey92, white, white);
+            s.Rule(StyleParts.Chip, StyleFlags.Highlighted | StyleFlags.Disabled).Tint(DisabledTint(white) * Grey85);
+            Fades(s, StyleParts.Chip);
 
             // title-bar buttons: nothing at rest, a light box under the pointer; the close button's is red
             StyleColor iconHover = p.Text.WithAlpha(0.15f);
             s.Rule(StyleParts.TitleIcon).Sprite(SpriteIds.Rounded).Fill(white).Text(p.Text.WithAlpha(0.85f)).Bold(true);
             Tints(s, StyleParts.TitleIcon, StyleFlags.None, clear, iconHover, iconHover);
             Tints(s, StyleParts.TitleClose, StyleFlags.None, clear, CloseRed, CloseRed);
+            Fades(s, StyleParts.TitleIcon);
 
             // list rows: a wash under the pointer, the selected row's text in its bar's colour, dimmed while they can't be picked (selected
             // or not); column headers dim
@@ -449,9 +476,12 @@ namespace KodeKit.Headless
             s.Rule(StyleParts.FocusFrame).Sprite(SpriteIds.Frame).Fill(p.Accent).Hidden(true);
             s.Rule(StyleParts.FocusFrame, StyleFlags.Focus).Hidden(false);
 
-            // a drop-down's entry: the button's fill, mixed 60 % toward the accent on the row the keys highlight
+            // a drop-down's entry: the button's fill, mixed toward the accent: a little on the entry that is the value now, more on the row
+            // the keys highlight, most on both
             s.Rule(StyleParts.ComboRow).Fill(p.NormalFill);
+            s.Rule(StyleParts.ComboRow, StyleFlags.On).Fill(p.NormalFill * StyleColor.Lerp(white, p.Accent, ComboOnMix));
             s.Rule(StyleParts.ComboRow, StyleFlags.Highlighted).Fill(p.NormalFill * StyleColor.Lerp(white, p.Accent, ComboHighlightMix));
+            s.Rule(StyleParts.ComboRow, StyleFlags.On | StyleFlags.Highlighted).Fill(p.NormalFill * StyleColor.Lerp(white, p.Accent, ComboOnHighlightMix));
 
             // a multi-select drop-down: a chip is a light pill; a row's check mark shows while it is on
             s.Rule(StyleParts.ComboChip).Sprite(SpriteIds.Pill).Fill(p.Text.WithAlpha(0.2f)).Text(p.Text);
@@ -527,6 +557,9 @@ namespace KodeKit.Headless
             Tints(s, StyleParts.Crumb, StyleFlags.None, clear, HoverWash, PressWash);
             s.Rule(StyleParts.Crumb, StyleFlags.On).Text(p.Text).Bold(true);
             Tints(s, StyleParts.Crumb, StyleFlags.On, clear, clear, clear);
+            // the crumb whose menu is open keeps a stronger wash (Highlighted: the binder paints Expanded as it)
+            Tints(s, StyleParts.Crumb, StyleFlags.Highlighted, PressWash, HighlightHoverWash, HighlightPressWash);
+            Fades(s, StyleParts.Crumb);
 
             // a node canvas: a faint field, nodes as the skin's buttons (the selected one as a selected button), ports lit by the pointer
             // and while a link starts at them, links in the dim colour and the accent when selected

@@ -267,11 +267,14 @@ namespace MechJebLibTest.KodeKitTests
             {
                 SkinPalette p = Skins.PaletteFor(name);
                 StyleSheet s = Skins.For(name);
-                StyleColor mix = new StyleColor(1 + (p.Accent.R - 1) * 0.6f, 1 + (p.Accent.G - 1) * 0.6f, 1 + (p.Accent.B - 1) * 0.6f,
-                    1 + (p.Accent.A - 1) * 0.6f);
+                StyleColor Mixed(float t) => new StyleColor(1 + (p.Accent.R - 1) * t, 1 + (p.Accent.G - 1) * t, 1 + (p.Accent.B - 1) * t,
+                    1 + (p.Accent.A - 1) * t);
                 Assert.Equal(p.NormalFill, s.Resolve(StyleParts.ComboRow, StyleFlags.None).Fill);
-                Assert.Equal(p.NormalFill * mix, s.Resolve(StyleParts.ComboRow, StyleFlags.Highlighted).Fill);
-                Assert.Equal(p.NormalFill * mix, s.Resolve(StyleParts.ComboRow, StyleFlags.Highlighted | StyleFlags.Hover | StyleFlags.On).Fill);
+                Assert.Equal(p.NormalFill * Mixed(0.6f), s.Resolve(StyleParts.ComboRow, StyleFlags.Highlighted).Fill);
+                // the entry that is the value now is mixed a little, and most when highlighted too
+                Assert.Equal(p.NormalFill * Mixed(Skins.ComboOnMix), s.Resolve(StyleParts.ComboRow, StyleFlags.On).Fill);
+                Assert.Equal(p.NormalFill * Mixed(Skins.ComboOnHighlightMix),
+                    s.Resolve(StyleParts.ComboRow, StyleFlags.Highlighted | StyleFlags.Hover | StyleFlags.On).Fill);
                 // the pointer's states are the skin's button's (its own transition): the part never changes the tint
                 foreach (StyleFlags f in States()) Assert.Equal(StyleColor.White, s.Resolve(StyleParts.ComboRow, f).Tint);
                 Assert.Equal(p.NormalFill, s.Resolve(StyleParts.ComboRow, StyleFlags.Hover).Fill);
