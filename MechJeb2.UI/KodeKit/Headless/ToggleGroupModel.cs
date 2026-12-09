@@ -287,14 +287,16 @@ namespace KodeKit.Headless
                 case PartKey.Down:
                 case PartKey.Home:
                 case PartKey.End:
-                    ShowCursor(true);
                     return MoveHighlight(at, key);
                 default: return false;
             }
         }
 
+        // a key of the group's shows the cursor, also at an edge where the highlight stays (false); Up and Down in a row are not its keys
         bool MoveHighlight(int at, PartKey key)
         {
+            if (columns == 0 && (key == PartKey.Up || key == PartKey.Down)) return false;
+            ShowCursor(true);
             if (columns > 0) return nav.Set(grid.KeyTarget(at, key), ChangeReason.ListNavigation);
             switch (key)
             {
