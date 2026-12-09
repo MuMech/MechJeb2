@@ -64,6 +64,105 @@ namespace MuMech
 
         public PSGState State => _machine.State;
 
+        /// <summary>
+        ///     The phase flown now. The burns before the coast are the turn and those after it the orbit; in a plan with no coast the
+        ///     orbit is the last stage's burn.
+        /// </summary>
+        public AscentPhase Phase
+        {
+            get
+            {
+                if (!Enabled) return AscentPhase.NONE;
+
+                switch (State)
+                {
+                    case PSGState.PRELAUNCH:
+                        return AscentPhase.LAUNCH;
+                    case PSGState.VERTICAL_ASCENT:
+                        return AscentPhase.RISE;
+                    case PSGState.PITCH_PROGRAM:
+                        return AscentPhase.TURN;
+                    case PSGState.BURNING:
+                    case PSGState.JETTISON:
+                        return HasCoasted || (Solution != null && Solution.CoastIndex() < 0 &&
+                            Vessel.currentStage <= Solution.TerminalKSPStage())
+                            ? AscentPhase.ORBIT
+                            : AscentPhase.TURN;
+                    case PSGState.COASTING:
+                        return AscentPhase.COAST;
+                    default:
+                        return AscentPhase.ORBIT;
+                }
+            }
+        }
+
+        /// <summary>While engaged, the coast, once the Solution flown has none.</summary>
+        public bool Skips(AscentPhase phase) =>
+            Enabled && phase == AscentPhase.COAST && !HasCoasted && Solution != null && Solution.CoastIndex() < 0;
+
+        public string Diagnostics => State.ToString();
+
+        /// <summary>
+        ///     What guidance does now, with its numbers, or null where the status says it all (the pad, the vertical ascent, the
+        ///     pitch program, a jettison, the terminal cut). Made at each call: read it at the window's refresh rate, not per frame.
+        /// </summary>
+        public string? Detail
+        {
+            get
+            {
+                Solution? solution = Solution;
+                if (!Enabled || solution == null) return null;
+
+                switch (State)
+                {
+                    case PSGState.BURNING:
+                        return BurnDetail(solution);
+                    case PSGState.COASTING:
+                        int coast = solution.CoastIndex();
+                        return coast < 0
+                            ? null
+                            : Localizer.Format("#MechJeb_NewUI_AscentDetailPsgCoast", //Coasting, the next burn in <<1>>
+                                GuiUtils.TimeToDHMS(Math.Max(solution.EndTime(coast) - VesselState.MET, 0)));
+                    default:
+                        return null;
+                }
+            }
+        }
+
+        // "Stage 2 of 3, burn ends in 2m 05s", or "Final burn, cutoff in 34s" on the Solution's last burn. The stages counted are
+        // the KSP stages the Solution burns in (one stage may be several of its phases), the skipped ones left out; the burn ends
+        // with the stage's last phase
+        private string? BurnDetail(Solution solution)
+        {
+            int idx = solution.IndexForKSPStage(Vessel.currentStage, false);
+            if (idx < 0) return null;
+
+            if (solution.KSPStage(idx) == solution.TerminalKSPStage())
+                return Localizer.Format("#MechJeb_NewUI_AscentDetailFinalBurn", GuiUtils.TimeToDHMS(Math.Max(Tgo, 0))); //Final burn, cutoff in <<1>>
+
+            int stage = solution.KSPStage(idx);
+            int stages = 0, current = 0, last = int.MinValue;
+            double end = double.NaN;
+            for (int p = 0; p < solution.Segments; p++)
+            {
+                if (solution.Skip(p) || solution.CoastPhase(p)) continue;
+                if (solution.KSPStage(p) != last)
+                {
+                    stages++;
+                    last = solution.KSPStage(p);
+                }
+
+                if (last == stage)
+                {
+                    current = stages;
+                    end     = solution.EndTime(p);
+                }
+            }
+
+            return Localizer.Format("#MechJeb_NewUI_AscentDetailStageBurn", current, stages, //Stage <<1>> of <<2>>, burn ends in <<3>>
+                GuiUtils.TimeToDHMS(Math.Max(end - VesselState.MET, 0)));
+        }
+
         /// <summary>kOS GUIDANCESTATUS: see AscentStateMachine.GuidanceStatus.</summary>
         public string GuidanceStatus => _machine.GuidanceStatus;
 
@@ -250,7 +349,8 @@ namespace MuMech
                 PitchStartHeight = _ascentSettings.PitchStartHeight,
                 PitchRate        = _ascentSettings.PitchRate,
                 UllageLeadTime   = UllageLeadTime,
-                SpinupStage      = Core.PSGSimulation.PlannedSpinupStage()
+                SpinupStage      = Core.PSGSimulation.PlannedSpinupStage(),
+                SpinupLeadTime   = _ascentSettings.SpinupLeadTime
             };
         }
 
@@ -311,7 +411,8 @@ namespace MuMech
 
             if (cmd.Spinup)
             {
-                Core.Spinup.AssertStart();
+                if (cmd.SpinupHoldOnly) Core.Spinup.AssertHold();
+                else Core.Spinup.AssertStart();
                 Core.Spinup.RollAngularVelocity = _ascentSettings.SpinupAngularVelocity;
             }
         }
