@@ -2648,7 +2648,7 @@ bridge all read that declaration. `IPartProps` (`PartProps.cs`, beside `IDescrib
 |---|---|
 | `ToggleModel` | the switch, check box or chip (a button) (On, Disabled, ReadOnly) |
 | `Switch3Model` | the group (Disabled, ReadOnly); a radio per position (On) |
-| `ChoiceModel` | the group (Disabled); an item per entry (On, Highlighted: the roving one the keys act on) |
+| `ChoiceModel` | the group (Disabled); an item per entry (On, Highlighted: the roving one the keys act on, from a key until a press or a change of the model's own) |
 | `SliderModel` | the slider (Grabbed, Disabled, ReadOnly) |
 | `RangeSliderModel` | the slider (a group: Disabled, ReadOnly); two thumbs (Grabbed while dragged, Highlighted while active); the track |
 | `SplitModel` | `split` (a group: Disabled); `panel.i` (regions); `handle.i` (a separator: Grabbed while dragged, Expanded while neither neighbour is collapsed, Disabled with the split) |
@@ -2661,7 +2661,7 @@ bridge all read that declaration. `IPartProps` (`PartProps.cs`, beside `IDescrib
 | `TimeFieldModel` | `field` (Focus while edited, Invalid, Disabled, ReadOnly); `segment.y`, `segment.d`, `segment.h`, `segment.m`, `segment.s` (a spin button each, Highlighted while focused; there only while edited) |
 | `FormModel` | `form` (a group, Invalid while not valid); `error` (the form-wide error) and `error.<field>` (a status each, there only while shown); `apply` (Disabled while clean or invalid), `revert` (Disabled while clean), `defaults` (Disabled while no field has one) |
 | `ComboModel` | the button (Expanded, Disabled), the filter (Invalid), the list, its rows (a header, or an option: On, Highlighted; a check box in a multi-select); `chip.i` (a button each, none unless multi-select); `status` (none while loaded; Invalid when Failed) |
-| `ToggleGroupModel` | `group` (Disabled); `item.i` (a toggle button: On, Highlighted, Disabled with the group) |
+| `ToggleGroupModel` | `group` (Disabled); `item.i` (a toggle button: On, Highlighted from a key until a press or a set, Disabled with the group) |
 | `PaletteModel` | the palette (Expanded), the query, the result list, the results (Highlighted, Disabled), the status (Invalid) |
 | `MenuModel` | the menu (Expanded); its entries (an action Disabled or On; a submenu entry Disabled, Expanded while its menu is open; a caption; a separator); `submenu` (a menu, there only while one is open) |
 | `MenubarModel` | `menubar` (a group); `trigger.i` (a button each: Expanded while its menu is open, Disabled) |
