@@ -420,7 +420,6 @@ namespace KodeKit.Headless
             s.Rule(StyleParts.TabLine, StyleFlags.On).Hidden(false);
             Fades(s, StyleParts.Tab);
             Fades(s, StyleParts.TabAttention);
-            Fades(s, StyleParts.TabLine);
 
             // pills: an outline when off, the accent when chosen
             s.Rule(StyleParts.Pill).Sprite(SpriteIds.PillOutline).Fill(p.Dim.WithAlpha(0.8f)).Text(p.Text);
