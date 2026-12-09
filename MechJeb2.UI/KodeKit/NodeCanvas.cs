@@ -239,7 +239,8 @@ namespace KodeKit
                 rt.anchorMin = rt.anchorMax = new Vector2(0, 1);
                 rt.pivot = new Vector2(0.5f, 0.5f);
                 rt.sizeDelta = new Vector2(PortSize, PortSize);
-                StyledPart part = StyledPart.Add(go, StyleParts.CanvasPort, go.GetComponent<Image>()).FollowGroups();
+                // no fade of its own: a port fades with its node
+                StyledPart part = StyledPart.Add(go, StyleParts.CanvasPort, go.GetComponent<Image>());
                 go.AddComponent<CanvasPortHandler>().Init(this, nodeIndex, port);
                 node.Ports.Add(new PortGo { Rect = rt, Part = part });
             }
@@ -561,7 +562,7 @@ namespace KodeKit
         }
 
         /// <summary>
-        /// A node canvas drawn from a model the host made. Its nodes and ports dim under a CanvasGroup that is off; the model's enabled
+        /// A node canvas drawn from a model the host made. Its nodes (and their ports with them) dim while the model is disabled or a CanvasGroup above is off; the model's enabled
         /// function is the host's, which reads <see cref="NodeCanvasView.GroupsAllowed"/> for the canvas to refuse there too.
         /// </summary>
         public NodeCanvasView NodeCanvas(UIObject parent, float height, CanvasModel model)

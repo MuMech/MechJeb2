@@ -233,7 +233,7 @@ namespace KodeKit
         }
 
         /// <summary>
-        /// For a part with no Selectable (a range slider, a split's handle, a canvas's node or port): paints Disabled while a CanvasGroup
+        /// For a part with no Selectable (a range slider, a split's handle, a canvas's node): paints Disabled while a CanvasGroup
         /// above it refuses interaction (<see cref="GroupsAllow(Transform)"/>), as a Selectable shows it. The groups are read again on
         /// their change events, when the part is enabled and when it moves under another parent: no check a frame. Its view gives
         /// <see cref="GroupsAllowed"/> to its model's enabled function, so a drag or a key under a group that is off is refused. A part

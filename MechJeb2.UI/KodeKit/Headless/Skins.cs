@@ -522,18 +522,17 @@ namespace KodeKit.Headless
             Tints(s, StyleParts.Crumb, StyleFlags.On, clear, clear, clear);
 
             // a node canvas: a faint field, nodes as the skin's buttons (the selected one as a selected button), ports lit by the pointer
-            // and while a link starts at them, links in the dim colour and the accent when selected; nodes and ports faded while a
-            // group above them is off
+            // and while a link starts at them, links in the dim colour and the accent when selected; a node faded while the canvas is
+            // disabled or a group above it is off, its ports (its children) with it
             s.Rule(StyleParts.CanvasArea).Sprite(null).Fill(p.Text.WithAlpha(0.06f));
             s.Rule(StyleParts.CanvasNode).Sprite(SpriteIds.RoleNormal).Fill(p.NormalFill).Text(p.NormalText).Alpha(1);
             Tints(s, StyleParts.CanvasNode, StyleFlags.None, white, Grey92, Grey80);
             s.Rule(StyleParts.CanvasNode, StyleFlags.On).Sprite(SpriteIds.RoleSelected).Fill(p.SelectedFill).Text(p.SelectedText);
             Tints(s, StyleParts.CanvasNode, StyleFlags.On, white, Grey92, Grey80);
             s.Rule(StyleParts.CanvasNode, StyleFlags.Disabled).Alpha(UnavailableAlpha);
-            s.Rule(StyleParts.CanvasPort).Sprite(SpriteIds.Pill).Fill(p.Dim).Alpha(1);
+            s.Rule(StyleParts.CanvasPort).Sprite(SpriteIds.Pill).Fill(p.Dim);
             s.Rule(StyleParts.CanvasPort, StyleFlags.Hover).Fill(p.Text);
             s.Rule(StyleParts.CanvasPort, StyleFlags.On).Fill(p.Accent);
-            s.Rule(StyleParts.CanvasPort, StyleFlags.Disabled).Alpha(UnavailableAlpha);
             s.Rule(StyleParts.CanvasLink).Fill(p.Dim.WithAlpha(0.9f));
             s.Rule(StyleParts.CanvasLink, StyleFlags.On).Fill(p.Accent);
         }

@@ -178,10 +178,10 @@ namespace MechJebLibTest.KodeKitTests
             Follow("Tree check box", StyleParts.TreeCheckTick, Img, "TreeList.cs MakeCheck: tick"),
             Follow("Tree check box", StyleParts.TreeCheckDash, Img, "TreeList.cs MakeCheck: dash"),
 
-            // a node canvas: nodes and ports Disabled from the groups above (FollowGroups)
+            // a node canvas: nodes Disabled from the groups above (FollowGroups) and with the canvas; ports fade with their node
             S("Canvas area", StyleParts.CanvasArea, Img, N, N, N, "NodeCanvas.cs: background"),
-            S("Canvas node", StyleParts.CanvasNode, IT, Pointer | D, O, All, "NodeCanvas.cs: nodes (On: selected)"),
-            S("Canvas port", StyleParts.CanvasPort, Img, Pointer | D, O, All, "NodeCanvas.cs: ports (On: a link starts here)"),
+            S("Canvas node", StyleParts.CanvasNode, IT, Pointer | D, O | D, All, "NodeCanvas.cs: nodes (On: selected; Disabled with the canvas)"),
+            S("Canvas port", StyleParts.CanvasPort, Img, Pointer, O, All, "NodeCanvas.cs: ports (On: a link starts here)"),
             S("Canvas link", StyleParts.CanvasLink, Img, N, O, All, "NodeCanvas.cs: links (On: selected; Set at make)")
         };
 
