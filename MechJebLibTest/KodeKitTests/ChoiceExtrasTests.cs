@@ -550,6 +550,35 @@ namespace MechJebLibTest.KodeKitTests
         }
 
         [Fact]
+        public void AClosedDropDownIsBusyWhileLoadingAndInvalidWhenFailed()
+        {
+            var c = new ComboModel(() => 0, (i, s) => { });
+            c.SetItems(Bodies);
+            c.Sync();
+            PartFlags Button() => ((IPartProps)c).Flags(ComboModel.ButtonSlot, 0);
+            Assert.Equal(PartFlags.None, Button() & (PartFlags.Busy | PartFlags.Invalid));
+
+            // a state change moves the parts' version itself (its rows are rebuilt), so a binder repaints before the next Sync
+            int v = c.PartsVersion;
+            c.State = ListState.Loading;
+            Assert.NotEqual(v, c.PartsVersion);
+            Assert.False(c.Sync());
+            Assert.Equal(PartFlags.Busy, Button() & (PartFlags.Busy | PartFlags.Invalid));
+
+            v = c.PartsVersion;
+            c.State = ListState.Failed;
+            Assert.NotEqual(v, c.PartsVersion);
+            Assert.False(c.Sync());
+            Assert.Equal(PartFlags.Invalid, Button() & (PartFlags.Busy | PartFlags.Invalid));
+
+            v = c.PartsVersion;
+            c.State = ListState.Loaded;
+            Assert.NotEqual(v, c.PartsVersion);
+            Assert.False(c.Sync());
+            Assert.Equal(PartFlags.None, Button() & (PartFlags.Busy | PartFlags.Invalid));
+        }
+
+        [Fact]
         public void ADropDownWithoutMultiSelectHasNoChips()
         {
             var c = new ComboModel(() => 0, (i, s) => { });

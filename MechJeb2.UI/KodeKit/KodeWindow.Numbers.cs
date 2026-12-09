@@ -140,12 +140,12 @@ namespace KodeKit
         /// for a host that routes them through a keyboard scope: the slider is pointer-only in game, as <see cref="Slider"/> is.
         /// </summary>
         public RangeSliderView RangeSlider(UIObject parent, Func<Headless.FloatRange> get, Action<Headless.FloatRange> set, float min, float max,
-            float step = 0, float minGap = 0, string label = null, Headless.ScaleKind scale = Headless.ScaleKind.Linear) =>
-            RangeSlider(parent, get, set, min, max, step, minGap, label, scale, out _);
+            float step = 0, float minGap = 0, string label = null, Headless.ScaleKind scale = Headless.ScaleKind.Linear, Func<bool> enabled = null) =>
+            RangeSlider(parent, get, set, min, max, step, minGap, label, scale, out _, enabled);
 
-        /// <summary><see cref="RangeSlider(UIObject, Func{Headless.FloatRange}, Action{Headless.FloatRange}, float, float, float, float, string, Headless.ScaleKind)"/> that also gives the model it draws.</summary>
+        /// <summary><see cref="RangeSlider(UIObject, Func{Headless.FloatRange}, Action{Headless.FloatRange}, float, float, float, float, string, Headless.ScaleKind, Func{bool})"/> that also gives the model it draws.</summary>
         public RangeSliderView RangeSlider(UIObject parent, Func<Headless.FloatRange> get, Action<Headless.FloatRange> set, float min, float max,
-            float step, float minGap, string label, Headless.ScaleKind scale, out Headless.RangeSliderModel model)
+            float step, float minGap, string label, Headless.ScaleKind scale, out Headless.RangeSliderModel model, Func<bool> enabled = null)
         {
             label = label ?? LabelBefore(parent);
             int layer = parent.gameObject.layer;
@@ -189,8 +189,13 @@ namespace KodeKit
 
             Headless.CommitTarget<Headless.FloatRange> target = Target("RangeSlider", get, set);
             target.Control = view;
-            // the behaviour: a drag (one commit, with the press that starts it), a key and an agent's set all go through the model
-            var made = new Headless.RangeSliderModel(get, target.Set, min, max, step, minGap, () => target.BeginGroup(true), target.EndGroup, null, scale);
+            // the whole slider's dimming while it is disabled or a group above it is off, through the root's part. The part paints no
+            // image: the root's is the invisible graphic that takes a press, and a rule with no fill would paint it white
+            StyledPart root = StyledPart.Add(go, Headless.StyleParts.RangeSlider, null).FollowGroups();
+            // the behaviour: a drag (one commit, with the press that starts it), a key and an agent's set all go through the model,
+            // enabled while the caller's function and the groups above allow it
+            var made = new Headless.RangeSliderModel(get, target.Set, min, max, step, minGap, () => target.BeginGroup(true), target.EndGroup,
+                () => (enabled == null || enabled()) && root.GroupsAllowed, scale);
             model = made;
             view.Model = made;
             target.Model = made;
@@ -198,9 +203,7 @@ namespace KodeKit
 
             // the thumbs' look from the model's part flags (Highlighted while active), the pointer's from the part itself
             var binder = new Headless.PartBinder(made);
-            // the whole slider's dimming while it is disabled, through the root's part. The part paints no image: the root's is the
-            // invisible graphic that takes a press, and a rule with no fill would paint it white
-            binder.Bind(Headless.RangeSliderModel.SliderSlot, 0, StyledPart.Add(go, Headless.StyleParts.RangeSlider, null));
+            binder.Bind(Headless.RangeSliderModel.SliderSlot, 0, root);
             for (int i = 0; i < 2; i++)
             {
                 StyledPart part = StyledPart.Add(thumbs[i].gameObject, Headless.StyleParts.RangeThumb, thumbs[i]);

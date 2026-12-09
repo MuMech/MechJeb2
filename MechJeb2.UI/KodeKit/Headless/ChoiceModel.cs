@@ -39,7 +39,8 @@ namespace KodeKit.Headless
     /// <item>With <see cref="Columns"/> the entries are a grid (<see cref="GridNav"/>): the four arrows move to the neighbouring cell
     /// with no wrap and Home/End to the row's ends, each move picking the cell it reaches. Model only: the view routes no key to it.</item>
     /// <item>Its parts (<see cref="IPartProps"/>): the group (Disabled while disabled) and one item per entry (On: shown;
-    /// Highlighted: the one the keys act on; Disabled with the group); a press on an item picks it (<see cref="Select"/>).</item>
+    /// Highlighted: the one the keys act on, from a key until a press or a change of the model's own hides the cursor; Disabled with
+    /// the group); a press on an item picks it (<see cref="Select"/>).</item>
     /// </list>
     /// </summary>
     public sealed class ChoiceModel : IPartProps
@@ -156,6 +157,19 @@ namespace KodeKit.Headless
         /// <summary>The entry the keys act on: the shown one until a key moves it (-1: none).</summary>
         public int Highlight => nav.Highlight;
 
+        /// <summary>
+        /// Whether the keys' cursor is drawn (the <see cref="Highlight"/> entry is Highlighted): from a key on the choice until a press
+        /// on an entry, or a value the model changes by itself, hides it. <see cref="Highlight"/> stays where it is either way.
+        /// </summary>
+        public bool CursorShown { get; private set; }
+
+        void ShowCursor(bool shown)
+        {
+            if (CursorShown == shown) return;
+            CursorShown = shown;
+            Touch();
+        }
+
         /// <summary>The model's value now (a getter call): the entry it holds, which may be outside the entries.</summary>
         public int Value => get();
 
@@ -211,6 +225,9 @@ namespace KodeKit.Headless
             int old = Shown;
             Shown = s;
             if (Highlight < 0 || Highlight >= n) nav.Reset(s);
+            // a value the model changed by itself hides the cursor; this takes the setter to apply a pick at once, so a key's pick
+            // is seen here while picking
+            if (!picking) CursorShown = false;
             ValueChanged?.Invoke(picking
                 ? new ValueChange<int>(old, s, LastSource, LastReason)
                 : new ValueChange<int>(old, s, ChangeSource.Program, ChangeReason.Programmatic));
@@ -226,6 +243,8 @@ namespace KodeKit.Headless
         bool Select(int i, ChangeSource source, ChangeReason reason)
         {
             if (i < 0 || i >= Count) return false;
+            // a press on an entry hides the keys' cursor; a key's pick keeps it
+            if (reason == ChangeReason.ItemPress) ShowCursor(false);
             if (!Enabled) return false;
             if (Allow != null && !Allow(i, source)) return false;
             nav.Reset(i);
@@ -272,7 +291,8 @@ namespace KodeKit.Headless
             int at = Highlight >= 0 ? Highlight : Math.Max(Shown, 0);
             if (columns > 0 && GridNav.IsGridKey(key))
             {
-                // a grid: a move to another cell picks it; at an edge the pick stays
+                // a grid: a move to another cell picks it; at an edge the pick stays (false), and the key shows the cursor all the same
+                ShowCursor(true);
                 int to = grid.KeyTarget(at, key);
                 return to != at && Move(to, source);
             }
@@ -288,15 +308,17 @@ namespace KodeKit.Headless
                 case PartKey.End: return Move(nav.LastRow(), source);
                 case PartKey.Enter:
                 case PartKey.Space:
+                    ShowCursor(true);
                     Select(at, source, ChangeReason.Enter);
                     return true;
                 default: return false;
             }
         }
 
-        // the highlight moves even when the pick is refused (Allow, a setter that keeps the value)
+        // the highlight moves, and the cursor shows, even when the pick is refused (Allow, a setter that keeps the value)
         bool Move(int i, ChangeSource source)
         {
+            ShowCursor(true);
             nav.Set(i, ChangeReason.ListNavigation);
             Select(i, source, ChangeReason.ListNavigation);
             return true;
@@ -325,7 +347,9 @@ namespace KodeKit.Headless
 
         void Touch() => Touch(countOf == null ? 0 : Count);
 
-        void Touch(int n) => clock.Touch(PartsClock.Mix(PartsClock.Mix(PartsClock.Mix(Shown, Highlight), Enabled ? 1 : 0), countOf == null ? 0 : n));
+        void Touch(int n) =>
+            clock.Touch(PartsClock.Mix(PartsClock.Mix(PartsClock.Mix(PartsClock.Mix(Shown, Highlight), CursorShown ? 1 : 0), Enabled ? 1 : 0),
+                countOf == null ? 0 : n));
 
         public int PartsVersion => clock.Version;
 
@@ -342,12 +366,15 @@ namespace KodeKit.Headless
 
         public int ItemCount(int slot) => slot == 0 ? 1 : slot == ItemSlot ? Count : 0;
 
-        /// <summary>The group: Disabled while disabled; an entry: On when shown, Highlighted when the keys act on it, Disabled with the group.</summary>
+        /// <summary>
+        /// The group: Disabled while disabled; an entry: On when shown, Highlighted when the keys act on it while the cursor shows
+        /// (<see cref="CursorShown"/>), Disabled with the group.
+        /// </summary>
         public PartFlags Flags(int slot, int item)
         {
             PartFlags disabled = PartProps.If(!Enabled, PartFlags.Disabled);
             if (slot == 0) return disabled;
-            return disabled | PartProps.If(IsOn(item), PartFlags.On) | PartProps.If(item == Highlight, PartFlags.Highlighted);
+            return disabled | PartProps.If(IsOn(item), PartFlags.On) | PartProps.If(CursorShown && item == Highlight, PartFlags.Highlighted);
         }
 
         public string LabelOf(int slot, int item) =>

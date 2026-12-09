@@ -110,10 +110,17 @@ combinations per part.
 - **Parts:** `button.normal|primary|danger|selected` (role buttons and `BindRole`), `switch` and `switch-knob` (Switch,
   Switch3), `segmented`, `segmented-tab` and `segmented-tab-line`, `segmented-pill`, `stepper-field`, `stepper-button`, `chip`,
   `title-icon` and `title-icon.close`, `list-row`, `list-row.header` and `list-row.branch` (ListRow, HeaderButton, the virtual list's and tree's
-  rows; a tree's branch row in the header colour), `focus-frame` (a field's and a dialog button's keyboard focus), `combo-row` (a drop-down's entry: its fill only, mixed
-  60 % toward the accent while Highlighted; the skin's button keeps its sprite and pointer states), `list-row.palette` and
-  `palette-bar` (a palette's result: Highlighted as a selected row with its bar, at 45 % with all it holds while Disabled). A
-  '.' refines a part (`button.primary` takes `button`'s rules first); a '-' names a part of its own.
+  rows; a tree's branch row in the header colour), `focus-frame` (a field's and a dialog button's keyboard focus), `combo-row` (a drop-down's entry: its fill mixed
+  toward the accent: 30 % on the entry that is the value now (On), 60 % while Highlighted, 85 % while both; On also has the selected row's text, and Highlighted the plain button's hover sprite; the skin's button keeps its pointer states), `list-row.palette` and
+  `palette-bar` (a palette's result: Highlighted as a selected row with its bar, at 45 % with all it holds while Disabled),
+  `check-box` and `field` (a check box's box and a text field: their fade only, below), `combo-caret` (a drop-down button's caret: the
+  text colour, the bad tone while Invalid, its list failed). A
+  '.' refines a part (`button.primary` takes `button`'s rules first); a '-' names a part of its own. `segmented`,
+  `segmented-pill`, `chip` and `crumb` have a Highlighted look of their own (a stronger wash on a clear cell, a grey one step
+  from rest on an outlined one, the chosen segment or pill a step darker; a chip's outline and text in the text colour, a chosen
+  chip's pill denser). Tabs, segments, pills, chips, the stepper's field and buttons,
+  title icons and crumbs fade to `Skins.UnavailableAlpha` while Disabled (`Skins.Fades`; a tab's underline fades with its tab);
+  such a part keeps its tint at rest while Disabled (`Skins.FadedTints`), so the fade alone dims it.
 - **Highlighted** is the active option of a list, the row the keys act on (`PartFlags.Highlighted`), apart from the pointer's
   Hover: a row can be hovered, highlighted, or both, and each looks its own.
 - **Specificity:** of the rules that match, the deeper part wins, then the rule with more needed flags, then the later one,
@@ -121,7 +128,7 @@ combinations per part.
   focused (uGUI's selected: a button just clicked shows its normal tint) over hovered.
 - **Values:** the fill is the graphic's colour; the tint is the state colour on its canvas renderer, so hover and press
   rebuild no mesh. Sprites are ids (`Headless.SpriteIds`): `Styling.SpriteOf` maps them to the theme's sprites (a role's
-  sprite is `Theme.Role(role).Normal`). An opacity (`Alpha`) fades the part with everything inside it, through a CanvasGroup
+  sprite is `Theme.Role(role).Normal`, `role.normal-hover` the plain button's `Highlight`, or its `Normal` when it has none). An opacity (`Alpha`) fades the part with everything inside it, through a CanvasGroup
   the part adds at its first alpha (its texts, icons and overlays, which the part's other values don't reach).
 - **Palettes:** a skin's rules take the theme's colours (`SkinPalette`: text, dim, accent, the buttons by role), read from
   the live theme by `Styling.PaletteOf`; `SkinPalette.Classic()` and the others are the same values for the tests (they must
@@ -133,11 +140,27 @@ combinations per part.
   only when they change, so a click's flash isn't cut by a hover. Followers (a switch's knob, a tab's underline) take their
   owner's flags. A part registers with its window in the restyles' order, so a skin switch repaints it after its widget's own
   restyle and before a tone text added later.
+- **A part with no Selectable can follow its CanvasGroups:** `FollowGroups()` (a range slider's root, a split's handles, a
+  canvas's nodes, whose ports fade with them) paints Disabled while a group above refuses interaction, read by `StyledPart.GroupsAllow(Transform)`,
+  the walk a Selectable makes (the agent bridge uses it too). It is read on the groups' change events (`OnCanvasGroupChanged`), on
+  enable and on a new parent: no check a frame. The view ANDs the cached answer, `GroupsAllowed`, into its model's enabled
+  function, so a drag or a key under a group that is off is refused; such a part's rules set the opacity at rest and when
+  Disabled. A canvas's nodes are also Disabled while its model is (`CanvasModel.Flags`), so a canvas its caller disables dims
+  the same way. A canvas drawn from a host's own model reads `NodeCanvasView.GroupsAllowed` in that model's enabled function.
 - **A plain button fades from the rules too:** every `KodeWindow.Button` (icon and repeat buttons included) gets a fade-only part
   (`StyledPart.Fade`, part `button`): it paints only the opacity, `Skins.UnavailableAlpha` while disabled, and leaves the theme's
   look, its transition and its tint alone. Its CanvasGroup is made the first time it fades; a group already on the button is its
-  owner's (a combo box's lock, an undo icon's dim) and is left alone. A role (`Role`, `BindRole`) makes the same part whole.
-- **Still on closures:** the plain skin elements (`ElementStyle`: buttons apart from their fade, toggles, fields, boxes with the skin's sprite swap,
+  owner's (the `Dim` look option of a property grid's cell) and is left alone. A role (`Role`, `BindRole`) makes the same part whole.
+  A check box (part `check-box`, on its box: the tick fades with it, its label doesn't) and a text field (part `field`, its text
+  with it, so a refused value's bad tone shows under the fade) get the same fade-only part; a widget that draws the field as a
+  part of its own (a stepper's `stepper-field`) makes it whole.
+- **Role buttons under the pointer:** `button.normal` and `button.danger` take the skin's own hover and press sprites
+  (`SpriteIds.RoleNormalHover` and the like: `Theme.Role(role).Highlight`, and `Active` for a press, each falling back to the
+  sprite before it), as uGUI's sprite swap shows them, besides the tints; none while disabled or focused.
+- **A slider's handle** is painted from the slider's root by its `slider` part (the whole slider takes the pointer; a part on the
+  handle would take the press from it): the text colour, a step darker under the pointer and pressed. While the slider is
+  disabled the part fades the whole slider (handle, track and fill) to the skin's unavailable alpha, once: the handle keeps its tint.
+- **Still on closures:** the plain skin elements (`ElementStyle`: buttons, check boxes and fields apart from their fade, boxes with the skin's sprite swap,
   or `InstantTint` where a skin gives no state sprites), sizes and fonts (layout tokens, not looks), tone texts, badges and
   status bars (their colour is a state the view gives, not a skin's), graphs, the timeline, and the inline edit's look (a
   state machine of its own, drawn on a field).
@@ -224,7 +247,7 @@ g.Switch("Electric limit", get, set, suffix: "Lo");    // a word at the label ce
 g.Value("Apoapsis", ApoapsisText);
 g.Note("Stage fairings when:");                    // one cell across the grid
 Layout row = g.Row();                              // any cells, in column order
-g.Dim(fieldGo, unitGo, () => !enabled);            // fade cells while a condition holds
+g.Dim(fieldGo, unitGo, () => !enabled);            // fade cells while a condition holds (a field or button through its own part)
 g.FlexibleColumn = 0;                              // for label | control | unit rows, without a switch
 ```
 
@@ -545,7 +568,7 @@ A linear and a log slider, a range slider (20 to 60, the gap 5) and a stepper wi
   the step grid, rounded inward. A drag is `BeginDrag(thumb)` (refused while disabled or read-only), `SetThumb` (reason Drag), `EndDrag`: one commit. `ActiveThumb` is the thumb last dragged or keyed: `Key`
   (model only, as the slider's) moves it by a step (arrows; Up/Down when `Vertical`), `LargeStep` (PageUp/PageDown), to its limit
   (Home/End), and Tab hands the keys to the other thumb.
-  `w.RangeSlider(p, get, set, min, max, step, minGap, label, scale)` returns a `RangeSliderView` (its `Model`): one track, an
+  `w.RangeSlider(p, get, set, min, max, step, minGap, label, scale, enabled)` (`enabled`: an optional `Func<bool>`) returns a `RangeSliderView` (its `Model`): one track, an
   indicator between two round thumbs. A press on the track picks the nearer thumb, a press on a thumb takes it (the pointer's
   offset from its centre is kept; when the two overlap on screen, the first move of the drag picks: left the low one, right the
   high one), one drag is one commit. The thumbs' `Highlighted` (the active one) and the pointer's press
@@ -1096,7 +1119,8 @@ Opt-in widgets and extras (ui-sdk roadmap item 39, group `choices`). No MechJeb 
   A single group, `Joined` (Mid on), and a multiple one, `Chips` (Alpha, Gamma and Delta on).
 - **Selection grid** (`w.SelectionGrid(p, items, get, set, columns, out ChoiceModel model, ...)`): the existing grid in
   `columns` columns (a `UniformGrid`); `ChoiceModel.Columns` makes the model's Left/Right/Up/Down move to the neighbouring cell
-  with no wrap and pick it (Home/End: the row's ends). Model only, as above.
+  with no wrap and pick it (Home/End: the row's ends). Model only, as above. The one-row grid gives its model too
+  (`w.SelectionGrid(p, items, get, set, out ChoiceModel model, ...)`), for its `EnabledWhen`.
 
   ![](doc/Flat_Selection_grid.jpg)
 - **`GridNav`** (`GridNav.cs`): the 2-D sibling of `ListNav`: a highlight over `count` cells in `columns` columns, the four arrows
@@ -1130,9 +1154,13 @@ Opt-in widgets and extras (ui-sdk roadmap item 39, group `choices`). No MechJeb 
   "al" typed over the host's text: the suggestions that contain it (`FilterMatch.Contains`).
 - **List states** (`ComboModel.State`, `VirtualListModel.State`, `ListStatus`): `Loaded` (default), `Loading`, `Failed`, `Empty`.
   Any other state replaces the rows by one status row with `StatusText` (the host's; else the view's text: `#MechJeb_NewUI_ListLoading`,
-  `ListFailed`, `ListEmpty`), muted, red for Failed (a plain "Loading…" for now: group 6's busy look will add the spinner). The drop-down
+  `ListFailed`, `ListEmpty`), muted, red for Failed. The drop-down
   needs `.ListStates()` (its typeable list is the one that shows the row); `VirtualList.StatusLabel()` makes the virtual list's. A
   pick does nothing while a status row shows; the offset and anchor of a virtual list are kept, so it comes back where it was.
+  **The closed drop-down shows it too:** its button part is Busy while `Loading` and Invalid while `Failed`; `.ListStates()` puts a
+  spinner (`spinner`, painted from Busy) on the button, left of the caret, and the caret is a `combo-caret` part (the text colour; the
+  bad tone while Invalid). Both are overlays, so the button keeps its width (a drop-down that is not flexible is pinned to the
+  width it had); while the spinner shows the button's right padding is raised to clear it and a long entry ends in an ellipsis.
   **Handing the rows over:** the host's entries function returns the new array and the host sets `State = Loaded`, in either
   order (the same frame or not). An open drop-down that showed its status row since it opened (`ComboModel.FillsInPlace`) takes the
   new array in place: it stays open, filtered again by what was typed (a free text keeps its draft), with the selected entry
@@ -1156,7 +1184,7 @@ Opt-in widgets and extras (ui-sdk roadmap item 39, group `choices`). No MechJeb 
 Opt-in widgets and extras (ui-sdk roadmap item 39, group `panels`). No MechJeb window uses them; a table with no option and a
 `MasterDetail` called as before are as they were. Tests: `SplitModelTests`, `TableSortTests`.
 
-- **Split** (`w.Split(p, panels, horizontal, height, out SplitModel model, label, id, load, save)`, a `SplitView`): two or more
+- **Split** (`w.Split(p, panels, horizontal, height, out SplitModel model, label, id, load, save, enabled)`, a `SplitView`; `enabled` an optional `Func<bool>`): two or more
   panels side by side or one above the other with a handle between each pair, `view.PanelOf(i)` the panels' content roots.
   The model holds the sizes as fractions of `Available` (the split's length less its handles, which the view reads each sync and
   hands in with `SetExtent`), so a window resize scales the panels with no work. Each panel gets its fraction as a layout weight
@@ -1246,7 +1274,7 @@ is the tree of "Trees" above, as it was (the Custom Window Editor's). Tests: `Tr
 - **Reorder** (`.Reorder()`): a drag on a row moves it, with its subtree, among its siblings only (`TreeReorder` through
   `ListDrag.ForReorder`: the rows of other parents are walls; no reorder during a search); a fold cancels a drag in progress.
   `list.Reorderer.Moved` and `ValueChanged` report a drop (reason Drag), `list.Drag` is the drag's view.
-- **Breadcrumb** (`w.Breadcrumb(p, out BreadcrumbModel model, maxShown, label)`, or `w.Breadcrumb(p, model)` for a model the host
+- **Breadcrumb** (`w.Breadcrumb(p, out BreadcrumbModel model, maxShown, label, enabled)` (`enabled`: an optional `Func<bool>`), or `w.Breadcrumb(p, model)` for a model the host
   made): a row of links to the places of a path, the last one the place now. `model.SetPath(keys, labels)` or
   `model.SetPath(tree, key)` (a node's ancestors, then itself); a press is `Go(index, source)`: the path is cut after that crumb and
   `ValueChanged` (reason ItemPress) reports the place before and after. A path longer than `MaxShown` (4) keeps its first crumb and
@@ -1281,7 +1309,7 @@ is the tree of "Trees" above, as it was (the Custom Window Editor's). Tests: `Tr
   ![](doc/Flat_File_picker.jpg)
 
   The Ships folder of a save, VAB opened and a craft selected (OK enabled).
-- **Node canvas** (`w.NodeCanvas(p, height, nodes, links, move, canConnect, connect, remove, out CanvasModel model)`, or
+- **Node canvas** (`w.NodeCanvas(p, height, nodes, links, move, canConnect, connect, remove, out CanvasModel model, label, enabled)` (`enabled`: an optional `Func<bool>`), or
   `w.NodeCanvas(p, height, model)`): a clipped area with the nodes as panels (`canvas-node`), their ports as dots (`canvas-port`),
   the links as curves (`canvas-link`, a `LineSeriesGraphic` on a graphic larger than the area so a curve leaving the view keeps its
   shape; a hidden Image beside it takes the part's fill, which the line copies) and a × (the `title-icon.close` part) on the selected
@@ -1944,7 +1972,8 @@ the dialog (`DialogView.MessageScroll`). The behaviour is `Headless.DialogModel`
   dialog (Tab, Shift+Tab, Left and Right move it, with a frame in the accent, and wrap; in a prompt Tab also goes into
   and out of the field, which then takes or lets go of the keyboard). Escape cancels. Opening a dialog ends
   any field's edit; a prompt's field takes the focus, on top of the dialog's scope: its Enter confirms, its Escape cancels in one
-  key. Over an open drop-down the dialog's scope is on top: Escape closes the dialog, a second one the list.
+  key. Over an open drop-down the dialog's scope is on top: Escape closes the dialog, a second one the list. While the focus is on
+  the field and the dialog is the top layer, a selection cleared or moved outside the dialog (a click on empty space) goes back to the field.
 - **One at a time:** a second, different question waits in a queue (at most 8) and shows when the first ends; the same question
   again (same owner and title: a second click) is refused.
 - **For a host without a pointer or keys** (the agent bridge, a test): `Dialogs.Queue.Current` is the model shown
@@ -2291,6 +2320,8 @@ list and a colour picker with none of the options are as they were. Tests: `Feed
   ![](doc/Flat_Stick_to_the_end.jpg)
 
   Scrolled up by the wheel, then four lines added: the view stays, and the "New lines" button shows.
+- **Colour picker** (`new ColorPicker(w, p, get, set, label, enabled)` (`enabled`: an optional `Func<bool>`), its `ColorModel`):
+  the square, the hue bar, the channel bars and the hex text; while `enabled` is false the model refuses picks and its parts are Disabled.
 - **Colour swatches** (`ColorModel.SetPresets`, `SetRecent`; `colourPicker.Presets(colours, names)` and `.Recent(history, key, max)`
   add the rows): `PickPreset(i, source)` sets the whole colour as one commit with the reason `ItemPress`; the host's `InputHistory`,
   kept per key and shared by pickers that use the key, holds the recent colours as `#RRGGBBAA` (a drag that changed the colour when it
@@ -2644,7 +2675,7 @@ bridge all read that declaration. `IPartProps` (`PartProps.cs`, beside `IDescrib
 |---|---|
 | `ToggleModel` | the switch, check box or chip (a button) (On, Disabled, ReadOnly) |
 | `Switch3Model` | the group (Disabled, ReadOnly); a radio per position (On) |
-| `ChoiceModel` | the group (Disabled); an item per entry (On, Highlighted: the roving one the keys act on) |
+| `ChoiceModel` | the group (Disabled); an item per entry (On, Highlighted: the roving one the keys act on, from a key until a press or a change of the model's own) |
 | `SliderModel` | the slider (Grabbed, Disabled, ReadOnly) |
 | `RangeSliderModel` | the slider (a group: Disabled, ReadOnly); two thumbs (Grabbed while dragged, Highlighted while active); the track |
 | `SplitModel` | `split` (a group: Disabled); `panel.i` (regions); `handle.i` (a separator: Grabbed while dragged, Expanded while neither neighbour is collapsed, Disabled with the split) |
@@ -2657,7 +2688,7 @@ bridge all read that declaration. `IPartProps` (`PartProps.cs`, beside `IDescrib
 | `TimeFieldModel` | `field` (Focus while edited, Invalid, Disabled, ReadOnly); `segment.y`, `segment.d`, `segment.h`, `segment.m`, `segment.s` (a spin button each, Highlighted while focused; there only while edited) |
 | `FormModel` | `form` (a group, Invalid while not valid); `error` (the form-wide error) and `error.<field>` (a status each, there only while shown); `apply` (Disabled while clean or invalid), `revert` (Disabled while clean), `defaults` (Disabled while no field has one) |
 | `ComboModel` | the button (Expanded, Disabled), the filter (Invalid), the list, its rows (a header, or an option: On, Highlighted; a check box in a multi-select); `chip.i` (a button each, none unless multi-select); `status` (none while loaded; Invalid when Failed) |
-| `ToggleGroupModel` | `group` (Disabled); `item.i` (a toggle button: On, Highlighted, Disabled with the group) |
+| `ToggleGroupModel` | `group` (Disabled); `item.i` (a toggle button: On, Highlighted from a key until a press or a set, Disabled with the group) |
 | `PaletteModel` | the palette (Expanded), the query, the result list, the results (Highlighted, Disabled), the status (Invalid) |
 | `MenuModel` | the menu (Expanded); its entries (an action Disabled or On; a submenu entry Disabled, Expanded while its menu is open; a caption; a separator); `submenu` (a menu, there only while one is open) |
 | `MenubarModel` | `menubar` (a group); `trigger.i` (a button each: Expanded while its menu is open, Disabled) |

@@ -56,6 +56,46 @@ namespace MechJebLibTest.KodeKitTests
         }
 
         [Fact]
+        public void APartThatFadesWhileDisabledIsOpaqueAtRest()
+        {
+            foreach (string name in Skins.Names)
+            {
+                StyleSheet s = Skins.For(name);
+                foreach (string part in new[]
+                         { StyleParts.ComboChip, StyleParts.Swatch, StyleParts.SplitHandle, StyleParts.TreeCheck, StyleParts.CheckBox, StyleParts.Field })
+                {
+                    StyleLook rest = s.Resolve(part, StyleFlags.None);
+                    Assert.True(rest.SetsAlpha && rest.Alpha == 1f, $"{name} {part}: opaque at rest");
+                    Assert.Equal(Skins.UnavailableAlpha, s.Resolve(part, StyleFlags.Disabled).Alpha);
+                }
+            }
+        }
+
+        [Fact]
+        public void APartThatFadesWhileDisabledKeepsItsTintAtRestSoTheTwoDontCompound()
+        {
+            var cases = new[]
+            {
+                (StyleParts.Segment, StyleFlags.On), (StyleParts.Segment, StyleFlags.Highlighted), (StyleParts.Segment, StyleFlags.On | StyleFlags.Highlighted),
+                (StyleParts.Pill, StyleFlags.None), (StyleParts.Pill, StyleFlags.On), (StyleParts.Pill, StyleFlags.Highlighted),
+                (StyleParts.Pill, StyleFlags.On | StyleFlags.Highlighted), (StyleParts.Chip, StyleFlags.None), (StyleParts.Chip, StyleFlags.Highlighted),
+                (StyleParts.ComboChip, StyleFlags.None), (StyleParts.Crumb, StyleFlags.Highlighted)
+            };
+            foreach (string name in Skins.Names)
+            {
+                StyleSheet s = Skins.For(name);
+                foreach ((string part, StyleFlags f) in cases)
+                {
+                    StyleLook rest = s.Resolve(part, f), disabled = s.Resolve(part, f | StyleFlags.Disabled);
+                    Assert.True(rest.Tint == disabled.Tint, $"{name} {part} {f}: disabled keeps the tint at rest");
+                    Assert.Equal(Skins.UnavailableAlpha, disabled.Alpha);
+                    // hovered or pressed, disabled still wins
+                    Assert.True(rest.Tint == s.Resolve(part, f | StyleFlags.Hover | StyleFlags.Press | StyleFlags.Disabled).Tint, $"{name} {part} {f}: pressed");
+                }
+            }
+        }
+
+        [Fact]
         public void EveryRuleOfEverySkinIsForAPartAWidgetDraws()
         {
             var stray = new List<string>();
@@ -126,7 +166,8 @@ namespace MechJebLibTest.KodeKitTests
             Assert.Equal(StyleColor.White, s.Resolve(StyleParts.Segment, StyleFlags.On).Tint);
             Assert.Equal(StyleColor.Grey(0.92f), s.Resolve(StyleParts.Segment, StyleFlags.On | StyleFlags.Hover).Tint);
             Assert.Equal(StyleColor.Grey(0.8f), s.Resolve(StyleParts.Segment, StyleFlags.On | StyleFlags.Hover | StyleFlags.Press).Tint);
-            Assert.Equal(Skins.DisabledTint(StyleColor.White), s.Resolve(StyleParts.Segment, StyleFlags.On | StyleFlags.Hover | StyleFlags.Disabled).Tint);
+            // disabled, it keeps its tint at rest: its fade alone dims it
+            Assert.Equal(StyleColor.White, s.Resolve(StyleParts.Segment, StyleFlags.On | StyleFlags.Hover | StyleFlags.Disabled).Tint);
             Assert.Equal(SpriteIds.RoleSelected, s.Resolve(StyleParts.Segment, StyleFlags.On | StyleFlags.Hover).Sprite);
             Assert.Null(s.Resolve(StyleParts.Segment, StyleFlags.Hover).Sprite);
         }
@@ -203,11 +244,70 @@ namespace MechJebLibTest.KodeKitTests
             SkinPalette p = Skins.PaletteFor("Classic");
             StyleSheet s = Skins.For("Classic");
             StyleLook danger = s.Resolve(StyleParts.ButtonDanger, StyleFlags.Hover);
-            Assert.Equal(SpriteIds.RoleDanger, danger.Sprite);
+            Assert.Equal(SpriteIds.RoleDangerHover, danger.Sprite);
+            Assert.Equal(SpriteIds.RoleDanger, s.Resolve(StyleParts.ButtonDanger, StyleFlags.None).Sprite);
             Assert.Equal(p.DangerFill, danger.Fill);
             Assert.Equal(p.DangerText, danger.Text);
             Assert.Equal(StyleColor.Grey(0.92f), danger.Tint);
             Assert.Equal(StyleColor.Grey(0.78f), s.Resolve(StyleParts.ButtonPrimary, StyleFlags.Press).Tint);
+        }
+
+        // the window's background each skin's parts are drawn over, as KodeKit's Theme builds it (Flat, Glass, ZTheme: the window
+        // sprite's fill, Glass's taken as opaque, darker over a dark scene); Classic's is KSP's stock window sprite, which no palette
+        // holds: a dark grey of 0.2 is assumed
+        private static readonly Dictionary<string, StyleColor> WindowBackground = new Dictionary<string, StyleColor>
+        {
+            { "Classic", StyleColor.Grey(0.2f) },
+            { "Flat", new StyleColor(0.086f, 0.102f, 0.122f) },
+            { "Glass", new StyleColor(0.055f, 0.086f, 0.118f) },
+            { "ZTheme", StyleColor.Rgb(0x201C24) }
+        };
+
+        // the colour a part's look puts on the screen over the window: its fill by its tint, at its alpha (and its fade's)
+        private static StyleColor OnScreen(StyleLook l, StyleColor bg)
+        {
+            StyleColor c = l.Fill * l.Tint;
+            float a = c.A * (l.SetsAlpha ? l.Alpha : 1);
+            return new StyleColor(bg.R + (c.R - bg.R) * a, bg.G + (c.G - bg.G) * a, bg.B + (c.B - bg.B) * a);
+        }
+
+        private static float Step(StyleColor a, StyleColor b) =>
+            new[] { System.Math.Abs(a.R - b.R), System.Math.Abs(a.G - b.G), System.Math.Abs(a.B - b.B) }.Max();
+
+        /// <summary>The least step a pointer's state must make on the screen to be seen: 0.05 in one channel (13 of 255).</summary>
+        private const float VisibleStep = 0.05f;
+
+        [Fact]
+        public void HoverAndPressAreAVisibleStepOnSwitchesThumbsAndRoleButtons()
+        {
+            var faint = new List<string>();
+            foreach (string name in Skins.Names)
+            {
+                StyleSheet s = Skins.For(name);
+                StyleColor bg = WindowBackground[name];
+                foreach ((string part, StyleFlags on) in new[] { (StyleParts.Switch, StyleFlags.None), (StyleParts.Switch, StyleFlags.On), (StyleParts.RangeThumb, StyleFlags.None) })
+                {
+                    StyleColor rest = OnScreen(s.Resolve(part, on), bg), hover = OnScreen(s.Resolve(part, on | StyleFlags.Hover), bg),
+                        press = OnScreen(s.Resolve(part, on | StyleFlags.Hover | StyleFlags.Press), bg);
+                    string where = $"{name} {part}{(on == StyleFlags.On ? " On" : "")}";
+                    if (Step(rest, hover) < VisibleStep) faint.Add($"{where}: hover {Step(rest, hover):0.000} from rest");
+                    if (Step(rest, press) < VisibleStep) faint.Add($"{where}: press {Step(rest, press):0.000} from rest");
+                    if (Step(hover, press) < VisibleStep) faint.Add($"{where}: press {Step(hover, press):0.000} from hover");
+                    // a disabled part takes no pointer state
+                    Assert.True(s.Resolve(part, on | StyleFlags.Disabled).SameAs(s.Resolve(part, on | StyleFlags.Disabled | StyleFlags.Hover | StyleFlags.Press)), where);
+                }
+                // a role button's hover and press are the skin's own sprites for them (a dark fill shows no tint). The sheet names only
+                // ids: that each maps to a sprite of its own (Theme's hover and press fills, Styling's mapping) is checked in game
+                foreach (string part in new[] { StyleParts.ButtonNormal, StyleParts.ButtonDanger })
+                {
+                    string rest = s.Resolve(part, StyleFlags.None).Sprite, hover = s.Resolve(part, StyleFlags.Hover).Sprite,
+                        press = s.Resolve(part, StyleFlags.Hover | StyleFlags.Press).Sprite;
+                    if (hover == rest || press == rest || press == hover) faint.Add($"{name} {part}: sprites {rest}, {hover}, {press}");
+                    Assert.Equal(rest, s.Resolve(part, StyleFlags.Hover | StyleFlags.Disabled).Sprite);
+                    Assert.Equal(rest, s.Resolve(part, StyleFlags.Hover | StyleFlags.Focus).Sprite);
+                }
+            }
+            Assert.True(faint.Count == 0, "pointer states too faint to see:\n" + string.Join("\n", faint));
         }
 
         [Fact]
@@ -252,14 +352,51 @@ namespace MechJebLibTest.KodeKitTests
             {
                 SkinPalette p = Skins.PaletteFor(name);
                 StyleSheet s = Skins.For(name);
-                StyleColor mix = new StyleColor(1 + (p.Accent.R - 1) * 0.6f, 1 + (p.Accent.G - 1) * 0.6f, 1 + (p.Accent.B - 1) * 0.6f,
-                    1 + (p.Accent.A - 1) * 0.6f);
+                StyleColor Mixed(float t) => new StyleColor(1 + (p.Accent.R - 1) * t, 1 + (p.Accent.G - 1) * t, 1 + (p.Accent.B - 1) * t,
+                    1 + (p.Accent.A - 1) * t);
                 Assert.Equal(p.NormalFill, s.Resolve(StyleParts.ComboRow, StyleFlags.None).Fill);
-                Assert.Equal(p.NormalFill * mix, s.Resolve(StyleParts.ComboRow, StyleFlags.Highlighted).Fill);
-                Assert.Equal(p.NormalFill * mix, s.Resolve(StyleParts.ComboRow, StyleFlags.Highlighted | StyleFlags.Hover | StyleFlags.On).Fill);
+                Assert.Equal(p.NormalFill * Mixed(0.6f), s.Resolve(StyleParts.ComboRow, StyleFlags.Highlighted).Fill);
+                // the entry that is the value now is mixed a little, and most when highlighted too
+                Assert.Equal(p.NormalFill * Mixed(Skins.ComboOnMix), s.Resolve(StyleParts.ComboRow, StyleFlags.On).Fill);
+                Assert.Equal(p.NormalFill * Mixed(Skins.ComboOnHighlightMix),
+                    s.Resolve(StyleParts.ComboRow, StyleFlags.Highlighted | StyleFlags.Hover | StyleFlags.On).Fill);
                 // the pointer's states are the skin's button's (its own transition): the part never changes the tint
                 foreach (StyleFlags f in States()) Assert.Equal(StyleColor.White, s.Resolve(StyleParts.ComboRow, f).Tint);
                 Assert.Equal(p.NormalFill, s.Resolve(StyleParts.ComboRow, StyleFlags.Hover).Fill);
+            }
+        }
+
+        // a fill mixed toward the accent over a dark sprite is too faint in some skins: the entry that is the value now and the
+        // highlighted one also change the text or the sprite, and the rest look sets both back when the state ends
+        [Fact]
+        public void ADropDownsChosenAndHighlightedEntriesChangeTheTextOrTheSpriteInEverySkin()
+        {
+            foreach (string name in Skins.Names)
+            {
+                StyleSheet s = Skins.For(name);
+                StyleLook rest = s.Resolve(StyleParts.ComboRow, StyleFlags.None);
+                StyleLook on = s.Resolve(StyleParts.ComboRow, StyleFlags.On), hl = s.Resolve(StyleParts.ComboRow, StyleFlags.Highlighted);
+                StyleLook both = s.Resolve(StyleParts.ComboRow, StyleFlags.On | StyleFlags.Highlighted);
+                bool TextOrSprite(StyleLook a, StyleLook b) =>
+                    a.SetsText && b.SetsText && a.Text != b.Text || a.SetsSprite && b.SetsSprite && a.Sprite != b.Sprite;
+                Assert.True(TextOrSprite(on, rest), $"{name}: On");
+                Assert.True(TextOrSprite(hl, rest), $"{name}: Highlighted");
+                Assert.True(TextOrSprite(both, on), $"{name}: Highlighted over On");
+                Assert.True(TextOrSprite(both, hl), $"{name}: On over Highlighted");
+            }
+        }
+
+        // a chip's Highlighted (the keys' cursor in a toggle group) must show over a faint outline and over a light pill
+        [Fact]
+        public void AHighlightedChipChangesItsFillOrTextInEverySkin()
+        {
+            foreach (StyleSheet s in Skins.All())
+            {
+                foreach (StyleFlags f in new[] { StyleFlags.None, StyleFlags.On })
+                {
+                    StyleLook rest = s.Resolve(StyleParts.Chip, f), hl = s.Resolve(StyleParts.Chip, f | StyleFlags.Highlighted);
+                    Assert.True(hl.Fill != rest.Fill || hl.Text != rest.Text, $"{s.Name} {f}: Highlighted");
+                }
             }
         }
 
