@@ -158,8 +158,8 @@ namespace KodeKit
                 box.enabled = editing || now == 3;
                 rule.SetActive(!editing && editable);
                 ruleImage.color = new Color(theme.Dim.r, theme.Dim.g, theme.Dim.b, 0.6f);
-                Color read = c ?? theme.Text;
-                text.color = editing ? (model.Valid ? theme.Field.TextColor : theme.Bad) : editable ? read : new Color(read.r, read.g, read.b, read.a * 0.5f);
+                // a read-out that can't be edited keeps its colour: the field's fade (its "field" part, off with the input) dims it
+                text.color = editing ? (model.Valid ? theme.Field.TextColor : theme.Bad) : c ?? theme.Text;
             }
             inline.Refresh = Look;
             KodeWindow.Styled(go, th =>
