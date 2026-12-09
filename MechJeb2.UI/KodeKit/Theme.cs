@@ -245,7 +245,9 @@ namespace KodeKit
             t.Button = Rounded(4, new Color(0.15f, 0.18f, 0.216f), new Color(0.2f, 0.243f, 0.286f), text,
                 new Color(0.19f, 0.23f, 0.27f), new Color(0.12f, 0.15f, 0.18f), new Color(0.3f, 0.36f, 0.42f));
             t.Field = Rounded(3, new Color(0.059f, 0.075f, 0.09f), new Color(0.176f, 0.208f, 0.243f), text);
-            t.Toggle = Rounded(3, new Color(0.059f, 0.075f, 0.09f), new Color(0.33f, 0.38f, 0.43f), text, null, null, new Color(0.5f, 0.56f, 0.62f));
+            // a check box's box: its edge lighter under the pointer, its fill lighter too while pressed
+            t.Toggle = Rounded(3, new Color(0.059f, 0.075f, 0.09f), new Color(0.33f, 0.38f, 0.43f), text, null, new Color(0.15f, 0.18f, 0.216f),
+                new Color(0.5f, 0.56f, 0.62f));
             t.Check = new ElementStyle { Normal = Sprites.Tick, Tint = t.Accent };
             t.Box = Rounded(5, new Color(1, 1, 1, 0.03f), new Color(0.17f, 0.2f, 0.235f), text);
             t.Tooltip = Rounded(4, new Color(0.07f, 0.085f, 0.1f, 0.97f), new Color(0.2f, 0.24f, 0.28f), text);
@@ -272,7 +274,7 @@ namespace KodeKit
             t.Button = Rounded(3, new Color(cyan.r, cyan.g, cyan.b, 0.09f), new Color(cyan.r, cyan.g, cyan.b, 0.42f), new Color(0.8f, 0.95f, 0.98f),
                 new Color(cyan.r, cyan.g, cyan.b, 0.2f), new Color(cyan.r, cyan.g, cyan.b, 0.3f));
             t.Field = Rounded(3, new Color(0, 0, 0, 0.35f), new Color(0.59f, 0.84f, 1f, 0.3f), text);
-            t.Toggle = Rounded(3, new Color(0, 0, 0, 0.2f), new Color(0.59f, 0.84f, 1f, 0.6f), text, null, null, cyan);
+            t.Toggle = Rounded(3, new Color(0, 0, 0, 0.2f), new Color(0.59f, 0.84f, 1f, 0.6f), text, null, new Color(cyan.r, cyan.g, cyan.b, 0.25f), cyan);
             t.Check = new ElementStyle { Normal = Sprites.Tick, Tint = cyan };
             t.Box = Rounded(6, new Color(cyan.r, cyan.g, cyan.b, 0.04f), new Color(0.59f, 0.84f, 1f, 0.18f), text);
             t.Tooltip = Rounded(5, new Color(0.04f, 0.07f, 0.1f, 0.95f), new Color(0.59f, 0.84f, 1f, 0.4f), text);
@@ -301,7 +303,7 @@ namespace KodeKit
             t.Window = Rounded(5, panel, edge, text);
             t.Button = Rounded(4, Rgb(0x4C4C50), edge, text, Rgb(0x686870), Rgb(0x2C2C34), Rgb(0x545458));
             t.Field = Rounded(3, deep, Rgb(0x302C34), text);
-            t.Toggle = Rounded(3, deep, Rgb(0x5C5C64), text, null, null, Rgb(0x9C9C9C));
+            t.Toggle = Rounded(3, deep, Rgb(0x5C5C64), text, null, Rgb(0x38343C), Rgb(0x9C9C9C));
             t.Check = new ElementStyle { Normal = Sprites.Tick, Tint = t.Accent };
             t.Box = Rounded(4, Rgb(0x28242C), Rgb(0x302C34), text);
             t.Tooltip = Rounded(4, Rgb(0x18181C, 0.97f), edge, text);

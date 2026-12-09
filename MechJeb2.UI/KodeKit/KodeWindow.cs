@@ -535,13 +535,16 @@ namespace KodeKit
                 {
                     if (img.gameObject.name == "Handle")
                     {
-                        img.color = th.Text;
                         img.rectTransform.sizeDelta = new Vector2(th.FontSize - 2, 0);
                         img.rectTransform.parent.GetComponent<RectTransform>().sizeDelta = new Vector2(-(th.FontSize - 2), 0);
                     }
                     else img.color = img.gameObject.name == "Fill" ? th.Good * 0.8f : new Color(1, 1, 1, 0.25f);
                 }
             });
+            // the handle is the skin's range thumb (its colour, hover, press and disabled tints), painted from the slider's root: the
+            // whole slider takes the pointer, and a part on the handle would take the press from the slider
+            Image handleImage = slider.handleRect.GetComponent<Image>();
+            StyledPart.Add(go, Headless.StyleParts.RangeThumb, handleImage, slider);
             syncs.Add(() => made.Sync());
             return slider;
         }
@@ -1257,6 +1260,8 @@ namespace KodeKit
                 th.Check.ApplyImage(check);
                 t.PreferredSize(th.FontSize + 2, th.FontSize + 2);
             });
+            // its look is the theme's (above); the skin's "check-box" rules fade the box with its tick while it is disabled
+            StyledPart.Fade(t.gameObject, Headless.StyleParts.CheckBox, toggle);
 
             syncs.Add(() => model.Sync());
             if (green != null) ToneText(label, () => green() ? Tone.Good : Tone.Normal);

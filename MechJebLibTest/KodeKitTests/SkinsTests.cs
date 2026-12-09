@@ -61,7 +61,8 @@ namespace MechJebLibTest.KodeKitTests
             foreach (string name in Skins.Names)
             {
                 StyleSheet s = Skins.For(name);
-                foreach (string part in new[] { StyleParts.ComboChip, StyleParts.Swatch, StyleParts.SplitHandle, StyleParts.TreeCheck })
+                foreach (string part in new[]
+                         { StyleParts.ComboChip, StyleParts.Swatch, StyleParts.SplitHandle, StyleParts.TreeCheck, StyleParts.CheckBox, StyleParts.Field })
                 {
                     StyleLook rest = s.Resolve(part, StyleFlags.None);
                     Assert.True(rest.SetsAlpha && rest.Alpha == 1f, $"{name} {part}: opaque at rest");
@@ -218,11 +219,69 @@ namespace MechJebLibTest.KodeKitTests
             SkinPalette p = Skins.PaletteFor("Classic");
             StyleSheet s = Skins.For("Classic");
             StyleLook danger = s.Resolve(StyleParts.ButtonDanger, StyleFlags.Hover);
-            Assert.Equal(SpriteIds.RoleDanger, danger.Sprite);
+            Assert.Equal(SpriteIds.RoleDangerHover, danger.Sprite);
+            Assert.Equal(SpriteIds.RoleDanger, s.Resolve(StyleParts.ButtonDanger, StyleFlags.None).Sprite);
             Assert.Equal(p.DangerFill, danger.Fill);
             Assert.Equal(p.DangerText, danger.Text);
             Assert.Equal(StyleColor.Grey(0.92f), danger.Tint);
             Assert.Equal(StyleColor.Grey(0.78f), s.Resolve(StyleParts.ButtonPrimary, StyleFlags.Press).Tint);
+        }
+
+        // the window's background each skin's parts are drawn over, as KodeKit's Theme builds it (Flat, Glass, ZTheme: the window
+        // sprite's fill, Glass's taken as opaque, darker over a dark scene); Classic's is KSP's stock window sprite, which no palette
+        // holds: a dark grey of 0.2 is assumed
+        private static readonly Dictionary<string, StyleColor> WindowBackground = new Dictionary<string, StyleColor>
+        {
+            { "Classic", StyleColor.Grey(0.2f) },
+            { "Flat", new StyleColor(0.086f, 0.102f, 0.122f) },
+            { "Glass", new StyleColor(0.055f, 0.086f, 0.118f) },
+            { "ZTheme", StyleColor.Rgb(0x201C24) }
+        };
+
+        // the colour a part's look puts on the screen over the window: its fill by its tint, at its alpha (and its fade's)
+        private static StyleColor OnScreen(StyleLook l, StyleColor bg)
+        {
+            StyleColor c = l.Fill * l.Tint;
+            float a = c.A * (l.SetsAlpha ? l.Alpha : 1);
+            return new StyleColor(bg.R + (c.R - bg.R) * a, bg.G + (c.G - bg.G) * a, bg.B + (c.B - bg.B) * a);
+        }
+
+        private static float Step(StyleColor a, StyleColor b) =>
+            new[] { System.Math.Abs(a.R - b.R), System.Math.Abs(a.G - b.G), System.Math.Abs(a.B - b.B) }.Max();
+
+        /// <summary>The least step a pointer's state must make on the screen to be seen: 0.05 in one channel (13 of 255).</summary>
+        private const float VisibleStep = 0.05f;
+
+        [Fact]
+        public void HoverAndPressAreAVisibleStepOnSwitchesThumbsAndRoleButtons()
+        {
+            var faint = new List<string>();
+            foreach (string name in Skins.Names)
+            {
+                StyleSheet s = Skins.For(name);
+                StyleColor bg = WindowBackground[name];
+                foreach ((string part, StyleFlags on) in new[] { (StyleParts.Switch, StyleFlags.None), (StyleParts.Switch, StyleFlags.On), (StyleParts.RangeThumb, StyleFlags.None) })
+                {
+                    StyleColor rest = OnScreen(s.Resolve(part, on), bg), hover = OnScreen(s.Resolve(part, on | StyleFlags.Hover), bg),
+                        press = OnScreen(s.Resolve(part, on | StyleFlags.Hover | StyleFlags.Press), bg);
+                    string where = $"{name} {part}{(on == StyleFlags.On ? " On" : "")}";
+                    if (Step(rest, hover) < VisibleStep) faint.Add($"{where}: hover {Step(rest, hover):0.000} from rest");
+                    if (Step(rest, press) < VisibleStep) faint.Add($"{where}: press {Step(rest, press):0.000} from rest");
+                    if (Step(hover, press) < VisibleStep) faint.Add($"{where}: press {Step(hover, press):0.000} from hover");
+                    // a disabled part takes no pointer state
+                    Assert.True(s.Resolve(part, on | StyleFlags.Disabled).SameAs(s.Resolve(part, on | StyleFlags.Disabled | StyleFlags.Hover | StyleFlags.Press)), where);
+                }
+                // a role button's hover and press are the skin's own sprites for them (a dark fill shows no tint)
+                foreach (string part in new[] { StyleParts.ButtonNormal, StyleParts.ButtonDanger })
+                {
+                    string rest = s.Resolve(part, StyleFlags.None).Sprite, hover = s.Resolve(part, StyleFlags.Hover).Sprite,
+                        press = s.Resolve(part, StyleFlags.Hover | StyleFlags.Press).Sprite;
+                    if (hover == rest || press == rest || press == hover) faint.Add($"{name} {part}: sprites {rest}, {hover}, {press}");
+                    Assert.Equal(rest, s.Resolve(part, StyleFlags.Hover | StyleFlags.Disabled).Sprite);
+                    Assert.Equal(rest, s.Resolve(part, StyleFlags.Hover | StyleFlags.Focus).Sprite);
+                }
+            }
+            Assert.True(faint.Count == 0, "pointer states too faint to see:\n" + string.Join("\n", faint));
         }
 
         [Fact]

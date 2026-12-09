@@ -112,7 +112,8 @@ combinations per part.
   `title-icon` and `title-icon.close`, `list-row`, `list-row.header` and `list-row.branch` (ListRow, HeaderButton, the virtual list's and tree's
   rows; a tree's branch row in the header colour), `focus-frame` (a field's and a dialog button's keyboard focus), `combo-row` (a drop-down's entry: its fill only, mixed
   60 % toward the accent while Highlighted; the skin's button keeps its sprite and pointer states), `list-row.palette` and
-  `palette-bar` (a palette's result: Highlighted as a selected row with its bar, at 45 % with all it holds while Disabled). A
+  `palette-bar` (a palette's result: Highlighted as a selected row with its bar, at 45 % with all it holds while Disabled),
+  `check-box` and `field` (a check box's box and a text field: their fade only, below). A
   '.' refines a part (`button.primary` takes `button`'s rules first); a '-' names a part of its own.
 - **Highlighted** is the active option of a list, the row the keys act on (`PartFlags.Highlighted`), apart from the pointer's
   Hover: a row can be hovered, highlighted, or both, and each looks its own.
@@ -137,7 +138,15 @@ combinations per part.
   (`StyledPart.Fade`, part `button`): it paints only the opacity, `Skins.UnavailableAlpha` while disabled, and leaves the theme's
   look, its transition and its tint alone. Its CanvasGroup is made the first time it fades; a group already on the button is its
   owner's (a combo box's lock, an undo icon's dim) and is left alone. A role (`Role`, `BindRole`) makes the same part whole.
-- **Still on closures:** the plain skin elements (`ElementStyle`: buttons apart from their fade, toggles, fields, boxes with the skin's sprite swap,
+  A check box (part `check-box`, on its box: the tick fades with it, its label doesn't) and a text field (part `field`, its text
+  with it, so a refused value's bad tone shows under the fade) get the same fade-only part; a widget that draws the field as a
+  part of its own (a stepper's `stepper-field`) makes it whole.
+- **Role buttons under the pointer:** `button.normal` and `button.danger` take the skin's own hover and press sprites
+  (`SpriteIds.RoleNormalHover` and the like: `Theme.Role(role).Highlight`, and `Active` for a press, each falling back to the
+  sprite before it), as uGUI's sprite swap showed them, besides the tints; none while disabled or focused.
+- **A slider's handle** is a `range-thumb` part painted from the slider's root (the whole slider takes the pointer; a part on the
+  handle would take the press from it): the text colour, a step darker under the pointer and pressed, the disabled tint.
+- **Still on closures:** the plain skin elements (`ElementStyle`: buttons, check boxes and fields apart from their fade, boxes with the skin's sprite swap,
   or `InstantTint` where a skin gives no state sprites), sizes and fonts (layout tokens, not looks), tone texts, badges and
   status bars (their colour is a state the view gives, not a skin's), graphs, the timeline, and the inline edit's look (a
   state machine of its own, drawn on a field).

@@ -75,7 +75,8 @@ namespace MechJebLibTest.KodeKitTests
             }
         }
 
-        private const string ThemeTransition = "the theme's own transition on the button", FieldText = "EditField's text in the bad tone";
+        private const string ThemeTransition = "the theme's own transition on the button", FieldText = "EditField's text in the bad tone",
+            ThemeTransitionBox = "the theme's own transition on the box", ThemeTransitionField = "the theme's own transition on the field";
 
         private static Site S(string widget, string part, Ch ch, StyleFlags own, StyleFlags raised, StyleFlags mask, string source, bool control = false) =>
             new Site { Widget = widget, Part = part, Channels = ch, Own = own, Raised = raised, Mask = mask, Control = control, Source = source };
@@ -108,6 +109,9 @@ namespace MechJebLibTest.KodeKitTests
             Follow("Switch", StyleParts.SwitchKnob, Img, "KodeWindow.Layouts.cs Switch: knob"),
             S("Switch3", StyleParts.Switch, Img, Selectable, O | D, All, "KodeWindow.Layouts.cs Switch3 (On: right position)", true),
             Follow("Switch3", StyleParts.SwitchKnob, Img, "KodeWindow.Layouts.cs Switch3: knob"),
+
+            // a check box: its look is the theme's (Toggle style), its "check-box" part only fades the box with its tick (Fade)
+            S("Check box", StyleParts.CheckBox, Ch.Alpha, Selectable, N, N, "KodeWindow.cs CheckBox: StyledPart.Fade").Shows(H | P, ThemeTransitionBox),
 
             // a choice's cells and a toggle group's: On, Disabled (with the cell's button) and Highlighted (the keys' item) from the model
             S("Choice (Joined)", StyleParts.Segment, IT, Selectable, O | D | L, All, "KodeWindow.Layouts.cs Choice", true),
@@ -143,7 +147,8 @@ namespace MechJebLibTest.KodeKitTests
             S("Breadcrumb more", StyleParts.Crumb, IT, Selectable, D | L, All | L, "Breadcrumb.cs: the … crumb (Expanded as Highlighted)", true),
 
             // the focus frame: an edit field's (Set) and a dialog stop's (mask Focus; Confirm's Disabled through its button)
-            S("Edit field focus", StyleParts.FocusFrame, Img, N, F, F, "EditField.cs: frame.Set(Focus)"),
+            S("Edit field", StyleParts.Field, Ch.Alpha, Selectable, N, N, "EditField.cs: StyledPart.Fade").Shows(H | P, ThemeTransitionField),
+            S("Edit field", StyleParts.FocusFrame, Img, N, F, F, "EditField.cs: frame.Set(Focus)"),
             S("Dialog button", StyleParts.FocusFrame, Img, N, F | D, F, "Dialog.cs: stop frames (mask Focus), Confirm's interactable", true),
             S("Dialog button", StyleParts.ButtonPrimary, IT, Selectable, N, N, "Dialog.cs: the stop's button"),
             S("Dialog input", StyleParts.FocusFrame, Img, N, F | I, F, "Dialog.cs: the input's frame (mask Focus; Invalid is EditField's text colour)").Shows(I, FieldText),
@@ -160,6 +165,9 @@ namespace MechJebLibTest.KodeKitTests
             // a range slider: the root's fade, the thumbs' Highlighted (the keys' thumb), the pointer's states on a thumb
             S("Range slider", StyleParts.RangeSlider, Ch.Alpha, N, D, All, "KodeWindow.Numbers.cs RangeSlider: root"),
             S("Range thumb", StyleParts.RangeThumb, Img, Pointer, L, All, "KodeWindow.Numbers.cs RangeSlider: thumbs"),
+
+            // a slider: its handle painted as a range thumb from the slider's root (the whole slider takes the pointer)
+            S("Slider", StyleParts.RangeThumb, Img, Selectable, N, N, "KodeWindow.cs Slider: the handle, StyledPart.Add on the root"),
 
             // feedback
             S("Busy meter", StyleParts.BusyBar, Img, N, B, B, "KodeWindow.Feedback.cs BusyMeter: driver Set(Busy)"),
@@ -377,11 +385,7 @@ namespace MechJebLibTest.KodeKitTests
             "invisible: Popover trigger (plain button): Highlighted over rest",
             "invisible: Popover trigger (plain button): Highlighted while Disabled over rest",
             "invisible: Popover trigger (role button): Highlighted while Disabled over rest",
-            "invisible: Popover trigger (role button): Hover over Highlighted",
-            "invisible: Popover trigger (role button): Press over Highlighted (hovered)",
             "invisible: Split button arrow: Highlighted while Disabled over rest",
-            "invisible: Split button arrow: Hover over Highlighted",
-            "invisible: Split button arrow: Press over Highlighted (hovered)",
             "invisible: Title close: Press over rest (hovered)",
             "invisible: Title icon: Press over rest (hovered)",
             "invisible: Toggle group (Chips): Press over Highlighted (hovered)",
@@ -416,6 +420,7 @@ namespace MechJebLibTest.KodeKitTests
             "invisible: Button (Selected): Focus over rest",
             "invisible: Button (plain): Focus over rest",
             "invisible: Canvas node remove: Focus over rest",
+            "invisible: Check box: Focus over rest",
             "invisible: Chip: Focus over On",
             "invisible: Chip: Focus over rest",
             "invisible: Choice (Joined): Focus over Highlighted",
@@ -475,6 +480,7 @@ namespace MechJebLibTest.KodeKitTests
             "invisible: Popover trigger (role button): Focus over rest",
             "invisible: Split button arrow: Focus over Highlighted",
             "invisible: Split button arrow: Focus over rest",
+            "invisible: Slider: Focus over rest",
             "invisible: Split button main: Focus over rest",
             "invisible: Stepper button: Focus over rest",
             "invisible: Stepper field: Focus over rest",
@@ -548,7 +554,7 @@ namespace MechJebLibTest.KodeKitTests
             { "ComboBox.cs", 6 },
             { "CommandPalette.cs", 2 },
             { "Dialog.cs", 2 },
-            { "EditField.cs", 1 },
+            { "EditField.cs", 2 },
             { "FilePicker.cs", 1 },
             { "Graphs.cs", 1 },
             { "KodeWindow.Choices.cs", 1 },
@@ -558,7 +564,7 @@ namespace MechJebLibTest.KodeKitTests
             { "KodeWindow.MenuWidgets.cs", 6 },
             { "KodeWindow.Numbers.cs", 3 },
             { "KodeWindow.Split.cs", 2 },
-            { "KodeWindow.cs", 3 },
+            { "KodeWindow.cs", 5 },
             { "MenuPopup.cs", 2 },
             { "NodeCanvas.cs", 6 },
             { "TreeList.cs", 4 },

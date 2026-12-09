@@ -145,6 +145,18 @@ namespace KodeKit.Headless
         /// <summary>A breadcrumb's crumb: a link in the accent, the place now (On) in the text colour and bold.</summary>
         public const string Crumb = "crumb";
 
+        /// <summary>
+        /// A check box's box (its tick inside, not its label): only its fade while Disabled (<c>StyledPart.Fade</c>), its look and its
+        /// pointer states being the theme's.
+        /// </summary>
+        public const string CheckBox = "check-box";
+
+        /// <summary>
+        /// A text field, its text inside: only its fade while Disabled (<c>StyledPart.Fade</c>), its look and its pointer states being
+        /// the theme's.
+        /// </summary>
+        public const string Field = "field";
+
         /// <summary>A node canvas's background.</summary>
         public const string CanvasArea = "canvas-area";
 
@@ -163,7 +175,7 @@ namespace KodeKit.Headless
             Button, ButtonNormal, ButtonPrimary, ButtonDanger, ButtonSelected, Switch, SwitchKnob, Segment, Tab, TabAttention, TabLine, Pill, StepperField,
             StepperButton, Chip, TitleIcon, TitleClose, ListRow, HeaderButton, TreeBranch, FocusFrame, ComboRow, PaletteRow, PaletteBar,
             RangeThumb, RangeSlider, ComboChip, ComboCheck, Kbd, HoldFill, ListStatus, MenuEntry, MenuBar, BusyBar, Spinner, Pip, PipFill, Swatch, SplitHandle,
-            TreeCheck, TreeCheckTick, TreeCheckDash, Crumb, CanvasArea, CanvasNode, CanvasPort, CanvasLink
+            TreeCheck, TreeCheckTick, TreeCheckDash, Crumb, CheckBox, Field, CanvasArea, CanvasNode, CanvasPort, CanvasLink
         };
     }
 
@@ -185,7 +197,18 @@ namespace KodeKit.Headless
         /// <summary>The skin's button by role: its own sprite, or the plain button's (KodeKit's <c>Theme.Role</c>).</summary>
         public const string RoleNormal = "role.normal", RolePrimary = "role.primary", RoleDanger = "role.danger", RoleSelected = "role.selected";
 
-        public static readonly string[] All = { Pill, PillOutline, Rounded, Frame, RoleNormal, RolePrimary, RoleDanger, RoleSelected };
+        /// <summary>
+        /// The skin's plain and danger buttons under the pointer and pressed: the role's own hover and press sprites, or its sprite at
+        /// rest where it has none (KodeKit's <c>Styling</c>).
+        /// </summary>
+        public const string RoleNormalHover = "role.normal-hover", RoleNormalPress = "role.normal-press", RoleDangerHover = "role.danger-hover",
+            RoleDangerPress = "role.danger-press";
+
+        public static readonly string[] All =
+        {
+            Pill, PillOutline, Rounded, Frame, RoleNormal, RolePrimary, RoleDanger, RoleSelected, RoleNormalHover, RoleNormalPress, RoleDangerHover,
+            RoleDangerPress
+        };
     }
 
     /// <summary>
@@ -339,6 +362,12 @@ namespace KodeKit.Headless
         /// <summary>The text of a part that asks for attention (a tab): the warn tone of KodeKit's theme.</summary>
         public static readonly StyleColor WarnText = new StyleColor(1f, 0.92f, 0.016f);
 
+        /// <summary>
+        /// The opacity of the dim colour on a switch's track that is off: at rest, under the pointer, pressed (under the pressed tint, so
+        /// darker than the hover and lighter than the rest).
+        /// </summary>
+        public const float SwitchOffRest = 0.35f, SwitchOffHover = 0.5f, SwitchOffPress = 0.6f;
+
         /// <summary>The opacity of a disabled range slider.</summary>
         public const float DisabledSliderAlpha = 0.5f;
 
@@ -383,6 +412,12 @@ namespace KodeKit.Headless
             s.Rule(StyleParts.ButtonPrimary).Sprite(SpriteIds.RolePrimary).Fill(p.PrimaryFill).Text(p.PrimaryText);
             s.Rule(StyleParts.ButtonDanger).Sprite(SpriteIds.RoleDanger).Fill(p.DangerFill).Text(p.DangerText);
             s.Rule(StyleParts.ButtonSelected).Sprite(SpriteIds.RoleSelected).Fill(p.SelectedFill).Text(p.SelectedText);
+            // the plain and danger roles under the pointer and pressed: the skin's own sprites for them (a tint barely shows on a dark
+            // fill), in uGUI's order: none while disabled, none for a focused part the pointer is over
+            s.Rule(StyleParts.ButtonNormal, StyleFlags.Hover, StyleFlags.Press | StyleFlags.Focus | StyleFlags.Disabled).Sprite(SpriteIds.RoleNormalHover);
+            s.Rule(StyleParts.ButtonNormal, StyleFlags.Press, StyleFlags.Disabled).Sprite(SpriteIds.RoleNormalPress);
+            s.Rule(StyleParts.ButtonDanger, StyleFlags.Hover, StyleFlags.Press | StyleFlags.Focus | StyleFlags.Disabled).Sprite(SpriteIds.RoleDangerHover);
+            s.Rule(StyleParts.ButtonDanger, StyleFlags.Press, StyleFlags.Disabled).Sprite(SpriteIds.RoleDangerPress);
             // a disabled button fades whole, its label and icon with its cell, as a menu entry does: the disabled tint alone greys only
             // the cell, which on a dark window reads as enabled. The fade (a CanvasGroup) keeps a toned label's colour. A role's cell keeps
             // its look at rest under it (the white tint replaces the disabled one), so the two don't compound; a plain button keeps
@@ -391,11 +426,18 @@ namespace KodeKit.Headless
             s.Rule(StyleParts.Button, StyleFlags.Disabled).Tint(white).Alpha(UnavailableAlpha);
 
             // switch: a pill track, dim when off, the accent when on; its knob white when on
-            s.Rule(StyleParts.Switch).Sprite(SpriteIds.Pill).Fill(p.Dim.WithAlpha(0.35f));
+            s.Rule(StyleParts.Switch).Sprite(SpriteIds.Pill).Fill(p.Dim.WithAlpha(SwitchOffRest));
             s.Rule(StyleParts.Switch, StyleFlags.On).Fill(p.Accent);
             Tints(s, StyleParts.Switch, StyleFlags.None, Dimmed, white, Pressed);
+            // the track that is off is faint: the pointer makes it stronger, as the tints alone can't (in their order)
+            s.Rule(StyleParts.Switch, StyleFlags.Hover, StyleFlags.On | StyleFlags.Press | StyleFlags.Focus | StyleFlags.Disabled).Fill(p.Dim.WithAlpha(SwitchOffHover));
+            s.Rule(StyleParts.Switch, StyleFlags.Press, StyleFlags.On | StyleFlags.Disabled).Fill(p.Dim.WithAlpha(SwitchOffPress));
             s.Rule(StyleParts.SwitchKnob).Fill(p.Text.WithAlpha(0.9f));
             s.Rule(StyleParts.SwitchKnob, StyleFlags.On).Fill(white);
+
+            // a check box and a text field keep the theme's look and pointer states; they fade whole while disabled, as a plain button
+            Fades(s, StyleParts.CheckBox);
+            Fades(s, StyleParts.Field);
 
             // a joined segmented bar: clear cells with a white wash under the pointer; the chosen one in the selected role's look
             s.Rule(StyleParts.Segment).Sprite(null).Fill(white).Text(p.Text);

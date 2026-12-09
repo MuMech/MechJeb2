@@ -59,11 +59,19 @@ namespace KodeKit
                 case SpriteIds.RolePrimary: return th.Role(ButtonRole.Primary).Normal;
                 case SpriteIds.RoleDanger: return th.Role(ButtonRole.Danger).Normal;
                 case SpriteIds.RoleSelected: return th.Role(ButtonRole.Selected).Normal;
+                case SpriteIds.RoleNormalHover: return HoverOf(th.Role(ButtonRole.Normal));
+                case SpriteIds.RoleNormalPress: return PressOf(th.Role(ButtonRole.Normal));
+                case SpriteIds.RoleDangerHover: return HoverOf(th.Role(ButtonRole.Danger));
+                case SpriteIds.RoleDangerPress: return PressOf(th.Role(ButtonRole.Danger));
                 default:
                     KodeLog.Warning("style sheet " + th.Name + ": no sprite " + id);
                     return null;
             }
         }
+
+        // a role's sprite under the pointer and pressed, as uGUI's sprite swap shows them: its own, or the one before it
+        static Sprite HoverOf(ElementStyle s) => s.Highlight != null ? s.Highlight : s.Normal;
+        static Sprite PressOf(ElementStyle s) => s.Active != null ? s.Active : HoverOf(s);
 
         public static StyleColor C(Color c) => new StyleColor(c.r, c.g, c.b, c.a);
         public static Color C(StyleColor c) => new Color(c.R, c.G, c.B, c.A);
