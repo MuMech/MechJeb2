@@ -251,6 +251,7 @@ namespace MuMech.UI
             Tooltips.Add(type.gameObject, () => menu._autopilot.Enabled
                 ? KodeWindow.Loc("#MechJeb_NewUI_AscentTypeLocked") //The ascent type can't change while the ascent autopilot is engaged.
                 : KodeWindow.Loc("#MechJeb_NewUI_AscentTypeTooltip")); //Classic: the Classic Ascent Profile. PSG: Polynomial SQP Guidance (RSS/RO).
+            // locked: the group turns the cells' interaction off, and the cells fade themselves (their skin's disabled look)
             CanvasGroup group = type.gameObject.GetComponent<CanvasGroup>() ?? type.gameObject.AddComponent<CanvasGroup>();
             bool locked = false;
             w.AddSync(() =>
@@ -258,7 +259,6 @@ namespace MuMech.UI
                 bool l = menu._autopilot.Enabled;
                 if (l == locked) return;
                 locked = l;
-                group.alpha = l ? 0.45f : 1;
                 group.interactable = !l;
             });
         }
