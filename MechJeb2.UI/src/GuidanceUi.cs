@@ -179,8 +179,8 @@ namespace MuMech.UI
         }
 
         /// <summary>
-        /// The "AUTO" state: while <paramref name="auto"/> holds, <paramref name="body"/> stays in view but greyed
-        /// and inert, and a status bar under it says which module is in control (<paramref name="controller"/>).
+        /// The "AUTO" state: while <paramref name="auto"/> holds, <paramref name="body"/> stays in view but inert, its controls each in
+        /// their skin's disabled look, and a status bar under it says which module is in control (<paramref name="controller"/>).
         /// </summary>
         public static Layout AutoBar(KodeWindow w, UIObject parent, GameObject body, string autoKey, Func<bool> auto, Func<object> controller)
         {
@@ -200,6 +200,8 @@ namespace MuMech.UI
             }, true));
             w.Visible(bar.gameObject, auto);
 
+            // the group turns the body's interaction off, and its controls fade themselves (their skin's disabled look), as the
+            // ascent's type bar does: no alpha of the body's own on top of theirs
             CanvasGroup group = body.GetComponent<CanvasGroup>() ?? body.AddComponent<CanvasGroup>();
             bool shown = false;
             w.AddSync(() =>
@@ -207,7 +209,6 @@ namespace MuMech.UI
                 bool a = auto();
                 if (a == shown) return;
                 shown = a;
-                group.alpha = a ? 0.45f : 1;
                 group.interactable = !a;
                 group.blocksRaycasts = !a;
             });
