@@ -891,10 +891,13 @@ namespace MechJebLibTest.KodeKitTests
         }
 
         [Fact]
-        public void ADisabledCanvasIsDisabledOnItsRoot()
+        public void ADisabledCanvasIsDisabledOnItsRootAndItsNodes()
         {
             var s = new Scene { On = false };
             Assert.Equal(PartFlags.Disabled, s.Model.Flags(CanvasModel.CanvasSlot, 0));
+            Assert.Equal(PartFlags.Disabled, s.Model.Flags(CanvasModel.NodeSlot, 0));
+            s.On = true;
+            Assert.Equal(PartFlags.None, s.Model.Flags(CanvasModel.NodeSlot, 0));
         }
 
         [Fact]

@@ -601,7 +601,7 @@ namespace KodeKit.Headless
             s.Rule(StyleParts.Swatch, StyleFlags.Focus).Fill(p.Accent);
             Fades(s, StyleParts.Swatch);
             // a split's handle: a faint bar of the text colour, stronger under the pointer, the accent while it is dragged
-            s.Rule(StyleParts.SplitHandle).Fill(p.Text.WithAlpha(0.18f));
+            s.Rule(StyleParts.SplitHandle).Fill(p.Text.WithAlpha(0.18f)).Alpha(1);
             s.Rule(StyleParts.SplitHandle, StyleFlags.Hover).Fill(p.Text.WithAlpha(0.45f));
             s.Rule(StyleParts.SplitHandle, StyleFlags.Press).Fill(p.Accent);
             Fades(s, StyleParts.SplitHandle);
@@ -628,12 +628,14 @@ namespace KodeKit.Headless
             Fades(s, StyleParts.Crumb);
 
             // a node canvas: a faint field, nodes as the skin's buttons (the selected one as a selected button), ports lit by the pointer
-            // and while a link starts at them, links in the dim colour and the accent when selected
+            // and while a link starts at them, links in the dim colour and the accent when selected; a node faded while the canvas is
+            // disabled or a group above it is off, its ports (its children) with it
             s.Rule(StyleParts.CanvasArea).Sprite(null).Fill(p.Text.WithAlpha(0.06f));
-            s.Rule(StyleParts.CanvasNode).Sprite(SpriteIds.RoleNormal).Fill(p.NormalFill).Text(p.NormalText);
+            s.Rule(StyleParts.CanvasNode).Sprite(SpriteIds.RoleNormal).Fill(p.NormalFill).Text(p.NormalText).Alpha(1);
             Tints(s, StyleParts.CanvasNode, StyleFlags.None, white, Grey92, Grey80);
             s.Rule(StyleParts.CanvasNode, StyleFlags.On).Sprite(SpriteIds.RoleSelected).Fill(p.SelectedFill).Text(p.SelectedText);
             Tints(s, StyleParts.CanvasNode, StyleFlags.On, white, Grey92, Grey80);
+            s.Rule(StyleParts.CanvasNode, StyleFlags.Disabled).Alpha(UnavailableAlpha);
             s.Rule(StyleParts.CanvasPort).Sprite(SpriteIds.Pill).Fill(p.Dim);
             s.Rule(StyleParts.CanvasPort, StyleFlags.Hover).Fill(p.Text);
             s.Rule(StyleParts.CanvasPort, StyleFlags.On).Fill(p.Accent);

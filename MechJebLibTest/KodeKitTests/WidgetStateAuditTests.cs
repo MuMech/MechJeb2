@@ -107,7 +107,8 @@ namespace MechJebLibTest.KodeKitTests
             // switches: the track from the model (On, Disabled with its control), the knob follows
             S("Switch", StyleParts.Switch, Img, Selectable, O | D, All, "KodeWindow.Layouts.cs Switch", true),
             Follow("Switch", StyleParts.SwitchKnob, Img, "KodeWindow.Layouts.cs Switch: knob"),
-            S("Switch3", StyleParts.Switch, Img, Selectable, O | D, All, "KodeWindow.Layouts.cs Switch3 (On: right position)", true),
+            // Switch3's model reads its button, so its binder holds no control (Disabled is painted, never written back)
+            S("Switch3", StyleParts.Switch, Img, Selectable, O | D, All, "KodeWindow.Layouts.cs Switch3 (On: right position)"),
             Follow("Switch3", StyleParts.SwitchKnob, Img, "KodeWindow.Layouts.cs Switch3: knob"),
 
             // a check box: its look is the theme's (Toggle style), its "check-box" part only fades the box with its tick (Fade)
@@ -165,8 +166,9 @@ namespace MechJebLibTest.KodeKitTests
             S("Drop-down spinner", StyleParts.Spinner, Img, N, B, All, "ComboBox.cs ListStates: the button's spinner (Busy: the list is loading)"),
             S("List status", StyleParts.ListStatus, Txt, N, I, I, "VirtualList.cs: statusPart.Set(Invalid)"),
 
-            // a range slider: the root's fade, the thumbs' Highlighted (the keys' thumb), the pointer's states on a thumb
-            S("Range slider", StyleParts.RangeSlider, Ch.Alpha, N, D, All, "KodeWindow.Numbers.cs RangeSlider: root"),
+            // a range slider: the root's fade (Disabled from the model and from the groups above, FollowGroups), the thumbs'
+            // Highlighted (the keys' thumb), the pointer's states on a thumb
+            S("Range slider", StyleParts.RangeSlider, Ch.Alpha, D, D, All, "KodeWindow.Numbers.cs RangeSlider: root"),
             S("Range thumb", StyleParts.RangeThumb, Img, Pointer, L, All, "KodeWindow.Numbers.cs RangeSlider: thumbs"),
 
             // a slider: its handle painted as a range thumb from the slider's root (the whole slider takes the pointer), the root fading it all
@@ -180,17 +182,17 @@ namespace MechJebLibTest.KodeKitTests
             S("Colour swatch", StyleParts.Swatch, Img, Selectable, D, All, "Graphs.cs ColorPicker swatches (ColorModel's Disabled)", true),
             S("Key chip", StyleParts.Kbd, IT, N, N, N, "KodeWindow.MenuWidgets.cs KbdChip"),
 
-            // a split's handles: the pointer's, and Disabled from the model
-            S("Split handle", StyleParts.SplitHandle, Img, Pointer, D, All, "KodeWindow.Split.cs: handles"),
+            // a split's handles: the pointer's, and Disabled from the model and from the groups above (FollowGroups)
+            S("Split handle", StyleParts.SplitHandle, Img, Pointer | D, D, All, "KodeWindow.Split.cs: handles"),
 
             // a tree's check boxes: On (all), Mixed painted as Highlighted (some); its press Selectable
             S("Tree check box", StyleParts.TreeCheck, Img, Selectable, O | L, All, "TreeList.cs MakeCheck (FromCheck)"),
             Follow("Tree check box", StyleParts.TreeCheckTick, Img, "TreeList.cs MakeCheck: tick"),
             Follow("Tree check box", StyleParts.TreeCheckDash, Img, "TreeList.cs MakeCheck: dash"),
 
-            // a node canvas
+            // a node canvas: nodes Disabled from the groups above (FollowGroups) and with the canvas; ports fade with their node
             S("Canvas area", StyleParts.CanvasArea, Img, N, N, N, "NodeCanvas.cs: background"),
-            S("Canvas node", StyleParts.CanvasNode, IT, Pointer, O, All, "NodeCanvas.cs: nodes (On: selected)"),
+            S("Canvas node", StyleParts.CanvasNode, IT, Pointer | D, O | D, All, "NodeCanvas.cs: nodes (On: selected; Disabled with the canvas)"),
             S("Canvas port", StyleParts.CanvasPort, Img, Pointer, O, All, "NodeCanvas.cs: ports (On: a link starts here)"),
             S("Canvas link", StyleParts.CanvasLink, Img, N, O, All, "NodeCanvas.cs: links (On: selected; Set at make)")
         };
