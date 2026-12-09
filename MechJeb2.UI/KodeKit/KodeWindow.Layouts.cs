@@ -215,8 +215,10 @@ namespace KodeKit
             LabelTarget(target, label);
             StyledPart trackPart = Part(button, track, Headless.StyleParts.Switch);
             trackPart.Follower(knobGo, Headless.StyleParts.SwitchKnob, knob);
-            // the track is On with the right position's part (and Disabled with the switch); the knob's place is drawn here
-            new Headless.PartBinder(model).Bind(Headless.Switch3Model.PositionSlot, 2, trackPart, button);
+            // the track is On with the right position's part (and Disabled with the switch); the knob's place is drawn here. Bound
+            // without its button: the model's enabled reads the button, so a binder writing Disabled back to the button would keep
+            // it off after a parent group turns interaction back on
+            new Headless.PartBinder(model).Bind(Headless.Switch3Model.PositionSlot, 2, trackPart, (Selectable)null);
 
             void Look(Theme th)
             {
