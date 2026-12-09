@@ -449,10 +449,6 @@ namespace MechJebLibTest.KodeKitTests
             "invisible: Tree check box: Press over On (hovered)",
             "invisible: Tree check box: Press over On|Highlighted (hovered)",
             "invisible: Tree check box: Press over rest (hovered)",
-            "stuck: Colour swatch (swatch): opacity set in Disabled, not at rest: it stays when the state ends",
-            "stuck: Drop-down chip (combo-chip): opacity set in Disabled, not at rest: it stays when the state ends",
-            "stuck: Split handle (split-handle): opacity set in Disabled, not at rest: it stays when the state ends",
-            "stuck: Tree check box (tree-check): opacity set in Disabled, not at rest: it stays when the state ends",
             "gap: File picker row (list-row): Disabled raised by the model, never painted"
         };
 

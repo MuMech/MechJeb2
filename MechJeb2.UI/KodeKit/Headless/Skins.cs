@@ -354,6 +354,13 @@ namespace KodeKit.Headless
             s.Rule(part, need | StyleFlags.Disabled).Tint(DisabledTint(normal));
         }
 
+        /// <summary>The opacity of <paramref name="part"/>: opaque at rest, <see cref="UnavailableAlpha"/> while disabled (the rest rule ends the fade with the state).</summary>
+        public static void Fades(StyleSheet s, string part)
+        {
+            s.Rule(part).Alpha(1);
+            s.Rule(part, StyleFlags.Disabled).Alpha(UnavailableAlpha);
+        }
+
         /// <summary>The rules every skin has.</summary>
         public static void Common(StyleSheet s, SkinPalette p)
         {
@@ -449,7 +456,7 @@ namespace KodeKit.Headless
             // a multi-select drop-down: a chip is a light pill; a row's check mark shows while it is on
             s.Rule(StyleParts.ComboChip).Sprite(SpriteIds.Pill).Fill(p.Text.WithAlpha(0.2f)).Text(p.Text);
             Tints(s, StyleParts.ComboChip, StyleFlags.None, white, Grey92, Grey80);
-            s.Rule(StyleParts.ComboChip, StyleFlags.Disabled).Alpha(UnavailableAlpha);
+            Fades(s, StyleParts.ComboChip);
             s.Rule(StyleParts.ComboCheck).Fill(p.Accent).Hidden(true);
             s.Rule(StyleParts.ComboCheck, StyleFlags.On).Hidden(false);
 
@@ -496,12 +503,12 @@ namespace KodeKit.Headless
             s.Rule(StyleParts.Swatch).Sprite(SpriteIds.Frame).Fill(p.Dim.WithAlpha(0.7f));
             s.Rule(StyleParts.Swatch, StyleFlags.Hover).Fill(p.Text);
             s.Rule(StyleParts.Swatch, StyleFlags.Focus).Fill(p.Accent);
-            s.Rule(StyleParts.Swatch, StyleFlags.Disabled).Alpha(UnavailableAlpha);
+            Fades(s, StyleParts.Swatch);
             // a split's handle: a faint bar of the text colour, stronger under the pointer, the accent while it is dragged
             s.Rule(StyleParts.SplitHandle).Fill(p.Text.WithAlpha(0.18f));
             s.Rule(StyleParts.SplitHandle, StyleFlags.Hover).Fill(p.Text.WithAlpha(0.45f));
             s.Rule(StyleParts.SplitHandle, StyleFlags.Press).Fill(p.Accent);
-            s.Rule(StyleParts.SplitHandle, StyleFlags.Disabled).Alpha(UnavailableAlpha);
+            Fades(s, StyleParts.SplitHandle);
 
             // a tree row's check box: an outline at rest, filled with the accent when all its leaves are checked or only some are (the
             // tick for all, the dash for some)
@@ -509,7 +516,7 @@ namespace KodeKit.Headless
             s.Rule(StyleParts.TreeCheck, StyleFlags.Hover).Fill(p.Text);
             s.Rule(StyleParts.TreeCheck, StyleFlags.On).Sprite(SpriteIds.Rounded).Fill(p.Accent);
             s.Rule(StyleParts.TreeCheck, StyleFlags.Highlighted).Sprite(SpriteIds.Rounded).Fill(p.Accent);
-            s.Rule(StyleParts.TreeCheck, StyleFlags.Disabled).Alpha(UnavailableAlpha);
+            Fades(s, StyleParts.TreeCheck);
             s.Rule(StyleParts.TreeCheckTick).Fill(p.AccentText).Hidden(true);
             s.Rule(StyleParts.TreeCheckTick, StyleFlags.On).Hidden(false);
             s.Rule(StyleParts.TreeCheckDash).Fill(p.AccentText).Hidden(true);

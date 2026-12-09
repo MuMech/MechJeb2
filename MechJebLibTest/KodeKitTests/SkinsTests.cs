@@ -56,6 +56,21 @@ namespace MechJebLibTest.KodeKitTests
         }
 
         [Fact]
+        public void APartThatFadesWhileDisabledIsOpaqueAtRest()
+        {
+            foreach (string name in Skins.Names)
+            {
+                StyleSheet s = Skins.For(name);
+                foreach (string part in new[] { StyleParts.ComboChip, StyleParts.Swatch, StyleParts.SplitHandle, StyleParts.TreeCheck })
+                {
+                    StyleLook rest = s.Resolve(part, StyleFlags.None);
+                    Assert.True(rest.SetsAlpha && rest.Alpha == 1f, $"{name} {part}: opaque at rest");
+                    Assert.Equal(Skins.UnavailableAlpha, s.Resolve(part, StyleFlags.Disabled).Alpha);
+                }
+            }
+        }
+
+        [Fact]
         public void EveryRuleOfEverySkinIsForAPartAWidgetDraws()
         {
             var stray = new List<string>();
