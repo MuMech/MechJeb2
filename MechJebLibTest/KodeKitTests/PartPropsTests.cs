@@ -172,7 +172,7 @@ option.3|CheckBox|Minmus|On|-|
 chip.0|Button|Duna|None|-|
 chip.1|Button|Minmus|None|-|
 [ComboModel 5]
-button|ComboBox|Bodies|Expanded|-|
+button|ComboBox|Bodies|Expanded, Busy|-|
 list|ListBox|Bodies|None|F|Up,Down,PageUp,PageDown,Home,End,Enter,Escape
 status|Status|Loading...|None|-|
 [ComboModel 6]

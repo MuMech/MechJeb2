@@ -159,6 +159,8 @@ namespace KodeKit
             var caret = caretGo.GetComponent<UnityEngine.UI.Image>();
             caret.sprite = Sprites.Caret;
             caret.raycastTarget = false;
+            // its colour is the part's: the text colour, the bad tone while the list failed to load (the button's Invalid)
+            parts.Bind(Headless.ComboModel.ButtonSlot, 0, StyledPart.Add(caretGo, Headless.StyleParts.ComboCaret, caret));
             var bg = Button.GetComponent<UnityEngine.UI.Image>();
             var button = Button.GetComponent<UnityEngine.UI.Button>();
             KodeWindow.Styled(Button.gameObject, th =>
@@ -167,7 +169,6 @@ namespace KodeKit
                 th.ApplyText(label, th.Text);
                 label.alignment = TextAlignmentOptions.Left;
                 caretRt.sizeDelta = new Vector2(th.FontSize * 0.7f, th.FontSize * 0.7f);
-                caret.color = th.Text;
             });
 
             Color dotColor = Color.white;
@@ -512,7 +513,38 @@ namespace KodeKit
         {
             statusRows = true;
             Model.DefaultStatusText = StatusTextOf;
+            if (!loadingSpinner) AddLoadingSpinner();
             return this;
+        }
+
+        bool loadingSpinner;
+
+        // a spinner on the closed button, left of the caret, while the list loads (the button's Busy, painted by the binder); it takes
+        // no room in the button, so the entry keeps its width
+        void AddLoadingSpinner()
+        {
+            loadingSpinner = true;
+            SpinnerView spinner = KodeWindow.Spinner(Button);
+            RectTransform rt = spinner.Rect;
+            rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(1, 0.5f);
+            parts.Bind(Headless.ComboModel.ButtonSlot, 0, spinner.Part);
+            KodeWindow.Styled(spinner.gameObject, th =>
+            {
+                float size = Mathf.Round(th.FontSize * 0.85f);
+                rt.sizeDelta = new Vector2(size, size);
+                rt.anchoredPosition = new Vector2(-(5 + th.FontSize * 0.7f + 4), 0);
+            });
+            bool shown = false;
+            window.AddSync(() =>
+            {
+                if (spinner == null) return;
+                bool now = Model.State == Headless.ListState.Loading;
+                if (now == shown) return;
+                shown = now;
+                spinner.SetBusy(now);
+                // turning takes a place in a layout row; on the button it stays an overlay
+                spinner.Layout.ignoreLayout = true;
+            });
         }
 
         static string StatusTextOf(Headless.ListState state)

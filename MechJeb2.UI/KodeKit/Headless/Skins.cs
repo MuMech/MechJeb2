@@ -95,6 +95,9 @@ namespace KodeKit.Headless
         /// <summary>A range slider's root (Disabled: dimmed with its thumbs and track).</summary>
         public const string RangeSlider = "range-slider";
 
+        /// <summary>A drop-down button's caret (Invalid: its list failed to load, in the bad tone).</summary>
+        public const string ComboCaret = "combo-caret";
+
         /// <summary>A multi-select drop-down's chip in its button: a light pill with an x (Disabled with the drop-down).</summary>
         public const string ComboChip = "combo-chip";
 
@@ -175,7 +178,7 @@ namespace KodeKit.Headless
             Button, ButtonNormal, ButtonPrimary, ButtonDanger, ButtonSelected, Switch, SwitchKnob, Segment, Tab, TabAttention, TabLine, Pill, StepperField,
             StepperButton, Chip, TitleIcon, TitleClose, ListRow, HeaderButton, TreeBranch, FocusFrame, ComboRow, PaletteRow, PaletteBar,
             RangeThumb, RangeSlider, ComboChip, ComboCheck, Kbd, HoldFill, ListStatus, MenuEntry, MenuBar, BusyBar, Spinner, Pip, PipFill, Swatch, SplitHandle,
-            TreeCheck, TreeCheckTick, TreeCheckDash, Crumb, CheckBox, Field, CanvasArea, CanvasNode, CanvasPort, CanvasLink
+            TreeCheck, TreeCheckTick, TreeCheckDash, Crumb, CheckBox, Field, ComboCaret, CanvasArea, CanvasNode, CanvasPort, CanvasLink
         };
     }
 
@@ -524,6 +527,10 @@ namespace KodeKit.Headless
             s.Rule(StyleParts.ComboRow, StyleFlags.On).Fill(p.NormalFill * StyleColor.Lerp(white, p.Accent, ComboOnMix));
             s.Rule(StyleParts.ComboRow, StyleFlags.Highlighted).Fill(p.NormalFill * StyleColor.Lerp(white, p.Accent, ComboHighlightMix));
             s.Rule(StyleParts.ComboRow, StyleFlags.On | StyleFlags.Highlighted).Fill(p.NormalFill * StyleColor.Lerp(white, p.Accent, ComboOnHighlightMix));
+
+            // a drop-down's caret: the text colour, the bad tone while its list failed to load (Invalid)
+            s.Rule(StyleParts.ComboCaret).Fill(p.Text);
+            s.Rule(StyleParts.ComboCaret, StyleFlags.Invalid).Fill(BadText);
 
             // a multi-select drop-down: a chip is a light pill; a row's check mark shows while it is on
             s.Rule(StyleParts.ComboChip).Sprite(SpriteIds.Pill).Fill(p.Text.WithAlpha(0.2f)).Text(p.Text);

@@ -160,6 +160,8 @@ namespace MechJebLibTest.KodeKitTests
             Follow("Drop-down row (multi)", StyleParts.ComboCheck, Img, "ComboBox.cs: check"),
             S("Drop-down chip", StyleParts.ComboChip, IT, Selectable, D, All, "ComboBox.cs: chips (bound without their control)"),
             S("Drop-down status", StyleParts.ListStatus, Txt, N, I, All, "ComboBox.cs: status line (Invalid: failed)"),
+            S("Drop-down caret", StyleParts.ComboCaret, Img, N, I, All, "ComboBox.cs: the button's caret (Invalid: the list failed)"),
+            S("Drop-down spinner", StyleParts.Spinner, Img, N, B, All, "ComboBox.cs ListStates: the button's spinner (Busy: the list is loading)"),
             S("List status", StyleParts.ListStatus, Txt, N, I, I, "VirtualList.cs: statusPart.Set(Invalid)"),
 
             // a range slider: the root's fade, the thumbs' Highlighted (the keys' thumb), the pointer's states on a thumb
@@ -551,7 +553,7 @@ namespace MechJebLibTest.KodeKitTests
         private static readonly Dictionary<string, int> SitesPerFile = new Dictionary<string, int>
         {
             { "Breadcrumb.cs", 2 },
-            { "ComboBox.cs", 6 },
+            { "ComboBox.cs", 7 },
             { "CommandPalette.cs", 2 },
             { "Dialog.cs", 2 },
             { "EditField.cs", 2 },
