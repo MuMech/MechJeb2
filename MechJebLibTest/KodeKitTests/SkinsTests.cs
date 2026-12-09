@@ -366,6 +366,40 @@ namespace MechJebLibTest.KodeKitTests
             }
         }
 
+        // a fill mixed toward the accent over a dark sprite is too faint in some skins: the entry that is the value now and the
+        // highlighted one also change the text or the sprite, and the rest look sets both back when the state ends
+        [Fact]
+        public void ADropDownsChosenAndHighlightedEntriesChangeTheTextOrTheSpriteInEverySkin()
+        {
+            foreach (string name in Skins.Names)
+            {
+                StyleSheet s = Skins.For(name);
+                StyleLook rest = s.Resolve(StyleParts.ComboRow, StyleFlags.None);
+                StyleLook on = s.Resolve(StyleParts.ComboRow, StyleFlags.On), hl = s.Resolve(StyleParts.ComboRow, StyleFlags.Highlighted);
+                StyleLook both = s.Resolve(StyleParts.ComboRow, StyleFlags.On | StyleFlags.Highlighted);
+                bool TextOrSprite(StyleLook a, StyleLook b) =>
+                    a.SetsText && b.SetsText && a.Text != b.Text || a.SetsSprite && b.SetsSprite && a.Sprite != b.Sprite;
+                Assert.True(TextOrSprite(on, rest), $"{name}: On");
+                Assert.True(TextOrSprite(hl, rest), $"{name}: Highlighted");
+                Assert.True(TextOrSprite(both, on), $"{name}: Highlighted over On");
+                Assert.True(TextOrSprite(both, hl), $"{name}: On over Highlighted");
+            }
+        }
+
+        // a chip's Highlighted (the keys' cursor in a toggle group) must show over a faint outline and over a light pill
+        [Fact]
+        public void AHighlightedChipChangesItsFillOrTextInEverySkin()
+        {
+            foreach (StyleSheet s in Skins.All())
+            {
+                foreach (StyleFlags f in new[] { StyleFlags.None, StyleFlags.On })
+                {
+                    StyleLook rest = s.Resolve(StyleParts.Chip, f), hl = s.Resolve(StyleParts.Chip, f | StyleFlags.Highlighted);
+                    Assert.True(hl.Fill != rest.Fill || hl.Text != rest.Text, $"{s.Name} {f}: Highlighted");
+                }
+            }
+        }
+
         // a list's status line was toned by hand (Dim, or Bad when failed)
         [Fact]
         public void AListsStatusLineIsTheSkinsDimTextAndTheBadToneWhileInvalidInEverySkin()

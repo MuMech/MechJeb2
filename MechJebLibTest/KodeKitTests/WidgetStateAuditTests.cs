@@ -124,7 +124,8 @@ namespace MechJebLibTest.KodeKitTests
             S("Toggle group (Chips)", StyleParts.Chip, IT, Selectable, O | D | L, All, "KodeWindow.Choices.cs ToggleGroup", true),
             S("Chip", StyleParts.Chip, IT, Selectable, O | D, All, "KodeWindow.Layouts.cs Chip (binder without its control)"),
 
-            // a stepper: its field (no binder: the field's Invalid is EditField's text colour) and its two buttons
+            // a stepper: its field (the field's Invalid is EditField's text colour) and its two buttons; the stepper's binder paints no
+            // part, it writes the three controls' interactable from the model's Disabled, which their Selectables give their parts
             S("Stepper field", StyleParts.StepperField, Img, Selectable, I, N, "KodeWindow.Layouts.cs Stepper: field").Shows(I, FieldText),
             S("Stepper button", StyleParts.StepperButton, IT, Selectable, N, N, "KodeWindow.Layouts.cs StepButton"),
 
@@ -153,10 +154,10 @@ namespace MechJebLibTest.KodeKitTests
             S("Dialog button", StyleParts.ButtonPrimary, IT, Selectable, N, N, "Dialog.cs: the stop's button"),
             S("Dialog input", StyleParts.FocusFrame, Img, N, F | I, F, "Dialog.cs: the input's frame (mask Focus; Invalid is EditField's text colour)").Shows(I, FieldText),
 
-            // drop-downs: rows (their fill only: the skin's button keeps its sprite and pointer states), the multi-select's check,
+            // drop-downs: rows (their sprite, fill and label: the skin's button keeps its pointer states), the multi-select's check,
             // its chips and the status line
-            S("Drop-down row", StyleParts.ComboRow, Img, Pointer, O | L, All, "ComboBox.cs: rows (On: the value now)").Shows(H | P, ThemeTransition),
-            S("Drop-down row (multi)", StyleParts.ComboRow, Img, Pointer, O | L, All, "ComboBox.cs: rows (On: picked)").Shows(H | P, ThemeTransition),
+            S("Drop-down row", StyleParts.ComboRow, IT, Pointer, O | L, All, "ComboBox.cs: rows (On: the value now)").Shows(H | P, ThemeTransition),
+            S("Drop-down row (multi)", StyleParts.ComboRow, IT, Pointer, O | L, All, "ComboBox.cs: rows (On: picked)").Shows(H | P, ThemeTransition),
             Follow("Drop-down row (multi)", StyleParts.ComboCheck, Img, "ComboBox.cs: check"),
             S("Drop-down chip", StyleParts.ComboChip, IT, Selectable, D, All, "ComboBox.cs: chips (bound without their control)"),
             S("Drop-down status", StyleParts.ListStatus, Txt, N, I, All, "ComboBox.cs: status line (Invalid: failed)"),
@@ -560,11 +561,11 @@ namespace MechJebLibTest.KodeKitTests
             { "KodeWindow.Choices.cs", 1 },
             { "KodeWindow.Feedback.cs", 7 },
             { "KodeWindow.Forms.cs", 1 },
-            { "KodeWindow.Layouts.cs", 11 },
+            { "KodeWindow.Layouts.cs", 12 },
             { "KodeWindow.MenuWidgets.cs", 6 },
             { "KodeWindow.Numbers.cs", 3 },
             { "KodeWindow.Split.cs", 2 },
-            { "KodeWindow.cs", 5 },
+            { "KodeWindow.cs", 6 },
             { "MenuPopup.cs", 2 },
             { "NodeCanvas.cs", 6 },
             { "TreeList.cs", 4 },
