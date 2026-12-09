@@ -210,13 +210,15 @@ namespace KodeKit
             Headless.CommitTarget<int> target = Target("Switch3", get, set);
             target.Control = button;
             // the behaviour: a click on a third and an agent's pick both go through the model (the knob's own third does nothing)
-            var model = new Headless.Switch3Model(names, get, target.Set);
+            var model = new Headless.Switch3Model(names, get, target.Set, () => button.IsInteractable());
             target.Model = model;
             LabelTarget(target, label);
             StyledPart trackPart = Part(button, track, Headless.StyleParts.Switch);
             trackPart.Follower(knobGo, Headless.StyleParts.SwitchKnob, knob);
-            // the track is On with the right position's part (and Disabled with the switch); the knob's place is drawn here
-            new Headless.PartBinder(model).Bind(Headless.Switch3Model.PositionSlot, 2, trackPart, button);
+            // the track is On with the right position's part (and Disabled with the switch); the knob's place is drawn here. Bound
+            // without its button: the model's enabled reads the button, so a binder writing Disabled back to the button would keep
+            // it off after a parent group turns interaction back on
+            new Headless.PartBinder(model).Bind(Headless.Switch3Model.PositionSlot, 2, trackPart, (Selectable)null);
 
             void Look(Theme th)
             {
@@ -226,7 +228,9 @@ namespace KodeKit
                 krt.anchoredPosition = new Vector2(shown == 0 ? 2 : on ? -2 : 0, 0);
             }
 
-            go.GetComponent<ThirdsClick>().Clicked = i => model.Press(Headless.Switch3Model.PositionSlot, i, Pointer);
+            var thirds = go.GetComponent<ThirdsClick>();
+            thirds.Clicked = i => model.Press(Headless.Switch3Model.PositionSlot, i, Pointer);
+            thirds.Submitted = () => model.Step(Source(Headless.ChangeSource.Keyboard));
             model.Value.ValueChanged += _ => Look(Th);
             Styled(go, th =>
             {
@@ -242,12 +246,22 @@ namespace KodeKit
         }
 
         /// <summary>Tells which third of a control a click landed on, from the left.</summary>
-        sealed class ThirdsClick : MonoBehaviour, IPointerClickHandler
+        sealed class ThirdsClick : MonoBehaviour, IPointerClickHandler, ISubmitHandler
         {
             public Action<int> Clicked;
+            public Action Submitted;
+
+            public void OnSubmit(BaseEventData e)
+            {
+                var button = GetComponent<Button>();
+                if (button != null && !button.IsInteractable()) return;
+                Submitted?.Invoke();
+            }
 
             public void OnPointerClick(PointerEventData e)
             {
+                var button = GetComponent<Button>();
+                if (button != null && !button.IsInteractable()) return;
                 var rt = (RectTransform)transform;
                 if (RectTransformUtility.ScreenPointToLocalPointInRectangle(rt, e.position, e.pressEventCamera, out Vector2 p))
                     Clicked?.Invoke(Mathf.Clamp(Mathf.FloorToInt(3 * (p.x / rt.rect.width + rt.pivot.x)), 0, 2));

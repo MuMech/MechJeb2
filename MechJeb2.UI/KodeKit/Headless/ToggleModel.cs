@@ -144,6 +144,7 @@ namespace KodeKit.Headless
     /// (<see cref="ShownName"/> is empty).</item>
     /// <item>Left and Right move by one (no wrap), Home and End jump (<see cref="Key"/>), for a host that routes keys through a
     /// keyboard scope; KodeKit routes none.</item>
+    /// <item><see cref="Step"/> (a keyboard Submit) moves to the next position and wraps from the last to the first.</item>
     /// <item>Its parts (<see cref="IPartProps"/>): the group (Disabled and ReadOnly as the value) and one radio per position (On: the
     /// position shown; Disabled with the group); a press on a position picks it.</item>
     /// </list>
@@ -187,7 +188,7 @@ namespace KodeKit.Headless
         /// <summary>The source of the last set that reached the setter.</summary>
         public ChangeSource LastSource => Value.LastSource;
 
-        /// <summary>The reason of the last set that reached the setter: ItemPress for a pick, ListNavigation for a key.</summary>
+        /// <summary>The reason of the last set that reached the setter: ItemPress for a pick, ListNavigation for a key, Enter for a step.</summary>
         public ChangeReason LastReason => Value.LastReason;
 
         /// <summary>The drawn position changed (<see cref="ValueModel{T}.ValueChanged"/>).</summary>
@@ -201,6 +202,11 @@ namespace KodeKit.Headless
         /// Moves to position <paramref name="i"/> (an item press). False when it is already shown, outside the positions, or refused.
         /// </summary>
         public bool Pick(int i, ChangeSource source) => Pick(i, source, ChangeReason.ItemPress);
+
+        /// <summary>
+        /// A Submit: moves to the next position, the last one to the first (reason Enter). False when refused.
+        /// </summary>
+        public bool Step(ChangeSource source) => Pick(Shown >= 0 && Shown < Count - 1 ? Shown + 1 : 0, source, ChangeReason.Enter);
 
         bool Pick(int i, ChangeSource source, ChangeReason reason)
         {
