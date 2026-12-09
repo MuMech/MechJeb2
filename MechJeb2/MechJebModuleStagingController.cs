@@ -554,10 +554,7 @@ namespace MuMech
 
         private readonly PayloadFairingChoice      _payloadFairingChoice = new PayloadFairingChoice();
         private readonly List<PayloadFairingGroup> _payloadFairingGroups = new List<PayloadFairingGroup>();
-        private readonly HashSet<Part>             _payloadFairingParts  = new HashSet<Part>();
-        // the chosen parts that drop other parts with them, which no autopilot's stage limit lets through
-        private readonly HashSet<Part>                 _payloadFairingDropParts = new HashSet<Part>();
-        private readonly List<FairingCandidate>        _fairingCandidates       = new List<FairingCandidate>();
+        private readonly List<FairingCandidate>       _fairingCandidates       = new List<FairingCandidate>();
         private readonly List<Part>                    _fairingCandidateParts   = new List<Part>();
         private readonly List<ModuleProceduralFairing> _stockFairingCandidates  = new List<ModuleProceduralFairing>();
 
@@ -777,8 +774,6 @@ namespace MuMech
         // the chosen parts, which the stage checks read (SimVesselPredicates, by their craftIDs)
         private void ApplyPayloadFairingChoice()
         {
-            _payloadFairingParts.Clear();
-            _payloadFairingDropParts.Clear();
             _predicateCache.ClearPayloadFairings();
             foreach (PayloadFairingGroup g in _payloadFairingGroups)
             {
@@ -786,11 +781,8 @@ namespace MuMech
                     continue;
                 bool drops = PayloadFairings.DropsOtherParts(g.Kind, g.Interstage);
                 foreach (Part p in g.Parts)
-                {
-                    _payloadFairingParts.Add(p);
-                    if (drops) _payloadFairingDropParts.Add(p);
-                    if (p != null) _predicateCache.AddPayloadFairing(p.craftID, drops);
-                }
+                    if (p != null)
+                        _predicateCache.AddPayloadFairing(p.craftID, drops);
             }
 
             PayloadFairingsVersion++;

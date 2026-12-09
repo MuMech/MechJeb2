@@ -97,25 +97,24 @@ namespace MechJebLibTest.StagingTests
                 AddSubtree(c, parts);
         }
 
-        /// <summary>The first unfired decoupler module of the part (KSP's Part.IsUnfiredDecoupler), and the part it releases.</summary>
-        public static bool UnfiredDecoupler(SimPart p, out SimPart? decoupled)
+        /// <summary>Whether the module is an unfired decoupler (KSP's PartModule.IsUnfiredDecoupler), and the part it releases.</summary>
+        public static bool UnfiredDecoupler(SimPartModule m, out SimPart? decoupled)
         {
-            foreach (SimPartModule m in p.Modules)
-                switch (m)
-                {
-                    case SimModuleDecouple { IsUnfired: true } d:
-                        decoupled = d.DecoupledPart;
-                        return true;
-                    case SimModuleDockingNode { IsUnfired: true } n:
-                        decoupled = n.DecoupledPart;
-                        return true;
-                    case SimProceduralFairingDecoupler { IsUnfired: true } f:
-                        decoupled = f.DecoupledPart;
-                        return true;
-                }
-
-            decoupled = null;
-            return false;
+            switch (m)
+            {
+                case SimModuleDecouple { IsUnfired: true } d:
+                    decoupled = d.DecoupledPart;
+                    return true;
+                case SimModuleDockingNode { IsUnfired: true } n:
+                    decoupled = n.DecoupledPart;
+                    return true;
+                case SimProceduralFairingDecoupler { IsUnfired: true } f:
+                    decoupled = f.DecoupledPart;
+                    return true;
+                default:
+                    decoupled = null;
+                    return false;
+            }
         }
     }
 }
