@@ -261,6 +261,7 @@ namespace MuMech
 
             GameEvents.onProtoVesselSave.Add(OnProtoVesselSave);
             GameEvents.onProtoVesselSave.Add(SaveThrustLimits);
+            GameEvents.onProtoVesselSave.Add(SaveClosedIntakes);
 
             base.OnStart(state);
         }
@@ -657,12 +658,20 @@ namespace MuMech
             ReopenIntakes();
         }
 
+        // Another core is master now and this one's Drive no longer runs: the intakes it closed would stay closed
+        public override void OnControlLost()
+        {
+            ReopenIntakes();
+            base.OnControlLost();
+        }
+
         public override void OnDestroy()
         {
             DisableDifferentialThrottle();
             GameEvents.onProtoVesselSave.Remove(OnProtoVesselSave);
             RestoreRcsRotation();
             GameEvents.onProtoVesselSave.Remove(SaveThrustLimits);
+            GameEvents.onProtoVesselSave.Remove(SaveClosedIntakes);
             base.OnDestroy();
         }
 
@@ -724,6 +733,21 @@ namespace MuMech
             }
 
             _intakesClosedByMechJeb.Clear();
+        }
+
+        // intakeEnabled is persistent and the set of intakes closed is not: a save while they are held closed writes them open, or after
+        // a load they would stay closed with no one to open them. Same snapshot hook as SaveThrustLimits.
+        private void SaveClosedIntakes(GameEvents.FromToAction<ProtoVessel, ConfigNode> data)
+        {
+            if (_intakesClosedByMechJeb.Count == 0 || data.from == null || data.to != null)
+                return;
+
+            foreach (ProtoPartSnapshot part in data.from.protoPartSnapshots)
+            foreach (ProtoPartModuleSnapshot module in part.modules)
+            {
+                if (module.moduleRef is ModuleResourceIntake intake && module.moduleValues != null && _intakesClosedByMechJeb.Contains(intake))
+                    module.moduleValues.SetValue("intakeEnabled", bool.TrueString);
+            }
         }
 
         // Buffers of OptimizeIntakes
