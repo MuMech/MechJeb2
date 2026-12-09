@@ -189,7 +189,8 @@ namespace KodeKit
                     dimmedOff = !usable;
                     dim.alpha = usable ? 1 : LockedAlpha;
                 }
-                if (!on && IsOpen) Close();
+                // an open list closes for either cause too
+                if (!usable && IsOpen) Close();
                 Model.Sync();
 
                 string[] e = this.entries();

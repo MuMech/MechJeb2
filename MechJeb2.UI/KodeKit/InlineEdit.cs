@@ -194,12 +194,18 @@ namespace KodeKit
                     lastEnabled = enabled;
                     input.interactable = enabled;
                 }
-                // a parent CanvasGroup that turns interaction off stops the edit and shows it too
+                // a parent CanvasGroup that turns interaction off ends an edit in progress without writing, as a value read-only now
+                // does (the group leaves the field selected, still taking keys), and shows it read-only
                 bool e = input.IsInteractable();
                 if (e != editable)
                 {
                     editable = e;
                     hitImage.raycastTarget = e;
+                    if (!e && model.Editing)
+                    {
+                        model.Drop();
+                        EditFields.EndEdit(input);
+                    }
                 }
                 Look();
             });
