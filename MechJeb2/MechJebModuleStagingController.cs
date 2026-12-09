@@ -424,8 +424,6 @@ namespace MuMech
                 ThrustLastFrame        = VesselState.ThrustVectorLastFrame.magnitude,
                 ThrustMaxThrottle      = VesselState.ThrustVectorMaxThrottle.magnitude,
                 AutoRcsUllaging        = Core.Thrust.Limits.AutoRCSUllaging,
-                // walks every part: read only while the RCS ullage rule can use it, which ANDs it with the two others
-                HasEnabledRcs          = Core.Thrust.Limits.AutoRCSUllaging && Core.Thrust.LastThrottle > 0 && Vessel.hasEnabledRCSModules(),
                 LastThrottle           = Core.Thrust.LastThrottle
             };
 
@@ -436,15 +434,6 @@ namespace MuMech
             UpdateBurnedResources();
             _shouldDropSolids = null; // invalidate the cache; _droppingSolids recomputes lazily if needed this update
             _partsDroppedInNextStageStale = true;
-        }
-
-        // The fairing conditions protect the payload from the air, so they apply only on a body with an atmosphere. The
-        // no-active-engines rule of StagingDecision runs before them and stages a fairing whatever they say: with no thrust, the
-        // next engines come first. An autopilot's stage limit (PSG's coasts) returns before that rule.
-        private bool WaitingForFairing()
-        {
-            var p = new StagingPredicatesKsp(this);
-            return StagingDecision.WaitingForFairing(ref p, ReadStagingInputs(), ToLib(Rules));
         }
 
         // bypasses staging delays and other checks and immediately stages

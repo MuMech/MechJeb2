@@ -27,6 +27,9 @@ namespace MechJebLib.Staging
         /// <summary>The stage lights an engine whose propellant is unsettled.</summary>
         bool HasUnstableEngines(int stage);
 
+        /// <summary>The vessel has an enabled RCS module, whether or not the RCS group is on.</summary>
+        bool HasEnabledRcs();
+
         /// <summary>The stage fires a parachute that it doesn't also decouple.</summary>
         bool HasStayingChutes(int stage);
 

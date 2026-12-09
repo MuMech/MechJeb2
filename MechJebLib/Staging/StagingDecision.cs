@@ -47,7 +47,6 @@ namespace MechJebLib.Staging
         /// <summary>The RCS settles the propellant of unstable engines.</summary>
         public bool AutoRcsUllaging;
 
-        public bool   HasEnabledRcs;
         public double LastThrottle;
     }
 
@@ -78,7 +77,7 @@ namespace MechJebLib.Staging
                 return StagingAction.NONE;
 
             // unstable ullage with RCS to settle it: hold, with the RCS
-            if (p.HasUnstableEngines(next) && i.AutoRcsUllaging && i.HasEnabledRcs && i.LastThrottle > 0)
+            if (p.HasUnstableEngines(next) && i.AutoRcsUllaging && p.HasEnabledRcs() && i.LastThrottle > 0)
                 return StagingAction.HOLD_FOR_ULLAGE_RCS;
 
             // don't fire a stage that will activate a parachute, unless that parachute gets decoupled (checked before the
@@ -116,7 +115,9 @@ namespace MechJebLib.Staging
 
         /// <summary>
         ///     The next stage fires a chosen payload fairing and a fairing condition isn't met yet. The conditions protect the
-        ///     payload from the air, so they apply only on a body with an atmosphere; each can be switched off.
+        ///     payload from the air, so they apply only on a body with an atmosphere; each can be switched off. In
+        ///     <see cref="Decide{T}" /> the no-active-engines rule runs before them and stages a fairing whatever they say (with
+        ///     no thrust, the next engines come first), and an autopilot's stage limit (PSG's coasts) returns before that rule.
         /// </summary>
         public static bool WaitingForFairing<T>(ref T p, in StagingInputs i, in StagingRules r) where T : struct, IStagingPredicates
         {

@@ -48,6 +48,12 @@ namespace MechJebLibTest.StagingTests
             return BurnTime;
         }
 
+        public bool HasEnabledRcs()
+        {
+            Log.Add(nameof(HasEnabledRcs));
+            return True.Contains(nameof(HasEnabledRcs));
+        }
+
         public bool AnyFailedEngines()
         {
             Log.Add(nameof(AnyFailedEngines));
@@ -144,12 +150,51 @@ namespace MechJebLibTest.StagingTests
         [Fact]
         public void UnstableUllage_HoldsForRcs()
         {
-            FakePredicates p = With("HasUnstableEngines(2)");
+            FakePredicates p = With("HasUnstableEngines(2)", "HasEnabledRcs");
             StagingInputs i = Inputs();
             i.AutoRcsUllaging = true;
-            i.HasEnabledRcs   = true;
             i.LastThrottle    = 0.5;
             Assert.Equal(StagingAction.HOLD_FOR_ULLAGE_RCS, Decide(ref p, i, Rules()));
+        }
+
+        // the RCS part walk is asked only inside the ullage rule, after HasUnstableEngines and AutoRcsUllaging, before the throttle
+        [Fact]
+        public void CallOrder_HasEnabledRcs_AskedOnlyInTheUllageRule()
+        {
+            StagingInputs i = Inputs();
+            i.AutoRcsUllaging = true;
+            i.LastThrottle    = 0.5;
+
+            // stable ullage: not asked
+            FakePredicates p = With("HasEnabledRcs");
+            Assert.Equal(StagingAction.STAGE, Decide(ref p, i, Rules()));
+            Assert.DoesNotContain("HasEnabledRcs", p.Log);
+
+            // unstable, RCS ullage off: not asked
+            p = With("HasUnstableEngines(2)", "HasEnabledRcs");
+            StagingInputs off = i;
+            off.AutoRcsUllaging = false;
+            Assert.Equal(StagingAction.STAGE, Decide(ref p, off, Rules()));
+            Assert.DoesNotContain("HasEnabledRcs", p.Log);
+
+            // unstable, RCS ullage on: asked right after HasUnstableEngines, even at throttle 0 (the throttle is checked after it)
+            p = With("HasUnstableEngines(2)");
+            StagingInputs idle = i;
+            idle.LastThrottle = 0;
+            Assert.Equal(StagingAction.STAGE, Decide(ref p, idle, Rules()));
+            Assert.Equal(new[] { "BeginTick", "DecouplesActiveOrIdleEngineOrTank", "HasUnstableEngines", "HasEnabledRcs", "HasStayingChutes" },
+                p.Log.GetRange(0, 5));
+
+            // no enabled RCS: no hold
+            p = With("HasUnstableEngines(2)");
+            Assert.Equal(StagingAction.STAGE, Decide(ref p, i, Rules()));
+
+            // never asked at the module limit
+            p = With("HasUnstableEngines(2)", "HasEnabledRcs");
+            StagingInputs limited = i;
+            limited.ActiveModuleLimit = 3;
+            Assert.Equal(StagingAction.NONE, Decide(ref p, limited, Rules()));
+            Assert.DoesNotContain("HasEnabledRcs", p.Log);
         }
 
         [Fact]
