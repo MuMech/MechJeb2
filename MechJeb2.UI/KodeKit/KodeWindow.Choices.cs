@@ -92,10 +92,7 @@ namespace KodeKit
         {
             string shown = label ?? LabelBefore(parent);
             Layout grid = UniformGrid(parent, Math.Max(1, columns));
-            int before = Commits.Targets.Count;
-            SelectionGrid(grid, items, get, set, padding, shown);
-            model = Commits.Targets[Commits.Targets.Count - 1].Model as Headless.ChoiceModel;
-            if (Commits.Targets.Count <= before || model == null) throw new InvalidOperationException("the selection grid made no choice model");
+            SelectionGrid(grid, items, get, set, out model, padding, shown);
             model.Columns = Math.Max(1, columns);
             return grid;
         }

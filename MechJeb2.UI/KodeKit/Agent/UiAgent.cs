@@ -639,7 +639,7 @@ namespace KodeKit.Agent
 
         static readonly List<CanvasGroup> groups = new List<CanvasGroup>();
 
-        // a composite with no Selectable of its own (a segmented bar): the CanvasGroups above it (a view dims a locked choice's group)
+        // a composite with no Selectable of its own (a segmented bar): the CanvasGroups above it (a view turns a locked choice's group off)
         static bool GroupsAllow(Transform t)
         {
             for (; t != null; t = t.parent)
