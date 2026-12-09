@@ -542,7 +542,7 @@ namespace KodeKit
                 if (now == shown) return;
                 shown = now;
                 spinner.SetBusy(now);
-                // turning takes a place in a layout row; on the button it stays an overlay
+                // the spinner is an overlay on the button: SetBusy's choice of a place in the layout is overridden
                 spinner.Layout.ignoreLayout = true;
             });
         }

@@ -1140,7 +1140,7 @@ Opt-in widgets and extras (ui-sdk roadmap item 39, group `choices`). No MechJeb 
   "al" typed over the host's text: the suggestions that contain it (`FilterMatch.Contains`).
 - **List states** (`ComboModel.State`, `VirtualListModel.State`, `ListStatus`): `Loaded` (default), `Loading`, `Failed`, `Empty`.
   Any other state replaces the rows by one status row with `StatusText` (the host's; else the view's text: `#MechJeb_NewUI_ListLoading`,
-  `ListFailed`, `ListEmpty`), muted, red for Failed (a plain "Loading…" for now: group 6's busy look will add the spinner). The drop-down
+  `ListFailed`, `ListEmpty`), muted, red for Failed. The drop-down
   needs `.ListStates()` (its typeable list is the one that shows the row); `VirtualList.StatusLabel()` makes the virtual list's. A
   pick does nothing while a status row shows; the offset and anchor of a virtual list are kept, so it comes back where it was.
   **The closed drop-down shows it too:** its button part is Busy while `Loading` and Invalid while `Failed`; `.ListStates()` puts a

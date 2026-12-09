@@ -562,16 +562,19 @@ namespace MechJebLibTest.KodeKitTests
             int v = c.PartsVersion;
             c.State = ListState.Loading;
             Assert.NotEqual(v, c.PartsVersion);
+            Assert.False(c.Sync());
             Assert.Equal(PartFlags.Busy, Button() & (PartFlags.Busy | PartFlags.Invalid));
 
             v = c.PartsVersion;
             c.State = ListState.Failed;
             Assert.NotEqual(v, c.PartsVersion);
+            Assert.False(c.Sync());
             Assert.Equal(PartFlags.Invalid, Button() & (PartFlags.Busy | PartFlags.Invalid));
 
             v = c.PartsVersion;
             c.State = ListState.Loaded;
             Assert.NotEqual(v, c.PartsVersion);
+            Assert.False(c.Sync());
             Assert.Equal(PartFlags.None, Button() & (PartFlags.Busy | PartFlags.Invalid));
         }
 
