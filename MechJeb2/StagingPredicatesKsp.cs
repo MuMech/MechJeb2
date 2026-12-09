@@ -18,6 +18,8 @@ namespace MuMech
 
         public bool HasUnstableEngines(int stage) => _m.InverseStageHasUnstableEngines(stage);
 
+        public bool HasEnabledRcs() => _m.Vessel.hasEnabledRCSModules();
+
         public bool HasStayingChutes(int stage) => _m.HasStayingChutes(stage);
 
         public bool HasActiveEngines(int stage) => _m.InverseStageHasActiveEngines(stage);
