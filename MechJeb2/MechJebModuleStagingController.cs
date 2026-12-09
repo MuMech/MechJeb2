@@ -5,6 +5,7 @@ using KSP.UI.Screens;
 using MechJebLib.FuelFlowSimulation;
 using MechJebLib.Staging;
 using MechJebLibBindings;
+using MechJebLibBindings.FuelFlowSimulation;
 using Smooth.Slinq;
 using UnityEngine;
 using LibStagingRules = MechJebLib.Staging.StagingRules;
@@ -157,6 +158,10 @@ namespace MuMech
         private MechJebModuleStageStats _stats    => Core.GetComputerModule<MechJebModuleStageStats>();
         private List<FuelStats>         _vacStats => _stats.VacStats;
 
+        // the vessel as the staging rules read it: rebuilt when the vessel or its staging changes, refreshed each tick
+        private readonly SimVesselManager _stagingVessel = new SimVesselManager();
+        private bool _stagingVesselStale = true;
+
         private enum RemoteStagingState
         {
             DISABLED,
@@ -180,6 +185,20 @@ namespace MuMech
             ClearCaches();
             BuildEnginesCache(_allModuleEngines);
             BuildDecouplersCache(_allDecouplers);
+            _stagingVesselStale = true;
+        }
+
+        private void RefreshStagingVessel()
+        {
+            if (_stagingVesselStale)
+            {
+                _stagingVessel.Build(Vessel);
+                _stagingVesselStale = false;
+            }
+            else
+            {
+                _stagingVessel.Update();
+            }
         }
 
         private void OnGUIStageSequenceModified() => RegenerateCaches();
@@ -232,6 +251,7 @@ namespace MuMech
             GameEvents.onVesselResumeStaging.Remove(VesselResumeStage);
             GameEvents.onVesselWasModified.Remove(OnVesselModified);
             GameEvents.StageManager.OnGUIStageSequenceModified.Remove(OnGUIStageSequenceModified);
+            _stagingVessel.Release();
         }
 
         private void StageActivate(int data) => _waitingForFirstStaging = false;
@@ -393,6 +413,7 @@ namespace MuMech
             }
 
             RefreshPayloadFairings();
+            RefreshStagingVessel();
 
             // the rule order is MechJebLib.Staging.StagingDecision's
             var p = new StagingPredicatesKsp(this);

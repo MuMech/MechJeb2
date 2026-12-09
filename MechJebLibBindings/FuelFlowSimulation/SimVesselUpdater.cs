@@ -71,12 +71,48 @@ namespace MechJebLibBindings.FuelFlowSimulation
                 UpdateResources(part, kspPart);
 
                 UpdateModules(part);
+
+                UpdateStagingFacts(part, kspPart);
             }
+
+            // the staging rules' part facts that change from tick to tick
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            private static void UpdateStagingFacts(SimPart part, Part kspPart)
+            {
+                part.State = ToSimPartState(kspPart.State);
+                part.KspMass = kspPart.mass;
+                part.KspResourceMass = kspPart.GetResourceMass();
+
+                if (!part.IsEngine)
+                {
+                    part.EngineHasFuel = part.UnstableUllage = part.IsThrottleLockedEngine = false;
+                    return;
+                }
+
+                ModuleEngines? current = KspPartFacts.CurrentEngine(kspPart);
+                part.EngineHasFuel = KspPartFacts.PartEngineHasFuel(current);
+                part.UnstableUllage = KspPartFacts.PartUnstableUllage(current);
+                part.IsThrottleLockedEngine = KspPartFacts.PartIsThrottleLockedEngine(current);
+            }
+
+            private static SimPartState ToSimPartState(PartStates state) =>
+                state switch
+                {
+                    PartStates.IDLE        => SimPartState.IDLE,
+                    PartStates.ACTIVE      => SimPartState.ACTIVE,
+                    PartStates.DEACTIVATED => SimPartState.DEACTIVATED,
+                    PartStates.DEAD        => SimPartState.DEAD,
+                    PartStates.FAILED      => SimPartState.FAILED,
+                    PartStates.PLACEMENT   => SimPartState.PLACEMENT,
+                    PartStates.CARGO       => SimPartState.CARGO,
+                    _                      => SimPartState.IDLE
+                };
 
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             private void UpdateResources(SimPart part, Part kspPart)
             {
                 part.Resources.Clear();
+                part.DisabledResources.Clear();
                 part.DisabledResourcesMass = 0;
 
                 for (int i = 0; i < kspPart.Resources.Count; i++)
@@ -87,6 +123,15 @@ namespace MechJebLibBindings.FuelFlowSimulation
                     {
                         // disabled resources are dead weight and cannot be enabled by staging
                         part.DisabledResourcesMass += kspResource.amount * kspResource.info.density;
+
+                        // the staging rules still read them
+                        part.DisabledResources[kspResource.info.id] = new SimResource
+                        {
+                            Amount = kspResource.amount,
+                            MaxAmount = kspResource.maxAmount,
+                            Id = kspResource.info.id,
+                            Density = kspResource.info.density
+                        };
                         continue;
                     }
 
@@ -160,7 +205,8 @@ namespace MechJebLibBindings.FuelFlowSimulation
 
                 // we need to check for launch clamps since non-airlightable engines have zero restarts but magically start
                 // when the vessel has a launch clamp
-                engine.IsUnrestartableDeadEngine = kspEngine.IsUnrestartableDeadEngine() && !_vessel.HasLaunchClamp;
+                engine.IsUnrestartableDeadEngineKsp = kspEngine.IsUnrestartableDeadEngine();
+                engine.IsUnrestartableDeadEngine = engine.IsUnrestartableDeadEngineKsp && !_vessel.HasLaunchClamp;
                 engine.IsEnabled = kspEngine.isEnabled;
                 engine.IsOperational = kspEngine.isOperational;
                 engine.ThrottleLimiter = kspEngine.thrustPercentage;
@@ -172,6 +218,9 @@ namespace MechJebLibBindings.FuelFlowSimulation
                 engine.CurrentThrottle = kspEngine.currentThrottle;
                 engine.EngineIgnited = kspEngine.EngineIgnited;
                 engine.Flameout = kspEngine.flameout;
+                engine.FinalThrust = kspEngine.finalThrust;
+                engine.EngineShutdown = kspEngine.engineShutdown;
+                engine.AllowShutdown = kspEngine.allowShutdown;
                 // in flight KSP has already fired the current stage: an engine of it that is not ignited was shut down
                 // (or never lit, with its staging turned off), and stays off
                 engine.IsShutdown = !HighLogic.LoadedSceneIsEditor && part.InverseStage >= _vessel.CurrentStage &&
@@ -203,7 +252,14 @@ namespace MechJebLibBindings.FuelFlowSimulation
                 // null when nothing is attached, or the part isn't one of the ship's
                 Part? attached = kspModuleDockingNode.referenceNode?.attachedPart;
                 decoupler.AttachedPart = !(attached is null) && _partMapping.TryGetValue(attached, out SimPart simAttached) ? simAttached : null;
+
+                decoupler.IsUnfired = KspPartFacts.IsUnfiredDecoupler(kspModuleDockingNode, out Part? decoupled);
+                decoupler.DecoupledPart = SimPartOf(decoupled);
             }
+
+            // null for no part, or one that isn't one of the ship's
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            private SimPart? SimPartOf(Part? kspPart) => !(kspPart is null) && _partMapping.TryGetValue(kspPart, out SimPart simPart) ? simPart : null;
 
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             private void UpdateModuleDecouplerBase(SimModuleDecouple decoupler, ModuleDecouplerBase? kspModuleDecouple)
@@ -235,6 +291,9 @@ namespace MechJebLibBindings.FuelFlowSimulation
                 decoupler.AttachedPart = attach is { attachedPart: { } } && _partMapping.TryGetValue(attach.attachedPart, out SimPart simAttached)
                     ? simAttached
                     : null;
+
+                decoupler.IsUnfired = KspPartFacts.IsUnfiredDecoupler(kspModuleDecouple, out Part? decoupled);
+                decoupler.DecoupledPart = SimPartOf(decoupled);
             }
 
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -253,8 +312,11 @@ namespace MechJebLibBindings.FuelFlowSimulation
             }
 
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            private static void UpdateProceduralFairingDecoupler(SimProceduralFairingDecoupler decoupler, PartModule kspPartModule)
+            private void UpdateProceduralFairingDecoupler(SimProceduralFairingDecoupler decoupler, PartModule kspPartModule)
             {
+                decoupler.IsUnfired = KspPartFacts.IsUnfiredProceduralFairingDecoupler(kspPartModule, out Part? decoupled);
+                decoupler.DecoupledPart = SimPartOf(decoupled);
+
                 if (!_isProcFairingsLoadedCorrectly)
                     return;
 

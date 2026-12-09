@@ -25,6 +25,9 @@ namespace MechJebLib.FuelFlowSimulation.PartModules
         public double Isp;
         public double Thrust;
         public bool RcsEnabled;
+
+        // KSP's isJustForShow, which the staging rules' enabled RCS test reads; the fuel flow simulation does not
+        public bool IsJustForShow;
         private bool _savedRcsEnabled;
         public double ISPMult;
         public double ThrustPercentage;
@@ -131,6 +134,7 @@ namespace MechJebLib.FuelFlowSimulation.PartModules
             Thrust = 0;
             RcsEnabled = false;
             _savedRcsEnabled = false;
+            IsJustForShow = false;
             ISPMult = 0;
             ThrustPercentage = 0;
             MaxFuelFlow = 0;

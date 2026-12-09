@@ -84,11 +84,17 @@ namespace MechJebLibBindings.FuelFlowSimulation
                     // a part that isn't one of the ship's parts (in the editor, one being dragged) is left out, rather than
                     // throwing a KeyNotFoundException out of Build()
                     if (!(kspPart.parent is null) && _partMapping.TryGetValue(kspPart.parent, out SimPart parent))
+                    {
                         p.Links.Add(parent);
+                        p.Parent = parent;
+                    }
 
                     foreach (Part child in kspPart.children)
                         if (_partMapping.TryGetValue(child, out SimPart simChild))
+                        {
                             p.Links.Add(simChild);
+                            p.Children.Add(simChild);
+                        }
                 }
             }
 
@@ -157,6 +163,12 @@ namespace MechJebLibBindings.FuelFlowSimulation
                 part.IsRoot = kspPart.parent is null;
                 part.ModulesStagedMass = GetModuleMass(kspPart, kspPart.prefabMass, ModifierStagingSituation.STAGED);
                 part.ModulesUnstagedMass = GetModuleMass(kspPart, kspPart.prefabMass, ModifierStagingSituation.UNSTAGED);
+
+                // the staging rules' part facts that change only with the vessel (a rebuild)
+                part.CraftId = kspPart.craftID;
+                part.HasStagingIcon = kspPart.hasStagingIcon;
+                part.IsParachute = KspPartFacts.IsParachute(kspPart);
+                part.IsSepratronKsp = KspPartFacts.IsSepratron(kspPart);
 
                 HandleCrewMass(part, kspPart);
 
@@ -379,6 +391,7 @@ namespace MechJebLibBindings.FuelFlowSimulation
                 rcs.ISPMult = kspModuleRCS.ispMult;
                 rcs.ThrustPercentage = kspModuleRCS.thrustPercentage;
                 rcs.MaxFuelFlow = kspModuleRCS.maxFuelFlow;
+                rcs.IsJustForShow = kspModuleRCS.isJustForShow;
 
                 rcs.AtmosphereCurve.LoadFromFloatCurve(kspModuleRCS.atmosphereCurve);
 
