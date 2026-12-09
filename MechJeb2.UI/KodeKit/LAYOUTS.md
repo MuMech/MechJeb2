@@ -143,7 +143,7 @@ combinations per part.
 - **A plain button fades from the rules too:** every `KodeWindow.Button` (icon and repeat buttons included) gets a fade-only part
   (`StyledPart.Fade`, part `button`): it paints only the opacity, `Skins.UnavailableAlpha` while disabled, and leaves the theme's
   look, its transition and its tint alone. Its CanvasGroup is made the first time it fades; a group already on the button is its
-  owner's (a combo box's lock, an undo icon's dim) and is left alone. A role (`Role`, `BindRole`) makes the same part whole.
+  owner's (a combo box's lock) and is left alone. A role (`Role`, `BindRole`) makes the same part whole.
   A check box (part `check-box`, on its box: the tick fades with it, its label doesn't) and a text field (part `field`, its text
   with it, so a refused value's bad tone shows under the fade) get the same fade-only part; a widget that draws the field as a
   part of its own (a stepper's `stepper-field`) makes it whole.
