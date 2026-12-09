@@ -1101,7 +1101,8 @@ Opt-in widgets and extras (ui-sdk roadmap item 39, group `choices`). No MechJeb 
   A single group, `Joined` (Mid on), and a multiple one, `Chips` (Alpha, Gamma and Delta on).
 - **Selection grid** (`w.SelectionGrid(p, items, get, set, columns, out ChoiceModel model, ...)`): the existing grid in
   `columns` columns (a `UniformGrid`); `ChoiceModel.Columns` makes the model's Left/Right/Up/Down move to the neighbouring cell
-  with no wrap and pick it (Home/End: the row's ends). Model only, as above.
+  with no wrap and pick it (Home/End: the row's ends). Model only, as above. The one-row grid gives its model too
+  (`w.SelectionGrid(p, items, get, set, out ChoiceModel model, ...)`), for its `EnabledWhen`.
 
   ![](doc/Flat_Selection_grid.jpg)
 - **`GridNav`** (`GridNav.cs`): the 2-D sibling of `ListNav`: a highlight over `count` cells in `columns` columns, the four arrows
