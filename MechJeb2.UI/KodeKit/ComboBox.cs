@@ -177,11 +177,13 @@ namespace KodeKit
 
             // a locked selector is off: its button part fades it with all it holds
             string shown = null;
+            Selectable buttonSelectable = Button.GetComponent<Selectable>();
             w.AddSync(() =>
             {
                 bool on = IsEnabled;
                 if (Button.interactable != on) Button.interactable = on;
-                if (!on && IsOpen) Close();
+                // an open list closes for either cause: the model's lock, or a parent CanvasGroup that turns interaction off
+                if (!buttonSelectable.IsInteractable() && IsOpen) Close();
                 Model.Sync();
 
                 string[] e = this.entries();
@@ -261,13 +263,18 @@ namespace KodeKit
             // the arrows fade through their button part; the entry is plain text, so its cell takes the fade
             CanvasGroup dimEntry = KodeWindow.CellOf(current).AddComponent<CanvasGroup>();
             bool useArrows = !UseArrowSelector();
+            bool arrowsDimmed = false;
+            Selectable previousSelectable = previous.GetComponent<Selectable>();
             w.AddSync(() =>
             {
                 bool on = IsEnabled;
-                if (previous.interactable != on)
+                if (previous.interactable != on) previous.interactable = next.interactable = on;
+                bool usable = previousSelectable.IsInteractable();
+                if (arrowsDimmed == usable)
                 {
-                    previous.interactable = next.interactable = on;
-                    dimEntry.alpha = on ? 1 : LockedAlpha;
+                    // the entry dims for either cause, as the arrows do: the model's lock or a parent group off
+                    arrowsDimmed = !usable;
+                    dimEntry.alpha = usable ? 1 : LockedAlpha;
                 }
 
                 // the arrows step the single value: a drop-down of chips or a typed text has none
