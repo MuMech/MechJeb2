@@ -188,17 +188,18 @@ namespace MuMech
             _stagingVesselStale = true;
         }
 
+        // built again when an event marked it stale, or when its Update() finds a part KSP moved to another stage
         private void RefreshStagingVessel()
         {
-            if (_stagingVesselStale)
-            {
-                _stagingVessel.Build(Vessel);
-                _stagingVesselStale = false;
-            }
-            else
+            if (!_stagingVesselStale)
             {
                 _stagingVessel.Update();
+                if (!_stagingVessel.StagingChanged)
+                    return;
             }
+
+            _stagingVessel.Build(Vessel);
+            _stagingVesselStale = false;
         }
 
         private void OnGUIStageSequenceModified() => RegenerateCaches();
@@ -208,9 +209,8 @@ namespace MuMech
             if (Vessel == v) RegenerateCaches();
         }
 
-        // KSP makes neither of these a vessel modification: a part's stage changes when KSP sorts the stages again after a stage
-        // fires (a part with no staging icon takes its parent's), and a crossfeed toggle changes the crossfeed sets. The SimVessel
-        // reads both only when it is built.
+        // KSP makes neither of these a vessel modification: a part's priority (its stage or its resource priority) and a
+        // crossfeed toggle (the crossfeed sets). The SimVessel reads both only when it is built.
         private void OnPartStagingOrFlowChanged(Part p)
         {
             if (p != null && p.vessel == Vessel) _stagingVesselStale = true;
