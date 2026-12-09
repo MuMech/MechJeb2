@@ -53,6 +53,7 @@ namespace MechJebLibBindings.FuelFlowSimulation
             private void UpdateParts()
             {
                 _vessel.ResetCurrentStage(_manager.KspCurrentStage);
+                _manager._stagingChanged = false;
 
                 // FIXME: could track only parts that matter to the sim (engines+tanks) and only loop over them here
                 foreach (SimPart part in _vessel.Parts)
@@ -67,6 +68,9 @@ namespace MechJebLibBindings.FuelFlowSimulation
                 Part kspPart = _inversePartMapping[part];
 
                 part.EngineResiduals = 0;
+
+                if (kspPart.inverseStage != part.InverseStage)
+                    _manager._stagingChanged = true;
 
                 UpdateResources(part, kspPart);
 
