@@ -7,6 +7,7 @@ using MechJebLib.Staging;
 using MechJebLibBindings;
 using Smooth.Slinq;
 using UnityEngine;
+using LibStagingRules = MechJebLib.Staging.StagingRules;
 
 namespace MuMech
 {
@@ -114,27 +115,33 @@ namespace MuMech
 
         private bool _waitingForFirstStaging;
 
-        private readonly Dictionary<object, int> _autoStageModuleLimit = new Dictionary<object, int>();
+        // the stage limits the autopilots request, the post delay and the pre-delay's countdown
+        private readonly StageTimer _timer = new StageTimer();
 
-        public void AutoStageLimitRequest(int stage, object user) => _autoStageModuleLimit[user] = stage;
+        public void AutoStageLimitRequest(int stage, object user) => _timer.LimitRequest(user, stage);
 
-        public void AutoStageLimitRemove(object user)
-        {
-            if (_autoStageModuleLimit.ContainsKey(user))
-                _autoStageModuleLimit.Remove(user);
-        }
+        public void AutoStageLimitRemove(object user) => _timer.LimitRemove(user);
 
-        private int ActiveAutoStageModuleLimit()
-        {
-            int limit = 0;
-            foreach (int value in _autoStageModuleLimit.Values)
+        private int ActiveAutoStageModuleLimit() => _timer.ActiveModuleLimit();
+
+        private static LibStagingRules ToLib(IStagingRules r) =>
+            new LibStagingRules
             {
-                if (value > limit)
-                    limit = value;
-            }
-
-            return limit;
-        }
+                AutostageLimit                   = r.AutostageLimit,
+                AutostagePreDelay                = r.AutostagePreDelay,
+                AutostagePostDelay               = r.AutostagePostDelay,
+                FairingMaxDynamicPressureEnabled = r.FairingMaxDynamicPressureEnabled,
+                FairingMaxDynamicPressure        = r.FairingMaxDynamicPressure,
+                FairingMinAltitudeEnabled        = r.FairingMinAltitudeEnabled,
+                FairingMinAltitude               = r.FairingMinAltitude,
+                FairingMaxAerothermalFluxEnabled = r.FairingMaxAerothermalFluxEnabled,
+                FairingMaxAerothermalFlux        = r.FairingMaxAerothermalFlux,
+                ClampAutoStageThrustPct          = r.ClampAutoStageThrustPct,
+                HotStaging                       = r.HotStaging,
+                HotStagingLeadTime               = r.HotStagingLeadTime,
+                DropSolids                       = r.DropSolids,
+                DropSolidsTwrPct                 = r.DropSolidsTwrPct
+            };
 
         private readonly List<ModuleEngines> _activeModuleEngines = new List<ModuleEngines>(16);
         private readonly List<ModuleEngines> _allModuleEngines = new List<ModuleEngines>(16);
@@ -317,7 +324,7 @@ namespace MuMech
                 Users.Remove(user);
         }
 
-        protected override void OnModuleEnabled() => _autoStageModuleLimit.Clear();
+        protected override void OnModuleEnabled() => _timer.ClearLimits();
 
         protected override void OnModuleDisabled()
         {
@@ -353,14 +360,10 @@ namespace MuMech
         private void ClampAutostageThrust() { }
 
         //internal state:
-        private double _lastStageTime;
         private bool? _shouldDropSolids;
-        private bool _countingDown;
 
         // lazily computed (and cached) once per fixed update, only when first needed
         private bool _droppingSolids => _shouldDropSolids ??= ShouldDropSolids();
-        private double _stageCountdownStart;
-        private double _lastStageRequestTime;
         private Vessel _currentActiveVessel;
         private bool _initializedOnce;
 
@@ -519,8 +522,8 @@ namespace MuMech
 
             if (InverseStageFiresDecoupler(Vessel.currentStage - 1))
             {
-                // track the last stage time for the post delay
-                _lastStageTime = VesselState.Time;
+                // the post delay starts
+                _timer.DecouplerStaged(VesselState.Time);
             }
 
             if (!Vessel.isActiveVessel)
@@ -555,31 +558,17 @@ namespace MuMech
                 }
             }
 
-            _countingDown = false;
+            _timer.Fired();
 
             if (AutostagingOnce)
                 CancelAutostageOnce();
         }
 
+        // stages once the timer allows it: not with no stage left, at or below the user's limit, or in the post delay (the
+        // checks of OnFixedUpdate again, for other callers), and only once the pre-delay has run with Stage() asked every tick
         public void Stage()
         {
-            // do not stage if:  1. we have no more stages or 2. we've hit the user configured limit or 3. we're still in the post delay
-            // (this deliberately duplicates checks from OnFixedUpdate() for other callers)
-            IStagingRules rules = Rules;
-            if (Vessel.currentStage <= 0 || Vessel.currentStage <= rules.AutostageLimit || VesselState.Time - _lastStageTime < rules.AutostagePostDelay)
-                return;
-
-            // enforce the predelay: the countdown runs while Stage() is asked every tick; a tick without the request (the
-            // condition stopped holding, or the module was off) starts it over
-            if (!_countingDown || VesselState.Time - _lastStageRequestTime > 1.5 * TimeWarp.fixedDeltaTime)
-            {
-                _countingDown = true;
-                _stageCountdownStart = VesselState.Time;
-            }
-
-            _lastStageRequestTime = VesselState.Time;
-
-            if (VesselState.Time - _stageCountdownStart >= rules.AutostagePreDelay)
+            if (_timer.Request(VesselState.Time, TimeWarp.fixedDeltaTime, Vessel.currentStage, ToLib(Rules)))
                 ImmediateStage();
         }
 

@@ -9,6 +9,7 @@ using System.Linq;
 using MechJebLib.FuelFlowSimulation;
 using MechJebLib.Primitives;
 using MechJebLib.PSG;
+using MechJebLib.Staging;
 using Xunit;
 using static MechJebLibTest.PSGTests.SolutionTests;
 
@@ -193,10 +194,10 @@ namespace MechJebLibTest.PSGTests
         private List<FuelStats> _stats = new List<FuelStats>();
         private double          _statsTime = double.NaN;
         private double          _lastStageTime = double.NegativeInfinity;
-        private bool            _countingDown;
-        private double          _countdownStart;
-        private double          _lastStageRequest;
         private bool            _rcsForward;
+
+        // the staging controller's timer: the user's limit, the post delay and the pre-delay
+        private readonly StageTimer _timer = new StageTimer();
 
         public AscentFlight(int stage) => Stage = stage;
 
@@ -580,18 +581,12 @@ namespace MechJebLibTest.PSGTests
         // Staging.Stage(): the user's limit and the post delay, then the pre-delay, which counts down while it is asked every tick
         private void StageWithDelays(StagedBy by)
         {
-            if (Stage <= 0 || Stage <= UserAutostageLimit || Time - _lastStageTime < StagingCooldown)
-                return;
-
-            if (!_countingDown || Time - _lastStageRequest > 1.5 * DT)
+            var rules = new StagingRules
             {
-                _countingDown = true;
-                _countdownStart = Time;
-            }
+                AutostageLimit = UserAutostageLimit, AutostagePreDelay = AutostagePreDelay, AutostagePostDelay = StagingCooldown
+            };
 
-            _lastStageRequest = Time;
-
-            if (Time - _countdownStart >= AutostagePreDelay - 1e-9)
+            if (_timer.Request(Time, DT, Stage, rules))
                 TryStage(by);
         }
 
@@ -608,7 +603,9 @@ namespace MechJebLibTest.PSGTests
             Stagings.Add(new Staging(Met, Stage, by));
             Stage--;
             _lastStageTime = Time;
-            _countingDown = false;
+            // every stage of the stand-in rocket decouples something: the post delay starts
+            _timer.DecouplerStaged(Time);
+            _timer.Fired();
         }
 
         // staged by the pilot
