@@ -143,10 +143,10 @@ namespace MuMech
                 DropSolidsTwrPct                 = r.DropSolidsTwrPct
             };
 
-        private readonly List<ModuleEngines> _activeModuleEngines = new List<ModuleEngines>(16);
-        private readonly List<ModuleEngines> _allModuleEngines = new List<ModuleEngines>(16);
+        internal readonly List<ModuleEngines> _activeModuleEngines = new List<ModuleEngines>(16);
+        internal readonly List<ModuleEngines> _allModuleEngines = new List<ModuleEngines>(16);
         private readonly List<PartModule> _allDecouplers = new List<PartModule>(16);
-        private readonly List<int> _burnedResources = new List<int>(16);
+        internal readonly List<int> _burnedResources = new List<int>(16);
         private readonly List<Part> _partsDroppedInNextStage = new List<Part>(64);
         private bool _partsDroppedInNextStageStale = true;
         private readonly Dictionary<int, bool> _inverseStageHasEngines = new Dictionary<int, bool>(16);
@@ -367,7 +367,7 @@ namespace MuMech
         private Vessel _currentActiveVessel;
         private bool _initializedOnce;
 
-        // StageTick has many exits: the RCS group it holds for the ullage is held only on the ticks it asks for it
+        // the RCS group is held for the ullage only on the ticks StagingDecision answers HOLD_FOR_ULLAGE_RCS
         private bool _ullageRcs;
 
         public override void OnFixedUpdate()
@@ -394,122 +394,57 @@ namespace MuMech
 
             RefreshPayloadFairings();
 
-            // enforce hard limits on staging.
-            IStagingRules rules = Rules;
-            if (_waitingForFirstStaging || Vessel.currentStage <= 0 || Vessel.currentStage <= rules.AutostageLimit)
-                return;
-
-            // this is for PSG preventing staging doing coasts, possibly it should be more specific of an API
-            // (e.g. bool PSGIsCoasting) since it is getting tightly coupled.
-            if (Vessel.currentStage <= ActiveAutoStageModuleLimit())
+            // the rule order is MechJebLib.Staging.StagingDecision's
+            var p = new StagingPredicatesKsp(this);
+            switch (StagingDecision.Decide(ref p, ReadStagingInputs(), ToLib(Rules)))
             {
-                // force staging once if fairing conditions are met in the next stage, when it fires payload fairings only
-                if (IsPayloadFairingOnlyStage(Vessel.currentStage - 1) && !WaitingForFairing())
-                {
+                case StagingAction.STAGE:
                     Stage();
-                }
-
-                return;
+                    break;
+                case StagingAction.HOLD_FOR_ULLAGE_RCS:
+                    _ullageRcs = true;
+                    break;
+                case StagingAction.HOLD_CLAMPS:
+                    // continually reset the PIDs while we have launch clamps to avoid integral windup
+                    Core.Attitude.Controller.Reset();
+                    break;
             }
+        }
 
+        private StagingInputs ReadStagingInputs() =>
+            new StagingInputs
+            {
+                CurrentStage           = Vessel.currentStage,
+                WaitingForFirstStaging = _waitingForFirstStaging,
+                ActiveModuleLimit      = ActiveAutoStageModuleLimit(),
+                HasAtmosphere          = MainBody.atmosphere,
+                DynamicPressure        = VesselState.DynamicPressure,
+                AltitudeASL            = VesselState.AltitudeASL,
+                AerothermalFlux        = VesselState.FreeMolecularAerothermalFlux,
+                ThrustLastFrame        = VesselState.ThrustVectorLastFrame.magnitude,
+                ThrustMaxThrottle      = VesselState.ThrustVectorMaxThrottle.magnitude,
+                AutoRcsUllaging        = Core.Thrust.Limits.AutoRCSUllaging,
+                // walks every part: read only while the RCS ullage rule can use it, which ANDs it with the two others
+                HasEnabledRcs          = Core.Thrust.Limits.AutoRCSUllaging && Core.Thrust.LastThrottle > 0 && Vessel.hasEnabledRCSModules(),
+                LastThrottle           = Core.Thrust.LastThrottle
+            };
+
+        // a tick past the stage limits: the engines and resources are read again, and the answers that depend on them recomputed
+        internal void BeginStagingTick()
+        {
             UpdateActiveModuleEngines(_allModuleEngines);
             UpdateBurnedResources();
             _shouldDropSolids = null; // invalidate the cache; _droppingSolids recomputes lazily if needed this update
             _partsDroppedInNextStageStale = true;
-
-            // don't decouple active or idle engines or tanks
-            if (InverseStageDecouplesActiveOrIdleEngineOrTank(Vessel.currentStage - 1, _burnedResources, _activeModuleEngines) &&
-                !InverseStageReleasesClamps(Vessel.currentStage - 1))
-            {
-                return;
-            }
-
-            // prevent staging if we have unstable ullage and we have RCS
-            if (InverseStageHasUnstableEngines(Vessel.currentStage - 1) && Core.Thrust.Limits.AutoRCSUllaging && Vessel.hasEnabledRCSModules() &&
-                Core.Thrust.LastThrottle > 0)
-            {
-                _ullageRcs = true;
-                return;
-            }
-
-            // Don't fire a stage that will activate a parachute, unless that parachute gets decoupled (checked before the
-            // no-active-engines rule below, or a stage that runs dry in orbit fires the recovery chutes)
-            if (HasStayingChutes(Vessel.currentStage - 1))
-            {
-                return;
-            }
-
-            // always stage if we have no active engines
-            if (!InverseStageHasActiveEngines(Vessel.currentStage))
-            {
-                Stage();
-                return;
-            }
-
-            // only fire a stage with payload fairings if the dynamic pressure, altitude, and aerothermal flux conditions are
-            // respected: whatever else the stage drops waits with them, the dead engines and tanks below included
-            if (WaitingForFairing())
-            {
-                return;
-            }
-
-            // prevent staging when the current stage has active engines and the next stage has any engines (but not decouplers or clamps)
-            if (rules.HotStaging && InverseStageHasEngines(Vessel.currentStage - 1) &&
-                !InverseStageFiresDecoupler(Vessel.currentStage - 1) && !InverseStageReleasesClamps(Vessel.currentStage - 1) &&
-                LastNonZeroDVStageBurnTime() > rules.HotStagingLeadTime)
-            {
-                return;
-            }
-
-            // Always drop deactivated engines or tanks
-            if (InverseStageDecouplesDeactivatedEngineOrTank(Vessel.currentStage - 1))
-            {
-                Stage();
-                return;
-            }
-
-            // only release launch clamps if we're at nearly full thrust and no failed engines. The thrust is the whole thrust, not its
-            // part along the control forward, and no thrust at all holds the clamps
-            double maxThrust = VesselState.ThrustVectorMaxThrottle.magnitude;
-            bool lowThrust = maxThrust <= 0 || VesselState.ThrustVectorLastFrame.magnitude / maxThrust < rules.ClampAutoStageThrustPct;
-            if ((lowThrust || AnyFailedEngines(_allModuleEngines)) &&
-                InverseStageReleasesClamps(Vessel.currentStage - 1))
-            {
-                // continually reset the PIDs while we have launch clamps to avoid integral windup
-                Core.Attitude.Controller.Reset();
-                return;
-            }
-
-            Stage();
         }
 
         // The fairing conditions protect the payload from the air, so they apply only on a body with an atmosphere. The
-        // no-active-engines rule in OnFixedUpdate runs before them and stages a fairing whatever they say: with no thrust, the
+        // no-active-engines rule of StagingDecision runs before them and stages a fairing whatever they say: with no thrust, the
         // next engines come first. An autopilot's stage limit (PSG's coasts) returns before that rule.
         private bool WaitingForFairing()
         {
-            if (!HasPayloadFairing(Vessel.currentStage - 1) || !MainBody.atmosphere)
-            {
-                return false;
-            }
-
-            IStagingRules rules = Rules;
-            if (rules.FairingMaxDynamicPressureEnabled && Core.VesselState.DynamicPressure > rules.FairingMaxDynamicPressure)
-            {
-                return true;
-            }
-
-            if (rules.FairingMinAltitudeEnabled && Core.VesselState.AltitudeASL < rules.FairingMinAltitude)
-            {
-                return true;
-            }
-
-            if (rules.FairingMaxAerothermalFluxEnabled && Core.VesselState.FreeMolecularAerothermalFlux > rules.FairingMaxAerothermalFlux)
-            {
-                return true;
-            }
-
-            return false;
+            var p = new StagingPredicatesKsp(this);
+            return StagingDecision.WaitingForFairing(ref p, ReadStagingInputs(), ToLib(Rules));
         }
 
         // bypasses staging delays and other checks and immediately stages
@@ -565,7 +500,7 @@ namespace MuMech
         }
 
         // stages once the timer allows it: not with no stage left, at or below the user's limit, or in the post delay (the
-        // checks of OnFixedUpdate again, for other callers), and only once the pre-delay has run with Stage() asked every tick
+        // hard limits of StagingDecision again, for other callers), and only once the pre-delay has run with Stage() asked every tick
         public void Stage()
         {
             if (_timer.Request(VesselState.Time, TimeWarp.fixedDeltaTime, Vessel.currentStage, ToLib(Rules)))
@@ -573,7 +508,7 @@ namespace MuMech
         }
 
         //determine whether it's safe to activate inverseStage
-        private bool InverseStageDecouplesActiveOrIdleEngineOrTank(int inverseStage, List<int> tankResources, List<ModuleEngines> activeModuleEngines)
+        internal bool InverseStageDecouplesActiveOrIdleEngineOrTank(int inverseStage, List<int> tankResources, List<ModuleEngines> activeModuleEngines)
         {
             foreach (PartModule pm in _allDecouplers)
                 if (pm.part.inverseStage == inverseStage &&
@@ -584,7 +519,7 @@ namespace MuMech
         }
 
         // An empty stage list (a failed stats run) is unknown, not zero: infinity, which keeps hot staging waiting.
-        private double LastNonZeroDVStageBurnTime()
+        internal double LastNonZeroDVStageBurnTime()
         {
             _stats.RequestUpdate();
             if (_vacStats.Count == 0)
@@ -610,7 +545,7 @@ namespace MuMech
         }
 
         // allModuleEngines => IsEngine() && !IsSepratron()
-        private bool InverseStageHasActiveEngines(int inverseStage)
+        internal bool InverseStageHasActiveEngines(int inverseStage)
         {
             foreach (ModuleEngines engine in _allModuleEngines)
                 if (engine.part.inverseStage >= inverseStage && engine.EngineHasFuel())
@@ -618,7 +553,7 @@ namespace MuMech
             return false;
         }
 
-        private bool InverseStageHasEngines(int inverseStage)
+        internal bool InverseStageHasEngines(int inverseStage)
         {
             if (_inverseStageHasEngines.TryGetValue(inverseStage, out bool result))
                 return result;
@@ -627,7 +562,7 @@ namespace MuMech
             return result;
         }
 
-        private bool InverseStageHasUnstableEngines(int inverseStage)
+        internal bool InverseStageHasUnstableEngines(int inverseStage)
         {
             // don't just blindly add caching here because this value is volatile and changes with ullage status
             foreach (ModuleEngines engine in _allModuleEngines)
@@ -637,7 +572,7 @@ namespace MuMech
             return false;
         }
 
-        private bool AnyFailedEngines(List<ModuleEngines> allEngines)
+        internal bool AnyFailedEngines(List<ModuleEngines> allEngines)
         {
             foreach (ModuleEngines engine in allEngines)
             {
@@ -871,7 +806,7 @@ namespace MuMech
 
         //determine whether activating inverseStage will fire any sort of decoupler. This
         //is used to tell whether we should delay activating the next stage after activating inverseStage
-        private bool InverseStageFiresDecoupler(int inverseStage)
+        internal bool InverseStageFiresDecoupler(int inverseStage)
         {
             if (_inverseStageFiresDecouplerCache.TryGetValue(inverseStage, out bool result))
                 return result;
@@ -881,7 +816,7 @@ namespace MuMech
         }
 
         //determine whether activating inverseStage will release launch clamps
-        private bool InverseStageReleasesClamps(int inverseStage)
+        internal bool InverseStageReleasesClamps(int inverseStage)
         {
             if (_inverseStageReleasesClampsCache.TryGetValue(inverseStage, out bool result))
                 return result;
@@ -891,7 +826,7 @@ namespace MuMech
         }
 
         //determine whether inverseStage sheds a dead engine
-        private bool InverseStageDecouplesDeactivatedEngineOrTank(int inverseStage)
+        internal bool InverseStageDecouplesDeactivatedEngineOrTank(int inverseStage)
         {
             foreach (PartModule pm in _allDecouplers)
                 if (pm.part.inverseStage == inverseStage && pm.IsUnfiredDecoupler(out Part decoupledPart) &&
@@ -936,7 +871,7 @@ namespace MuMech
         }
 
         //determine if there are chutes being fired that wouldn't also get decoupled
-        private bool HasStayingChutes(int inverseStage)
+        internal bool HasStayingChutes(int inverseStage)
         {
             if (_hasStayingChutesCache.TryGetValue(inverseStage, out bool result))
                 return result;
@@ -1221,12 +1156,12 @@ namespace MuMech
 
         /// <summary>
         ///     Whether the stage fires a chosen payload fairing, which waits for the fairing conditions: the whole stage waits,
-        ///     whatever else it fires or drops. In OnFixedUpdate, the checks that hold a stage (engines or tanks still running,
+        ///     whatever else it fires or drops. In StagingDecision, the checks that hold a stage (engines or tanks still running,
         ///     unstable ullage, staying parachutes) and the no-active-engines rule run before it; hot staging, the drop of dead
         ///     engines and tanks, and clamp release wait with it. The player who wants a stage to go unhindered unchecks its
         ///     fairing.
         /// </summary>
-        private bool HasPayloadFairing(int inverseStage)
+        internal bool HasPayloadFairing(int inverseStage)
         {
             if (_hasFairingCache.TryGetValue(inverseStage, out bool result))
                 return result;
@@ -1248,7 +1183,7 @@ namespace MuMech
         ///     once the fairing conditions are met: such a stage can't light an engine or drop a stage in a coast. A chosen
         ///     decoupler that carries other parts makes no such stage. A part whose staging is off fires with no stage.
         /// </summary>
-        private bool IsPayloadFairingOnlyStage(int inverseStage)
+        internal bool IsPayloadFairingOnlyStage(int inverseStage)
         {
             if (_payloadFairingOnlyStageCache.TryGetValue(inverseStage, out bool result))
                 return result;
