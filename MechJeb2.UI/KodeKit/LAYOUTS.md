@@ -111,11 +111,15 @@ combinations per part.
   Switch3), `segmented`, `segmented-tab` and `segmented-tab-line`, `segmented-pill`, `stepper-field`, `stepper-button`, `chip`,
   `title-icon` and `title-icon.close`, `list-row`, `list-row.header` and `list-row.branch` (ListRow, HeaderButton, the virtual list's and tree's
   rows; a tree's branch row in the header colour), `focus-frame` (a field's and a dialog button's keyboard focus), `combo-row` (a drop-down's entry: its fill only, mixed
-  60 % toward the accent while Highlighted; the skin's button keeps its sprite and pointer states), `list-row.palette` and
+  toward the accent: 30 % on the entry that is the value now (On), 60 % while Highlighted, 85 % while both; the skin's button keeps its sprite and pointer states), `list-row.palette` and
   `palette-bar` (a palette's result: Highlighted as a selected row with its bar, at 45 % with all it holds while Disabled),
   `check-box` and `field` (a check box's box and a text field: their fade only, below), `combo-caret` (a drop-down button's caret: the
   text colour, the bad tone while Invalid, its list failed). A
-  '.' refines a part (`button.primary` takes `button`'s rules first); a '-' names a part of its own.
+  '.' refines a part (`button.primary` takes `button`'s rules first); a '-' names a part of its own. `segmented`,
+  `segmented-pill`, `chip` and `crumb` have a Highlighted look of their own (a stronger wash on a clear cell, a grey one step
+  from rest on an outlined one, the chosen segment or pill a step darker). Tabs, segments, pills, chips, the stepper's field and buttons,
+  title icons and crumbs fade to `Skins.UnavailableAlpha` while Disabled (`Skins.Fades`; a tab's underline fades with its tab);
+  such a part keeps its tint at rest while Disabled (`Skins.FadedTints`), so the fade alone dims it.
 - **Highlighted** is the active option of a list, the row the keys act on (`PartFlags.Highlighted`), apart from the pointer's
   Hover: a row can be hovered, highlighted, or both, and each looks its own.
 - **Specificity:** of the rules that match, the deeper part wins, then the rule with more needed flags, then the later one,
