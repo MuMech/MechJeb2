@@ -69,7 +69,7 @@ namespace MechJebLibTest.StagingTests
             var stages = new SortedSet<int>();
             foreach (SimPart p in v.Parts)
             foreach (SimPartModule m in p.Modules)
-                if (IsUnfired(m, out _))
+                if (UnfiredDecoupler(m, out _))
                     stages.Add(p.InverseStage);
 
             foreach (int stage in stages)
@@ -78,7 +78,7 @@ namespace MechJebLibTest.StagingTests
                 foreach (SimPart p in v.Parts)
                     if (p.InverseStage == stage)
                         foreach (SimPartModule m in p.Modules)
-                            if (IsUnfired(m, out SimPart? decoupled))
+                            if (UnfiredDecoupler(m, out SimPart? decoupled))
                                 AddSubtree(decoupled, walked);
 
                 var analyzed = new HashSet<SimPart>(v.Parts.Where(p => p.DecoupledInStage == stage));
@@ -551,25 +551,6 @@ namespace MechJebLibTest.StagingTests
 
             Assert.Equal(first, Decide(r.V, cache));
             Assert.Equal(StagingAction.NONE, first);
-        }
-
-        private static bool IsUnfired(SimPartModule m, out SimPart? decoupled)
-        {
-            switch (m)
-            {
-                case SimModuleDecouple { IsUnfired: true } d:
-                    decoupled = d.DecoupledPart;
-                    return true;
-                case SimModuleDockingNode { IsUnfired: true } n:
-                    decoupled = n.DecoupledPart;
-                    return true;
-                case SimProceduralFairingDecoupler { IsUnfired: true } f:
-                    decoupled = f.DecoupledPart;
-                    return true;
-                default:
-                    decoupled = null;
-                    return false;
-            }
         }
     }
 }
