@@ -271,7 +271,8 @@ namespace MechJebLibTest.KodeKitTests
                     // a disabled part takes no pointer state
                     Assert.True(s.Resolve(part, on | StyleFlags.Disabled).SameAs(s.Resolve(part, on | StyleFlags.Disabled | StyleFlags.Hover | StyleFlags.Press)), where);
                 }
-                // a role button's hover and press are the skin's own sprites for them (a dark fill shows no tint)
+                // a role button's hover and press are the skin's own sprites for them (a dark fill shows no tint). The sheet names only
+                // ids: that each maps to a sprite of its own (Theme's hover and press fills, Styling's mapping) is checked in game
                 foreach (string part in new[] { StyleParts.ButtonNormal, StyleParts.ButtonDanger })
                 {
                     string rest = s.Resolve(part, StyleFlags.None).Sprite, hover = s.Resolve(part, StyleFlags.Hover).Sprite,

@@ -254,7 +254,7 @@ namespace KodeKit
             t.Primary = Rounded(4, t.Accent, t.Accent, t.AccentText, t.Accent * 1.12f, t.Accent * 0.85f);
             t.Selected = t.Primary;
             t.Danger = Rounded(4, new Color(0.71f, 0.28f, 0.23f, 0.12f), new Color(0.71f, 0.28f, 0.23f), new Color(1f, 0.54f, 0.48f),
-                new Color(0.71f, 0.28f, 0.23f, 0.25f));
+                new Color(0.71f, 0.28f, 0.23f, 0.25f), new Color(0.71f, 0.28f, 0.23f, 0.38f));
             return t;
         }
 
@@ -281,7 +281,7 @@ namespace KodeKit
             t.Primary = Rounded(3, new Color(cyan.r, cyan.g, cyan.b, 0.85f), cyan, t.AccentText, cyan, cyan * 0.85f);
             t.Selected = t.Primary;
             t.Danger = Rounded(3, new Color(1f, 0.43f, 0.35f, 0.1f), new Color(1f, 0.43f, 0.35f, 0.6f), new Color(1f, 0.76f, 0.72f),
-                new Color(1f, 0.43f, 0.35f, 0.22f));
+                new Color(1f, 0.43f, 0.35f, 0.22f), new Color(1f, 0.43f, 0.35f, 0.34f));
             return t;
         }
 
@@ -310,7 +310,7 @@ namespace KodeKit
             t.Primary = Rounded(4, t.Accent, t.Accent, t.AccentText, t.Accent * 1.12f, t.Accent * 0.85f);
             t.Selected = t.Primary;
             t.Danger = Rounded(4, new Color(0.71f, 0.28f, 0.23f, 0.15f), new Color(0.71f, 0.28f, 0.23f), new Color(1f, 0.54f, 0.48f),
-                new Color(0.71f, 0.28f, 0.23f, 0.28f));
+                new Color(0.71f, 0.28f, 0.23f, 0.28f), new Color(0.71f, 0.28f, 0.23f, 0.41f));
             return t;
         }
 

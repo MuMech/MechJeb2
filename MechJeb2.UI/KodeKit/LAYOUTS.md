@@ -143,7 +143,7 @@ combinations per part.
   part of its own (a stepper's `stepper-field`) makes it whole.
 - **Role buttons under the pointer:** `button.normal` and `button.danger` take the skin's own hover and press sprites
   (`SpriteIds.RoleNormalHover` and the like: `Theme.Role(role).Highlight`, and `Active` for a press, each falling back to the
-  sprite before it), as uGUI's sprite swap showed them, besides the tints; none while disabled or focused.
+  sprite before it), as uGUI's sprite swap shows them, besides the tints; none while disabled or focused.
 - **A slider's handle** is a `range-thumb` part painted from the slider's root (the whole slider takes the pointer; a part on the
   handle would take the press from it): the text colour, a step darker under the pointer and pressed, the disabled tint.
 - **Still on closures:** the plain skin elements (`ElementStyle`: buttons, check boxes and fields apart from their fade, boxes with the skin's sprite swap,
