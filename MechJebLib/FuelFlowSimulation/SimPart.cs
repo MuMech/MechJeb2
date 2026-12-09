@@ -51,6 +51,30 @@ namespace MechJebLib.FuelFlowSimulation
         public bool IsEngine;
         public bool IsSepratron => IsEngine && IsThrottleLocked && ActivatesEvenIfDisconnected && InverseStage == DecoupledInStage;
 
+        // what the staging rules read, as KSP has it; the fuel flow simulation reads none of these
+
+        // the part tree: KSP's Part.parent and Part.children
+        public SimPart? Parent;
+        public readonly List<SimPart> Children = new List<SimPart>();
+
+        // the resources whose flow is off, which Resources leaves out
+        public readonly Dictionary<int, SimResource> DisabledResources = new Dictionary<int, SimResource>();
+
+        public SimPartState State = SimPartState.IDLE;
+        public bool IsParachute;
+        public bool IsSepratronKsp;
+        public bool HasStagingIcon;
+        public uint CraftId;
+
+        // of the part's engine in use (a multi-mode engine's current mode, else an ignited engine, else the first)
+        public bool EngineHasFuel;
+        public bool UnstableUllage;
+        public bool IsThrottleLockedEngine;
+
+        // KSP's Part.mass and Part.GetResourceMass(), this tick
+        public double KspMass;
+        public double KspResourceMass;
+
         private SimPart()
         {
             // Always set in Borrow()
@@ -100,6 +124,8 @@ namespace MechJebLib.FuelFlowSimulation
             p._resourceDrains.Clear();
             p._rcsDrains.Clear();
             p._resourceKeys.Clear();
+            p.Children.Clear();
+            p.DisabledResources.Clear();
 
             // every field back to its declared default: a pooled part goes to whichever vessel borrows it next, and a field
             // that the builder or the updater sets only in some cases would otherwise keep the last vessel's value
@@ -124,6 +150,17 @@ namespace MechJebLib.FuelFlowSimulation
             p.IsRoot = false;
             p.IsLaunchClamp = false;
             p.IsEngine = false;
+            p.Parent = null;
+            p.State = SimPartState.IDLE;
+            p.IsParachute = false;
+            p.IsSepratronKsp = false;
+            p.HasStagingIcon = false;
+            p.CraftId = 0;
+            p.EngineHasFuel = false;
+            p.UnstableUllage = false;
+            p.IsThrottleLockedEngine = false;
+            p.KspMass = 0;
+            p.KspResourceMass = 0;
         }
 
         public bool TryGetResource(int resourceId, out SimResource resource) => Resources.TryGetValue(resourceId, out resource);
