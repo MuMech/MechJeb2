@@ -81,7 +81,8 @@ namespace MechJebLibBindings.FuelFlowSimulation
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             private void UpdateStagingFacts(SimPart part, Part kspPart)
             {
-                if (kspPart.inverseStage != part.InverseStage)
+                // KSP also switches a part's staging with its stageability, with no event; the build reads the switch
+                if (kspPart.inverseStage != part.InverseStage || kspPart.stagingOn != part.StagingOn)
                     _manager._stagingChanged = true;
 
                 part.State = ToSimPartState(kspPart.State);
