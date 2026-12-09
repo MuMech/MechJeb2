@@ -172,7 +172,7 @@ option.3|CheckBox|Minmus|On|-|
 chip.0|Button|Duna|None|-|
 chip.1|Button|Minmus|None|-|
 [ComboModel 5]
-button|ComboBox|Bodies|Expanded|-|
+button|ComboBox|Bodies|Expanded, Busy|-|
 list|ListBox|Bodies|None|F|Up,Down,PageUp,PageDown,Home,End,Enter,Escape
 status|Status|Loading...|None|-|
 [ComboModel 6]
@@ -467,7 +467,7 @@ toast.2|Status|Copied.|None|-|
 [ToggleGroupModel 0]
 group|Group|Filters|None|-|
 item.0|Button|Orbit|None|F|Left,Right,Home,End,Enter,Space
-item.1|Button|Surface|On, Highlighted|F|Left,Right,Home,End,Enter,Space
+item.1|Button|Surface|On|F|Left,Right,Home,End,Enter,Space
 item.2|Button|Target|None|F|Left,Right,Home,End,Enter,Space
 item.3|Button|Maneuver|None|F|Left,Right,Home,End,Enter,Space
 [ToggleGroupModel 1]
@@ -475,11 +475,11 @@ group|Group|Filters|None|-|
 item.0|Button|Orbit|None|F|Left,Right,Home,End,Enter,Space
 item.1|Button|Surface|On|F|Left,Right,Home,End,Enter,Space
 item.2|Button|Target|None|F|Left,Right,Home,End,Enter,Space
-item.3|Button|Maneuver|On, Highlighted|F|Left,Right,Home,End,Enter,Space
+item.3|Button|Maneuver|On|F|Left,Right,Home,End,Enter,Space
 [ToggleGroupModel 2]
 group|Group|Filters|None|-|
 item.0|Button|Orbit|None|F|Left,Right,Up,Down,Home,End,Enter,Space
-item.1|Button|Surface|On, Highlighted|F|Left,Right,Up,Down,Home,End,Enter,Space
+item.1|Button|Surface|On|F|Left,Right,Up,Down,Home,End,Enter,Space
 item.2|Button|Target|None|F|Left,Right,Up,Down,Home,End,Enter,Space
 item.3|Button|Maneuver|None|F|Left,Right,Up,Down,Home,End,Enter,Space
 [ToggleGroupModel 3]
@@ -576,12 +576,17 @@ cancel|Button|Cancel|Focus|F|Enter,Escape,Tab,Left,Right
             ["Extra 5/checkbox"] = PartFlags.ReadOnly
         };
 
+        // a choice's entries (a segmented bar, tabs, a list box) show the keys' cursor only after a key: none of these samples had one
+        private static bool NoCursorAtRest(string sample) =>
+            sample.StartsWith("ChoiceModel ", StringComparison.Ordinal) || sample.StartsWith("TabPanelModel ", StringComparison.Ordinal)
+            || sample == "Extra 0" || sample == "Extra 1";
+
         private static string Expected(string sample, string line)
         {
             string[] f = line.Split('|');
             var flags = (PartFlags)Enum.Parse(typeof(PartFlags), f[3]);
             if ((f[1] == "Radio" || f[1] == "Tab" || f[1] == "Option") && (flags & PartFlags.Focus) != 0)
-                flags = flags & ~PartFlags.Focus | PartFlags.Highlighted;
+                flags = flags & ~PartFlags.Focus | (NoCursorAtRest(sample) ? PartFlags.None : PartFlags.Highlighted);
             if (Fixes.TryGetValue(sample + "/" + f[0], out PartFlags add)) flags |= add;
             f[3] = flags.ToString();
             return string.Join("|", f);

@@ -138,6 +138,50 @@ namespace MechJebLibTest.KodeKitTests
         }
 
         [Fact]
+        public void StepMovesToTheNextPositionAndWrapsFromTheLast()
+        {
+            int at    = 0;
+            int calls = 0;
+            var m     = new Switch3Model(Names, () => at, (v, s) =>
+            {
+                calls++;
+                at = v;
+            });
+            Assert.True(m.Step(ChangeSource.Keyboard));
+            Assert.Equal(1, at);
+            Assert.True(m.Step(ChangeSource.Keyboard));
+            Assert.Equal(2, at);
+            Assert.True(m.Step(ChangeSource.Keyboard));
+            Assert.Equal(0, at);
+            Assert.Equal(3, calls);
+            Assert.Equal(ChangeReason.Enter, m.LastReason);
+        }
+
+        [Fact]
+        public void ADisabledSwitch3RefusesStep()
+        {
+            int calls = 0;
+            var m     = new Switch3Model(Names, () => 0, (v, s) => calls++, () => false);
+            Assert.False(m.Step(ChangeSource.Keyboard));
+            Assert.Equal(0, calls);
+        }
+
+        [Fact]
+        public void ADisabledSwitch3RefusesPickPressAndKeys()
+        {
+            bool on    = false;
+            int  calls = 0;
+            var  m     = new Switch3Model(Names, () => 0, (v, s) => calls++, () => on);
+            Assert.False(m.Pick(2, ChangeSource.Pointer));
+            Assert.False(m.Press(Switch3Model.PositionSlot, 2, ChangeSource.Pointer));
+            m.Key(PartKey.Right, ChangeSource.Keyboard);
+            Assert.Equal(0, calls);
+            on = true;
+            Assert.True(m.Pick(2, ChangeSource.Pointer));
+            Assert.Equal(1, calls);
+        }
+
+        [Fact]
         public void TheSwitch3DescribesOneRadioOnForThePositionShown()
         {
             var m = new Switch3Model(Names, () => 1, (v, s) => { }) { Label = "Mode" };

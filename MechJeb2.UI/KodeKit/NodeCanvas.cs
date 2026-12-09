@@ -95,6 +95,13 @@ namespace KodeKit
         /// <summary>The clipped area (its rectangle is the view).</summary>
         public RectTransform Area => area;
 
+        /// <summary>
+        /// Whether the CanvasGroups above the canvas allowed interaction at their last change: true with no node shown, else the first
+        /// node's <see cref="StyledPart.GroupsAllowed"/>, the same for every node since they share their parents. The first node is
+        /// shown whenever any is: the hidden ones are the last.
+        /// </summary>
+        public bool GroupsAllowed => nodes.Count == 0 || nodes[0].Part.GroupsAllowed;
+
         internal NodeCanvasView(KodeWindow w, RectTransform area, CanvasModel model)
         {
             this.area = area;
@@ -215,7 +222,7 @@ namespace KodeKit
                 label.overflowMode = TextOverflowModes.Ellipsis;
                 label.alignment = TextAlignmentOptions.Center;
                 KodeWindow.Styled(labelGo, th => th.ApplyText(label));
-                StyledPart part = StyledPart.Add(go, StyleParts.CanvasNode, img, null, new TMP_Text[] { label });
+                StyledPart part = StyledPart.Add(go, StyleParts.CanvasNode, img, null, new TMP_Text[] { label }).FollowGroups();
                 go.AddComponent<CanvasNodeHandler>().Init(this, index);
                 nodes.Add(new NodeGo { Rect = rt, Label = label, Part = part });
             }
@@ -233,6 +240,7 @@ namespace KodeKit
                 rt.anchorMin = rt.anchorMax = new Vector2(0, 1);
                 rt.pivot = new Vector2(0.5f, 0.5f);
                 rt.sizeDelta = new Vector2(PortSize, PortSize);
+                // no fade of its own: a port fades with its node
                 StyledPart part = StyledPart.Add(go, StyleParts.CanvasPort, go.GetComponent<Image>());
                 go.AddComponent<CanvasPortHandler>().Init(this, nodeIndex, port);
                 node.Ports.Add(new PortGo { Rect = rt, Part = part });
@@ -538,18 +546,26 @@ namespace KodeKit
         /// curves. <paramref name="move"/> is told the new corner of a dragged node (once, at the release), <paramref name="canConnect"/>
         /// whether an output may be linked to an input, <paramref name="connect"/> to add a link, <paramref name="remove"/> to delete the
         /// selected node or link (a × on it); the host calls <see cref="CanvasModel.DataChanged"/> after it changes its data. The canvas is
-        /// pointer-only in game (no key, no Delete).
+        /// pointer-only in game (no key, no Delete). The model is enabled while <paramref name="enabled"/> and the CanvasGroups above the
+        /// canvas allow it (<see cref="NodeCanvasView.GroupsAllowed"/>).
         /// </summary>
         public NodeCanvasView NodeCanvas(UIObject parent, float height, IReadOnlyList<CanvasNode> nodes, IReadOnlyList<CanvasLink> links,
             Action<CanvasNode, float, float, ChangeSource> move, Func<CanvasPort, CanvasPort, bool> canConnect,
-            Action<CanvasPort, CanvasPort, ChangeSource> connect, Action<CanvasSelection, string, ChangeSource> remove, out CanvasModel model, string label = null)
+            Action<CanvasPort, CanvasPort, ChangeSource> connect, Action<CanvasSelection, string, ChangeSource> remove, out CanvasModel model, string label = null,
+            Func<bool> enabled = null)
         {
-            var made = new CanvasModel(nodes, links, move, canConnect, connect, remove) { Label = ShownLabel(label ?? LabelBefore(parent)) ?? Behaviour.Frame.Label };
+            NodeCanvasView view = null;
+            var made = new CanvasModel(nodes, links, move, canConnect, connect, remove, () => (enabled == null || enabled()) && (view == null || view.GroupsAllowed))
+                { Label = ShownLabel(label ?? LabelBefore(parent)) ?? Behaviour.Frame.Label };
             model = made;
-            return NodeCanvas(parent, height, made);
+            view = NodeCanvas(parent, height, made);
+            return view;
         }
 
-        /// <summary>A node canvas drawn from a model the host made.</summary>
+        /// <summary>
+        /// A node canvas drawn from a model the host made. Its nodes (and their ports with them) dim while the model is disabled or a CanvasGroup above is off; the model's enabled
+        /// function is the host's, which reads <see cref="NodeCanvasView.GroupsAllowed"/> for the canvas to refuse there too.
+        /// </summary>
         public NodeCanvasView NodeCanvas(UIObject parent, float height, CanvasModel model)
         {
             if (string.IsNullOrEmpty(model.Label)) model.Label = Behaviour.Frame.Label;

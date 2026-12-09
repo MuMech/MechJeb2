@@ -59,11 +59,19 @@ namespace KodeKit
                 case SpriteIds.RolePrimary: return th.Role(ButtonRole.Primary).Normal;
                 case SpriteIds.RoleDanger: return th.Role(ButtonRole.Danger).Normal;
                 case SpriteIds.RoleSelected: return th.Role(ButtonRole.Selected).Normal;
+                case SpriteIds.RoleNormalHover: return HoverOf(th.Role(ButtonRole.Normal));
+                case SpriteIds.RoleNormalPress: return PressOf(th.Role(ButtonRole.Normal));
+                case SpriteIds.RoleDangerHover: return HoverOf(th.Role(ButtonRole.Danger));
+                case SpriteIds.RoleDangerPress: return PressOf(th.Role(ButtonRole.Danger));
                 default:
                     KodeLog.Warning("style sheet " + th.Name + ": no sprite " + id);
                     return null;
             }
         }
+
+        // a role's sprite under the pointer and pressed, as uGUI's sprite swap shows them: its own, or the one before it
+        static Sprite HoverOf(ElementStyle s) => s.Highlight != null ? s.Highlight : s.Normal;
+        static Sprite PressOf(ElementStyle s) => s.Active != null ? s.Active : HoverOf(s);
 
         public static StyleColor C(Color c) => new StyleColor(c.r, c.g, c.b, c.a);
         public static Color C(StyleColor c) => new Color(c.R, c.G, c.B, c.A);
@@ -74,7 +82,8 @@ namespace KodeKit
     /// beyond <see cref="InstantTint"/>.
     /// <list type="bullet">
     /// <item>The widget sets On (and Invalid) from its model; the pointer sets Hover and Press, uGUI's selection Focus, and the
-    /// Selectable's <c>interactable</c> (with its CanvasGroups) Disabled, caught by one shared check a frame, as InstantTint did.</item>
+    /// Selectable's <c>interactable</c> (with its CanvasGroups) Disabled, caught by one shared check a frame, as InstantTint did. A part
+    /// with no Selectable that follows its groups (<see cref="FollowGroups"/>) takes Disabled from them, on their change events.</item>
     /// <item>Every change paints from the table: an array index, no rule matching, no allocation. The state tint goes to the canvas
     /// renderer, so hover and press rebuild no mesh; the fill, sprite, text colour and weight are written only when they change.</item>
     /// <item>A part with a Selectable takes over its transition (None) and turns its InstantTint off: the rules have its states. A
@@ -104,6 +113,10 @@ namespace KodeKit
 
         // a part that paints only the fade (Fade): the Selectable keeps its transition; a CanvasGroup it didn't make is its owner's
         bool fadeOnly, groupOwned;
+        float hostAlpha = 1;
+
+        // a part with no Selectable that follows the CanvasGroups above it (FollowGroups), and their answer at their last change
+        bool followsGroups, groupsAllow = true;
         int painted = -1;
         StyleLook look;
 
@@ -111,6 +124,28 @@ namespace KodeKit
         static Watcher watcher;
         static readonly TMP_Text[] NoLabels = new TMP_Text[0];
         static readonly Image[] NoIcons = new Image[0];
+        static readonly List<CanvasGroup> groups = new List<CanvasGroup>();
+
+        /// <summary>
+        /// Whether the CanvasGroups on <paramref name="t"/> and above it allow interaction, as a Selectable reads them: an enabled group
+        /// that isn't interactable refuses, and one that ignores its parent groups ends the walk.
+        /// </summary>
+        public static bool GroupsAllow(Transform t)
+        {
+            for (; t != null; t = t.parent)
+            {
+                t.GetComponents(groups);
+                bool stop = false;
+                foreach (CanvasGroup g in groups)
+                {
+                    if (!g.enabled) continue;
+                    if (!g.interactable) return false;
+                    if (g.ignoreParentGroups) stop = true;
+                }
+                if (stop) break;
+            }
+            return true;
+        }
 
         /// <summary>The part's name in its skin's sheet (<see cref="StyleParts"/>); a new name repaints it at once.</summary>
         public string Part
@@ -173,7 +208,7 @@ namespace KodeKit
         /// A part that paints only the opacity of <paramref name="go"/> as <paramref name="partName"/>'s rules set it (a plain
         /// button fading while <paramref name="s"/> is disabled), over a look that stays the theme's: no graphic, text or icon, and
         /// <paramref name="s"/> keeps its own transition. Its CanvasGroup is made when the opacity first leaves 1; a group already on
-        /// <paramref name="go"/> is its owner's (a combo box's lock, an undo icon's dim) and is left alone. <see cref="Add"/> on the
+        /// <paramref name="go"/> is its owner's (the <c>Dim</c> look option of a property grid's cell) and is left alone. <see cref="Add"/> on the
         /// same object later makes it a whole part (a role). A part already whole is returned as it is.
         /// </summary>
         public static StyledPart Fade(GameObject go, string partName, Selectable s)
@@ -204,6 +239,46 @@ namespace KodeKit
             var frame = go.GetComponent<Image>();
             frame.raycastTarget = false;
             return Add(go, StyleParts.FocusFrame, frame);
+        }
+
+        /// <summary>
+        /// For a part with no Selectable (a range slider, a split's handle, a canvas's node): paints Disabled while a CanvasGroup
+        /// above it refuses interaction (<see cref="GroupsAllow(Transform)"/>), as a Selectable shows it. The groups are read again on
+        /// their change events, when the part is enabled and when it moves under another parent: no check a frame. Its view gives
+        /// <see cref="GroupsAllowed"/> to its model's enabled function, so a drag or a key under a group that is off is refused. A part
+        /// with a Selectable has its groups through it and is left as it is.
+        /// </summary>
+        public StyledPart FollowGroups()
+        {
+            if (selectable != null || followsGroups) return this;
+            followsGroups = true;
+            if (ReadGroups()) Paint(false);
+            return this;
+        }
+
+        /// <summary>Whether the CanvasGroups above the part allowed interaction at their last change (true for a part that doesn't follow them).</summary>
+        public bool GroupsAllowed => groupsAllow;
+
+        // the groups' answer read again; true when it changed. The part's own fade group fires the change event on it too: an equal
+        // answer paints nothing
+        bool ReadGroups()
+        {
+            if (!followsGroups) return false;
+            bool now = GroupsAllow(transform);
+            if (now == groupsAllow) return false;
+            groupsAllow = now;
+            return true;
+        }
+
+        protected override void OnCanvasGroupChanged()
+        {
+            if (ReadGroups()) Paint(false);
+        }
+
+        protected override void OnTransformParentChanged()
+        {
+            base.OnTransformParentChanged();
+            if (ReadGroups()) Paint(false);
         }
 
         /// <summary>A part on <paramref name="go"/> that takes this part's flags (its own rules).</summary>
@@ -285,8 +360,38 @@ namespace KodeKit
             if (inside) f |= StyleFlags.Hover;
             if (down) f |= StyleFlags.Press;
             if (selected) f |= StyleFlags.Focus;
-            if (selectable != null && !paintedInteractable) f |= StyleFlags.Disabled;
+            if (selectable != null ? !paintedInteractable : !groupsAllow) f |= StyleFlags.Disabled;
             return f;
+        }
+
+        /// <summary>
+        /// An alpha the part's host lays over its look, as a dimmed option's field (<see cref="KodeWindow.PropertyGrid.Dim"/>): the
+        /// part's group shows the look's alpha times this, so the host's dim and the part's own disabled fade share one group.
+        /// </summary>
+        public float HostAlpha
+        {
+            get => hostAlpha;
+            set
+            {
+                if (hostAlpha == value) return;
+                hostAlpha = value;
+                WriteAlpha();
+            }
+        }
+
+        // the part with all it holds (its texts, icons and overlays), as uGUI fades a group; made only once it fades (no group reads
+        // as 1), and a fade-only part leaves a group it found to that group's owner
+        void WriteAlpha()
+        {
+            float a = (look.SetsAlpha ? look.Alpha : 1) * hostAlpha;
+            if (group == null)
+            {
+                group = GetComponent<CanvasGroup>();
+                bool made = group == null && a != 1;
+                if (made) group = gameObject.AddComponent<CanvasGroup>();
+                groupOwned = made || !fadeOnly;
+            }
+            if (group != null && groupOwned) group.alpha = a;
         }
 
         void Paint(bool force)
@@ -323,19 +428,7 @@ namespace KodeKit
             if (l.SetsBold && (all || l.Bold != old.Bold))
                 for (int k = 0; k < labels.Length; k++)
                     labels[k].fontStyle = l.Bold ? labels[k].fontStyle | FontStyles.Bold : labels[k].fontStyle & ~FontStyles.Bold;
-            if (l.SetsAlpha && (all || l.Alpha != old.Alpha || !old.SetsAlpha))
-            {
-                // the part with all it holds (its texts, icons and overlays), as uGUI fades a group; made only once it fades (no group
-                // reads as 1), and a fade-only part leaves a group it found to that group's owner
-                if (group == null)
-                {
-                    group = GetComponent<CanvasGroup>();
-                    bool made = group == null && l.Alpha != 1;
-                    if (made) group = gameObject.AddComponent<CanvasGroup>();
-                    groupOwned = made || !fadeOnly;
-                }
-                if (group != null && groupOwned) group.alpha = l.Alpha;
-            }
+            if (l.SetsAlpha && (all || l.Alpha != old.Alpha || !old.SetsAlpha)) WriteAlpha();
             if (followers == null) return;
             StyleFlags owned = f & ~(StyleFlags.Hover | StyleFlags.Press);
             for (int k = 0; k < followers.Count; k++)
@@ -369,6 +462,8 @@ namespace KodeKit
             base.OnEnable();
             inside = down = false;
             if (selectable != null) Track(true);
+            // a disabled part gets no group change events
+            ReadGroups();
             // the whole look again: a graphic shown again may have lost its canvas renderer's tint
             Paint(true);
         }

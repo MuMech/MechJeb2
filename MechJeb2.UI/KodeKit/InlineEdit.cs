@@ -158,8 +158,8 @@ namespace KodeKit
                 box.enabled = editing || now == 3;
                 rule.SetActive(!editing && editable);
                 ruleImage.color = new Color(theme.Dim.r, theme.Dim.g, theme.Dim.b, 0.6f);
-                Color read = c ?? theme.Text;
-                text.color = editing ? (model.Valid ? theme.Field.TextColor : theme.Bad) : editable ? read : new Color(read.r, read.g, read.b, read.a * 0.5f);
+                // a read-out that can't be edited keeps its colour: the field's fade (its "field" part, off with the input) dims it
+                text.color = editing ? (model.Valid ? theme.Field.TextColor : theme.Bad) : c ?? theme.Text;
             }
             inline.Refresh = Look;
             KodeWindow.Styled(go, th =>
@@ -169,6 +169,7 @@ namespace KodeKit
                 Look();
             });
 
+            bool lastEnabled = editable;
             input.interactable = editable;
             hitImage.raycastTarget = editable;
             input.onSelect.AddListener(_ =>
@@ -187,12 +188,24 @@ namespace KodeKit
             {
                 // the field's own sync ran first: a value read-only now ended the edit without writing, before the field is made
                 // non-interactable (which deselects it, and a focus loss would write the draft)
-                bool e = model.Enabled;
+                bool enabled = model.Enabled;
+                if (enabled != lastEnabled)
+                {
+                    lastEnabled = enabled;
+                    input.interactable = enabled;
+                }
+                // a parent CanvasGroup that turns interaction off ends an edit in progress without writing, as a value read-only now
+                // does (the group leaves the field selected, still taking keys), and shows it read-only
+                bool e = input.IsInteractable();
                 if (e != editable)
                 {
                     editable = e;
-                    input.interactable = e;
                     hitImage.raycastTarget = e;
+                    if (!e && model.Editing)
+                    {
+                        model.Drop();
+                        EditFields.EndEdit(input);
+                    }
                 }
                 Look();
             });

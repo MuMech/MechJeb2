@@ -377,7 +377,7 @@ namespace KodeKit.Agent
             }
             return new Control
             {
-                Ref = r, Kind = "split", Label = m.Label, Window = w, Split = v, Anchor = v.gameObject, Enabled = m.Enabled, Items = sizes,
+                Ref = r, Kind = "split", Label = m.Label, Window = w, Split = v, Anchor = v.gameObject, Enabled = m.Enabled && GroupsAllow(v.transform), Items = sizes,
                 Value = fractions.ToString(), Actions = new[] { "size", "collapse" }
             };
         }
@@ -440,7 +440,7 @@ namespace KodeKit.Agent
             CanvasModel m = v.Model;
             return new Control
             {
-                Ref = r, Kind = "canvas", Label = Clean(m.Label ?? ""), Window = w, Canvas = v, Anchor = v.Area.gameObject, Enabled = m.Enabled,
+                Ref = r, Kind = "canvas", Label = Clean(m.Label ?? ""), Window = w, Canvas = v, Anchor = v.Area.gameObject, Enabled = m.Enabled && GroupsAllow(v.Area.transform),
                 Description = m.Nodes.Count + " nodes, " + m.Links.Count + " links", Value = ControlActions.CanvasValue(m),
                 Items = ControlActions.CanvasItems(m), Actions = ControlActions.CanvasActions
             };
@@ -637,25 +637,8 @@ namespace KodeKit.Agent
             return -1;
         }
 
-        static readonly List<CanvasGroup> groups = new List<CanvasGroup>();
-
-        // a composite with no Selectable of its own (a segmented bar): the CanvasGroups above it (a view dims a locked choice's group)
-        static bool GroupsAllow(Transform t)
-        {
-            for (; t != null; t = t.parent)
-            {
-                t.GetComponents(groups);
-                bool stop = false;
-                foreach (CanvasGroup g in groups)
-                {
-                    if (!g.enabled) continue;
-                    if (!g.interactable) return false;
-                    if (g.ignoreParentGroups) stop = true;
-                }
-                if (stop) break;
-            }
-            return true;
-        }
+        // a composite with no Selectable of its own (a segmented bar): the CanvasGroups above it (a view turns a locked choice's group off)
+        static bool GroupsAllow(Transform t) => StyledPart.GroupsAllow(t);
 
         static string TooltipOf(GameObject go)
         {
