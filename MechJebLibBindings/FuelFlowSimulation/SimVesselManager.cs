@@ -43,10 +43,13 @@ namespace MechJebLibBindings.FuelFlowSimulation
         private bool _stagingChanged;
 
         /// <summary>
-        ///     Whether the last Update() found a part in another stage than at the Build(), which then needs doing again (with
-        ///     FillStagingFacts only).
+        ///     Whether the last Update() found a part in another stage, or with its staging switched on or off, than at the
+        ///     Build(), which then needs doing again (with FillStagingFacts only).
         /// </summary>
         public bool StagingChanged => _stagingChanged;
+
+        /// <summary>The vessel the last Build() made, which each Build() replaces.</summary>
+        public SimVessel Vessel => _vessel;
 
         /// <summary>
         ///     Whether Build() and Update() fill the facts only the staging rules read (SimPart.State, HasStagingIcon, the

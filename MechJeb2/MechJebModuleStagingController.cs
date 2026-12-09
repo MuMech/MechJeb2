@@ -1,12 +1,9 @@
 extern alias JetBrainsAnnotations;
 using System.Collections.Generic;
-using System.Linq;
 using KSP.UI.Screens;
 using MechJebLib.FuelFlowSimulation;
 using MechJebLib.Staging;
-using MechJebLibBindings;
 using MechJebLibBindings.FuelFlowSimulation;
-using Smooth.Slinq;
 using UnityEngine;
 using LibStagingRules = MechJebLib.Staging.StagingRules;
 
@@ -17,7 +14,8 @@ namespace MuMech
         public MechJebModuleStagingController(MechJebCore core)
             : base(core)
         {
-            Priority = 1000;
+            Priority      = 1000;
+            _lastBurnTime = LastNonZeroDVStageBurnTime;
         }
 
         //adjustable parameters:
@@ -101,7 +99,6 @@ namespace MuMech
         {
             RulesOverrideUser = user;
             _rulesOverride    = rules;
-            _shouldDropSolids = null;
         }
 
         public void ClearRulesOverride(object user)
@@ -109,7 +106,6 @@ namespace MuMech
             if (!ReferenceEquals(RulesOverrideUser, user)) return;
             RulesOverrideUser = null;
             _rulesOverride    = null;
-            _shouldDropSolids = null;
         }
 
         public bool AutostagingOnce;
@@ -144,23 +140,18 @@ namespace MuMech
                 DropSolidsTwrPct                 = r.DropSolidsTwrPct
             };
 
-        internal readonly List<ModuleEngines> _activeModuleEngines = new List<ModuleEngines>(16);
-        internal readonly List<ModuleEngines> _allModuleEngines = new List<ModuleEngines>(16);
-        private readonly List<PartModule> _allDecouplers = new List<PartModule>(16);
-        internal readonly List<int> _burnedResources = new List<int>(16);
-        private readonly List<Part> _partsDroppedInNextStage = new List<Part>(64);
-        private bool _partsDroppedInNextStageStale = true;
-        private readonly Dictionary<int, bool> _inverseStageHasEngines = new Dictionary<int, bool>(16);
-        private readonly Dictionary<int, bool> _inverseStageFiresDecouplerCache = new Dictionary<int, bool>(16);
-        private readonly Dictionary<int, bool> _inverseStageReleasesClampsCache = new Dictionary<int, bool>(16);
-        private readonly Dictionary<int, bool> _hasStayingChutesCache = new Dictionary<int, bool>(16);
-        private readonly Dictionary<int, bool> _hasFairingCache = new Dictionary<int, bool>(16);
         private MechJebModuleStageStats _stats    => Core.GetComputerModule<MechJebModuleStageStats>();
         private List<FuelStats>         _vacStats => _stats.VacStats;
 
         // the vessel as the staging rules read it: rebuilt when the vessel or its staging changes, refreshed each tick
         private readonly SimVesselManager _stagingVessel = new SimVesselManager(fillStagingFacts: true);
         private bool _stagingVesselStale = true;
+
+        // the staging rules' answers per stage and buffers, kept between ticks, and the chosen payload fairings
+        private readonly StagingPredicateCache _predicateCache = new StagingPredicateCache(PartResourceLibrary.ElectricityHashcode);
+
+        // LastNonZeroDVStageBurnTime as a delegate made once, so that a tick makes none
+        private readonly System.Func<double> _lastBurnTime;
 
         private enum RemoteStagingState
         {
@@ -183,8 +174,6 @@ namespace MuMech
         private void RegenerateCaches()
         {
             ClearCaches();
-            BuildEnginesCache(_allModuleEngines);
-            BuildDecouplersCache(_allDecouplers);
             _stagingVesselStale = true;
         }
 
@@ -216,32 +205,9 @@ namespace MuMech
             if (p != null && p.vessel == Vessel) _stagingVesselStale = true;
         }
 
-        private void BuildEnginesCache(List<ModuleEngines> engines)
-        {
-            engines.Clear();
-            foreach (Part p in Vessel.Parts)
-                if (p.IsEngine() && !p.IsSepratron())
-                    engines.AddRange(p.FindModulesImplementing<ModuleEngines>());
-        }
-
-        private void BuildDecouplersCache(List<PartModule> decouplers)
-        {
-            decouplers.Clear();
-            foreach (Part p in Vessel.Parts)
-                if (p.IsDecoupler())
-                    foreach (PartModule pm in p.Modules)
-                        if (pm is ModuleDecouplerBase || pm is ModuleDockingNode || pm.moduleName == "ProceduralFairingDecoupler")
-                            decouplers.Add(pm);
-        }
-
         private void ClearCaches()
         {
-            _inverseStageHasEngines.Clear();
-            _inverseStageFiresDecouplerCache.Clear();
-            _inverseStageReleasesClampsCache.Clear();
-            _hasStayingChutesCache.Clear();
-            _hasFairingCache.Clear();
-            _payloadFairingOnlyStageCache.Clear();
+            _predicateCache.Clear();
             _fairingsStale = true;
         }
 
@@ -390,10 +356,6 @@ namespace MuMech
         private void ClampAutostageThrust() { }
 
         //internal state:
-        private bool? _shouldDropSolids;
-
-        // lazily computed (and cached) once per fixed update, only when first needed
-        private bool _droppingSolids => _shouldDropSolids ??= ShouldDropSolids();
         private Vessel _currentActiveVessel;
         private bool _initializedOnce;
 
@@ -427,9 +389,10 @@ namespace MuMech
             RefreshPayloadFairings();
             RefreshStagingVessel();
 
-            // the rule order is MechJebLib.Staging.StagingDecision's
-            var p = new StagingPredicatesKsp(this);
-            switch (StagingDecision.Decide(ref p, ReadStagingInputs(), ToLib(Rules)))
+            // the rule order is MechJebLib.Staging.StagingDecision's, the part questions MechJebLib.Staging.SimVesselPredicates'
+            LibStagingRules rules = ToLib(Rules);
+            SimVesselPredicates p = StagingPredicates(rules);
+            switch (StagingDecision.Decide(ref p, ReadStagingInputs(), rules))
             {
                 case StagingAction.STAGE:
                     Stage();
@@ -460,14 +423,10 @@ namespace MuMech
                 LastThrottle           = Core.Thrust.LastThrottle
             };
 
-        // a tick past the stage limits: the engines and resources are read again, and the answers that depend on them recomputed
-        internal void BeginStagingTick()
-        {
-            UpdateActiveModuleEngines(_allModuleEngines);
-            UpdateBurnedResources();
-            _shouldDropSolids = null; // invalidate the cache; _droppingSolids recomputes lazily if needed this update
-            _partsDroppedInNextStageStale = true;
-        }
+        // the staging rules' part questions, answered from the staging vessel as it is now
+        private SimVesselPredicates StagingPredicates(in LibStagingRules rules) =>
+            new SimVesselPredicates(_stagingVessel.Vessel, _predicateCache, Vessel.currentStage, rules, VesselState.CurrentThrustAcceleration,
+                _lastBurnTime);
 
         // bypasses staging delays and other checks and immediately stages
         public void ImmediateStage()
@@ -477,7 +436,17 @@ namespace MuMech
             if (Vessel.isActiveVessel && !StageManager.CanSeparate)
                 return;
 
-            if (InverseStageFiresDecoupler(Vessel.currentStage - 1))
+            // asked outside StageTick too (PSG, kOS, the Stage button): the staging vessel is built first when an event marked
+            // it stale, and always while the controller has never ticked, since it then listens to no event. It is not updated:
+            // its decouplers may be a tick old, and only a stage fires a decoupler, which KSP's staging cooldown keeps more than
+            // a tick apart
+            if (_stagingVesselStale || !_initializedOnce)
+            {
+                _stagingVessel.Build(Vessel);
+                _stagingVesselStale = false;
+            }
+
+            if (StagingPredicates(ToLib(Rules)).FiresDecoupler(Vessel.currentStage - 1))
             {
                 // the post delay starts
                 _timer.DecouplerStaged(VesselState.Time);
@@ -529,17 +498,6 @@ namespace MuMech
                 ImmediateStage();
         }
 
-        //determine whether it's safe to activate inverseStage
-        internal bool InverseStageDecouplesActiveOrIdleEngineOrTank(int inverseStage, List<int> tankResources, List<ModuleEngines> activeModuleEngines)
-        {
-            foreach (PartModule pm in _allDecouplers)
-                if (pm.part.inverseStage == inverseStage &&
-                    pm.IsUnfiredDecoupler(out Part decoupledPart) &&
-                    HasActiveOrIdleEngineOrTankDescendant(decoupledPart, tankResources, activeModuleEngines))
-                    return true;
-            return false;
-        }
-
         // An empty stage list (a failed stats run) is unknown, not zero: infinity, which keeps hot staging waiting.
         internal double LastNonZeroDVStageBurnTime()
         {
@@ -564,343 +522,6 @@ namespace MuMech
                 dt += _vacStats[mjPhase].DeltaTime;
 
             return dt;
-        }
-
-        // allModuleEngines => IsEngine() && !IsSepratron()
-        internal bool InverseStageHasActiveEngines(int inverseStage)
-        {
-            foreach (ModuleEngines engine in _allModuleEngines)
-                if (engine.part.inverseStage >= inverseStage && engine.EngineHasFuel())
-                    return true;
-            return false;
-        }
-
-        internal bool InverseStageHasEngines(int inverseStage)
-        {
-            if (_inverseStageHasEngines.TryGetValue(inverseStage, out bool result))
-                return result;
-            result = _allModuleEngines.FirstOrDefault(me => me.part.inverseStage == inverseStage) != null;
-            _inverseStageHasEngines.Add(inverseStage, result);
-            return result;
-        }
-
-        internal bool InverseStageHasUnstableEngines(int inverseStage)
-        {
-            // don't just blindly add caching here because this value is volatile and changes with ullage status
-            foreach (ModuleEngines engine in _allModuleEngines)
-                if (engine.part.inverseStage == inverseStage && engine.part.UnstableUllage())
-                    return true;
-
-            return false;
-        }
-
-        internal bool AnyFailedEngines(List<ModuleEngines> allEngines)
-        {
-            foreach (ModuleEngines engine in allEngines)
-            {
-                Part p = engine.part;
-                if (p.inverseStage >= Vessel.currentStage && !p.IsDecoupledInStage(Vessel.currentStage - 1) && engine.isEnabled &&
-                    !engine.EngineIgnited && engine.allowShutdown)
-                    return true;
-            }
-
-            return false;
-        }
-
-        private void UpdateActiveModuleEngines(List<ModuleEngines> allEngines)
-        {
-            _activeModuleEngines.Clear();
-            foreach (ModuleEngines engine in allEngines)
-            {
-                Part p = engine.part;
-                // a flamed out engine cannot burn anything, so it must not keep tanks alive: an LFO booster that has run its
-                // oxidizer dry still has leftover LF, and a burned out SRB is still isEnabled
-                if (p.inverseStage < Vessel.currentStage || !engine.isEnabled || engine.getFlameoutState)
-                    continue;
-
-                // an engine which is being dropped only keeps tanks alive while it is running, since a running engine with
-                // drop tanks is held by those tanks rather than by itself (see EnginesHaveDropTanks)
-                if (p.IsDecoupledInStage(Vessel.currentStage - 1) && (!engine.EngineHasFuel() || engine.IsUnrestartableDeadEngine()))
-                    continue;
-
-                _activeModuleEngines.Add(engine);
-            }
-        }
-
-        // the parts the decouplers of the next stage drop, lazily collected once per fixed update
-        private List<Part> PartsDroppedInNextStage()
-        {
-            if (!_partsDroppedInNextStageStale)
-                return _partsDroppedInNextStage;
-
-            _partsDroppedInNextStage.Clear();
-            foreach (PartModule pm in _allDecouplers)
-                if (pm.part.inverseStage == Vessel.currentStage - 1 && pm.IsUnfiredDecoupler(out Part decoupledPart))
-                    AddPartAndDescendants(decoupledPart, _partsDroppedInNextStage);
-
-            _partsDroppedInNextStageStale = false;
-            return _partsDroppedInNextStage;
-        }
-
-        private static void AddPartAndDescendants(Part p, List<Part> parts)
-        {
-            if (p is null)
-                return;
-
-            parts.Add(p);
-
-            for (int i = 0; i < p.children.Count; i++)
-                AddPartAndDescendants(p.children[i], parts);
-        }
-
-        // a running engine with drop tanks does not hold the stage itself, its drop tanks do (it keeps them alive in
-        // _activeModuleEngines) until they are empty.  so a booster which crossfeeds from the core after its own tanks run dry
-        // is still dropped, while engines with no tanks of their own (like the Atlas booster engines) are held until they
-        // burn out.
-        private bool EnginesHaveDropTanks(Part p)
-        {
-            bool found = false;
-
-            foreach (ModuleEngines engine in _activeModuleEngines)
-            {
-                if (engine.part != p)
-                    continue;
-                if (!EngineHasDropTanks(engine))
-                    return false;
-                found = true;
-            }
-
-            return found;
-        }
-
-        // true if the engine can draw on a tank which is dropped along with it in the next stage, whether or not that tank is
-        // empty yet.  this uses the capacity, so that the engine still has its drop tanks after it has drained them.
-        private bool EngineHasDropTanks(ModuleEngines engine)
-        {
-            List<Part> dropped = PartsDroppedInNextStage();
-
-            foreach (Propellant propellant in engine.propellants)
-            {
-                if (propellant.id == PartResourceLibrary.ElectricityHashcode)
-                    continue;
-
-                bool noFlow = propellant.GetFlowMode() == ResourceFlowMode.NO_FLOW;
-
-                for (int i = 0; i < dropped.Count; i++)
-                {
-                    Part t = dropped[i];
-
-                    if (!t.Resources.Contains(propellant.id))
-                        continue;
-                    if (t.Resources.Get(propellant.id).maxAmount <= t.resourceRequestRemainingThreshold)
-                        continue;
-
-                    if (noFlow ? engine.part == t : engine.part.crossfeedPartSet.ContainsPart(t))
-                        return true;
-                }
-            }
-
-            return false;
-        }
-
-        // Find resources burned by the active engines, which includes running engines with drop tanks that are being dropped
-        // themselves (so we wait until tanks are empty before releasing drop tanks)
-        private void UpdateBurnedResources()
-        {
-            _burnedResources.Clear();
-            _activeModuleEngines.Slinq().SelectMany(eng => eng.propellants.Slinq()).Select(prop => prop.id).AddTo(_burnedResources);
-        }
-
-        // detect if this part is an SRB, will be dropped in the next stage, and the boosters being dropped are no
-        // longer pulling their weight (their TWR has fallen to or below the whole rocket's TWR)
-        private bool IsBurnedOutSrbDecoupledInNextStage(Part p) => Rules.DropSolids && p.IsThrottleLockedEngine() && p.IsDecoupledInStage(Vessel.currentStage - 1) && _droppingSolids;
-
-        // Drop boosters once the highest-TWR stack that will be decoupled in the next stage has dropped to or below
-        // DropSolidsTwrPct of the whole rocket's current TWR (gravity cancels, so we compare thrust/mass
-        // accelerations directly).  Comparing each booster stack against the whole-rocket TWR is equivalent to
-        // comparing it against the remaining core TWR, since the whole-rocket TWR is the mass-weighted average of
-        // the stacks and the core.
-        private bool ShouldDropSolids()
-        {
-            IStagingRules rules = Rules;
-            if (!rules.DropSolids)
-                return false;
-
-            double referenceAccel = VesselState.CurrentThrustAcceleration * rules.DropSolidsTwrPct;
-            double maxStackAccel = 0;
-
-            foreach (PartModule pm in _allDecouplers)
-            {
-                if (pm.part.inverseStage != Vessel.currentStage - 1)
-                    continue;
-                if (!pm.IsUnfiredDecoupler(out Part decoupledPart))
-                    continue;
-
-                double thrust = 0;
-                double mass = 0;
-                SumStackThrustAndMass(decoupledPart, ref thrust, ref mass);
-
-                if (mass <= 0)
-                    continue;
-
-                double accel = thrust / mass;
-                if (accel > maxStackAccel)
-                    maxStackAccel = accel;
-            }
-
-            return maxStackAccel <= referenceAccel;
-        }
-
-        // recursively sum the current thrust and mass of a decoupled subtree (one detached stack)
-        private static void SumStackThrustAndMass(Part p, ref double thrust, ref double mass)
-        {
-            if (p is null)
-                return;
-
-            mass += p.mass + p.GetResourceMass();
-
-            for (int i = 0; i < p.Modules.Count; i++)
-                if (p.Modules[i] is ModuleEngines engine)
-                    thrust += engine.finalThrust;
-
-            for (int i = 0; i < p.children.Count; i++)
-                SumStackThrustAndMass(p.children[i], ref thrust, ref mass);
-        }
-
-        //detect if a part is above an active or idle engine in the part tree
-        private bool HasActiveOrIdleEngineOrTankDescendant(Part p, List<int> tankResources, List<ModuleEngines> activeModuleEngines)
-        {
-            if (p is null)
-                return false;
-
-            if (!IsBurnedOutSrbDecoupledInNextStage(p))
-            {
-                // a sepratron is not an engine that holds the stage, but its part can still be a drop tank feeding engines
-                // that are (a booster tank with a built-in separation motor, e.g. the R-7 blocks B/V/G/D).  Running engines
-                // with drop tanks defer to those tanks (EnginesHaveDropTanks), so skipping the tanks here as well would leave
-                // nothing holding the stage.  A real sepratron's own fuel is never matched below: its engine is not in
-                // activeModuleEngines.
-                if (!p.IsSepratron() && (p.State == PartStates.ACTIVE || p.State == PartStates.IDLE) && p.EngineHasFuel() &&
-                    !p.IsUnrestartableDeadEngine() && !EnginesHaveDropTanks(p))
-                {
-                    return true; // TODO: properly check if ModuleEngines is active
-                }
-
-                foreach (ModuleEngines engine in activeModuleEngines)
-                {
-                    foreach (Propellant propellant in engine.propellants)
-                    {
-                        if (!p.Resources.Contains(propellant.id))
-                            continue;
-                        PartResource r = p.Resources.Get(propellant.id);
-
-                        if (r.amount <= p.resourceRequestRemainingThreshold)
-                            continue;
-                        if (r.info.id == PartResourceLibrary.ElectricityHashcode)
-                            continue;
-                        if (!tankResources.Contains(r.info.id))
-                            continue;
-
-                        if (propellant.GetFlowMode() == ResourceFlowMode.NO_FLOW)
-                        {
-                            if (engine.part == p)
-                                return true;
-                        }
-                        else
-                        {
-                            if (engine.part.crossfeedPartSet.ContainsPart(p))
-                                return true;
-                        }
-                    }
-                }
-            }
-
-            for (int i = 0; i < p.children.Count; i++)
-            {
-                if (HasActiveOrIdleEngineOrTankDescendant(p.children[i], tankResources, activeModuleEngines))
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
-        //determine whether activating inverseStage will fire any sort of decoupler. This
-        //is used to tell whether we should delay activating the next stage after activating inverseStage
-        internal bool InverseStageFiresDecoupler(int inverseStage)
-        {
-            if (_inverseStageFiresDecouplerCache.TryGetValue(inverseStage, out bool result))
-                return result;
-            result = Vessel.Parts.FirstOrDefault(p => p.inverseStage == inverseStage && p.IsUnfiredDecoupler(out Part _)) != null;
-            _inverseStageFiresDecouplerCache.Add(inverseStage, result);
-            return result;
-        }
-
-        //determine whether activating inverseStage will release launch clamps
-        internal bool InverseStageReleasesClamps(int inverseStage)
-        {
-            if (_inverseStageReleasesClampsCache.TryGetValue(inverseStage, out bool result))
-                return result;
-            result = Vessel.Parts.FirstOrDefault(p => p.inverseStage == inverseStage && p.IsLaunchClamp()) != null;
-            _inverseStageReleasesClampsCache.Add(inverseStage, result);
-            return result;
-        }
-
-        //determine whether inverseStage sheds a dead engine
-        internal bool InverseStageDecouplesDeactivatedEngineOrTank(int inverseStage)
-        {
-            foreach (PartModule pm in _allDecouplers)
-                if (pm.part.inverseStage == inverseStage && pm.IsUnfiredDecoupler(out Part decoupledPart) &&
-                    HasDeactivatedEngineOrTankDescendant(decoupledPart))
-                    return true;
-            return false;
-        }
-
-        //detect if a part is above a deactivated engine or fuel tank
-        private static bool HasDeactivatedEngineOrTankDescendant(Part p)
-        {
-            if (p is null)
-                return false;
-
-            if (p.State == PartStates.DEACTIVATED && p.IsEngine() && !p.IsSepratron())
-            {
-                return true; // TODO: yet more ModuleEngine lazy checks
-            }
-
-            //check if this is a new-style fuel tank that's run out of resources:
-            bool hadResources = false;
-            bool hasResources = false;
-            for (int i = 0; i < p.Resources.Count; i++)
-            {
-                PartResource r = p.Resources[i];
-                if (r.info.id == PartResourceLibrary.ElectricityHashcode) continue;
-                if (r.maxAmount > p.resourceRequestRemainingThreshold) hadResources = true;
-                if (r.amount > p.resourceRequestRemainingThreshold) hasResources = true;
-            }
-
-            if (hadResources && !hasResources) return true;
-
-            if (p.IsEngine() && !p.EngineHasFuel()) return true;
-
-            for (int i = 0; i < p.children.Count; i++)
-            {
-                if (HasDeactivatedEngineOrTankDescendant(p.children[i]))
-                    return true;
-            }
-
-            return false;
-        }
-
-        //determine if there are chutes being fired that wouldn't also get decoupled
-        internal bool HasStayingChutes(int inverseStage)
-        {
-            if (_hasStayingChutesCache.TryGetValue(inverseStage, out bool result))
-                return result;
-            result = Vessel.Parts.FirstOrDefault(p => p.inverseStage == inverseStage && p.IsParachute() && !p.IsDecoupledInStage(inverseStage)) !=
-                null;
-            _hasStayingChutesCache.Add(inverseStage, result);
-            return result;
         }
 
         // ---- payload fairings ----
@@ -939,7 +560,6 @@ namespace MuMech
         private readonly List<FairingCandidate>        _fairingCandidates       = new List<FairingCandidate>();
         private readonly List<Part>                    _fairingCandidateParts   = new List<Part>();
         private readonly List<ModuleProceduralFairing> _stockFairingCandidates  = new List<ModuleProceduralFairing>();
-        private readonly Dictionary<int, bool>         _payloadFairingOnlyStageCache = new Dictionary<int, bool>(16);
 
         // what the candidates were found on: a change of any rescans them. The staging hash (every part's stage and staging
         // switch) catches a part moved in the staging list or its staging turned off, which fire no event this module hears
@@ -1154,11 +774,12 @@ namespace MuMech
             return p.IsFairingDecouplerCandidate(out kind);
         }
 
-        // the chosen parts, which the stage checks read
+        // the chosen parts, which the stage checks read (SimVesselPredicates, by their craftIDs)
         private void ApplyPayloadFairingChoice()
         {
             _payloadFairingParts.Clear();
             _payloadFairingDropParts.Clear();
+            _predicateCache.ClearPayloadFairings();
             foreach (PayloadFairingGroup g in _payloadFairingGroups)
             {
                 if (!GroupChosen(g))
@@ -1168,60 +789,11 @@ namespace MuMech
                 {
                     _payloadFairingParts.Add(p);
                     if (drops) _payloadFairingDropParts.Add(p);
+                    if (p != null) _predicateCache.AddPayloadFairing(p.craftID, drops);
                 }
             }
 
-            _hasFairingCache.Clear();
-            _payloadFairingOnlyStageCache.Clear();
             PayloadFairingsVersion++;
-        }
-
-        /// <summary>
-        ///     Whether the stage fires a chosen payload fairing, which waits for the fairing conditions: the whole stage waits,
-        ///     whatever else it fires or drops. In StagingDecision, the checks that hold a stage (engines or tanks still running,
-        ///     unstable ullage, staying parachutes) and the no-active-engines rule run before it; hot staging, the drop of dead
-        ///     engines and tanks, and clamp release wait with it. The player who wants a stage to go unhindered unchecks its
-        ///     fairing.
-        /// </summary>
-        internal bool HasPayloadFairing(int inverseStage)
-        {
-            if (_hasFairingCache.TryGetValue(inverseStage, out bool result))
-                return result;
-
-            result = false;
-            foreach (Part p in _payloadFairingParts)
-                if (p != null && p.inverseStage == inverseStage)
-                {
-                    result = true;
-                    break;
-                }
-
-            _hasFairingCache.Add(inverseStage, result);
-            return result;
-        }
-
-        /// <summary>
-        ///     Whether the stage fires chosen payload fairings and nothing else, which an autopilot's stage limit lets through
-        ///     once the fairing conditions are met: such a stage can't light an engine or drop a stage in a coast. A chosen
-        ///     decoupler that carries other parts makes no such stage. A part whose staging is off fires with no stage.
-        /// </summary>
-        internal bool IsPayloadFairingOnlyStage(int inverseStage)
-        {
-            if (_payloadFairingOnlyStageCache.TryGetValue(inverseStage, out bool result))
-                return result;
-
-            result = HasPayloadFairing(inverseStage);
-            if (result)
-                foreach (Part p in Vessel.parts)
-                    if (p.hasStagingIcon && p.stagingOn && p.inverseStage == inverseStage &&
-                        (!_payloadFairingParts.Contains(p) || _payloadFairingDropParts.Contains(p)))
-                    {
-                        result = false;
-                        break;
-                    }
-
-            _payloadFairingOnlyStageCache.Add(inverseStage, result);
-            return result;
         }
     }
 }
