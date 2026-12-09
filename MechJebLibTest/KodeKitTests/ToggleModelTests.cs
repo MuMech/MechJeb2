@@ -154,6 +154,7 @@ namespace MechJebLibTest.KodeKitTests
             Assert.True(m.Step(ChangeSource.Keyboard));
             Assert.Equal(0, at);
             Assert.Equal(3, calls);
+            Assert.Equal(ChangeReason.Enter, m.LastReason);
         }
 
         [Fact]

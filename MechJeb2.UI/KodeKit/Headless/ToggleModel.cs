@@ -188,7 +188,7 @@ namespace KodeKit.Headless
         /// <summary>The source of the last set that reached the setter.</summary>
         public ChangeSource LastSource => Value.LastSource;
 
-        /// <summary>The reason of the last set that reached the setter: ItemPress for a pick, ListNavigation for a key.</summary>
+        /// <summary>The reason of the last set that reached the setter: ItemPress for a pick, ListNavigation for a key, Enter for a step.</summary>
         public ChangeReason LastReason => Value.LastReason;
 
         /// <summary>The drawn position changed (<see cref="ValueModel{T}.ValueChanged"/>).</summary>
@@ -204,9 +204,9 @@ namespace KodeKit.Headless
         public bool Pick(int i, ChangeSource source) => Pick(i, source, ChangeReason.ItemPress);
 
         /// <summary>
-        /// A Submit: moves to the next position, the last one to the first (reason ListNavigation). False when refused.
+        /// A Submit: moves to the next position, the last one to the first (reason Enter). False when refused.
         /// </summary>
-        public bool Step(ChangeSource source) => Pick(Shown >= 0 && Shown < Count - 1 ? Shown + 1 : 0, source, ChangeReason.ListNavigation);
+        public bool Step(ChangeSource source) => Pick(Shown >= 0 && Shown < Count - 1 ? Shown + 1 : 0, source, ChangeReason.Enter);
 
         bool Pick(int i, ChangeSource source, ChangeReason reason)
         {
