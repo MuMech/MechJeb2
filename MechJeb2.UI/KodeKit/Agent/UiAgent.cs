@@ -637,25 +637,8 @@ namespace KodeKit.Agent
             return -1;
         }
 
-        static readonly List<CanvasGroup> groups = new List<CanvasGroup>();
-
         // a composite with no Selectable of its own (a segmented bar): the CanvasGroups above it (a view dims a locked choice's group)
-        static bool GroupsAllow(Transform t)
-        {
-            for (; t != null; t = t.parent)
-            {
-                t.GetComponents(groups);
-                bool stop = false;
-                foreach (CanvasGroup g in groups)
-                {
-                    if (!g.enabled) continue;
-                    if (!g.interactable) return false;
-                    if (g.ignoreParentGroups) stop = true;
-                }
-                if (stop) break;
-            }
-            return true;
-        }
+        static bool GroupsAllow(Transform t) => StyledPart.GroupsAllow(t);
 
         static string TooltipOf(GameObject go)
         {

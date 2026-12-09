@@ -157,8 +157,9 @@ namespace MechJebLibTest.KodeKitTests
             S("Drop-down status", StyleParts.ListStatus, Txt, N, I, All, "ComboBox.cs: status line (Invalid: failed)"),
             S("List status", StyleParts.ListStatus, Txt, N, I, I, "VirtualList.cs: statusPart.Set(Invalid)"),
 
-            // a range slider: the root's fade, the thumbs' Highlighted (the keys' thumb), the pointer's states on a thumb
-            S("Range slider", StyleParts.RangeSlider, Ch.Alpha, N, D, All, "KodeWindow.Numbers.cs RangeSlider: root"),
+            // a range slider: the root's fade (Disabled from the model and from the groups above, FollowGroups), the thumbs'
+            // Highlighted (the keys' thumb), the pointer's states on a thumb
+            S("Range slider", StyleParts.RangeSlider, Ch.Alpha, D, D, All, "KodeWindow.Numbers.cs RangeSlider: root"),
             S("Range thumb", StyleParts.RangeThumb, Img, Pointer, L, All, "KodeWindow.Numbers.cs RangeSlider: thumbs"),
 
             // feedback
@@ -169,18 +170,18 @@ namespace MechJebLibTest.KodeKitTests
             S("Colour swatch", StyleParts.Swatch, Img, Selectable, D, All, "Graphs.cs ColorPicker swatches (ColorModel's Disabled)", true),
             S("Key chip", StyleParts.Kbd, IT, N, N, N, "KodeWindow.MenuWidgets.cs KbdChip"),
 
-            // a split's handles: the pointer's, and Disabled from the model
-            S("Split handle", StyleParts.SplitHandle, Img, Pointer, D, All, "KodeWindow.Split.cs: handles"),
+            // a split's handles: the pointer's, and Disabled from the model and from the groups above (FollowGroups)
+            S("Split handle", StyleParts.SplitHandle, Img, Pointer | D, D, All, "KodeWindow.Split.cs: handles"),
 
             // a tree's check boxes: On (all), Mixed painted as Highlighted (some); its press Selectable
             S("Tree check box", StyleParts.TreeCheck, Img, Selectable, O | L, All, "TreeList.cs MakeCheck (FromCheck)"),
             Follow("Tree check box", StyleParts.TreeCheckTick, Img, "TreeList.cs MakeCheck: tick"),
             Follow("Tree check box", StyleParts.TreeCheckDash, Img, "TreeList.cs MakeCheck: dash"),
 
-            // a node canvas
+            // a node canvas: nodes and ports Disabled from the groups above (FollowGroups)
             S("Canvas area", StyleParts.CanvasArea, Img, N, N, N, "NodeCanvas.cs: background"),
-            S("Canvas node", StyleParts.CanvasNode, IT, Pointer, O, All, "NodeCanvas.cs: nodes (On: selected)"),
-            S("Canvas port", StyleParts.CanvasPort, Img, Pointer, O, All, "NodeCanvas.cs: ports (On: a link starts here)"),
+            S("Canvas node", StyleParts.CanvasNode, IT, Pointer | D, O, All, "NodeCanvas.cs: nodes (On: selected)"),
+            S("Canvas port", StyleParts.CanvasPort, Img, Pointer | D, O, All, "NodeCanvas.cs: ports (On: a link starts here)"),
             S("Canvas link", StyleParts.CanvasLink, Img, N, O, All, "NodeCanvas.cs: links (On: selected; Set at make)")
         };
 
@@ -451,7 +452,6 @@ namespace MechJebLibTest.KodeKitTests
             "invisible: Tree check box: Press over rest (hovered)",
             "stuck: Colour swatch (swatch): opacity set in Disabled, not at rest: it stays when the state ends",
             "stuck: Drop-down chip (combo-chip): opacity set in Disabled, not at rest: it stays when the state ends",
-            "stuck: Split handle (split-handle): opacity set in Disabled, not at rest: it stays when the state ends",
             "stuck: Tree check box (tree-check): opacity set in Disabled, not at rest: it stays when the state ends",
             "gap: File picker row (list-row): Disabled raised by the model, never painted"
         };

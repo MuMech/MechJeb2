@@ -28,7 +28,7 @@ namespace KodeKit.Headless
         /// <summary>On, chosen or selected (a switch that is on, the chosen segment, a selected list row).</summary>
         On = 8,
 
-        /// <summary>The part can't be used now (its Selectable isn't interactable).</summary>
+        /// <summary>The part can't be used now (its Selectable isn't interactable, its model is disabled, or a CanvasGroup above it is off).</summary>
         Disabled = 16,
 
         /// <summary>The part's value is refused (a field's text that doesn't parse).</summary>

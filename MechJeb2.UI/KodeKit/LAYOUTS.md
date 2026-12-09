@@ -133,6 +133,12 @@ combinations per part.
   only when they change, so a click's flash isn't cut by a hover. Followers (a switch's knob, a tab's underline) take their
   owner's flags. A part registers with its window in the restyles' order, so a skin switch repaints it after its widget's own
   restyle and before a tone text added later.
+- **A part with no Selectable can follow its CanvasGroups:** `FollowGroups()` (a range slider's root, a split's handles, a
+  canvas's nodes and ports) paints Disabled while a group above refuses interaction, read by `StyledPart.GroupsAllow(Transform)`,
+  the walk a Selectable makes (the agent bridge uses it too). It is read on the groups' change events (`OnCanvasGroupChanged`), on
+  enable and on a new parent: no check a frame. The view ANDs the cached answer, `GroupsAllowed`, into its model's enabled
+  function, so a drag or a key under a group that is off is refused; such a part's rules set the opacity at rest and when
+  Disabled. A canvas drawn from a host's own model reads `NodeCanvasView.GroupsAllowed` in that model's enabled function.
 - **A plain button fades from the rules too:** every `KodeWindow.Button` (icon and repeat buttons included) gets a fade-only part
   (`StyledPart.Fade`, part `button`): it paints only the opacity, `Skins.UnavailableAlpha` while disabled, and leaves the theme's
   look, its transition and its tint alone. Its CanvasGroup is made the first time it fades; a group already on the button is its

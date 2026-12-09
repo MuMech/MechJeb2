@@ -120,7 +120,10 @@ namespace KodeKit
             string id = null, Func<string, float[]> load = null, Action<string, float[], Headless.ChangeSource, Headless.ChangeReason> save = null,
             Func<bool> enabled = null)
         {
-            var made = new Headless.SplitModel(panels, horizontal, id, load, save, enabled);
+            // enabled while the caller's function and the groups above the handles allow it (the first handle's answer: they share
+            // their parents)
+            StyledPart first = null;
+            var made = new Headless.SplitModel(panels, horizontal, id, load, save, () => (enabled == null || enabled()) && (first == null || first.GroupsAllowed));
             made.Label = Loc(label ?? LabelBefore(parent) ?? Behaviour.Frame.Label);
             model = made;
             int n = made.PanelCount;
@@ -175,7 +178,8 @@ namespace KodeKit
                     hle.flexibleHeight = 0;
                     hle.flexibleWidth = 1;
                 }
-                StyledPart part = StyledPart.Add(go, Headless.StyleParts.SplitHandle, img);
+                StyledPart part = StyledPart.Add(go, Headless.StyleParts.SplitHandle, img).FollowGroups();
+                if (first == null) first = part;
                 binder.Bind(Headless.SplitModel.HandleSlot, i, part);
                 var drag = go.AddComponent<SplitHandleDrag>();
                 drag.View = view;
