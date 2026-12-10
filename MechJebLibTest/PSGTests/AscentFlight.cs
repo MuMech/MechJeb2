@@ -25,8 +25,8 @@ namespace MechJebLibTest.PSGTests
     ///     The stage stats are a model of the FuelFlowSimulation run on the vessel as it is, one row per KSP stage from the top
     ///     (KSP stage 0) down to the current stage, refreshed every StatsPeriod, so they are stale right after staging.
     ///     The autostaging won't drop an engine with propellant left (InverseStageDecouplesActiveOrIdleEngineOrTank), which is
-    ///     what makes a booster cut with propellant left a relight hazard, and stops at the autopilot's autostage limit but for
-    ///     fairings.
+    ///     what makes a booster cut with propellant left a relight hazard, and at the autopilot's autostage limit stages only a
+    ///     stage of fairings alone.
     ///     The vessel rides the synthetic trajectory of SolutionTests (r x v grows strictly with time) while it thrusts or
     ///     coasts, so terminal guidance meets the target's angular momentum at the end of the Solution.  The flight starts at
     ///     MET 4096 s, where those Solutions start, in a vacuum and high above the pad, so the first tick takes PRELAUNCH to
@@ -241,31 +241,8 @@ namespace MechJebLibTest.PSGTests
         // InverseStageHasActiveEngines: lit, with propellant
         internal bool HasActiveEngines() => Engines.Any(e => Attached(e.Drop) && Ignited(e) && e.Fuel > 0);
 
-        /// <summary>
-        ///     MechJebModuleStagingController.LastNonZeroDVStageBurnTime over the stage stats as they are (stale for a
-        ///     StatsPeriod): the burn time of the bottom row with some, summed over that KSP stage's rows; +∞ with no rows.
-        /// </summary>
-        internal double LastNonZeroDVStageBurnTime()
-        {
-            if (_stats.Count == 0)
-                return double.PositiveInfinity;
-
-            int kspStage = -1;
-            int row;
-            double dt = 0;
-
-            for (row = _stats.Count - 1; row >= 0; row--)
-                if (_stats[row].DeltaTime > 0)
-                {
-                    kspStage = _stats[row].KSPStage;
-                    break;
-                }
-
-            for (; row >= 0 && _stats[row].KSPStage == kspStage; row--)
-                dt += _stats[row].DeltaTime;
-
-            return dt;
-        }
+        // the burn time hot staging reads, over the stage stats as they are (stale for a StatsPeriod)
+        internal double LastNonZeroDVStageBurnTime() => StagingBurnTime.LastNonZeroDV(_stats);
 
         private HashSet<uint> PartIds()
         {
