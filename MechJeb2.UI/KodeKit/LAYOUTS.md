@@ -30,7 +30,7 @@ places is settled:
   differ between copies:
   - `LocPrefix`: the start of KodeKit's own text keys (`#MechJeb_NewUI_` for MechJeb: a dialog's OK and Cancel, a list's
     states, the meters' words `Meter_*`, the modifier names `Key*`): 80 keys, in files of their own beside MechJeb's,
-    `Localization/KodeKit-<language>.cfg` (en-us and zh-cn). KSP keeps one text per key, so another mod ships those files with
+    `Localization/KodeKit-<language>.cfg` (en-us, es-es, fr-fr, ru, zh-cn). KSP keeps one text per key, so another mod ships those files with
     its own prefix in place of `#MechJeb_NewUI_`. A few MechJeb views reuse some of them (the palette's name, Undo and Redo).
   - `LogTag`: the start of every line KodeKit writes to KSP's log (`[MechJeb2.UI]`), so a log says which copy wrote it.
     `KodeLog.Info`, `Warning` and `Error` (`Error(message, exception)` logs the exception after it) add it: KodeKit logs only
