@@ -123,6 +123,9 @@ namespace MechJebLibTest.ThrottleTests
         [Fact]
         public void Solve_Repeated_NoMoreThanDev()
         {
+            // DEV_BYTES is alglib's allocation on .NET Framework; Mono's (CI's runtime) can be sized differently
+            if (AssertionExtensions.OnMono) return;
+
             var solver = new DifferentialThrottle();
             List<DiffEngine> engines = TwoSymmetric();
             var ratios = new double[2];
