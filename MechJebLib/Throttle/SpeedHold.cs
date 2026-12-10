@@ -230,7 +230,7 @@ namespace MechJebLib.Throttle
 
         /// <summary>
         ///     The throttle an autopilot asks for, raised to the minimum throttle when that limit is on and enforceMinimum is set; with
-        ///     allowZero a request of 0 stays 0. A NaN request is the minimum.
+        ///     allowZero a request of 0 stays 0. When the minimum applies, a NaN request is the minimum; otherwise it stays NaN.
         /// </summary>
         public static double ActiveThrottle(double target, bool enforceMinimum, bool allowZero, bool limiterMinThrottle, double minThrottle)
         {

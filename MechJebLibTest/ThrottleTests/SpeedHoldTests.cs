@@ -196,7 +196,7 @@ namespace MechJebLibTest.ThrottleTests
         }
 
         [Fact]
-        public void KillH_AimErrorLarge_Low_Waits()
+        public void KillH_AimErrorLarge_MidAltitude_Waits()
         {
             SpeedHoldResult r = StepOnce(AimErrorLarge());
             Assert.True(r.Active);
@@ -230,7 +230,7 @@ namespace MechJebLibTest.ThrottleTests
             Assert.Equal(0, SpeedHold.ActiveThrottle(0, true, true, true, 0.05));
         }
 
-        // Mathf.Max(NaN, min) is min: a 0/0 request from an autopilot gets the minimum throttle
+        // a NaN request fails "target > minThrottle", so a 0/0 request from an autopilot gets the minimum throttle
         [Fact]
         public void ActiveThrottle_NaN_IsMinimum() => Assert.Equal(0.05, SpeedHold.ActiveThrottle(double.NaN, true, false, true, 0.05));
 

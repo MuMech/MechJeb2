@@ -640,9 +640,8 @@ namespace MuMech
         private readonly Stack<Part> _intakeStack = new Stack<Part>();
         private readonly List<int> _intakeOrder = new List<int>();
 
-        // The intakes for the planner, group after group, each group in its DFS order: their group, their flow, each group's first
-        // index, and the plan
-        private readonly List<int> _intakeGroupOf = new List<int>();
+        // The intakes for the planner, group after group, each group in its DFS order: their flow, each group's first index, and the
+        // plan
         private readonly List<double> _intakeFlow = new List<double>();
         private readonly List<int> _intakeGroupStart = new List<int>();
         private bool[] _intakeOpen = new bool[8];
@@ -663,7 +662,6 @@ namespace MuMech
 
                 var r = new IntakeResource
                 {
-                    IntakeCount           = resource.Intakes.Count,
                     RequiredAtMaxThrottle = resource.RequiredAtMaxThrottle,
                     Required              = resource.Required,
                     IntakeAvailable       = resource.IntakeAvailable
@@ -681,7 +679,7 @@ namespace MuMech
                 r.IntakeProvided = resource.IntakeProvided;
 
                 // a starving limit is 0: the minimum with a throttle so far in [0, 1], or NaN, is 0
-                throttle = Mathf.Min(throttle, (float)IntakePlanner.FlameoutThrottle(r, safeRequirement, otherEngineLit));
+                throttle = Mathf.Min(throttle, (float)IntakePlanner.FlameoutThrottle(r, safeRequirement));
             }
 
             return throttle;
@@ -771,28 +769,23 @@ namespace MuMech
             }
 
             // The intakes group after group, each group in its DFS order: the planner adds the flows of a group in index order
-            List<int> groupOf = _intakeGroupOf;
             List<double> flow = _intakeFlow;
             List<int> start = _intakeGroupStart;
-            groupOf.Clear();
             flow.Clear();
             start.Clear();
             for (int g = 0; g < groupCount; g++)
             {
-                start.Add(groupOf.Count);
+                start.Add(flow.Count);
                 foreach (ModuleResourceIntake intake in groups[g])
-                {
-                    groupOf.Add(g);
                     flow.Add(data.TryGetValue(intake, out VesselState.ResourceInfo.IntakeData intakeData) ? intakeData.PredictedMassFlow : 0);
-                }
             }
 
-            if (_intakeOpen.Length < groupOf.Count)
-                _intakeOpen = new bool[Math.Max(groupOf.Count, 2 * _intakeOpen.Length)];
+            if (_intakeOpen.Length < flow.Count)
+                _intakeOpen = new bool[Math.Max(flow.Count, 2 * _intakeOpen.Length)];
             bool[] open = _intakeOpen;
 
             List<int> order = _intakeOrder;
-            IntakePlanner.Plan(groupOf, flow, groupCount, requiredFlow, order, open);
+            IntakePlanner.Plan(flow, start, requiredFlow, order, open);
 
             // Open or close each group in the planner's order, its intakes in their DFS order
             for (int o = 0; o < order.Count; o++)
