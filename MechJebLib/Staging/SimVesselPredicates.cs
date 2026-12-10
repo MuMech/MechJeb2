@@ -69,10 +69,10 @@ namespace MechJebLib.Staging
 
         // ---- the part facts as KSP's PartExtensions answer them ----
 
-        // KSP's ModuleEngines.EngineHasFuel(): the module's own state, where SimPart.EngineHasFuel is the part's engine in use
+        // KspPartFacts.EngineHasFuel(ModuleEngines), on KSP's side: the module's own state, where SimPart.EngineHasFuel is the part's engine in use
         private static bool EngineHasFuel(SimModuleEngines e) => !e.Flameout && !e.EngineShutdown;
 
-        // KSP's Part.IsUnrestartableDeadEngine(): the part has engine modules and every one is an unrestartable dead engine
+        // MechJeb's Part.IsUnrestartableDeadEngine() on KSP's side: the part has engine modules and every one is an unrestartable dead engine
         private static bool IsUnrestartableDeadEngine(SimPart p)
         {
             bool any = false;
@@ -88,7 +88,7 @@ namespace MechJebLib.Staging
             return any;
         }
 
-        // KSP's Part.IsUnfiredDecoupler(): the part's first unfired decoupler module, and the part it releases
+        // KspPartFacts.IsUnfiredDecoupler(Part), on KSP's side: the part's first unfired decoupler module, and the part it releases
         private static bool IsUnfiredDecoupler(SimPart p, out SimPart? decoupledPart)
         {
             foreach (SimPartModule m in p.Modules)
@@ -99,7 +99,7 @@ namespace MechJebLib.Staging
             return false;
         }
 
-        // KSP's PartModule.IsUnfiredDecoupler(): a decoupler, docking node or Procedural Fairings decoupler not fired yet
+        // KspPartFacts.IsUnfiredDecoupler(PartModule), on KSP's side: a decoupler, docking node or Procedural Fairings decoupler not fired yet
         private static bool IsUnfiredDecoupler(SimPartModule m, out SimPart? decoupledPart)
         {
             switch (m)
@@ -118,7 +118,7 @@ namespace MechJebLib.Staging
             }
         }
 
-        // KSP's Part.IsDecoupledInStage(): the part, or a part above it, is released or is a launch clamp in the stage
+        // KspPartFacts.IsDecoupledInStage(Part), on KSP's side: the part, or a part above it, is released or is a launch clamp in the stage
         private static bool IsDecoupledInStage(SimPart p, int stage)
         {
             while (true)
@@ -238,7 +238,7 @@ namespace MechJebLib.Staging
             result = false;
             if (_cache.PayloadFairings.Count > 0)
                 foreach (SimPart p in Parts)
-                    if (p.InverseStage == stage && _cache.PayloadFairings.Contains(p.CraftId))
+                    if (p.InverseStage == stage && _cache.PayloadFairings.Contains(p.PersistentId))
                     {
                         result = true;
                         break;
@@ -262,7 +262,7 @@ namespace MechJebLib.Staging
             if (result)
                 foreach (SimPart p in Parts)
                     if (p.HasStagingIcon && p.StagingOn && p.InverseStage == stage &&
-                        (!_cache.PayloadFairings.Contains(p.CraftId) || _cache.PayloadFairingDrops.Contains(p.CraftId)))
+                        (!_cache.PayloadFairings.Contains(p.PersistentId) || _cache.PayloadFairingDrops.Contains(p.PersistentId)))
                     {
                         result = false;
                         break;
