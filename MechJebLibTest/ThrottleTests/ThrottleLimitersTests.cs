@@ -351,12 +351,14 @@ namespace MechJebLibTest.ThrottleTests
             Assert.Equal(0, r.Throttle);
         }
 
-        // at and over the high mark (25 and 50 of 100) the electric limit is 1
+        // at and over the high mark (25 and 50 of 100) the electric limit is 1; with the marks set the wrong way round (50 and 25), over
+        // both is 1 too, where the ratio would be (60 - 50) / (25 - 50), clamped to 0
         [Fact]
         public void Electric_AtAndOverHi_IsFull()
         {
             Assert.Equal(1, ThrottleLimiters.ElectricThrottle(50, 100, 0.25, 0.5));
             Assert.Equal(1, ThrottleLimiters.ElectricThrottle(60, 100, 0.25, 0.5));
+            Assert.Equal(1, ThrottleLimiters.ElectricThrottle(60, 100, 0.5, 0.25));
         }
 
         // marks 10 and 10.005 apart by less than 0.01: no division, the limit is 1, where the ratio would give 0.4
