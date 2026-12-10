@@ -28,7 +28,10 @@ namespace MechJebLib.Staging
         private readonly double                _currentThrustAcceleration;
         private readonly Func<double>          _lastBurnTime;
 
-        /// <param name="vessel">The staging controller's SimVessel, updated this tick.</param>
+        /// <param name="vessel">
+        ///     The staging controller's SimVessel, updated this tick whenever a question is asked: under a hard limit the
+        ///     controller skips the update, and <see cref="StagingDecision.Decide" /> asks nothing.
+        /// </param>
         /// <param name="cache">The answers and buffers kept between ticks.</param>
         /// <param name="currentStage">KSP's current stage of the vessel.</param>
         /// <param name="rules">The staging rules that apply now (the drop of solids).</param>
@@ -172,11 +175,9 @@ namespace MechJebLib.Staging
             return result;
         }
 
-        // asked of the next stage only, as the ullage rule asks it: each RealFuels read allocates
+        // reads the ullage of the asked stage's engines only: each RealFuels read allocates
         public bool HasUnstableEngines(int stage)
         {
-            CheckDebug.True(stage == _currentStage - 1);
-
             // don't just blindly add caching here because this value is volatile and changes with ullage status
             foreach (SimModuleEngines engine in _cache.AllEngines)
                 if (engine.Part.InverseStage == stage && StagingFacts.UnstableUllage(engine.Part))

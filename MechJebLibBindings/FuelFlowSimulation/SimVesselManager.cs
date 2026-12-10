@@ -103,8 +103,11 @@ namespace MechJebLibBindings.FuelFlowSimulation
 
         public void SetInitial(double t, V3 r, V3 v, V3 u) => _vessel.SetInitial(t, r, v, u);
 
+        // refused for a staging manager: its updater leaves the fields only the fuel-flow simulation reads at their defaults
         public bool TryStartFuelFlowSimulationJob()
         {
+            if (FillStagingFacts)
+                return false;
             FuelFlowSimulation.DVLinearThrust = DVLinearThrust;
             return FuelFlowSimulation.TryStartJob(_vessel);
         }
