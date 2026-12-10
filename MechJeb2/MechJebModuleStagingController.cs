@@ -435,9 +435,9 @@ namespace MuMech
                 return;
 
             // asked outside StageTick too (PSG, kOS, the Stage button): the staging vessel is built first when an event marked
-            // it stale, and always while the controller has never ticked, since it then listens to no event. It is not updated:
-            // its decouplers may be a tick old, and only a stage fires a decoupler, which KSP's staging cooldown keeps more than
-            // a tick apart
+            // it stale, and always while the controller has never ticked, since it then listens to no event. It is not updated
+            // here: its per-tick facts are as of the controller's last tick, the tick before while autostage runs the controller,
+            // and older when it doesn't (autostage off). A fired decoupler changes the vessel, which marks it stale
             if (_stagingVesselStale || !_initializedOnce)
             {
                 _stagingVessel.Build(Vessel);
