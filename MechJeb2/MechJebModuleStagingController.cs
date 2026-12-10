@@ -112,14 +112,14 @@ namespace MuMech
 
         private bool _waitingForFirstStaging;
 
-        // the stage limits the autopilots request, the post delay and the pre-delay's countdown
-        private readonly StageTimer _timer = new StageTimer();
+        // the rules and their timer: the stage limits the autopilots request, the post delay and the pre-delay's countdown
+        private readonly StagingController _staging = new StagingController();
 
-        public void AutoStageLimitRequest(int stage, object user) => _timer.LimitRequest(user, stage);
+        public void AutoStageLimitRequest(int stage, object user) => _staging.Timer.LimitRequest(user, stage);
 
-        public void AutoStageLimitRemove(object user) => _timer.LimitRemove(user);
+        public void AutoStageLimitRemove(object user) => _staging.Timer.LimitRemove(user);
 
-        private int ActiveAutoStageModuleLimit() => _timer.ActiveModuleLimit();
+        private int ActiveAutoStageModuleLimit() => _staging.Timer.ActiveModuleLimit();
 
         private static LibStagingRules ToLib(IStagingRules r) =>
             new LibStagingRules
@@ -320,7 +320,7 @@ namespace MuMech
                 Users.Remove(user);
         }
 
-        protected override void OnModuleEnabled() => _timer.ClearLimits();
+        protected override void OnModuleEnabled() => _staging.Timer.ClearLimits();
 
         protected override void OnModuleDisabled()
         {
@@ -389,22 +389,20 @@ namespace MuMech
             RefreshPayloadFairings();
             RefreshStagingVessel();
 
-            // the rule order is MechJebLib.Staging.StagingDecision's, the part questions MechJebLib.Staging.SimVesselPredicates'
+            // the rule order and the timer are MechJebLib.Staging.StagingController's, the part questions
+            // MechJebLib.Staging.SimVesselPredicates'
             LibStagingRules rules = ToLib(Rules);
             SimVesselPredicates p = StagingPredicates(rules);
-            switch (StagingDecision.Decide(ref p, ReadStagingInputs(), rules))
-            {
-                case StagingAction.STAGE:
-                    Stage();
-                    break;
-                case StagingAction.HOLD_FOR_ULLAGE_RCS:
-                    _ullageRcs = true;
-                    break;
-                case StagingAction.HOLD_CLAMPS:
-                    // continually reset the PIDs while we have launch clamps to avoid integral windup
-                    Core.Attitude.Controller.Reset();
-                    break;
-            }
+            StagingCommand command = _staging.Step(ref p, ReadStagingInputs(), rules, VesselState.Time, TimeWarp.fixedDeltaTime);
+
+            if (command.StageNow)
+                ImmediateStage();
+
+            _ullageRcs = command.UllageRcs;
+
+            // continually reset the PIDs while we have launch clamps to avoid integral windup
+            if (command.ResetAttitude)
+                Core.Attitude.Controller.Reset();
         }
 
         private StagingInputs ReadStagingInputs() =>
@@ -449,7 +447,7 @@ namespace MuMech
             if (StagingPredicates(ToLib(Rules)).FiresDecoupler(Vessel.currentStage - 1))
             {
                 // the post delay starts
-                _timer.DecouplerStaged(VesselState.Time);
+                _staging.Timer.DecouplerStaged(VesselState.Time);
             }
 
             if (!Vessel.isActiveVessel)
@@ -484,7 +482,7 @@ namespace MuMech
                 }
             }
 
-            _timer.Fired();
+            _staging.Timer.Fired();
 
             if (AutostagingOnce)
                 CancelAutostageOnce();
@@ -494,7 +492,7 @@ namespace MuMech
         // hard limits of StagingDecision again, for other callers), and only once the pre-delay has run with Stage() asked every tick
         public void Stage()
         {
-            if (_timer.Request(VesselState.Time, TimeWarp.fixedDeltaTime, Vessel.currentStage, ToLib(Rules)))
+            if (_staging.Timer.Request(VesselState.Time, TimeWarp.fixedDeltaTime, Vessel.currentStage, ToLib(Rules)))
                 ImmediateStage();
         }
 
