@@ -306,9 +306,6 @@ namespace MuMech
         [UsedImplicitly]
         public float ThrottleFixedLimit { get; set; } = 1;
 
-        // the jet flameout limit of the last Drive, 1 when "Prevent jet flameout" is off
-        private float _flameoutThrottle = 1;
-
         public override void Drive(FlightCtrlState s)
         {
             const float THRESHOLD = 0.1F;
@@ -362,7 +359,34 @@ namespace MuMech
             // Only command the throttle if an actual consumer is engaged; otherwise leave it to the
             // player or other mods. The module self-pins one permanent user in OnStart (to stay always
             // Enabled for the limiter/ullage service), so "a consumer is driving" means Count > 1, not > 0.
-            bool driving = Users.Count > 1;
+            ThrustRequest request = _thrust.RequestStep(new ThrustRequestInputs
+            {
+                SpeedHold      = holdInputs,
+                Driving        = Users.Count > 1,
+                TargetThrottle = TargetThrottle,
+                PlayerThrottle = s.mainThrottle,
+                PanicCut       = PanicCut
+            });
+
+            SpeedHoldResult hold = request.SpeedHold;
+            if (hold.AimThrust)
+            {
+                // Aim the engines' thrust, not the control forward. The target is the whole attitude: the vessel's own, turned by what takes
+                // its thrust to the wanted direction. A forward direction alone leaves roll to the controller, and with the thrust off the
+                // forward axis any roll moves the thrust. When the thrust is on the wanted direction this is the current attitude, so it
+                // holds; with the engines on the forward axis it aims the control forward.
+                Transform t = Vessel.GetTransform();
+                QuaternionD current = QuaternionD.LookRotation(t.up, -t.forward);
+                Core.Attitude.AttitudeTo(MathExtensions.FromToRotation(hold.ThrustDirection.ToVector3d(), hold.WantedDirection.ToVector3d()) * current,
+                    AttitudeReference.INERTIAL, null);
+            }
+
+            // float values: the casts are exact
+            if (hold.Active)
+                TargetThrottle = (float)request.TargetThrottle;
+
+            // the target or the player's throttle, 0 on the panic cut, 0 for NaN
+            float requested = (float)request.RequestedThrottle;
 
             IThrustLimits limits = Limits;
 
@@ -370,7 +394,7 @@ namespace MuMech
                 ReopenIntakes();
 
             // FlameoutSafetyThrottle also opens and closes the intakes when "Manage air intakes" is on
-            _flameoutThrottle = LimitToPreventFlameout ? FlameoutSafetyThrottle() : 1;
+            float flameoutThrottle = LimitToPreventFlameout ? FlameoutSafetyThrottle() : 1;
 
             // MuMech.ThrustLimits is another type. The throttle cap goes in as a float, as ThrottleLimit holds it: a float request
             // equal to it is then not under it, and THROTTLE stays the limiter
@@ -393,7 +417,7 @@ namespace MuMech
                 AutoRCSUllaging                = limits.AutoRCSUllaging
             };
 
-            var inputs = new LimiterInputs { FlameoutThrottle = _flameoutThrottle, LowestUllage = VesselState.LowestUllage };
+            var inputs = new LimiterInputs { FlameoutThrottle = flameoutThrottle, LowestUllage = VesselState.LowestUllage };
             if (limits.LimitDynamicPressure)
             {
                 inputs.DynamicPressure = VesselState.DynamicPressure;
@@ -427,43 +451,11 @@ namespace MuMech
                 ThrustMinimum   = VesselState.ThrustMinimum,
                 LastThrottle    = LastThrottle
             };
-            // the ullage hold reads it only for a throttle over 0, which is the player's when no autopilot drives, and the target's
-            // after the speed hold when one does
-            if (ullage.RealFuelsLoaded && limits.AutoRCSUllaging && !PanicCut && (driving || s.mainThrottle > 0))
+            // a part walk, which the ullage hold reads only for a request over 0
+            if (ullage.RealFuelsLoaded && limits.AutoRCSUllaging && requested > 0)
                 ullage.HasEnabledRcs = Vessel.hasEnabledRCSModules();
 
-            ThrustDriveCommand command = _thrust.DriveStep(new ThrustDriveInputs
-            {
-                SpeedHold      = holdInputs,
-                Driving        = driving,
-                TargetThrottle = TargetThrottle,
-                PlayerThrottle = s.mainThrottle,
-                PanicCut       = PanicCut,
-                Limiter        = inputs,
-                Ullage         = ullage,
-                Limits         = thrustLimits
-            });
-
-            SpeedHoldResult hold = command.SpeedHold;
-            if (hold.AimThrust)
-            {
-                // Aim the engines' thrust, not the control forward. The target is the whole attitude: the vessel's own, turned by what takes
-                // its thrust to the wanted direction. A forward direction alone leaves roll to the controller, and with the thrust off the
-                // forward axis any roll moves the thrust. When the thrust is on the wanted direction this is the current attitude, so it
-                // holds; with the engines on the forward axis it aims the control forward.
-                Transform t = Vessel.GetTransform();
-                QuaternionD current = QuaternionD.LookRotation(t.up, -t.forward);
-                Core.Attitude.AttitudeTo(MathExtensions.FromToRotation(hold.ThrustDirection.ToVector3d(), hold.WantedDirection.ToVector3d()) * current,
-                    AttitudeReference.INERTIAL, null);
-            }
-
-            // float values: the casts are exact
-            if (hold.Active)
-                TargetThrottle = (float)command.TargetThrottle;
-
-            float requested = (float)command.RequestedThrottle;
-
-            LimiterResult result = command.Limits;
+            LimiterResult result = _thrust.LimitStep(requested, inputs, ullage, thrustLimits);
 
             ThrottleLimit      = (float)result.ThrottleLimit;
             ThrottleFixedLimit = (float)result.ThrottleFixedLimit;

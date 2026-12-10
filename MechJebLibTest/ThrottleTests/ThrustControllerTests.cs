@@ -15,19 +15,22 @@ namespace MechJebLibTest.ThrottleTests
         private static ThrustDriveInputs Inputs(SpeedHoldMode mode) =>
             new ThrustDriveInputs
             {
-                SpeedHold = new SpeedHoldInputs
+                Request = new ThrustRequestInputs
                 {
-                    Mode                    = mode,
-                    DeltaTime               = 0.02f,
-                    Up                      = new V3(0, 0, 1),
-                    Forward                 = new V3(0, 0, 1),
-                    ThrustVectorMaxThrottle = new V3(0, 0, 100),
-                    ThrustAvailable         = 100,
-                    Mass                    = 10,
-                    MaxThrustAcceleration   = 10,
-                    GeeASL                  = 1,
-                    AltitudeASL             = 100,
-                    AltitudeTrue            = 100
+                    SpeedHold = new SpeedHoldInputs
+                    {
+                        Mode                    = mode,
+                        DeltaTime               = 0.02f,
+                        Up                      = new V3(0, 0, 1),
+                        Forward                 = new V3(0, 0, 1),
+                        ThrustVectorMaxThrottle = new V3(0, 0, 100),
+                        ThrustAvailable         = 100,
+                        Mass                    = 10,
+                        MaxThrustAcceleration   = 10,
+                        GeeASL                  = 1,
+                        AltitudeASL             = 100,
+                        AltitudeTrue            = 100
+                    }
                 },
                 Limiter = new LimiterInputs { FlameoutThrottle = 1, LowestUllage = 1 },
                 Ullage  = new UllageInputs { LowestUllage = 1 }
@@ -44,11 +47,11 @@ namespace MechJebLibTest.ThrottleTests
         public void Drive_NotDriving_PassesPlayerThrottle()
         {
             ThrustDriveInputs i = Inputs(SpeedHoldMode.OFF);
-            i.PlayerThrottle = 0.6f;
-            i.TargetThrottle = 0.9f;
+            i.Request.PlayerThrottle = 0.6f;
+            i.Request.TargetThrottle = 0.9f;
             ThrustDriveCommand c = NewController().DriveStep(i);
             Assert.Equal(0.6f, c.Limits.Throttle);
-            Assert.Equal(0.6f, c.RequestedThrottle);
+            Assert.Equal(0.6f, c.Request.RequestedThrottle);
             Assert.Equal(LimitMode.NONE, c.Limits.Limiter);
         }
 
@@ -57,12 +60,12 @@ namespace MechJebLibTest.ThrottleTests
         public void Drive_Driving_UsesSpeedHold()
         {
             ThrustDriveInputs i = Inputs(SpeedHoldMode.DIRECT);
-            i.SpeedHold.TargetSpeed = 30;
-            i.Driving               = true;
-            i.PlayerThrottle        = 0.6f;
+            i.Request.SpeedHold.TargetSpeed = 30;
+            i.Request.Driving               = true;
+            i.Request.PlayerThrottle        = 0.6f;
             ThrustDriveCommand c = NewController().DriveStep(i);
-            Assert.True(c.SpeedHold.Active);
-            Assert.Equal(30f / 100f, c.TargetThrottle);
+            Assert.True(c.Request.SpeedHold.Active);
+            Assert.Equal(30f / 100f, c.Request.TargetThrottle);
             Assert.Equal(30f / 100f, c.Limits.Throttle);
         }
 
@@ -71,12 +74,12 @@ namespace MechJebLibTest.ThrottleTests
         public void Drive_Driving_HoldOff_UsesTarget()
         {
             ThrustDriveInputs i = Inputs(SpeedHoldMode.OFF);
-            i.Driving        = true;
-            i.TargetThrottle = 0.7f;
-            i.PlayerThrottle = 0.2f;
+            i.Request.Driving        = true;
+            i.Request.TargetThrottle = 0.7f;
+            i.Request.PlayerThrottle = 0.2f;
             ThrustDriveCommand c = NewController().DriveStep(i);
-            Assert.False(c.SpeedHold.Active);
-            Assert.Equal(0.7f, c.TargetThrottle);
+            Assert.False(c.Request.SpeedHold.Active);
+            Assert.Equal(0.7f, c.Request.TargetThrottle);
             Assert.Equal(0.7f, c.Limits.Throttle);
         }
 
@@ -84,13 +87,13 @@ namespace MechJebLibTest.ThrottleTests
         public void Drive_PanicCut_Zero()
         {
             ThrustDriveInputs i = Inputs(SpeedHoldMode.DIRECT);
-            i.SpeedHold.TargetSpeed = 80;
-            i.Driving               = true;
-            i.PanicCut              = true;
+            i.Request.SpeedHold.TargetSpeed = 80;
+            i.Request.Driving               = true;
+            i.Request.PanicCut              = true;
             ThrustDriveCommand c = NewController().DriveStep(i);
             // the speed hold still runs: its target is kept for after the cut
-            Assert.Equal(80f / 100f, c.TargetThrottle);
-            Assert.Equal(0, c.RequestedThrottle);
+            Assert.Equal(80f / 100f, c.Request.TargetThrottle);
+            Assert.Equal(0, c.Request.RequestedThrottle);
             Assert.Equal(0, c.Limits.Throttle);
         }
 
@@ -98,27 +101,27 @@ namespace MechJebLibTest.ThrottleTests
         public void Drive_NaNRequest_IsZero()
         {
             ThrustDriveInputs i = Inputs(SpeedHoldMode.OFF);
-            i.PlayerThrottle = double.NaN;
+            i.Request.PlayerThrottle = double.NaN;
             ThrustDriveCommand c = NewController().DriveStep(i);
-            Assert.Equal(0, c.RequestedThrottle);
+            Assert.Equal(0, c.Request.RequestedThrottle);
             Assert.Equal(0, c.Limits.Throttle);
         }
 
-        // three input sets: a KEEP_ORBITAL climb under a Max Q limit, the player's throttle under a cap and the minimum throttle, and
-        // a RealFuels ignition held for the RCS ullage
-        private static ThrustDriveInputs[] Recorded()
+        // three hand-built input sets: a KEEP_ORBITAL climb under a Max Q limit, the player's throttle under a cap and the minimum
+        // throttle, and a RealFuels ignition held for the RCS ullage
+        private static ThrustDriveInputs[] HandBuiltSets()
         {
             ThrustDriveInputs a = Inputs(SpeedHoldMode.KEEP_ORBITAL);
-            a.SpeedHold.SpeedOrbital    = 90;
-            a.SpeedHold.TargetSpeed     = 100;
-            a.SpeedHold.OrbitalVelocity = new V3(0, 0, 90);
-            a.Driving                   = true;
-            a.TargetThrottle            = 0.25f;
-            a.Limits                    = new ThrustLimits { LimitDynamicPressure = true, MaxDynamicPressure = 20000 };
-            a.Limiter.DynamicPressure   = 22000;
+            a.Request.SpeedHold.SpeedOrbital    = 90;
+            a.Request.SpeedHold.TargetSpeed     = 100;
+            a.Request.SpeedHold.OrbitalVelocity = new V3(0, 0, 90);
+            a.Request.Driving                   = true;
+            a.Request.TargetThrottle            = 0.25f;
+            a.Limits                            = new ThrustLimits { LimitDynamicPressure = true, MaxDynamicPressure = 20000 };
+            a.Limiter.DynamicPressure           = 22000;
 
             ThrustDriveInputs b = Inputs(SpeedHoldMode.OFF);
-            b.PlayerThrottle = 0.9f;
+            b.Request.PlayerThrottle = 0.9f;
             b.Limits = new ThrustLimits
             {
                 LimitThrottle = true, MaxThrottle = 0.5f, LimitToPreventFlameout = true, LimiterMinThrottle = true, MinThrottle = 0.3
@@ -126,10 +129,10 @@ namespace MechJebLibTest.ThrottleTests
             b.Limiter.FlameoutThrottle = 0.1f;
 
             ThrustDriveInputs c = Inputs(SpeedHoldMode.OFF);
-            c.Driving        = true;
-            c.TargetThrottle = 1;
-            c.Limits         = new ThrustLimits { LimitToPreventUnstableIgnition = true, AutoRCSUllaging = true };
-            c.Limiter.LowestUllage = 0.5;
+            c.Request.Driving        = true;
+            c.Request.TargetThrottle = 1;
+            c.Limits                 = new ThrustLimits { LimitToPreventUnstableIgnition = true, AutoRCSUllaging = true };
+            c.Limiter.LowestUllage   = 0.5;
             c.Ullage = new UllageInputs
             {
                 RealFuelsLoaded = true, HasEnabledRcs = true, LowestUllage = 0.5, RcsThrustUp = 2, ThrustAvailable = 100, LastThrottle = 0
@@ -138,10 +141,20 @@ namespace MechJebLibTest.ThrottleTests
             return new[] { a, b, c };
         }
 
+        private static void AssertSame(in LimiterResult expected, in LimiterResult actual)
+        {
+            Assert.Equal(expected.Throttle, actual.Throttle);
+            Assert.Equal(expected.ThrottleLimit, actual.ThrottleLimit);
+            Assert.Equal(expected.ThrottleFixedLimit, actual.ThrottleFixedLimit);
+            Assert.Equal(expected.Limiter, actual.Limiter);
+            Assert.Equal(expected.UllageRcs, actual.UllageRcs);
+            Assert.Equal(expected.IgnitionPrevented, actual.IgnitionPrevented);
+        }
+
         [Fact]
         public void Drive_SameAsPieces()
         {
-            foreach (ThrustDriveInputs i in Recorded())
+            foreach (ThrustDriveInputs i in HandBuiltSets())
             {
                 ThrustController controller = NewController();
                 var hold = new SpeedHold();
@@ -151,30 +164,48 @@ namespace MechJebLibTest.ThrottleTests
                 {
                     ThrustDriveCommand c = controller.DriveStep(i);
 
-                    SpeedHoldResult h = hold.Step(i.SpeedHold);
-                    double target = h.Active ? h.TargetThrottle : i.TargetThrottle;
-                    double requested = i.PanicCut ? 0 : i.Driving ? target : i.PlayerThrottle;
+                    SpeedHoldResult h = hold.Step(i.Request.SpeedHold);
+                    double target = h.Active ? h.TargetThrottle : i.Request.TargetThrottle;
+                    double requested = i.Request.PanicCut ? 0 : i.Request.Driving ? target : i.Request.PlayerThrottle;
                     LimiterResult l = ThrottleLimiters.Apply(requested, i.Limiter, i.Ullage, i.Limits);
 
-                    Assert.Equal(h.Active, c.SpeedHold.Active);
-                    Assert.Equal(h.TargetThrottle, c.SpeedHold.TargetThrottle);
-                    Assert.Equal(target, c.TargetThrottle);
-                    Assert.Equal(requested, c.RequestedThrottle);
-                    Assert.Equal(l.Throttle, c.Limits.Throttle);
-                    Assert.Equal(l.ThrottleLimit, c.Limits.ThrottleLimit);
-                    Assert.Equal(l.ThrottleFixedLimit, c.Limits.ThrottleFixedLimit);
-                    Assert.Equal(l.Limiter, c.Limits.Limiter);
-                    Assert.Equal(l.UllageRcs, c.Limits.UllageRcs);
-                    Assert.Equal(l.IgnitionPrevented, c.Limits.IgnitionPrevented);
+                    Assert.Equal(h.Active, c.Request.SpeedHold.Active);
+                    Assert.Equal(h.TargetThrottle, c.Request.SpeedHold.TargetThrottle);
+                    Assert.Equal(target, c.Request.TargetThrottle);
+                    Assert.Equal(requested, c.Request.RequestedThrottle);
+                    AssertSame(l, c.Limits);
+                }
+            }
+        }
+
+        // the module's path: the request step, then the limit step on its request, tick after tick, the same as DriveStep
+        [Fact]
+        public void RequestThenLimit_SameAsDriveStep()
+        {
+            foreach (ThrustDriveInputs i in HandBuiltSets())
+            {
+                ThrustController single = NewController(), split = NewController();
+
+                for (int tick = 0; tick < 3; tick++)
+                {
+                    ThrustDriveCommand c = single.DriveStep(i);
+                    ThrustRequest r = split.RequestStep(i.Request);
+                    LimiterResult l = split.LimitStep(r.RequestedThrottle, i.Limiter, i.Ullage, i.Limits);
+
+                    Assert.Equal(c.Request.SpeedHold.Active, r.SpeedHold.Active);
+                    Assert.Equal(c.Request.SpeedHold.TargetThrottle, r.SpeedHold.TargetThrottle);
+                    Assert.Equal(c.Request.TargetThrottle, r.TargetThrottle);
+                    Assert.Equal(c.Request.RequestedThrottle, r.RequestedThrottle);
+                    AssertSame(c.Limits, l);
                 }
             }
         }
 
         // the three sets bind three different limiters
         [Fact]
-        public void Drive_Recorded_BindTheirLimiters()
+        public void Drive_HandBuiltSets_BindTheirLimiters()
         {
-            ThrustDriveInputs[] sets = Recorded();
+            ThrustDriveInputs[] sets = HandBuiltSets();
             Assert.Equal(LimitMode.DYNAMIC_PRESSURE, NewController().DriveStep(sets[0]).Limits.Limiter);
             Assert.Equal(LimitMode.MIN_THROTTLE, NewController().DriveStep(sets[1]).Limits.Limiter);
             ThrustDriveCommand c = NewController().DriveStep(sets[2]);
@@ -201,11 +232,11 @@ namespace MechJebLibTest.ThrottleTests
         [Fact]
         public void Update_NoModeChange_NoReset() => Assert.False(Update(NewController()).ResetDone);
 
-        // the reset carries the last throttle: DIRECT moves on from it as the speed hold's Reset does
+        // the reset carries the last throttle: the speed hold moves on from it as its own Reset does
         [Fact]
         public void Update_Reset_SameAsSpeedHoldReset()
         {
-            ThrustDriveInputs i = Inputs(SpeedHoldMode.KEEP_ORBITAL);
+            ThrustRequestInputs i = Inputs(SpeedHoldMode.KEEP_ORBITAL).Request;
             i.SpeedHold.SpeedOrbital    = 90;
             i.SpeedHold.TargetSpeed     = 100;
             i.SpeedHold.OrbitalVelocity = new V3(0, 0, 90);
@@ -215,7 +246,7 @@ namespace MechJebLibTest.ThrottleTests
             Update(c, 0.4f);
             var hold = new SpeedHold();
             hold.Reset(0.4f);
-            Assert.Equal(hold.Step(i.SpeedHold).TargetThrottle, c.DriveStep(i).TargetThrottle);
+            Assert.Equal(hold.Step(i.SpeedHold).TargetThrottle, c.RequestStep(i).TargetThrottle);
         }
 
         // the latch is held between calls and cleared when the engines stop

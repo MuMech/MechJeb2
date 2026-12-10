@@ -8,8 +8,8 @@ using MechJebLib.Primitives;
 
 namespace MechJebLib.Throttle
 {
-    /// <summary>What the thrust controller's physics tick reads.</summary>
-    public struct ThrustDriveInputs
+    /// <summary>What the physics tick's request step reads.</summary>
+    public struct ThrustRequestInputs
     {
         /// <summary>The speed hold's inputs (the Translatron's modes and Kill H/S).</summary>
         public SpeedHoldInputs SpeedHold;
@@ -25,14 +25,10 @@ namespace MechJebLib.Throttle
 
         /// <summary>The throttle stays at 0 whatever is asked (the PANIC abort until its decouplers have fired).</summary>
         public bool PanicCut;
-
-        public LimiterInputs Limiter;
-        public UllageInputs  Ullage;
-        public ThrustLimits  Limits;
     }
 
-    /// <summary>The thrust controller's decisions for a physics tick.</summary>
-    public struct ThrustDriveCommand
+    /// <summary>The physics tick's request: the speed hold's result and the throttle asked of the limiters.</summary>
+    public struct ThrustRequest
     {
         /// <summary>The speed hold's result: whether it set the target, and the attitude it asks for.</summary>
         public SpeedHoldResult SpeedHold;
@@ -40,11 +36,26 @@ namespace MechJebLib.Throttle
         /// <summary>The target throttle after the speed hold: its throttle while it is active, the input's otherwise.</summary>
         public double TargetThrottle;
 
-        /// <summary>The limiters' result: the throttle to apply, the limits, the limiter, the ullage hold and the ignition cut.</summary>
-        public LimiterResult Limits;
-
         /// <summary>The throttle requested of the limiters: the target or the player's, 0 on the panic cut, a NaN request 0.</summary>
         public double RequestedThrottle;
+    }
+
+    /// <summary>Everything the physics tick reads, for DriveStep: the request's inputs and the limiters'.</summary>
+    public struct ThrustDriveInputs
+    {
+        public ThrustRequestInputs Request;
+        public LimiterInputs       Limiter;
+        public UllageInputs        Ullage;
+        public ThrustLimits        Limits;
+    }
+
+    /// <summary>The thrust controller's decisions for a physics tick, from DriveStep.</summary>
+    public struct ThrustDriveCommand
+    {
+        public ThrustRequest Request;
+
+        /// <summary>The limiters' result: the throttle to apply, the limits, the limiter, the ullage hold and the ignition cut.</summary>
+        public LimiterResult Limits;
     }
 
     /// <summary>The thrust controller's decisions for a frame.</summary>
@@ -58,9 +69,10 @@ namespace MechJebLib.Throttle
     }
 
     /// <summary>
-    ///     The thrust controller's decisions: the speed hold, the limiters, the differential throttle and the "Gimbals before RCS" latch,
-    ///     one entry point for each of the module's physics tick (DriveStep), its fixed update (FixedStep) and its frame (UpdateStep). The
-    ///     caller gathers the vessel's state and applies the results.
+    ///     The thrust controller's decisions: the speed hold, the limiters, the differential throttle and the "Gimbals before RCS" latch.
+    ///     The physics tick is two steps, RequestStep then LimitStep, so that a caller can gather the limiters' inputs knowing the request
+    ///     (the module asks whether an RCS thruster is enabled only for a request over 0); the fixed update is FixedStep and the frame
+    ///     UpdateStep. The caller gathers the vessel's state and applies the results.
     /// </summary>
     public sealed class ThrustController
     {
@@ -80,24 +92,37 @@ namespace MechJebLib.Throttle
         public void ModeChanged() => ResetPending = true;
 
         /// <summary>
-        ///     The physics tick: the speed hold, then the request (the target throttle when an autopilot drives, the player's otherwise,
-        ///     0 on the panic cut, 0 for NaN), then the limiters on it. The speed hold runs every tick, driving or not.
+        ///     The physics tick's first step: the speed hold, then the request (the target throttle when an autopilot drives, the player's
+        ///     otherwise, 0 on the panic cut, 0 for NaN). The speed hold runs every tick, driving or not.
         /// </summary>
-        public ThrustDriveCommand DriveStep(in ThrustDriveInputs i)
+        public ThrustRequest RequestStep(in ThrustRequestInputs i)
         {
-            var c = new ThrustDriveCommand { SpeedHold = SpeedHold.Step(i.SpeedHold), TargetThrottle = i.TargetThrottle };
+            var r = new ThrustRequest { SpeedHold = SpeedHold.Step(i.SpeedHold), TargetThrottle = i.TargetThrottle };
 
-            if (c.SpeedHold.Active)
-                c.TargetThrottle = c.SpeedHold.TargetThrottle;
+            if (r.SpeedHold.Active)
+                r.TargetThrottle = r.SpeedHold.TargetThrottle;
 
-            double requested = i.Driving ? c.TargetThrottle : i.PlayerThrottle;
+            double requested = i.Driving ? r.TargetThrottle : i.PlayerThrottle;
 
             if (i.PanicCut)
                 requested = 0;
 
-            c.RequestedThrottle = double.IsNaN(requested) ? 0 : requested;
-            c.Limits            = ThrottleLimiters.Apply(c.RequestedThrottle, i.Limiter, i.Ullage, i.Limits);
+            r.RequestedThrottle = double.IsNaN(requested) ? 0 : requested;
+            return r;
+        }
 
+        /// <summary>The physics tick's second step: the limiters on the requested throttle (see ThrottleLimiters.Apply).</summary>
+        public LimiterResult LimitStep(double requested, in LimiterInputs inputs, in UllageInputs ullage, in ThrustLimits limits) =>
+            ThrottleLimiters.Apply(requested, inputs, ullage, limits);
+
+        /// <summary>
+        ///     RequestStep then LimitStep, for a caller that has every input before the tick. The limiters' inputs are all read whatever the
+        ///     request, so a caller can't skip one that only a request over 0 needs: the module calls the two steps itself.
+        /// </summary>
+        public ThrustDriveCommand DriveStep(in ThrustDriveInputs i)
+        {
+            var c = new ThrustDriveCommand { Request = RequestStep(i.Request) };
+            c.Limits = LimitStep(c.Request.RequestedThrottle, i.Limiter, i.Ullage, i.Limits);
             return c;
         }
 
