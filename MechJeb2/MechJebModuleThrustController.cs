@@ -358,7 +358,7 @@ namespace MuMech
 
             var holdInputs = new SpeedHoldInputs
             {
-                Mode                    = _speedHoldModes[(int)Tmode],
+                Mode                    = (uint)Tmode < (uint)_speedHoldModes.Length ? _speedHoldModes[(int)Tmode] : SpeedHoldMode.OFF,
                 KillH                   = TransKillH,
                 TargetSpeed             = TransSpdAct,
                 HorizontalTarget        = TransHorizontalTarget.ToV3(),
