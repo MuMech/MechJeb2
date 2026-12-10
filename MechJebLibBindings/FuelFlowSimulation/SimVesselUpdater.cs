@@ -51,8 +51,7 @@ namespace MechJebLibBindings.FuelFlowSimulation
             internal void Update() => UpdateParts();
 
             // the staging rules' reflection facts, read as each rule asks: each read may box
-            bool IStagingFactReader.UnstableUllage(SimPart part) =>
-                KspPartFacts.PartUnstableUllage(KspPartFacts.CurrentEngine(_inversePartMapping[part]));
+            bool IStagingFactReader.UnstableUllage(SimPart part) => KspPartFacts.UnstableUllage(_inversePartMapping[part]);
 
             bool IStagingFactReader.IsUnrestartableDeadEngine(SimModuleEngines engine) =>
                 _inversePartModuleMapping[engine] is ModuleEngines e && e.IsUnrestartableDeadEngine();
@@ -224,7 +223,7 @@ namespace MechJebLibBindings.FuelFlowSimulation
                         UpdateDockingNode(decoupler, kspModule as ModuleDockingNode);
                         break;
                     case SimModuleRCS rcs:
-                        UpdateModuleRCS(rcs, kspModule as ModuleRCS);
+                        UpdateModuleRCS(rcs, kspModule as ModuleRCS, _manager.FillStagingFacts);
                         break;
                     case SimProceduralFairingDecoupler decoupler:
                         UpdateProceduralFairingDecoupler(decoupler, kspModule);
@@ -348,7 +347,7 @@ namespace MechJebLibBindings.FuelFlowSimulation
             }
 
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            private static void UpdateModuleRCS(SimModuleRCS rcs, ModuleRCS? kspModuleRCS)
+            private static void UpdateModuleRCS(SimModuleRCS rcs, ModuleRCS? kspModuleRCS, bool fillStagingFacts)
             {
                 if (kspModuleRCS is null)
                 {
@@ -357,9 +356,14 @@ namespace MechJebLibBindings.FuelFlowSimulation
                 }
 
                 rcs.IsEnabled = kspModuleRCS.isEnabled;
+                rcs.RcsEnabled = kspModuleRCS.rcsEnabled;
+
+                // the Isp and the thrust are the fuel flow simulation's, which a staging manager doesn't run
+                if (fillStagingFacts)
+                    return;
+
                 rcs.Isp = kspModuleRCS.atmosphereCurve.Evaluate(0) * kspModuleRCS.ispMult;
                 rcs.Thrust = kspModuleRCS.flowMult * kspModuleRCS.maxFuelFlow * rcs.Isp * rcs.G;
-                rcs.RcsEnabled = kspModuleRCS.rcsEnabled;
             }
 
             [MethodImpl(MethodImplOptions.AggressiveInlining)]

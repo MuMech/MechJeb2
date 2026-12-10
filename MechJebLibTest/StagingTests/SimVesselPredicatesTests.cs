@@ -56,31 +56,26 @@ namespace MechJebLibTest.StagingTests
             "MainsailTinCan2Stage", "MainsailTinCanAsparagus", "MainsailTinCanCrossfeedAsparagus", "MyFalcon9Block5", "MyTitanII"
         };
 
-        // is the set of parts a stage drops, walked down Children from each released part,
-        // the set the DecouplingAnalyzer gives that stage (DecoupledInStage)? Not on every vessel, so the predicates walk Children,
-        // as KSP's checks do
+        // is the set of parts a stage drops, as the predicates walk it (down Children from each part an unfired decoupler of the
+        // stage releases), the set the DecouplingAnalyzer gives that stage (DecoupledInStage)? Not on every vessel, so the
+        // predicates walk Children, as KSP's checks do
         [Theory]
         [MemberData(nameof(Fixtures))]
-        public void DroppedSet_TreeWalkEqualsDecoupledInStage(string name, Func<SimVessel> make)
+        public void DroppedSet_PredicatesWalkEqualsDecoupledInStage(string name, Func<SimVessel> make)
         {
             SimVessel v = FillStagingTree(make());
+            StagingPredicateCache cache = NewCache();
             var failures = new List<string>();
 
-            var stages = new SortedSet<int>();
-            foreach (SimPart p in v.Parts)
-            foreach (SimPartModule m in p.Modules)
-                if (UnfiredDecoupler(m, out _))
-                    stages.Add(p.InverseStage);
-
-            foreach (int stage in stages)
+            foreach (int stage in new SortedSet<int>(v.Parts.Select(p => p.InverseStage)))
             {
-                var walked = new HashSet<SimPart>();
-                foreach (SimPart p in v.Parts)
-                    if (p.InverseStage == stage)
-                        foreach (SimPartModule m in p.Modules)
-                            if (UnfiredDecoupler(m, out SimPart? decoupled))
-                                AddSubtree(decoupled, walked);
+                // the stage is the next one of predicates made one stage above it
+                var predicates = new SimVesselPredicates(v, cache, stage + 1, Rules(), 0, _burnTime);
+                if (!predicates.FiresDecoupler(stage))
+                    continue;
+                predicates.BeginTick();
 
+                var walked = new HashSet<SimPart>(predicates.PartsDroppedInNextStage());
                 var analyzed = new HashSet<SimPart>(v.Parts.Where(p => p.DecoupledInStage == stage));
 
                 string onlyWalked = string.Join(", ", walked.Except(analyzed).Select(p => $"{p.Name} (DecoupledInStage {p.DecoupledInStage})"));
@@ -168,8 +163,8 @@ namespace MechJebLibTest.StagingTests
 
         private static SimModuleEngines Engine(SimPart p) => p.Modules.OfType<SimModuleEngines>().First();
 
-        private static StagingRules Rules(bool dropSolids = false) =>
-            new StagingRules { ClampAutoStageThrustPct = 0.99, DropSolids = dropSolids, DropSolidsTwrPct = 0.5, HotStagingLeadTime = 2 };
+        private static StagingRuleSettings Rules(bool dropSolids = false) =>
+            new StagingRuleSettings { ClampAutoStageThrustPct = 0.99, DropSolids = dropSolids, DropSolidsTwrPct = 0.5, HotStagingLeadTime = 2 };
 
         private static readonly Func<double> _burnTime = () => 100;
 
@@ -430,7 +425,7 @@ namespace MechJebLibTest.StagingTests
         private sealed class CountingReader : IStagingFactReader
         {
             public int  Ullage, Dead, Fairing;
-            public bool UllageAnswer;
+            public bool UllageAnswer, DeadAnswer, FairingAnswer;
 
             public bool UnstableUllage(SimPart part)
             {
@@ -441,15 +436,207 @@ namespace MechJebLibTest.StagingTests
             public bool IsUnrestartableDeadEngine(SimModuleEngines engine)
             {
                 Dead++;
-                return false;
+                return DeadAnswer;
             }
 
+            // an unfired Procedural Fairings decoupler releases its own part (KspPartFacts.IsUnfiredProceduralFairingDecoupler)
             public bool IsUnfiredProceduralFairing(SimProceduralFairingDecoupler decoupler, out SimPart? decoupledPart)
             {
                 Fairing++;
-                decoupledPart = null;
-                return false;
+                decoupledPart = FairingAnswer ? decoupler.Part : null;
+                return FairingAnswer;
             }
+        }
+
+        // the radial decoupler under the booster made a docking node, staged and with its staging on, the booster's tank docked
+        // on its reference node
+        private static void MakeDockingNode(Rocket r)
+        {
+            SimPart d = r.Decoupler;
+            foreach (SimPartModule m in d.Modules)
+                m.Dispose();
+            d.Modules.Clear();
+            SimModuleDockingNode node = PartFixtures.AddModule(SimModuleDockingNode.Borrow(d));
+            node.Staged       = true;
+            node.AttachedPart = r.BoosterTank;
+            FillStagingTree(r.V);
+        }
+
+        // the radial decoupler under the booster made a Procedural Fairings decoupler, which releases its own part with the
+        // booster under it; unfired as FillStagingTree sets the facts (not decoupled, staging on)
+        private static SimProceduralFairingDecoupler MakeProceduralFairingDecoupler(Rocket r)
+        {
+            SimPart d = r.Decoupler;
+            foreach (SimPartModule m in d.Modules)
+                m.Dispose();
+            d.Modules.Clear();
+            SimProceduralFairingDecoupler pf = PartFixtures.AddModule(SimProceduralFairingDecoupler.Borrow(d));
+            FillStagingTree(r.V);
+            return pf;
+        }
+
+        // KspPartFacts.IsUnfiredDecoupler(ModuleDockingNode): staged, staging enabled and on, it releases the part on its
+        // reference node; the booster's tank, which feeds the core, holds the stage
+        [Fact]
+        public void DockingNode_IsADecoupler()
+        {
+            Rocket r = CoreWithBooster(crossFeed: true);
+            MakeDockingNode(r);
+
+            SimVesselPredicates p = Predicates(r.V, NewCache());
+            Assert.True(p.FiresDecoupler(NEXT));
+            Assert.True(p.DecouplesActiveOrIdleEngineOrTank(NEXT));
+
+            // its staging off in the node's config (the Clamp-O-Tron's default): no decoupler
+            ((SimModuleDockingNode)r.Decoupler.Modules[0]).StagingEnabled = false;
+            FillStagingTree(r.V);
+            p = Predicates(r.V, NewCache());
+            Assert.False(p.FiresDecoupler(NEXT));
+            Assert.False(p.DecouplesActiveOrIdleEngineOrTank(NEXT));
+        }
+
+        // KspPartFacts.IsUnfiredProceduralFairingDecoupler: it releases its own part, and the booster's tank under it holds the stage
+        [Fact]
+        public void ProceduralFairingDecoupler_IsADecoupler()
+        {
+            Rocket r = CoreWithBooster(crossFeed: true);
+            SimProceduralFairingDecoupler pf = MakeProceduralFairingDecoupler(r);
+
+            SimVesselPredicates p = Predicates(r.V, NewCache());
+            Assert.True(p.FiresDecoupler(NEXT));
+            Assert.True(p.DecouplesActiveOrIdleEngineOrTank(NEXT));
+
+            // decoupled already: no decoupler
+            pf.IsDecoupled = true;
+            FillStagingTree(r.V);
+            p = Predicates(r.V, NewCache());
+            Assert.False(p.FiresDecoupler(NEXT));
+            Assert.False(p.DecouplesActiveOrIdleEngineOrTank(NEXT));
+        }
+
+        [Fact]
+        public void StagingFactReader_DeadEngineReadOncePerPredicates()
+        {
+            // the booster's engine is lit and dropped in the next stage, its drop tank empty: BeginTick asks whether it is dead
+            // (the active engines), and the live-engine question asks it again of its part (the tank holds nothing)
+            Rocket r = CoreWithBooster(true, true, 0, 0);
+            var reader = new CountingReader();
+            r.V.StagingFactReader = reader;
+
+            SimVesselPredicates p = Predicates(r.V, NewCache());
+            Assert.Equal(1, reader.Dead);
+            Assert.False(p.DecouplesActiveOrIdleEngineOrTank(NEXT));
+            Assert.Equal(1, reader.Dead);
+
+            // new predicates read again
+            Assert.False(Predicates(r.V, NewCache()).DecouplesActiveOrIdleEngineOrTank(NEXT));
+            Assert.Equal(2, reader.Dead);
+        }
+
+        [Fact]
+        public void StagingFactReader_ProceduralFairingReadOncePerPredicates()
+        {
+            Rocket r = CoreWithBooster(crossFeed: true);
+            MakeProceduralFairingDecoupler(r);
+            var reader = new CountingReader { FairingAnswer = true };
+            r.V.StagingFactReader = reader;
+
+            // two questions that reach the same decoupler, the stage's decouplers and the parts they drop
+            SimVesselPredicates p = Predicates(r.V, NewCache());
+            Assert.True(p.FiresDecoupler(NEXT));
+            Assert.True(p.DecouplesActiveOrIdleEngineOrTank(NEXT));
+            Assert.Equal(1, reader.Fairing);
+
+            reader.FairingAnswer = false;
+            p = Predicates(r.V, NewCache());
+            Assert.False(p.FiresDecoupler(NEXT));
+            Assert.False(p.DecouplesActiveOrIdleEngineOrTank(NEXT));
+            Assert.Equal(2, reader.Fairing);
+        }
+
+        // MechJeb's IsUnrestartableDeadEngine (all the part's engine modules dead) on the booster's lit engine, its fuel still in
+        // its own drop tank. Alive, the drop tank it burns holds the stage. Dead, neither holds it: the part is no running engine,
+        // and the engine is no active engine that keeps the tank alive (the RealFuels engine out of ignitions)
+        [Fact]
+        public void DeadEngine_RealFuelsFact_ReleasesItsDropTank()
+        {
+            Rocket r = CoreWithBooster(true);
+
+            Assert.True(Predicates(r.V, NewCache()).DecouplesActiveOrIdleEngineOrTank(NEXT));
+
+            Engine(r.BoosterEngine!).IsUnrestartableDeadEngineKspFact = true;
+            Assert.False(Predicates(r.V, NewCache()).DecouplesActiveOrIdleEngineOrTank(NEXT));
+        }
+
+        [Fact]
+        public void StagingFacts_DeadEngine_StoredWithoutReaderElseReadOncePerGeneration()
+        {
+            Rocket r = CoreWithBooster(true);
+            SimModuleEngines e = Engine(r.BoosterEngine!);
+
+            // no reader: the fact as set
+            Assert.False(StagingFacts.IsUnrestartableDeadEngineKsp(e));
+            e.IsUnrestartableDeadEngineKspFact = true;
+            Assert.True(StagingFacts.IsUnrestartableDeadEngineKsp(e));
+
+            var reader = new CountingReader();
+            r.V.StagingFactReader = reader;
+            r.V.StagingFactGeneration++;
+            Assert.False(StagingFacts.IsUnrestartableDeadEngineKsp(e));
+            reader.DeadAnswer = true;
+            Assert.False(StagingFacts.IsUnrestartableDeadEngineKsp(e)); // kept for this generation
+            Assert.Equal(1, reader.Dead);
+
+            r.V.StagingFactGeneration++;
+            Assert.True(StagingFacts.IsUnrestartableDeadEngineKsp(e));
+            Assert.Equal(2, reader.Dead);
+        }
+
+        [Fact]
+        public void StagingFacts_ProceduralFairing_StoredWithoutReaderElseReadOncePerGeneration()
+        {
+            Rocket r = CoreWithBooster();
+            SimProceduralFairingDecoupler pf = MakeProceduralFairingDecoupler(r);
+
+            // no reader: the facts as set
+            Assert.True(StagingFacts.IsUnfired(pf, out SimPart? released));
+            Assert.Same(r.Decoupler, released);
+
+            var reader = new CountingReader();
+            r.V.StagingFactReader = reader;
+            r.V.StagingFactGeneration++;
+            Assert.False(StagingFacts.IsUnfired(pf, out released));
+            Assert.Null(released);
+            reader.FairingAnswer = true;
+            Assert.False(StagingFacts.IsUnfired(pf, out released)); // kept for this generation
+            Assert.Equal(1, reader.Fairing);
+
+            r.V.StagingFactGeneration++;
+            Assert.True(StagingFacts.IsUnfired(pf, out released));
+            Assert.Same(r.Decoupler, released);
+            Assert.Equal(2, reader.Fairing);
+        }
+
+        [Fact]
+        public void StagingFacts_Ullage_StoredWithoutReaderElseReadOncePerGeneration()
+        {
+            Rocket r = CoreWithBooster(true);
+            SimPart engine = r.BoosterEngine!;
+
+            engine.UnstableUllageFact = true;
+            Assert.True(StagingFacts.UnstableUllage(engine));
+
+            var reader = new CountingReader();
+            r.V.StagingFactReader = reader;
+            r.V.StagingFactGeneration++;
+            Assert.False(StagingFacts.UnstableUllage(engine));
+            reader.UllageAnswer = true;
+            Assert.False(StagingFacts.UnstableUllage(engine));
+            Assert.Equal(1, reader.Ullage);
+
+            r.V.StagingFactGeneration++;
+            Assert.True(StagingFacts.UnstableUllage(engine));
+            Assert.Equal(2, reader.Ullage);
         }
 
         [Fact]
@@ -531,9 +718,7 @@ namespace MechJebLibTest.StagingTests
             SimPart copy = PartFixtures.NewDecoupler(r.V, "fairingPanel", 9, NEXT, 0.1, r.Probe);
             SimVesselFixtures.Link(r.Probe, copy);
             FillStagingTree(r.V);
-            fairing.CraftId        = 70;
             fairing.PersistentId   = 70;
-            copy.CraftId           = 70;
             copy.PersistentId      = 71;
             copy.HasStagingIcon    = true;
             fairing.HasStagingIcon = true;
@@ -541,6 +726,8 @@ namespace MechJebLibTest.StagingTests
 
             Assert.False(Predicates(r.V, cache).HasPayloadFairing(1));
 
+            // the choice is applied as the staging controller does: cleared, then each chosen part added
+            cache.ClearPayloadFairings();
             cache.AddPayloadFairing(70, false);
             SimVesselPredicates p = Predicates(r.V, cache);
             Assert.True(p.HasPayloadFairing(1));
@@ -573,7 +760,7 @@ namespace MechJebLibTest.StagingTests
 
         private static StagingAction Decide(SimVessel v, StagingPredicateCache cache)
         {
-            StagingRules rules = Rules(true);
+            StagingRuleSettings rules = Rules(true);
             var p = new SimVesselPredicates(v, cache, CURRENT, rules, 10, _burnTime);
             return StagingDecision.Decide(ref p, Inputs(), rules);
         }
@@ -591,20 +778,40 @@ namespace MechJebLibTest.StagingTests
             AssertionExtensions.ShouldNotAllocate(() => Decide(r.V, cache));
         }
 
+        // the answers per stage follow KSP's stage numbers, which a rebuild can move (the player moved a part in the staging
+        // list): the staging controller clears the cache on each build of its vessel, and the cleared cache answers for the
+        // new numbering
         [Fact]
-        public void Rebuild_BetweenTicks_NoStaleParts()
+        public void Rebuild_StageMoved_ClearedCacheAnswersTheNewStages()
         {
             StagingPredicateCache cache = NewCache();
-            Rocket r = CoreWithBooster(true, true, 10, 10);
-            StagingAction first = Decide(r.V, cache);
+            Rocket r = CoreWithBooster();
+            SimPart chute = PartFixtures.NewPart(r.V, "parachuteSingle", 7, NEXT, 0.1);
+            chute.IsParachute = true;
+            SimVesselFixtures.Link(r.Probe, chute);
+            FillStagingTree(r.V);
 
-            // the parts and modules go back to the pools, and the next build borrows them again
+            var p = new SimVesselPredicates(r.V, cache, CURRENT, Rules(), 0, _burnTime);
+            Assert.True(p.FiresDecoupler(NEXT));
+            Assert.False(p.FiresDecoupler(NEXT - 1));
+            Assert.True(p.HasStayingChutes(NEXT));
+            Assert.False(p.HasStayingChutes(NEXT - 1));
+
+            // built again with the decoupler and the chute a stage later
             r.V.Dispose();
-            r = CoreWithBooster(true, true, 10, 10);
+            r = CoreWithBooster();
+            chute = PartFixtures.NewPart(r.V, "parachuteSingle", 7, NEXT - 1, 0.1);
+            chute.IsParachute = true;
+            SimVesselFixtures.Link(r.Probe, chute);
+            r.Decoupler.InverseStage = NEXT - 1;
+            FillStagingTree(r.V);
             cache.Clear();
 
-            Assert.Equal(first, Decide(r.V, cache));
-            Assert.Equal(StagingAction.NONE, first);
+            p = new SimVesselPredicates(r.V, cache, CURRENT, Rules(), 0, _burnTime);
+            Assert.False(p.FiresDecoupler(NEXT));
+            Assert.True(p.FiresDecoupler(NEXT - 1));
+            Assert.False(p.HasStayingChutes(NEXT));
+            Assert.True(p.HasStayingChutes(NEXT - 1));
         }
     }
 }

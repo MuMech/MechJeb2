@@ -29,7 +29,7 @@ namespace MechJebLib.Staging
         /// <summary>The stage limits, the post delay and the pre-delay; other callers' stage requests go through it too.</summary>
         public StageTimer Timer { get; } = new StageTimer();
 
-        public StagingCommand Step<T>(ref T predicates, in StagingInputs inputs, in StagingRules rules, double time, double dt)
+        public StagingCommand Step<T>(ref T predicates, in StagingInputs inputs, in StagingRuleSettings rules, double time, double dt)
             where T : struct, IStagingPredicates
         {
             var command = new StagingCommand();

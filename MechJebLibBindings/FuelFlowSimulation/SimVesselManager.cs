@@ -129,5 +129,15 @@ namespace MechJebLibBindings.FuelFlowSimulation
             _vessel = SimVessel.Borrow();
             _kspVessel = null!;
         }
+
+        /// <summary>Gives the vessel back to the pool, as Release() does, and borrows none: the manager is not used again.</summary>
+        public void Dispose()
+        {
+            FuelFlowSimulation.CancelAndReset();
+            Clear();
+            _vessel.Dispose();
+            _vessel = null!;
+            _kspVessel = null!;
+        }
     }
 }

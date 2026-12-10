@@ -26,7 +26,7 @@ namespace MechJebLib.Staging
         ///     stage left, at or below the user's limit, or in the post delay. Otherwise the pre-delay counts down while the
         ///     stage is asked for every tick; a tick without the request (a gap over 1.5 ticks) starts it over.
         /// </summary>
-        public bool Request(double time, double dt, int currentStage, in StagingRules rules)
+        public bool Request(double time, double dt, int currentStage, in StagingRuleSettings rules)
         {
             if (currentStage <= 0 || currentStage <= rules.AutostageLimit || time - _lastStageTime < rules.AutostagePostDelay)
                 return false;
