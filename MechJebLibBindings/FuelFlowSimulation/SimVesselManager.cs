@@ -39,7 +39,8 @@ namespace MechJebLibBindings.FuelFlowSimulation
         private int KspCurrentStage => _kspVessel is Vessel v ? v.currentStage : StageManager.CurrentStage;
 
         // KSP sorts the stages again after a stage fires, and moves parts to other stages with no event (a part with no staging
-        // icon takes its parent's): the last Update() found a part whose stage is not the one the vessel was built with
+        // icon takes its parent's): the last Update() found a part whose stage is not the one the vessel was built with, or a
+        // resource on a part built inert (SimVesselPredicates.IsInert), which a part switch can add
         private bool _stagingChanged;
 
         // a staging manager's parts, with their KSP parts: the ones Update() reads in full, and the ones the staging rules read
