@@ -150,5 +150,14 @@ namespace MechJebLibTest.ThrottleTests
             Assert.Equal(0, t.y);
             Assert.Equal(-2, t.z);
         }
+
+        // KSP's Vector3d negates with IL neg, so a zero component comes out as -0, which the module wrote into
+        // DifferentialThrottleDemandedTorque
+        [Fact]
+        public void DemandedTorque_ZeroIsNegated()
+        {
+            V3 t = DifferentialThrottle.DemandedTorque(new V3(0.5, 0.25, 0), new V3(10, 0, 20), 0.8);
+            Assert.Equal(BitConverter.DoubleToInt64Bits(-0.0), BitConverter.DoubleToInt64Bits(t.y));
+        }
     }
 }

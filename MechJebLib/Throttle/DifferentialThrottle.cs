@@ -159,8 +159,8 @@ namespace MechJebLib.Throttle
         /// <param name="pitchYawRoll">The control state's pitch, yaw and roll.</param>
         /// <param name="diffThrottleTorque">The torque available from the differential throttle at full throttle.</param>
         /// <param name="mainThrottle">The throttle.</param>
-        /// <remarks>Negated as 0 - x, as KSP's Vector3d negates, so that a zero has the same sign.</remarks>
+        /// <remarks>A zero component comes out as -0, as KSP's Vector3d negation gives it.</remarks>
         public static V3 DemandedTorque(V3 pitchYawRoll, V3 diffThrottleTorque, double mainThrottle) =>
-            V3.zero - V3.Scale(pitchYawRoll.xzy, diffThrottleTorque * mainThrottle * 0.5);
+            -V3.Scale(pitchYawRoll.xzy, diffThrottleTorque * mainThrottle * 0.5);
     }
 }
