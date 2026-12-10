@@ -40,6 +40,7 @@ namespace MechJebLib.FuelFlowSimulation
             _time = 0;
             Segments.Clear();
             vessel.MainThrottle = 1.0;
+            vessel.InvalidateMass();
 
             try
             {
