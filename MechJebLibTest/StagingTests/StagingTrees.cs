@@ -86,35 +86,5 @@ namespace MechJebLibTest.StagingTests
                         break;
                 }
         }
-
-        /// <summary>The part and every part under it.</summary>
-        public static void AddSubtree(SimPart? p, HashSet<SimPart> parts)
-        {
-            if (p is null)
-                return;
-            parts.Add(p);
-            foreach (SimPart c in p.Children)
-                AddSubtree(c, parts);
-        }
-
-        /// <summary>Whether the module is an unfired decoupler (KSP's PartModule.IsUnfiredDecoupler), and the part it releases.</summary>
-        public static bool UnfiredDecoupler(SimPartModule m, out SimPart? decoupled)
-        {
-            switch (m)
-            {
-                case SimModuleDecouple { IsUnfired: true } d:
-                    decoupled = d.DecoupledPart;
-                    return true;
-                case SimModuleDockingNode { IsUnfired: true } n:
-                    decoupled = n.DecoupledPart;
-                    return true;
-                case SimProceduralFairingDecoupler { IsUnfiredFact: true } f:
-                    decoupled = f.DecoupledPartFact;
-                    return true;
-                default:
-                    decoupled = null;
-                    return false;
-            }
-        }
     }
 }

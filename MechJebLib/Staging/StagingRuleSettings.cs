@@ -9,7 +9,7 @@ namespace MechJebLib.Staging
     ///     The rules autostaging stages by, as plain values: the staging controller's settings, or an autopilot's own set, read
     ///     once per tick.
     /// </summary>
-    public struct StagingRules
+    public struct StagingRuleSettings
     {
         /// <summary>Autostaging stops at this stage: no stage at or below it is fired.</summary>
         public int AutostageLimit;

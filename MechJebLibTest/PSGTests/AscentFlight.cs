@@ -567,8 +567,8 @@ namespace MechJebLibTest.PSGTests
         }
 
         // the staging rules: the fairing conditions are one, the dynamic pressure, which HoldFairings sets above its limit
-        private StagingRules Rules() =>
-            new StagingRules
+        private StagingRuleSettings Rules() =>
+            new StagingRuleSettings
             {
                 AutostageLimit                   = UserAutostageLimit,
                 AutostagePreDelay                = AutostagePreDelay,

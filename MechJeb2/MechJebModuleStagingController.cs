@@ -5,7 +5,6 @@ using MechJebLib.FuelFlowSimulation;
 using MechJebLib.Staging;
 using MechJebLibBindings.FuelFlowSimulation;
 using UnityEngine;
-using LibStagingRules = MechJebLib.Staging.StagingRules;
 
 namespace MuMech
 {
@@ -121,8 +120,8 @@ namespace MuMech
 
         private int ActiveAutoStageModuleLimit() => _staging.Timer.ActiveModuleLimit();
 
-        private static LibStagingRules ToLib(IStagingRules r) =>
-            new LibStagingRules
+        private static StagingRuleSettings ToLib(IStagingRules r) =>
+            new StagingRuleSettings
             {
                 AutostageLimit                   = r.AutostageLimit,
                 AutostagePreDelay                = r.AutostagePreDelay,
@@ -144,9 +143,12 @@ namespace MuMech
         private List<FuelStats>         _vacStats => _stats.VacStats;
 
         // the vessel as the staging rules read it: rebuilt when the vessel or its staging changes, refreshed each tick past a
-        // hard limit and by ImmediateStage
-        private readonly SimVesselManager _stagingVessel = new SimVesselManager(fillStagingFacts: true);
+        // hard limit and by ImmediateStage. Made on the first refresh, so a vessel that never stages has none
+        private SimVesselManager _stagingVessel;
         private bool _stagingVesselStale = true;
+
+        // the failure of the staging vessel's refresh in ImmediateStage is logged once, until a refresh succeeds again
+        private bool _stagingVesselFailureLogged;
 
         // the staging rules' answers per stage and buffers, kept between ticks, and the chosen payload fairings
         private readonly StagingPredicateCache _predicateCache = new StagingPredicateCache(PartResourceLibrary.ElectricityHashcode);
@@ -181,17 +183,23 @@ namespace MuMech
         // built again when an event marked it stale, or when its Update() finds a part KSP moved to another stage
         private void RefreshStagingVessel()
         {
+            _stagingVessel ??= new SimVesselManager(fillStagingFacts: true);
+
             if (!_stagingVesselStale)
             {
                 _stagingVessel.Update();
                 if (!_stagingVessel.StagingChanged)
+                {
+                    _stagingVesselFailureLogged = false;
                     return;
+                }
             }
 
             // the crossfeed sets the build copies: KSP rebuilds them after a fuel line change only when they are next asked for
             Vessel.UpdateResourceSetsIfDirty();
             _stagingVessel.Build(Vessel);
-            _stagingVesselStale = false;
+            _stagingVesselStale         = false;
+            _stagingVesselFailureLogged = false;
             // the answers per stage follow the old numbering when KSP moved a part to another stage, and the buffers hold the
             // old vessel's parts; the chosen payload fairings stay
             _predicateCache.Clear();
@@ -237,7 +245,8 @@ namespace MuMech
             GameEvents.onPartPriorityChanged.Remove(OnPartStagingOrFlowChanged);
             GameEvents.onPartCrossfeedStateChange.Remove(OnPartStagingOrFlowChanged);
             GameEvents.onPartFuelLookupStateChange.Remove(OnPartFuelLookupChanged);
-            _stagingVessel.Release();
+            _stagingVessel?.Dispose();
+            _stagingVessel = null;
         }
 
         private void StageActivate(int data) => _waitingForFirstStaging = false;
@@ -399,13 +408,16 @@ namespace MuMech
 
             RefreshPayloadFairings();
 
-            LibStagingRules rules  = ToLib(Rules);
-            StagingInputs   inputs = ReadStagingInputs();
+            // under a hard limit (the pad before the first stage, the autostage limit) the rules decide nothing and ask no part
+            // question: the inputs, the rules and the staging vessel aren't read, and a stale vessel is built on the next tick
+            // past the limit
+            if (StagingDecision.HardLimitHolds(_waitingForFirstStaging, Vessel.currentStage, Rules.AutostageLimit))
+                return;
 
-            // under a hard limit (the pad before the first stage, the autostage limit) the rules ask no part question, so the
-            // staging vessel's per-tick facts aren't read: a stale vessel is built on the next tick past the limit
-            if (!StagingDecision.HardLimitHolds(in inputs, in rules))
-                RefreshStagingVessel();
+            StagingRuleSettings rules  = ToLib(Rules);
+            StagingInputs       inputs = ReadStagingInputs();
+
+            RefreshStagingVessel();
 
             // the rule order and the timer are MechJebLib.Staging.StagingController's, the part questions
             // MechJebLib.Staging.SimVesselPredicates'
@@ -439,7 +451,7 @@ namespace MuMech
             };
 
         // the staging rules' part questions, answered from the staging vessel as it is now
-        private SimVesselPredicates StagingPredicates(in LibStagingRules rules) =>
+        private SimVesselPredicates StagingPredicates(in StagingRuleSettings rules) =>
             new SimVesselPredicates(_stagingVessel.Vessel, _predicateCache, Vessel.currentStage, rules, VesselState.CurrentThrustAcceleration,
                 _lastBurnTime);
 
@@ -451,14 +463,7 @@ namespace MuMech
             if (Vessel.isActiveVessel && !StageManager.CanSeparate)
                 return;
 
-            // asked outside StageTick too (PSG, kOS, the Stage button), and the tick skips the staging vessel under a hard limit:
-            // it is refreshed here, and always built while the controller has never ticked, since it then listens to no event.
-            // A staging is rare, so the extra Update() on a tick that already refreshed costs little
-            if (!_initializedOnce)
-                _stagingVesselStale = true;
-            RefreshStagingVessel();
-
-            if (StagingPredicates(ToLib(Rules)).FiresDecoupler(Vessel.currentStage - 1))
+            if (FiresDecoupler(Vessel.currentStage - 1))
             {
                 // the post delay starts
                 _staging.Timer.DecouplerStaged(VesselState.Time);
@@ -500,6 +505,37 @@ namespace MuMech
 
             if (AutostagingOnce)
                 CancelAutostageOnce();
+        }
+
+        // whether the stage fires a decoupler, which starts the post delay: asked of the staging vessel. ImmediateStage is
+        // called outside StageTick too (PSG, kOS), and the tick skips the staging vessel under a hard limit: it is refreshed
+        // here, and always built while the controller has never ticked, since it then listens to no event. A staging is rare,
+        // so the extra Update() on a tick that already refreshed costs little. A refresh that throws (a mod's part the build
+        // can't read) doesn't stop the stage: the parts are asked as KspPartFacts answers, and the vessel is built again next time
+        private bool FiresDecoupler(int stage)
+        {
+            try
+            {
+                if (!_initializedOnce)
+                    _stagingVesselStale = true;
+                RefreshStagingVessel();
+                return StagingPredicates(ToLib(Rules)).FiresDecoupler(stage);
+            }
+            catch (System.Exception e)
+            {
+                _stagingVesselStale = true;
+                if (!_stagingVesselFailureLogged)
+                {
+                    _stagingVesselFailureLogged = true;
+                    Debug.LogError($"[MechJeb2] Autostage: the staging vessel of {Vessel.vesselName} could not be built, staging without it: {e}");
+                }
+            }
+
+            foreach (Part p in Vessel.parts)
+                if (p.inverseStage == stage && p.IsUnfiredDecoupler(out Part _))
+                    return true;
+
+            return false;
         }
 
         // stages once the timer allows it: not with no stage left, at or below the user's limit, or in the post delay (the

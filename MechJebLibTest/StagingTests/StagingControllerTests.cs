@@ -14,8 +14,8 @@ namespace MechJebLibTest.StagingTests
         private const double T0 = 1000;
         private const double DT = 0.02;
 
-        private static StagingRules Rules(double preDelay = 0.5) =>
-            new StagingRules
+        private static StagingRuleSettings Rules(double preDelay = 0.5) =>
+            new StagingRuleSettings
             {
                 AutostagePreDelay       = preDelay,
                 AutostagePostDelay      = 1.0,
@@ -42,7 +42,7 @@ namespace MechJebLibTest.StagingTests
             var controller = new StagingController();
             FakePredicates p = NoActiveEngines();
             StagingInputs inputs = Inputs();
-            StagingRules rules = Rules();
+            StagingRuleSettings rules = Rules();
 
             // t = 0 .. 0.48: the pre-delay counts down
             for (int k = 0; k <= 24; k++)
@@ -96,7 +96,7 @@ namespace MechJebLibTest.StagingTests
             var controller = new StagingController();
             FakePredicates p = NoActiveEngines();
             StagingInputs inputs = Inputs();
-            StagingRules rules = Rules();
+            StagingRuleSettings rules = Rules();
 
             // asked from 0 to 0.2 s
             for (int k = 0; k <= 10; k++)

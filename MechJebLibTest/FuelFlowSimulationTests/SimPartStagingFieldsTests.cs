@@ -39,7 +39,7 @@ namespace MechJebLibTest.FuelFlowSimulationTests
                 p.Parent = other;
                 p.Children.Add(other);
                 p.HasStagingIcon = true;
-                p.CraftId = 42;
+                p.CrossFeedPartLookup.Add(other);
                 p.KspMass = 1;
                 p.KspResourceMass = 1;
                 p.DisabledResources[1] = new SimResource { Id = 1, Amount = 1 };
@@ -91,7 +91,7 @@ namespace MechJebLibTest.FuelFlowSimulationTests
                 Assert.Null(p.Parent);
                 Assert.Empty(p.Children);
                 Assert.False(p.HasStagingIcon);
-                Assert.Equal(0u, p.CraftId);
+                Assert.Empty(p.CrossFeedPartLookup);
                 Assert.Equal(0.0, p.KspMass);
                 Assert.Equal(0.0, p.KspResourceMass);
                 Assert.Empty(p.DisabledResources);
@@ -154,6 +154,7 @@ namespace MechJebLibTest.FuelFlowSimulationTests
                 p.State = SimPartState.DEACTIVATED;
                 p.Parent = other;
                 p.Children.Add(other);
+                p.CrossFeedPartLookup.Add(other);
                 p.DisabledResources[1] = new SimResource { Id = 1, Amount = 1 };
 
                 var engine = SimModuleEngines.Borrow(p);

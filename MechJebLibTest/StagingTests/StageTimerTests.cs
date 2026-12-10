@@ -15,14 +15,14 @@ namespace MechJebLibTest.StagingTests
         private const double DT    = 0.02;
         private const int    STAGE = 3;
 
-        private static StagingRules Rules(double preDelay = 0.5, double postDelay = 1.0, int limit = 0) =>
-            new StagingRules { AutostagePreDelay = preDelay, AutostagePostDelay = postDelay, AutostageLimit = limit };
+        private static StagingRuleSettings Rules(double preDelay = 0.5, double postDelay = 1.0, int limit = 0) =>
+            new StagingRuleSettings { AutostagePreDelay = preDelay, AutostagePostDelay = postDelay, AutostageLimit = limit };
 
         [Fact]
         public void PreDelay_FiresAfterHalfSecond()
         {
             var timer = new StageTimer();
-            StagingRules rules = Rules();
+            StagingRuleSettings rules = Rules();
 
             // t = 0 .. 0.48: counting down
             for (int k = 0; k <= 24; k++)
@@ -35,7 +35,7 @@ namespace MechJebLibTest.StagingTests
         public void PreDelay_GapRestartsCountdown()
         {
             var timer = new StageTimer();
-            StagingRules rules = Rules();
+            StagingRuleSettings rules = Rules();
 
             for (int k = 0; k <= 10; k++)
                 Assert.False(timer.Request(T0 + k * DT, DT, STAGE, rules), $"k = {k}");
@@ -59,7 +59,7 @@ namespace MechJebLibTest.StagingTests
         public void PostDelay_BlocksAfterDecoupler()
         {
             var timer = new StageTimer();
-            StagingRules rules = Rules(0);
+            StagingRuleSettings rules = Rules(0);
 
             timer.DecouplerStaged(T0 + 10);
             timer.Fired();
@@ -72,7 +72,7 @@ namespace MechJebLibTest.StagingTests
         public void PostDelay_IgnoredWithoutDecoupler()
         {
             var timer = new StageTimer();
-            StagingRules rules = Rules(0);
+            StagingRuleSettings rules = Rules(0);
 
             timer.Fired();
 
@@ -120,7 +120,7 @@ namespace MechJebLibTest.StagingTests
         public void Fired_StopsCountdown()
         {
             var timer = new StageTimer();
-            StagingRules rules = Rules();
+            StagingRuleSettings rules = Rules();
 
             for (int k = 0; k <= 15; k++)
                 Assert.False(timer.Request(T0 + k * DT, DT, STAGE, rules), $"k = {k}");
