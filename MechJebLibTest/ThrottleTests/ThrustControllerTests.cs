@@ -178,25 +178,33 @@ namespace MechJebLibTest.ThrottleTests
             }
         }
 
-        // the module's path: the request step, then the limit step on its request, tick after tick, the same as DriveStep
+        // the module's path: the request step, then the limit step on its request, tick after tick, the same as the single step of
+        // f4f1d4b8 (the speed hold, the request, then ThrottleLimiters.Apply), rebuilt here from the pieces
         [Fact]
-        public void RequestThenLimit_SameAsDriveStep()
+        public void RequestThenLimit_SameAsSingleStep()
         {
             foreach (ThrustDriveInputs i in HandBuiltSets())
             {
-                ThrustController single = NewController(), split = NewController();
+                ThrustController split = NewController();
+                var hold = new SpeedHold();
+                hold.Reset(0);
 
                 for (int tick = 0; tick < 3; tick++)
                 {
-                    ThrustDriveCommand c = single.DriveStep(i);
                     ThrustRequest r = split.RequestStep(i.Request);
                     LimiterResult l = split.LimitStep(r.RequestedThrottle, i.Limiter, i.Ullage, i.Limits);
 
-                    Assert.Equal(c.Request.SpeedHold.Active, r.SpeedHold.Active);
-                    Assert.Equal(c.Request.SpeedHold.TargetThrottle, r.SpeedHold.TargetThrottle);
-                    Assert.Equal(c.Request.TargetThrottle, r.TargetThrottle);
-                    Assert.Equal(c.Request.RequestedThrottle, r.RequestedThrottle);
-                    AssertSame(c.Limits, l);
+                    SpeedHoldResult h = hold.Step(i.Request.SpeedHold);
+                    double target = h.Active ? h.TargetThrottle : i.Request.TargetThrottle;
+                    double requested = i.Request.PanicCut ? 0 : i.Request.Driving ? target : i.Request.PlayerThrottle;
+                    if (double.IsNaN(requested)) requested = 0;
+                    LimiterResult expected = ThrottleLimiters.Apply(requested, i.Limiter, i.Ullage, i.Limits);
+
+                    Assert.Equal(h.Active, r.SpeedHold.Active);
+                    Assert.Equal(h.TargetThrottle, r.SpeedHold.TargetThrottle);
+                    Assert.Equal(target, r.TargetThrottle);
+                    Assert.Equal(requested, r.RequestedThrottle);
+                    AssertSame(expected, l);
                 }
             }
         }
