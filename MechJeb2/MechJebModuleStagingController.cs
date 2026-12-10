@@ -197,6 +197,8 @@ namespace MuMech
 
             // the crossfeed sets the build copies: KSP rebuilds them after a fuel line change only when they are next asked for
             Vessel.UpdateResourceSetsIfDirty();
+            // a Build() that throws leaves a vessel built in part: the next tick builds it again
+            _stagingVesselStale = true;
             _stagingVessel.Build(Vessel);
             _stagingVesselStale         = false;
             _stagingVesselFailureLogged = false;
