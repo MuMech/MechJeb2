@@ -10,6 +10,36 @@ using UnityEngine.UI;
 namespace KodeKit
 {
     /// <summary>
+    /// A scroll list's width from its rows (<see cref="KodeWindow.ScrollList"/> with fitWidth): their preferred width and the
+    /// scrollbar's room, read at each layout of the window. The rows are laid out first (uGUI computes a child's sizes before its
+    /// parent's), and the other sizes are left to the list's LayoutElement (-1: not set here).
+    /// </summary>
+    sealed class ScrollFitWidth : UIBehaviour, ILayoutElement
+    {
+        public RectTransform Content;
+        public float Inset;
+        float width = -1;
+
+        public void CalculateLayoutInputHorizontal() => width = Content != null ? LayoutUtility.GetPreferredWidth(Content) + Inset : -1;
+
+        public void CalculateLayoutInputVertical() { }
+
+        public float minWidth => width;
+        public float preferredWidth => width;
+        public float flexibleWidth => -1;
+        public float minHeight => -1;
+        public float preferredHeight => -1;
+        public float flexibleHeight => -1;
+        public int layoutPriority => 1;
+
+        protected override void OnEnable()
+        {
+            base.OnEnable();
+            LayoutRebuilder.MarkLayoutForRebuild((RectTransform)transform);
+        }
+    }
+
+    /// <summary>
     /// A short highlight after a click, so an action with no visible result still shows it happened. Disabled between
     /// flashes, so the hundreds of idle buttons of the open windows cost no Update call: the button's onClick starts it.
     /// </summary>
@@ -562,11 +592,18 @@ namespace KodeKit
             return l;
         }
 
+        // the viewport's room on the right for a scroll list's scrollbar
+        const float ScrollBarRoom = 12;
+
         /// <summary>
         /// A vertical scroll list of a fixed height (GUILayout.BeginScrollView) on the dark list backdrop, with a scrollbar
         /// shown when needed. Rows go in <paramref name="content"/>; text changes inside relayout only the list.
+        /// With <paramref name="fitWidth"/>, the list asks for its rows' preferred width (and the scrollbar's room) as its own
+        /// width at each layout of its window, so a row's text widens the window instead of running under the next cell. Without
+        /// it, the list takes what width the window gives. Give the rows a width that doesn't change with what is shown, or the
+        /// window follows it.
         /// </summary>
-        public static ScrollView ScrollList(UIObject parent, float height, out Layout content, int spacing = 0)
+        public static ScrollView ScrollList(UIObject parent, float height, out Layout content, int spacing = 0, bool fitWidth = false)
         {
             ScrollView sv = parent.Add<ScrollView>("Scroll");
             sv.PreferredHeight(height);
@@ -591,7 +628,13 @@ namespace KodeKit
 
             // the viewport (which masks the rows) leaves room for the scrollbar on the right
             sv.Viewport.rectTransform.offsetMin = Vector2.zero;
-            sv.Viewport.rectTransform.offsetMax = new Vector2(-12, 0);
+            sv.Viewport.rectTransform.offsetMax = new Vector2(-ScrollBarRoom, 0);
+            if (fitWidth)
+            {
+                ScrollFitWidth fit = sv.gameObject.AddComponent<ScrollFitWidth>();
+                fit.Content = c;
+                fit.Inset = ScrollBarRoom;
+            }
 
             UIScrollbar bar = sv.Add<UIScrollbar>("Bar");
             bar.Direction(Scrollbar.Direction.BottomToTop);
