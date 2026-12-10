@@ -289,6 +289,12 @@ dragged or the scrollbar is held (the view's begin/end drag handlers, and a watc
 any other, a layout's or a program's, is `Program`/`Programmatic`, even while the left button holds a slider elsewhere.
 `VirtualList` keeps `VirtualListModel`, which shares the alignment rule (`ScrollAreaModel.AlignedOffset`).
 
+A scroll list takes the width its window gives it: its rows' widths don't reach the window, so a long text in a row runs under the
+next cell. `ScrollList(…, fitWidth: true)` makes the list ask for its rows' preferred width and the scrollbar's room (a
+`ScrollFitWidth` layout element on the scroll view, read at each layout of the window), so the window widens to the rows. Give the
+rows a width that stays the same whatever is shown (the Shortcuts window sets every name cell to the widest name, up to a cap,
+past which a name ends in an ellipsis with its whole text in a tooltip), or the window's width follows a filter.
+
 The agent bridge lists a scroll list only once the view names it: `ScrollAreaView.Expose(scrollView, "#key or text")` makes it a
 `scroll` control that the agent scrolls (`scroll 40`, `scroll bottom`, see The agent bridge). Name a list the agent needs to
 scroll (a long list whose rows it reads); the others stay out of the snapshot.
