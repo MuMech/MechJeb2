@@ -149,8 +149,9 @@ namespace MechJebLib.Throttle
         }
 
         // The lowest throttle the acceleration limit gives: at 0 a RealFuels engine shuts down and spends an ignition, so a limit under
-        // the engines' minimum thrust keeps them at their minimum instead (a stock engine gives its minimum thrust at 0 as well)
-        private const double MIN_ACCELERATION_LIMITED_THROTTLE = 0.01;
+        // the engines' minimum thrust keeps them at their minimum instead (a stock engine gives its minimum thrust at 0 as well).
+        // The float 0.01f, 0.0099999998: the module's requests are floats, and ThrustForDv's lowest is 0.01f, which this equals
+        private const double MIN_ACCELERATION_LIMITED_THROTTLE = 0.01f;
 
         /// <summary>The throttle that gives an acceleration of maxAccel.</summary>
         /// <param name="maxAccel">The acceleration limit, m/s².</param>

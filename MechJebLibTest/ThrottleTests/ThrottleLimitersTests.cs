@@ -281,5 +281,27 @@ namespace MechJebLibTest.ThrottleTests
             Assert.Equal(1, r.Throttle, 9);
             Assert.Equal(LimitMode.NONE, r.Limiter);
         }
+
+        // ThrustForDv requests exactly 0.01f at the end of a burn: against the acceleration floor, which is the same float, the
+        // request is not under the limit, so the acceleration limiter stays the one reported
+        [Fact]
+        public void Apply_FloorRequestAgainstTheAccelerationFloor_KeepsAcceleration()
+        {
+            var inputs = new LimiterInputs { MinThrustAcceleration = 20, MaxThrustAcceleration = 80 };
+            var limits = new ThrustLimits { LimitAcceleration = true, MaxAcceleration = 10 };
+            LimiterResult r = ThrottleLimiters.Apply(0.01f, inputs, default, limits);
+            Assert.Equal(0.01f, r.Throttle, 9);
+            Assert.Equal(LimitMode.ACCELERATION, r.Limiter);
+        }
+
+        // the module passes the throttle cap as the float it stores: a float request equal to it keeps THROTTLE as the limiter
+        [Fact]
+        public void Apply_FloatRequestEqualToAFloatCap_KeepsThrottle()
+        {
+            var limits = new ThrustLimits { LimitThrottle = true, MaxThrottle = 0.7f };
+            LimiterResult r = ThrottleLimiters.Apply(0.7f, default, default, limits);
+            Assert.Equal(0.7f, r.Throttle, 9);
+            Assert.Equal(LimitMode.THROTTLE, r.Limiter);
+        }
     }
 }
