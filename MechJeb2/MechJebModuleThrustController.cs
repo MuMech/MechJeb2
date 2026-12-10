@@ -385,8 +385,10 @@ namespace MuMech
             if (hold.Active)
                 TargetThrottle = (float)request.TargetThrottle;
 
-            // the target or the player's throttle, 0 on the panic cut, 0 for NaN
+            // the target or the player's throttle, 0 on the panic cut, 0 for NaN. Written to the controls before the limiters run, so
+            // that if one throws (MechJebCore catches it) the tick still carries the request and the panic cut's 0
             float requested = (float)request.RequestedThrottle;
+            s.mainThrottle = requested;
 
             IThrustLimits limits = Limits;
 

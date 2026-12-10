@@ -122,28 +122,31 @@ namespace MechJebLibTest.ThrottleTests
             });
         }
 
-        // Kill H/S at 3 km, the sideways speed coming down from 10 m/s and the thrust 2 degrees off the wanted direction: the throttle
-        // follows the vertical speed for two ticks, then waits on the aim error
+        // Kill H/S at 3 km, the sideways speed coming down from 10 m/s; the thrust 1 degree off the wanted direction for two ticks, then
+        // 5 degrees, either side of the 2-degree aim tolerance: the throttle follows the vertical speed for two ticks, then waits on the
+        // aim error
         [Fact]
         public void KillH_Ticks_ExactThrottles()
         {
             var hold = new SpeedHold();
             hold.Reset(0.5f);
-            AssertTicks(hold, t =>
-            {
-                SpeedHoldInputs i = Inputs(SpeedHoldMode.KEEP_VERTICAL);
-                i.KillH           = true;
-                i.AltitudeASL     = 3000;
-                i.AltitudeTrue    = 3000;
-                i.SpeedVertical   = -5 + 0.1 * t;
-                i.TargetSpeed     = 0;
-                i.SurfaceVelocity = new V3(10 - 0.3 * t, 0, 0);
-                V3 wanted = new V3(-(10 - 0.3 * t), 0, 20).normalized;
-                double a = 2 * Math.PI / 180;
-                var thrust = new V3(wanted.x * Math.Cos(a) + wanted.z * Math.Sin(a), 0, -wanted.x * Math.Sin(a) + wanted.z * Math.Cos(a));
-                i.ThrustVectorMaxThrottle = thrust * 100;
-                return i;
-            }, new[] { 0.52499997615814209, 0.52450001239776611, 0, 0, 0, 0, 0, 0, 0, 0 });
+            AssertTicks(hold, KillHTick, new[] { 0.52499997615814209, 0.52450001239776611, 0, 0, 0, 0, 0, 0, 0, 0 });
+        }
+
+        private static SpeedHoldInputs KillHTick(int t)
+        {
+            SpeedHoldInputs i = Inputs(SpeedHoldMode.KEEP_VERTICAL);
+            i.KillH           = true;
+            i.AltitudeASL     = 3000;
+            i.AltitudeTrue    = 3000;
+            i.SpeedVertical   = -5 + 0.1 * t;
+            i.TargetSpeed     = 0;
+            i.SurfaceVelocity = new V3(10 - 0.3 * t, 0, 0);
+            V3 wanted = new V3(-(10 - 0.3 * t), 0, 20).normalized;
+            double a = (t < 2 ? 1 : 5) * Math.PI / 180;
+            var thrust = new V3(wanted.x * Math.Cos(a) + wanted.z * Math.Sin(a), 0, -wanted.x * Math.Sin(a) + wanted.z * Math.Cos(a));
+            i.ThrustVectorMaxThrottle = thrust * 100;
+            return i;
         }
 
         [Fact]
