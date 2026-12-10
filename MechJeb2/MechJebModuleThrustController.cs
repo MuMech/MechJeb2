@@ -252,6 +252,7 @@ namespace MuMech
                 new ScreenMessage(Localizer.Format("#MechJeb_Ascent_srcmsg1"), 2f,
                     ScreenMessageStyle.UPPER_CENTER); //"<color=orange>[MechJeb]: Killing throttle to prevent unstable ignition</color>"
             _hoverslamAutopilot = Core.GetComputerModule<MechJebModuleHoverslamAutopilot>();
+            _speedHold.ResetPid();
             // Permanent self-pin: keep this module always Enabled so its throttle limiters and
             // auto-RCS-ullaging run every tick as an always-on safety service, even when no autopilot
             // is driving the throttle (e.g. the player is flying manually). Active throttle control is

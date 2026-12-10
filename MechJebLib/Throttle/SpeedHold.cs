@@ -85,6 +85,9 @@ namespace MechJebLib.Throttle
             _previousThrottle = lastThrottle;
         }
 
+        /// <summary>The PID starts again; the throttle moves on from the last tick's.</summary>
+        public void ResetPid() => _pid.Reset();
+
         // the gains in parallel form, set again every tick for the tick's length
         private void Configure(double ts)
         {
@@ -198,8 +201,7 @@ namespace MechJebLib.Throttle
         }
 
         // the angle in degrees as KSP's Vector3d.Angle takes it: the arccosine of the clamped cosine
-        private static double AngleDegrees(V3 from, V3 to) =>
-            Math.Acos(Clamp(V3.Dot(from.normalized, to.normalized), -1.0, 1.0)) * (180.0 / Math.PI);
+        private static double AngleDegrees(V3 from, V3 to) => SafeAcos(V3.Dot(from.normalized, to.normalized)) * (180.0 / Math.PI);
 
         /// <summary>
         ///     The throttle for a burn with dV delta-V left along an axis. timeConstant sets how quickly the throttle comes down toward the
