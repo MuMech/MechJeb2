@@ -36,7 +36,7 @@ A getter, setter or condition in a view reads or writes module members as they a
 
 ## Texts
 
-Every new `#MechJeb_NewUI_*` key goes in **both** `Localization/en-us.cfg` and `Localization/zh-cn.cfg`, which have the same set. The other languages have none.
+Every new `#MechJeb_NewUI_*` key goes in **all five** language files: `Localization/en-us.cfg`, `es-es.cfg`, `fr-fr.cfg`, `ru.cfg` and `zh-cn.cfg`, each with a real translation, never the English copied over. A new KodeKit key goes the same way in `Localization/KodeKit-<language>.cfg`: make the es-es, fr-fr and ru files when the first one needs them. The keys added before this rule are in en-us and zh-cn only, and the other three fall back to English for them; don't fill those in unless asked.
 
 ## The shape of a view
 

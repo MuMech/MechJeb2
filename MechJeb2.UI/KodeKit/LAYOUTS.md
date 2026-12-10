@@ -1424,7 +1424,7 @@ pattern checks (`Patterns.Check`) and an accessibility tree read them from the c
   <0..1>`; a form's are `apply`, `revert` and `defaults`; a toggle group's (`toggles`) are `select item` (a press) and
   `set "a, #2"`; a multi-select drop-down's `select item` turns that entry over; a free-text drop-down's are `select item`
   (the entry's text becomes the text) and `set text`). It allocates: never per frame.
-- New `'#key'` names for controls with no text on screen are `#MechJeb_NewUI_Label_*` in `en-us.cfg` and `zh-cn.cfg`.
+- New `'#key'` names for controls with no text on screen are `#MechJeb_NewUI_Label_*` in all five language files (en-us, es-es, fr-fr, ru, zh-cn).
 
 ### What goes through the commit path, and how models tell their host
 
