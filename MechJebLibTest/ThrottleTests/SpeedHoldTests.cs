@@ -247,5 +247,151 @@ namespace MechJebLibTest.ThrottleTests
             i.TargetSpeed = 50 + 1e-9;
             Assert.Equal(0.5f, hold.Step(i).TargetThrottle);
         }
+
+        // KEEP_VERTICAL with the vertical speed down 0.2 m/s a tick: the error rises 0.02 a tick, so the derivative has history
+        private static SpeedHoldInputs Falling(int t)
+        {
+            SpeedHoldInputs i = Inputs(SpeedHoldMode.KEEP_VERTICAL);
+            i.SpeedVertical = -0.2 * (t + 1);
+            i.TargetSpeed   = 0;
+            return i;
+        }
+
+        // Reset starts the PID again: a hold with history, reset, steps as a new hold reset to the same throttle
+        [Fact]
+        public void Reset_WithHistory_SameAsNewHold()
+        {
+            var used = new SpeedHold();
+            used.Reset(0.3f);
+            for (int t = 0; t < 5; t++)
+                used.Step(Falling(t));
+            used.Reset(0.3f);
+
+            var fresh = new SpeedHold();
+            fresh.Reset(0.3f);
+
+            for (int t = 0; t < 3; t++)
+                Assert.Equal(fresh.Step(Falling(t)).TargetThrottle, used.Step(Falling(t)).TargetThrottle);
+        }
+
+        // The PID's sample time is the tick's: with Tf = Ts / 2 its derivative is Kd (e - e1) / Ts. Two holds see the same errors, 0.02 then
+        // 0.04; the second tick is 0.04 s long for one and 0.02 s for the other. The derivatives differ by Kd 0.02 (1 / 0.04 - 1 / 0.02) =
+        // -0.025; the integral's share of the difference is under 1e-9.
+        [Fact]
+        public void DeltaTimeChange_ScalesTheDerivative()
+        {
+            var slow = new SpeedHold();
+            var fast = new SpeedHold();
+            slow.Reset(0.3f);
+            fast.Reset(0.3f);
+            Assert.Equal(fast.Step(Falling(0)).TargetThrottle, slow.Step(Falling(0)).TargetThrottle);
+
+            SpeedHoldInputs i = Falling(1);
+            double fastThrottle = fast.Step(i).TargetThrottle;
+            i.DeltaTime = 0.04;
+            double slowThrottle = slow.Step(i).TargetThrottle;
+            Assert.Equal(-0.025, slowThrottle - fastThrottle, 6);
+        }
+
+        // A NaN error gives a NaN throttle, as Mathf.Clamp01 passes NaN; the throttle stays NaN, as it adds up from the last one, until a reset
+        [Fact]
+        public void NaNError_NaNUntilReset()
+        {
+            var hold = new SpeedHold();
+            hold.Reset(0.3f);
+            SpeedHoldInputs i = Falling(0);
+            i.TargetSpeed = double.NaN;
+            Assert.True(double.IsNaN(hold.Step(i).TargetThrottle));
+            Assert.True(double.IsNaN(hold.Step(Falling(1)).TargetThrottle));
+            hold.Reset(0.3f);
+            Assert.False(double.IsNaN(hold.Step(Falling(2)).TargetThrottle));
+        }
+
+        // KEEP_SURFACE going backwards along the control forward: the error is negated, so a speed under the target lowers the throttle.
+        // From 0.5f with an error of -1 (10 m/s over the 10 m/s² of thrust): the first tick's PID output is Kp e = -0.05, plus an integral
+        // of 0.5 Ki Ts e = -1e-8, so about 0.45.
+        [Fact]
+        public void KeepSurface_Retrograde_FlipsError()
+        {
+            var hold = new SpeedHold();
+            hold.Reset(0.5f);
+            SpeedHoldInputs i = Inputs(SpeedHoldMode.KEEP_SURFACE);
+            i.SpeedSurface    = 50;
+            i.TargetSpeed     = 60;
+            i.SurfaceVelocity = new V3(0, 0, -50);
+            Assert.Equal(0.45, hold.Step(i).TargetThrottle, 6);
+        }
+
+        // Kill H/S cancels the horizontal velocity past HorizontalTarget: 10 m/s along x against a target of 4 leaves 6, so the wanted
+        // direction is -6 along x plus 20 m/s up (20 g, over the vertical speed of 0)
+        [Fact]
+        public void KillH_HorizontalTarget_AimsAtTheDifference()
+        {
+            SpeedHoldInputs i = Inputs(SpeedHoldMode.KEEP_VERTICAL);
+            i.KillH            = true;
+            i.AltitudeASL      = 3000;
+            i.AltitudeTrue     = 3000;
+            i.SurfaceVelocity  = new V3(10, 0, 0);
+            i.HorizontalTarget = new V3(4, 0, 0);
+            SpeedHoldResult r = StepOnce(i);
+            Assert.True(r.AimThrust);
+            Assert.True(V3.Angle(r.WantedDirection, new V3(-6, 0, 20)) < 1e-9, $"wanted {r.WantedDirection}");
+        }
+
+        // Kill H/S at the given altitude, the thrust a degrees off the wanted direction (-10, 0, 20), the vertical speed -5 m/s
+        private static SpeedHoldInputs KillHAt(double altitude, double degrees)
+        {
+            SpeedHoldInputs i = Inputs(SpeedHoldMode.KEEP_VERTICAL);
+            i.KillH           = true;
+            i.AltitudeASL     = altitude;
+            i.AltitudeTrue    = altitude;
+            i.SpeedVertical   = -5;
+            i.TargetSpeed     = 0;
+            i.SurfaceVelocity = new V3(10, 0, 0);
+            V3 wanted = new V3(-10, 0, 20).normalized;
+            double a = degrees * Math.PI / 180;
+            var thrust = new V3(wanted.x * Math.Cos(a) + wanted.z * Math.Sin(a), 0, -wanted.x * Math.Sin(a) + wanted.z * Math.Cos(a));
+            i.ThrustVectorMaxThrottle = thrust * 100;
+            return i;
+        }
+
+        // Under 1000 m the throttle follows the vertical speed while the aim error is under 90 degrees: at 5 degrees it is the throttle the
+        // same tick gives at 1 degree (the thrust's magnitude, and so the error, is the same), not the wait branch's 0
+        [Fact]
+        public void KillH_Low_AimErrorUnder90_Throttles()
+        {
+            double aimed = StepOnce(KillHAt(500, 1)).TargetThrottle;
+            double turning = StepOnce(KillHAt(500, 5)).TargetThrottle;
+            Assert.True(aimed > 0);
+            Assert.Equal(aimed, turning);
+        }
+
+        // Kill H/S aims the engines' own thrust, so it runs with no thrust along the control forward (a control point turned away from the
+        // engines): the throttle is the one with the thrust along it, as the acceleration is the thrust vector's
+        [Fact]
+        public void KillH_NoThrustAlongForward_StillRuns()
+        {
+            SpeedHoldInputs i = KillHAt(500, 1);
+            double along = StepOnce(i).TargetThrottle;
+            i.ThrustAvailable       = -50;
+            i.MaxThrustAcceleration = -5;
+            SpeedHoldResult r = StepOnce(i);
+            Assert.True(r.Active);
+            Assert.True(r.AimThrust);
+            Assert.Equal(along, r.TargetThrottle);
+        }
+
+        // waiting on the aim, the throttle is 0.1 when the differential throttle's torque dominates and the player turned it on, else 0
+        [Fact]
+        public void KillH_AimErrorLarge_DifferentialThrottleDominant()
+        {
+            SpeedHoldInputs i = AimErrorLarge();
+            i.DiffThrottleTorqueX  = 100;
+            i.AvailableTorqueX     = 1;
+            i.DifferentialThrottle = true;
+            Assert.Equal(0.1f, StepOnce(i).TargetThrottle);
+            i.DifferentialThrottle = false;
+            Assert.Equal(0, StepOnce(i).TargetThrottle);
+        }
     }
 }

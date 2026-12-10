@@ -107,6 +107,50 @@ namespace MechJebLibTest.ThrottleTests
             Assert.Equal(0, c.Limits.Throttle);
         }
 
+        // the speed hold sets the target while the player has the throttle: the request stays the player's
+        [Fact]
+        public void Request_HoldActiveNotDriving_PassesPlayerThrottle()
+        {
+            ThrustRequestInputs i = Inputs(SpeedHoldMode.DIRECT).Request;
+            i.SpeedHold.TargetSpeed = 30;
+            i.PlayerThrottle        = 0.6f;
+            ThrustRequest r = NewController().RequestStep(i);
+            Assert.True(r.SpeedHold.Active);
+            Assert.Equal(30f / 100f, r.TargetThrottle);
+            Assert.Equal(0.6f, r.RequestedThrottle);
+        }
+
+        // the panic cut holds the player's throttle at 0 too
+        [Fact]
+        public void Request_PanicCutNotDriving_Zero()
+        {
+            ThrustRequestInputs i = Inputs(SpeedHoldMode.OFF).Request;
+            i.PlayerThrottle = 0.6f;
+            i.PanicCut       = true;
+            Assert.Equal(0, NewController().RequestStep(i).RequestedThrottle);
+        }
+
+        // a mode change resets the speed hold at the next UpdateStep, not before: a physics tick in between steps the hold as it was
+        [Fact]
+        public void Request_BetweenModeChangeAndUpdate_NoReset()
+        {
+            ThrustRequestInputs i = Inputs(SpeedHoldMode.KEEP_VERTICAL).Request;
+            ThrustController c = NewController();
+            var hold = new SpeedHold();
+            hold.Reset(0);
+            for (int t = 0; t < 3; t++)
+            {
+                i.SpeedHold.SpeedVertical = -0.5 * (t + 1);
+                c.RequestStep(i);
+                hold.Step(i.SpeedHold);
+            }
+
+            c.ModeChanged();
+            i.SpeedHold.SpeedVertical = -2;
+            Assert.Equal(hold.Step(i.SpeedHold).TargetThrottle, c.RequestStep(i).TargetThrottle);
+            Assert.True(c.ResetPending);
+        }
+
         // three hand-built input sets: a KEEP_ORBITAL climb under a Max Q limit, the player's throttle under a cap and the minimum
         // throttle, and a RealFuels ignition held for the RCS ullage
         private static ThrustDriveInputs[] HandBuiltSets()

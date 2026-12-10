@@ -136,6 +136,49 @@ namespace MechJebLibTest.ThrottleTests
             Assert.Equal(0.60175285499649434, ratios[2], 9);
         }
 
+        // The QP worked by hand (minimise 0.5 x'Ax + b'x on [0, throttle]): engines at x = 1 and -1, 100 along up, a torque of 20 about z
+        // at half throttle. Scales 200 and 2000, thrust to keep 100: the optimum without bounds is (0.6, 0.4), so engine 0 sits on its
+        // bound and engine 1 is (0.2475 0.5 - 0.0475) / 0.2525 = 0.30198, a ratio of 0.60396.
+        private const double TWO_ENGINE_RATIO = 0.60396039603960394;
+
+        // An engine's constant torque is taken off the torque asked for: +20 about z of constant torque with none asked for is the same
+        // solve as -20 asked for with none constant, which favours the engine at x = -1 (its torque is about -z)
+        [Fact]
+        public void Solve_ConstantTorque_TakenOffTheDemand()
+        {
+            List<DiffEngine> engines = TwoSymmetric();
+            DiffEngine e = engines[0];
+            e.ConstantTorque = new V3(0, 0, 20);
+            engines[0]       = e;
+            var ratios = new double[2];
+            Assert.Equal(DifferentialThrottleStatus.SUCCESS, new DifferentialThrottle().Solve(engines, V3.zero, 0.5, ratios));
+            Assert.Equal(TWO_ENGINE_RATIO, ratios[0], 3);
+            Assert.InRange(ratios[1], 0.999, 1);
+
+            var asked = new double[2];
+            Assert.Equal(DifferentialThrottleStatus.SUCCESS, new DifferentialThrottle().Solve(TwoSymmetric(), new V3(0, 0, -20), 0.5, asked));
+            Assert.Equal(asked[0], ratios[0], 9);
+            Assert.Equal(asked[1], ratios[1], 9);
+        }
+
+        // A throttle-locked engine counts in the scales and the thrust to keep. With a locked engine at x = 0 (100 along up, no torque) the
+        // scales are 200 and 3000 and the thrust to keep 150: engine 0 on its bound, engine 1 (0.24889 0.5 - 0.04833) / 0.25111 = 0.30310,
+        // a ratio of 0.60619 (0.60396 if the locked engine were left out)
+        [Fact]
+        public void Solve_LockedEngine_CountsInTheScales()
+        {
+            var engines = new List<DiffEngine> { Engine(1), Engine(0, locked: true), Engine(-1) };
+            var ratios = new double[3];
+            Assert.Equal(DifferentialThrottleStatus.SUCCESS, new DifferentialThrottle().Solve(engines, new V3(0, 0, 20), 0.5, ratios));
+            Assert.InRange(ratios[0], 0.999, 1);
+            Assert.True(double.IsNaN(ratios[1]));
+            Assert.Equal(0.60619469026548667, ratios[2], 4);
+
+            var two = new double[2];
+            new DifferentialThrottle().Solve(TwoSymmetric(), new V3(0, 0, 20), 0.5, two);
+            Assert.Equal(TWO_ENGINE_RATIO, two[1], 3);
+        }
+
         // alglib allocates this much per solve on .NET Framework (Release, the two engines and the torque below): 6,400 bytes on the second
         // call, 6,480 on each call after, inside minqpoptimize and minqpresultsbuf. The solver's own buffers are reused.
         private const long ALGLIB_BYTES = 6480;

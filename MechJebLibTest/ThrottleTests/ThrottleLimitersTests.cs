@@ -303,6 +303,66 @@ namespace MechJebLibTest.ThrottleTests
             Assert.Equal(LimitMode.THROTTLE, r.Limiter);
         }
 
+        // Q binds at 0.25 under a minimum throttle of 0.3, which raises the limit to 0.3f; the ullage hold comes after it and takes the
+        // applied limit to 0. The fixed limit keeps the minimum.
+        [Fact]
+        public void Apply_MinThrottleThenUllageHold_HoldsAtZero()
+        {
+            ThrustLimits limits = QLimits();
+            limits.LimiterMinThrottle = true;
+            limits.MinThrottle        = 0.3;
+            limits.AutoRCSUllaging    = true;
+            var ullage = new UllageInputs { RealFuelsLoaded = true, HasEnabledRcs = true, LowestUllage = 0.9, LastThrottle = 0 };
+            LimiterResult r = ThrottleLimiters.Apply(1, QInputs(), ullage, limits);
+            Assert.Equal(LimitMode.AUTO_RCS_ULLAGE, r.Limiter);
+            Assert.Equal(0, r.ThrottleLimit);
+            Assert.Equal((double)0.3f, r.ThrottleFixedLimit);
+            Assert.Equal(0, r.Throttle);
+            Assert.True(r.UllageRcs);
+        }
+
+        // the same with the unstable-ignition cut after the minimum throttle
+        [Fact]
+        public void Apply_MinThrottleThenIgnitionCut_HoldsAtZero()
+        {
+            ThrustLimits limits = QLimits();
+            limits.LimiterMinThrottle             = true;
+            limits.MinThrottle                    = 0.3;
+            limits.LimitToPreventUnstableIgnition = true;
+            var ullage = new UllageInputs { LowestUllage = 0.5 };
+            LimiterResult r = ThrottleLimiters.Apply(1, QInputs(), ullage, limits);
+            Assert.Equal(LimitMode.UNSTABLE_IGNITION, r.Limiter);
+            Assert.True(r.IgnitionPrevented);
+            Assert.Equal(0, r.ThrottleLimit);
+            Assert.Equal((double)0.3f, r.ThrottleFixedLimit);
+            Assert.Equal(0, r.Throttle);
+        }
+
+        // over the maximum temperature the limit is negative, (1 - 1.02) / 0.05f = -0.4; both limits are clamped to 0
+        [Fact]
+        public void Apply_TemperatureOverMax_ClampedToZero()
+        {
+            var inputs = new LimiterInputs { MaxTempRatio = 1.02 };
+            var limits = new ThrustLimits { LimitToPreventOverheats = true };
+            LimiterResult r = ThrottleLimiters.Apply(1, inputs, default, limits);
+            Assert.Equal(LimitMode.TEMPERATURE, r.Limiter);
+            Assert.Equal(0, r.ThrottleLimit);
+            Assert.Equal(0, r.ThrottleFixedLimit);
+            Assert.Equal(0, r.Throttle);
+        }
+
+        // at and over the high mark (25 and 50 of 100) the electric limit is 1
+        [Fact]
+        public void Electric_AtAndOverHi_IsFull()
+        {
+            Assert.Equal(1, ThrottleLimiters.ElectricThrottle(50, 100, 0.25, 0.5));
+            Assert.Equal(1, ThrottleLimiters.ElectricThrottle(60, 100, 0.25, 0.5));
+        }
+
+        // marks 10 and 10.005 apart by less than 0.01: no division, the limit is 1, where the ratio would give 0.4
+        [Fact]
+        public void Electric_MarksCloserThanTheGuard_IsFull() => Assert.Equal(1, ThrottleLimiters.ElectricThrottle(10.002, 100, 0.1, 0.10005));
+
         // Each limit is compared as the float the module stores. Acceleration 25 of 60: the limit is 0.41666666666666669, its float
         // 0.4166666567. The module's float arithmetic: a request of that float is not under the float limit, so ACCELERATION stays.
         [Fact]
