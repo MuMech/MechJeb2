@@ -14,7 +14,9 @@ namespace MechJebLib.Staging
     /// <summary>
     ///     The staging rules' questions about the parts, answered from the staging controller's SimVessel: the one its
     ///     SimVesselManager(fillStagingFacts: true) builds, with the part tree, the decouplers' IsUnfired and DecoupledPart, and
-    ///     the engines' and parts' KSP facts. A stage drops the parts under the part each of its unfired decouplers releases,
+    ///     the engines' and parts' KSP facts; the facts the host reads through reflection come from its
+    ///     <see cref="IStagingFactReader" /> as a question needs them (<see cref="StagingFacts" />).
+    ///     A stage drops the parts under the part each of its unfired decouplers releases,
     ///     walked down Children. Made for one tick; what it keeps between questions is in the <see cref="StagingPredicateCache" />.
     /// </summary>
     public readonly struct SimVesselPredicates : IStagingPredicates
@@ -41,6 +43,9 @@ namespace MechJebLib.Staging
             _rules                     = rules;
             _currentThrustAcceleration = currentThrustAcceleration;
             _lastBurnTime              = lastBurnTime;
+
+            // the reflection facts (StagingFacts) are read again, each at most once, for these predicates
+            vessel.StagingFactGeneration++;
         }
 
         private List<SimPart> Parts => _vessel.Parts;
@@ -75,7 +80,7 @@ namespace MechJebLib.Staging
             {
                 if (!(m is SimModuleEngines e))
                     continue;
-                if (!e.IsUnrestartableDeadEngineKsp)
+                if (!StagingFacts.IsUnrestartableDeadEngineKsp(e))
                     return false;
                 any = true;
             }
@@ -105,9 +110,8 @@ namespace MechJebLib.Staging
                 case SimModuleDockingNode { IsUnfired: true } dockingNode:
                     decoupledPart = dockingNode.DecoupledPart;
                     return true;
-                case SimProceduralFairingDecoupler { IsUnfired: true } fairing:
-                    decoupledPart = fairing.DecoupledPart;
-                    return true;
+                case SimProceduralFairingDecoupler fairing:
+                    return StagingFacts.IsUnfired(fairing, out decoupledPart);
                 default:
                     decoupledPart = null;
                     return false;
@@ -168,14 +172,14 @@ namespace MechJebLib.Staging
             return result;
         }
 
-        // the SimVesselManager fills UnstableUllage only for the engines of the next stage, the only stage the rules ask
+        // asked of the next stage only, as the ullage rule asks it: each RealFuels read allocates
         public bool HasUnstableEngines(int stage)
         {
             CheckDebug.True(stage == _currentStage - 1);
 
             // don't just blindly add caching here because this value is volatile and changes with ullage status
             foreach (SimModuleEngines engine in _cache.AllEngines)
-                if (engine.Part.InverseStage == stage && engine.Part.UnstableUllage)
+                if (engine.Part.InverseStage == stage && StagingFacts.UnstableUllage(engine.Part))
                     return true;
 
             return false;
@@ -349,7 +353,7 @@ namespace MechJebLib.Staging
 
                 // an engine which is being dropped only keeps tanks alive while it is running, since a running engine with
                 // drop tanks is held by those tanks rather than by itself (see EnginesHaveDropTanks)
-                if (IsDecoupledInStage(p, _currentStage - 1) && (!EngineHasFuel(engine) || engine.IsUnrestartableDeadEngineKsp))
+                if (IsDecoupledInStage(p, _currentStage - 1) && (!EngineHasFuel(engine) || StagingFacts.IsUnrestartableDeadEngineKsp(engine)))
                     continue;
 
                 _cache.ActiveEngines.Add(engine);

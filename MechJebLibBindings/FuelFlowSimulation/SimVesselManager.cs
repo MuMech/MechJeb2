@@ -53,7 +53,9 @@ namespace MechJebLibBindings.FuelFlowSimulation
 
         /// <summary>
         ///     Whether Build() and Update() fill the facts only the staging rules read (SimPart.State, HasStagingIcon, the
-        ///     decouplers' IsUnfired, and so on). Off, they stay at their defaults and cost nothing.
+        ///     decouplers' IsUnfired, and so on). Off, they stay at their defaults and cost nothing. On, the facts read through
+        ///     reflection (RealFuels' ullage and dead engines, Procedural Fairings' decoupled field) aren't filled: the vessel's
+        ///     staging fact reader reads them when a rule asks.
         /// </summary>
         public readonly bool FillStagingFacts;
 
@@ -82,6 +84,10 @@ namespace MechJebLibBindings.FuelFlowSimulation
             _builder.UpdateSymmetryParts();
             DecouplingAnalyzer.Analyze(_vessel);
             _vessel.UpdateEngineSet();
+
+            // the reflection facts are read when a staging rule asks (MechJebLib.Staging.StagingFacts)
+            if (FillStagingFacts)
+                _vessel.StagingFactReader = _updater;
         }
 
         public void PrintVessel() => Print($"{_vessel}");

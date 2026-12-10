@@ -75,11 +75,14 @@ namespace MechJebLib.FuelFlowSimulation
         // PartExtensions has them, for the staging rules. EngineHasFuel is PartExtensions.EngineHasFuel(Part): not flamed out
         // and not shut down (SimVesselPredicates' private EngineHasFuel asks the same of one SimModuleEngines).
         // IsThrottleLockedEngine is that engine's throttleLocked, each tick (not IsThrottleLocked above, the fuel flow
-        // simulation's own, set at the build from the part's engine modules). UnstableUllage is RealFuels' unstable ullage, filled only for the
-        // engines of the next stage (InverseStage == the current stage - 1), the only stage the rules ask: false elsewhere
+        // simulation's own, set at the build from the part's engine modules)
         public bool EngineHasFuel;
-        public bool UnstableUllage;
         public bool IsThrottleLockedEngine;
+
+        // RealFuels' unstable ullage of the engine in use. Read through MechJebLib.Staging.StagingFacts.UnstableUllage, which
+        // asks the vessel's staging fact reader when there is one; with none, the fact as set
+        public bool UnstableUllageFact;
+        public int  UnstableUllageGeneration = -1;
 
         // KSP's Part.mass and Part.GetResourceMass(), this tick
         public double KspMass;
@@ -167,7 +170,8 @@ namespace MechJebLib.FuelFlowSimulation
             p.HasStagingIcon = false;
             p.CraftId = 0;
             p.EngineHasFuel = false;
-            p.UnstableUllage = false;
+            p.UnstableUllageFact = false;
+            p.UnstableUllageGeneration = -1;
             p.IsThrottleLockedEngine = false;
             p.KspMass = 0;
             p.KspResourceMass = 0;
