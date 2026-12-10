@@ -140,6 +140,28 @@ namespace MechJebLib.Staging
         private static bool TryGetResource(SimPart p, int id, out SimResource resource) =>
             p.Resources.TryGetValue(id, out resource) || p.DisabledResources.TryGetValue(id, out resource);
 
+        // ---- the parts the predicates read little of ----
+
+        /// <summary>
+        ///     Whether the predicates read nothing of the part that changes from tick to tick but its KspMass (the stack sums of
+        ///     the drop of solids), its InverseStage and StagingOn (fixed at the build: a change rebuilds the vessel), and its
+        ///     State, which they read only with EngineHasFuel or IsEngine, both false for it. That is a part with no resource
+        ///     (enabled or not) and no module of SimPart.Modules, that is no engine, launch clamp, parachute or sepratron, and has
+        ///     no staging icon (a stock fairing base, which a payload fairing stage reads). Asked of a part built and updated in
+        ///     full: the staging manager's Update() then reads only <see cref="InertPartChanged" /> and the mass of such a part.
+        /// </summary>
+        public static bool IsInert(SimPart p) =>
+            p.Modules.Count == 0 && p.Resources.Count == 0 && p.DisabledResources.Count == 0 && !p.IsEngine && !p.IsLaunchClamp &&
+            !p.IsParachute && !p.IsSepratronKsp && !p.HasStagingIcon;
+
+        /// <summary>
+        ///     Whether a part <see cref="IsInert" /> took at the build is no longer as it was built, from KSP's part: it has a
+        ///     resource (a part switch added one), or KSP moved it to another stage or switched its staging. The vessel is then
+        ///     built again.
+        /// </summary>
+        public static bool InertPartChanged(SimPart p, int kspResourceCount, int kspInverseStage, bool kspStagingOn) =>
+            kspResourceCount != 0 || kspInverseStage != p.InverseStage || kspStagingOn != p.StagingOn;
+
         // ---- the predicates ----
 
         //determine whether it's safe to activate inverseStage

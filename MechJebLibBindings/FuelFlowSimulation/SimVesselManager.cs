@@ -42,9 +42,17 @@ namespace MechJebLibBindings.FuelFlowSimulation
         // icon takes its parent's): the last Update() found a part whose stage is not the one the vessel was built with
         private bool _stagingChanged;
 
+        // a staging manager's parts, with their KSP parts: the ones Update() reads in full, and the ones the staging rules read
+        // only the mass and the stage of (SimVesselPredicates.IsInert), whose other fields keep their values of the Build()
+        private readonly List<SimPart> _updatedParts    = new List<SimPart>();
+        private readonly List<Part>    _updatedKspParts = new List<Part>();
+        private readonly List<SimPart> _inertParts      = new List<SimPart>();
+        private readonly List<Part>    _inertKspParts   = new List<Part>();
+
         /// <summary>
         ///     Whether the last Update() found a part in another stage, or with its staging switched on or off, than at the
-        ///     Build(), which then needs doing again (with FillStagingFacts only).
+        ///     Build(), or a resource on a part built with none and no module (SimVesselPredicates.IsInert), so that the Build()
+        ///     needs doing again (with FillStagingFacts only).
         /// </summary>
         public bool StagingChanged => _stagingChanged;
 
@@ -79,6 +87,8 @@ namespace MechJebLibBindings.FuelFlowSimulation
             _builder.BuildVessel(vessel);
             _builder.BuildParts();
             Update();
+            if (FillStagingFacts)
+                _builder.SplitInertParts();
             _builder.UpdateLinks();
             _builder.UpdateCrossFeedSet();
             _builder.UpdateSymmetryParts();
@@ -119,6 +129,10 @@ namespace MechJebLibBindings.FuelFlowSimulation
             _inversePartModuleMapping.Clear();
             _intakeResources.Clear();
             _intakeResourcesWithoutOxygen.Clear();
+            _updatedParts.Clear();
+            _updatedKspParts.Clear();
+            _inertParts.Clear();
+            _inertKspParts.Clear();
         }
 
         public void Release()
