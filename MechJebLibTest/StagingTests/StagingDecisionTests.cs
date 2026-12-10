@@ -329,7 +329,7 @@ namespace MechJebLibTest.StagingTests
         }
 
         [Fact]
-        public void CallOrder_MatchesStageTick()
+        public void CallOrder_FullThrust_AsksFailedNotClamps()
         {
             FakePredicates p = With();
             Assert.Equal(StagingAction.STAGE, Decide(ref p, Inputs(), HotStagingRules()));
@@ -354,7 +354,7 @@ namespace MechJebLibTest.StagingTests
             }, p.Log);
         }
 
-        // ---- regressions: staging-rule bugs fixed on dev, one test per PR ----
+        // ---- regressions: one test per staging-rule bug fixed earlier, named after its PR ----
 
         // #2295: under an autopilot's stage limit only a stage of payload fairings alone goes, and nothing else is asked after it
         [Fact]

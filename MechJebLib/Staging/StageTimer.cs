@@ -48,7 +48,10 @@ namespace MechJebLib.Staging
         /// <summary>A stage was fired: the countdown stops, and the next request starts it over.</summary>
         public void Fired() => _countingDown = false;
 
-        /// <summary>The <paramref name="user" />'s stage limit: no stage at or below it is autostaged while any user holds one.</summary>
+        /// <summary>
+        ///     Records the <paramref name="user" />'s stage limit. <see cref="Request" /> does not read it: the caller holds
+        ///     stages at or below <see cref="ActiveModuleLimit" /> (the staging rules let a payload-fairing-only stage through).
+        /// </summary>
         public void LimitRequest(object user, int stage) => _moduleLimits[user] = stage;
 
         public void LimitRemove(object user) => _moduleLimits.Remove(user);

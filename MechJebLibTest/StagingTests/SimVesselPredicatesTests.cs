@@ -56,7 +56,7 @@ namespace MechJebLibTest.StagingTests
             "MainsailTinCan2Stage", "MainsailTinCanAsparagus", "MainsailTinCanCrossfeedAsparagus", "MyFalcon9Block5", "MyTitanII"
         };
 
-        // the design's subtree question (S4): is the set of parts a stage drops, walked down Children from each released part,
+        // is the set of parts a stage drops, walked down Children from each released part,
         // the set the DecouplingAnalyzer gives that stage (DecoupledInStage)? Not on every vessel, so the predicates walk Children,
         // as KSP's checks do
         [Theory]
