@@ -61,8 +61,7 @@ namespace MechJebLib.Staging
             int stage = i.CurrentStage;
             int next  = stage - 1;
 
-            // the hard limits on staging
-            if (i.WaitingForFirstStaging || stage <= 0 || stage <= r.AutostageLimit)
+            if (HardLimitHolds(in i, in r))
                 return StagingAction.NONE;
 
             // an autopilot's stage limit (PSG's coasts) lets through only a stage of payload fairings alone, once the fairing
@@ -112,6 +111,14 @@ namespace MechJebLib.Staging
 
             return StagingAction.STAGE;
         }
+
+        /// <summary>
+        ///     The hard limits on staging: nothing is staged before the first stage fires, at stage 0 or at the autostage limit.
+        ///     <see cref="Decide{T}" /> then returns <see cref="StagingAction.NONE" /> before any part question, so a caller can
+        ///     skip refreshing the part facts on those ticks.
+        /// </summary>
+        public static bool HardLimitHolds(in StagingInputs i, in StagingRules r) =>
+            i.WaitingForFirstStaging || i.CurrentStage <= 0 || i.CurrentStage <= r.AutostageLimit;
 
         /// <summary>
         ///     The next stage fires a chosen payload fairing and a fairing condition isn't met yet. The conditions protect the
