@@ -417,12 +417,13 @@ namespace MuMech
              * RealFuels Reflection
              */
 
-            RFModuleEnginesRFType = ReflectionUtils.Assembly("RealFuels").Class("RealFuels.ModuleEnginesRF");
-            RFullageSetField = ReflectionUtils.Assembly("RealFuels").Class("RealFuels.ModuleEnginesRF").Field("ullageSet");
-            RFignitionsField = ReflectionUtils.Assembly("RealFuels").Class("RealFuels.ModuleEnginesRF").Field("ignitions");
-            RFignitedField = ReflectionUtils.Assembly("RealFuels").Class("RealFuels.ModuleEnginesRF").Field("ignited", BindingFlags.NonPublic | BindingFlags.Instance);
-            RFullageField = ReflectionUtils.Assembly("RealFuels").Class("RealFuels.ModuleEnginesRF").Field("ullage");
-            RFGetUllageStabilityMethod = ReflectionUtils.Assembly("RealFuels").Class("RealFuels.Ullage.UllageSet").Method("GetUllageStability", BindingFlags.Public | BindingFlags.Instance);
+            // the same objects as KspPartFacts', MechJeb's one copy of this reflection; the fields stay for code that reads them here
+            RFModuleEnginesRFType = KspPartFacts.RfModuleEnginesRf;
+            RFullageSetField = KspPartFacts.RfUllageSet;
+            RFignitionsField = KspPartFacts.RfIgnitions;
+            RFignitedField = KspPartFacts.RfIgnited;
+            RFullageField = KspPartFacts.RfUllage;
+            RFGetUllageStabilityMethod = KspPartFacts.RfUllageStability;
 
             ValidateRealFuels();
 
@@ -451,8 +452,7 @@ namespace MuMech
 
         private static void ValidateRealFuels()
         {
-            IsRealFuelsCorrectlyInitialized = ReflectionUtils.IsLoadedRealFuels && RFModuleEnginesRFType.IsValid && RFullageSetField.IsValid && RFGetUllageStabilityMethod.IsValid
-                && RFignitionsField.IsValid && RFignitedField.IsValid && RFullageField.IsValid;
+            IsRealFuelsCorrectlyInitialized = KspPartFacts.IsRealFuelsLoadedCorrectly;
 
             if (!ReflectionUtils.IsLoadedRealFuels)
             {
