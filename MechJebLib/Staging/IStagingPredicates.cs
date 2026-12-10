@@ -25,9 +25,8 @@ namespace MechJebLib.Staging
         bool ReleasesClamps(int stage);
 
         /// <summary>
-        ///     The stage lights an engine whose propellant is unsettled. Asked only of the next stage (the current stage - 1):
-        ///     <see cref="SimVesselPredicates" /> knows the ullage of that stage's engines only, and checks the stage asked in
-        ///     a Debug build.
+        ///     The stage lights an engine whose propellant is unsettled. The ullage rule asks it of the next stage (the current
+        ///     stage - 1); <see cref="SimVesselPredicates" /> reads the ullage of the asked stage's engines only.
         /// </summary>
         bool HasUnstableEngines(int stage);
 
