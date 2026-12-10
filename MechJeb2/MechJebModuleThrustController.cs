@@ -4,14 +4,18 @@ using System.Collections.Generic;
 using System.Globalization;
 using JetBrainsAnnotations::JetBrains.Annotations;
 using KSP.Localization;
+using MechJebLib.Primitives;
 using MechJebLib.Throttle;
 using MechJebLibBindings;
 using UnityEngine;
+// the module's DifferentialThrottle setting hides the lib's class of that name
+using DiffThrottleSolver = MechJebLib.Throttle.DifferentialThrottle;
 
 namespace MuMech
 {
     public class MechJebModuleThrustController : ComputerModule, IThrustLimits
     {
+        // MechJebLib.Throttle.DifferentialThrottleStatus lists the same names in the same order: the module casts one to the other
         public enum DifferentialThrottleStatus
         {
             SUCCESS,
@@ -120,17 +124,10 @@ namespace MuMech
         private readonly Dictionary<ModuleEngines, float> _thrustLimitsBeforeDifferentialThrottle =
             new Dictionary<ModuleEngines, float>();
 
-        // Buffers of the differential throttle solve, reused while the engine count stays the same
-        private readonly List<VesselState.EngineWrapper> _diffEngines = new List<VesselState.EngineWrapper>();
-        private double[,] _diffA = new double[0, 0];
-        private double[] _diffB = new double[0];
-        private double[] _diffBoundL = new double[0];
-        private double[] _diffBoundU = new double[0];
-
-        // The solver, its solution and its report, reused with the buffers above: created again only when the engine count changes
-        private alglib.minqpstate _diffState;
-        private double[] _diffX = new double[0];
-        private readonly alglib.minqpreport _diffReport = new alglib.minqpreport();
+        // The differential throttle's solver, its engines and its ratios, reused from tick to tick
+        private readonly DiffThrottleSolver _diffSolver = new DiffThrottleSolver();
+        private readonly List<DiffEngine> _diffEngines = new List<DiffEngine>();
+        private double[] _diffRatios = new double[0];
 
         [Persistent(pass = (int)Pass.LOCAL)]
         public bool ElectricThrottle;
@@ -510,8 +507,8 @@ namespace MuMech
 
             if (!Core.Attitude.Enabled)
             {
-                var act = new Vector3d(s.pitch, s.yaw, s.roll);
-                DifferentialThrottleDemandedTorque = -Vector3d.Scale(act.xzy, VesselState.TorqueDifferentialThrottle * s.mainThrottle * 0.5f);
+                DifferentialThrottleDemandedTorque = DiffThrottleSolver.DemandedTorque(new V3(s.pitch, s.yaw, s.roll),
+                    VesselState.TorqueDifferentialThrottle.ToV3(), s.mainThrottle).ToVector3d();
             }
         }
 
@@ -866,9 +863,9 @@ namespace MuMech
             // "Gimbals before RCS": while the engines burn and their gimbals give far more pitch and yaw torque than the thrusters, MechJeb's
             // attitude control leaves pitch and yaw to the gimbals. The thrusters keep roll, and get everything back when the engines stop,
             // or while another mod has taken MechJeb's controls (RP-1 without enough avionics)
-            _gimbalOnly = Core.RCS.rcsGimbalOnly && Core.Attitude.Enabled && !Core.DeactivateControl && VesselState.ThrustCurrent > 0 && (_gimbalOnly ||
-                GimbalOutTorquesRcs(VesselState.TorqueGimbal.Positive.x, VesselState.RCSTorqueAvailable.Positive.x) &&
-                GimbalOutTorquesRcs(VesselState.TorqueGimbal.Positive.z, VesselState.RCSTorqueAvailable.Positive.z));
+            _gimbalOnly = GimbalOverRcs.GimbalOnly(_gimbalOnly, Core.RCS.rcsGimbalOnly, Core.Attitude.Enabled, Core.DeactivateControl,
+                VesselState.ThrustCurrent, VesselState.TorqueGimbal.Positive.x, VesselState.RCSTorqueAvailable.Positive.x,
+                VesselState.TorqueGimbal.Positive.z, VesselState.RCSTorqueAvailable.Positive.z, Core.RCS.rcsGimbalThreshold);
 
             int rcsRotationOff = disableThrusters ? 2 : _gimbalOnly ? 1 : 0;
             if (rcsRotationOff != _lastRcsRotationOff || (rcsRotationOff > 0 && Vessel.parts.Count != _rcsPartCount))
@@ -892,8 +889,6 @@ namespace MuMech
         // the part count when the flags were last turned off: thrusters that come with a docking or go with staging or an undock
         // are caught again
         private int _rcsPartCount = -1;
-
-        private bool GimbalOutTorquesRcs(double gimbal, double rcs) => gimbal > 0 && rcs < gimbal * Core.RCS.rcsGimbalThreshold;
 
         private void DisableRcsRotation(bool keepRoll = false)
         {
@@ -963,132 +958,48 @@ namespace MuMech
 
         private DifferentialThrottleStatus ComputeDifferentialThrottle(Vector3d torque)
         {
-            //var stopwatch = new  Stopwatch();
-            //stopwatch.Start();
+            List<VesselState.EngineWrapper> wrappers = VesselState.EngineWrappers;
+            int nbEngines = wrappers.Count;
 
-            float mainThrottle = Vessel.ctrlState.mainThrottle;
-
-            if (mainThrottle == 0)
-            {
-                torque = Vector3d.zero;
-                mainThrottle = 1;
-            }
-
-            int nbEngines = VesselState.EngineWrappers.Count;
-
-            double torqueScale = 0;
-            double forceScale = 0;
-            var force = new Vector3d();
-
+            _diffEngines.Clear();
             for (int i = 0; i < nbEngines; i++)
             {
-                torque -= VesselState.EngineWrappers[i].ConstantTorque;
-                torqueScale += VesselState.EngineWrappers[i].MaxVariableTorque.magnitude;
-
-                force += Vector3d.Dot(mainThrottle * VesselState.EngineWrappers[i].MaxVariableForce, Vector3d.up) * Vector3d.up;
-                forceScale += VesselState.EngineWrappers[i].MaxVariableForce.magnitude * 10;
-            }
-
-            List<VesselState.EngineWrapper> engines = _diffEngines;
-            engines.Clear();
-            for (int i = 0; i < nbEngines; i++)
-            {
-                if (!VesselState.EngineWrappers[i].Engine.throttleLocked)
-                    engines.Add(VesselState.EngineWrappers[i]);
-            }
-
-            int n = engines.Count;
-
-            // Every early return gives the limits back: the engines left in the list would keep the last solution.
-            if (nbEngines == 0)
-            {
-                DisableDifferentialThrottle();
-                return DifferentialThrottleStatus.ALL_ENGINES_OFF;
-            }
-
-            if (nbEngines == 1 || n == 0)
-            {
-                DisableDifferentialThrottle();
-                return DifferentialThrottleStatus.MORE_ENGINES_REQUIRED;
-            }
-
-            // No variable torque or force: the matrix would be 0/0 and minqpsetquadraticterm would throw
-            if (torqueScale <= 0 || forceScale <= 0)
-            {
-                DisableDifferentialThrottle();
-                return DifferentialThrottleStatus.SOLVER_FAILED;
-            }
-
-
-            if (_diffB.Length != n || _diffState == null)
-            {
-                _diffA = new double[n, n];
-                _diffB = new double[n];
-                _diffBoundL = new double[n];
-                _diffBoundU = new double[n];
-                _diffX = new double[n];
-                alglib.minqpcreate(n, out _diffState);
-                alglib.minqpsetalgodensegenipm(_diffState, 0.0);
-            }
-
-            double[,] a = _diffA;
-            double[] b = _diffB;
-            double[] boundL = _diffBoundL;
-            double[] boundU = _diffBoundU;
-
-            for (int i = 0; i < n; i++)
-            {
-                for (int j = 0; j < n; j++)
+                VesselState.EngineWrapper w = wrappers[i];
+                _diffEngines.Add(new DiffEngine
                 {
-                    a[i, j] = Vector3d.Dot(engines[i].MaxVariableTorque, engines[j].MaxVariableTorque) / (torqueScale * torqueScale)
-                        + Vector3d.Dot(engines[i].MaxVariableForce, engines[j].MaxVariableForce) / (forceScale * forceScale);
-                }
-
-                b[i] = -Vector3d.Dot(engines[i].MaxVariableTorque, torque) / (torqueScale * torqueScale)
-                    - Vector3d.Dot(engines[i].MaxVariableForce, force) / (forceScale * forceScale);
-
-                boundL[i] = 0;
-                boundU[i] = mainThrottle;
+                    ConstantTorque    = w.ConstantTorque.ToV3(),
+                    MaxVariableTorque = w.MaxVariableTorque.ToV3(),
+                    MaxVariableForce  = w.MaxVariableForce.ToV3(),
+                    ThrottleLocked    = w.Engine.throttleLocked
+                });
             }
 
-            alglib.minqpstate state = _diffState;
-            alglib.minqpsetquadraticterm(state, a, false);
-            alglib.minqpsetlinearterm(state, b);
-            alglib.minqpsetbc(state, boundL, boundU);
-            //var t1 = stopwatch.ElapsedMilliseconds;
-            alglib.minqpoptimize(state);
-            //var t2 = stopwatch.ElapsedMilliseconds;
-            alglib.minqpresultsbuf(state, ref _diffX, _diffReport);
-            double[] x = _diffX;
-            //var t3 = stopwatch.ElapsedMilliseconds;
-            //UnityEngine.Debug.LogFormat("[DiffThrottle] t1: {0}, t2: {1}, t3: {2}", t1, t2 - t1, t3 - t2);
+            if (_diffRatios.Length < nbEngines)
+                _diffRatios = new double[nbEngines];
 
-            if (HasNaN(x))
+            var status = (DifferentialThrottleStatus)_diffSolver.Solve(_diffEngines, torque.ToV3(), Vessel.ctrlState.mainThrottle, _diffRatios);
+
+            // Every other status gives the limits back: the engines would keep the last solution.
+            if (status != DifferentialThrottleStatus.SUCCESS)
             {
                 DisableDifferentialThrottle();
-                return DifferentialThrottleStatus.SOLVER_FAILED;
+                return status;
             }
 
-            for (int i = 0; i < n; i++)
+            for (int i = 0; i < nbEngines; i++)
             {
-                if (!_thrustLimitsBeforeDifferentialThrottle.ContainsKey(engines[i].Engine))
-                    _thrustLimitsBeforeDifferentialThrottle.Add(engines[i].Engine, engines[i].Engine.thrustPercentage);
+                // a throttle-locked engine keeps its own limit
+                if (double.IsNaN(_diffRatios[i]))
+                    continue;
 
-                engines[i].ThrustRatio = (float)(x[i] / mainThrottle);
+                ModuleEngines engine = wrappers[i].Engine;
+                if (!_thrustLimitsBeforeDifferentialThrottle.ContainsKey(engine))
+                    _thrustLimitsBeforeDifferentialThrottle.Add(engine, engine.thrustPercentage);
+
+                wrappers[i].ThrustRatio = (float)_diffRatios[i];
             }
 
             return DifferentialThrottleStatus.SUCCESS;
-        }
-
-        private static bool HasNaN(double[] x)
-        {
-            for (int i = 0; i < x.Length; i++)
-            {
-                if (double.IsNaN(x[i]))
-                    return true;
-            }
-
-            return false;
         }
 
         internal void DisableDifferentialThrottle() // internal: also called by the uGUI Utilities view (MechJeb2.UI)
