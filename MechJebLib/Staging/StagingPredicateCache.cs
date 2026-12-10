@@ -73,14 +73,15 @@ namespace MechJebLib.Staging
             PayloadFairingOnly.Clear();
         }
 
-        /// <summary>The part of this persistentId is a chosen payload fairing; one that drops other parts with it makes no fairing-only stage.</summary>
+        /// <summary>
+        ///     The part of this persistentId is a chosen payload fairing; one that drops other parts with it makes no fairing-only
+        ///     stage. Called after <see cref="ClearPayloadFairings" />, which forgets the answers per stage that read the choice.
+        /// </summary>
         public void AddPayloadFairing(uint persistentId, bool dropsOtherParts)
         {
             PayloadFairings.Add(persistentId);
             if (dropsOtherParts)
                 PayloadFairingDrops.Add(persistentId);
-            HasPayloadFairing.Clear();
-            PayloadFairingOnly.Clear();
         }
     }
 }

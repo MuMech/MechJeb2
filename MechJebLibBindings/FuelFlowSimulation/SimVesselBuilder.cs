@@ -109,7 +109,11 @@ namespace MechJebLibBindings.FuelFlowSimulation
                     foreach (Part pSet in kspPart.crossfeedPartSet.GetParts())
                     {
                         if (_partMapping.TryGetValue(pSet, out SimPart simSet))
+                        {
                             p.CrossFeedPartSet.Add(simSet);
+                            if (_manager.FillStagingFacts)
+                                p.CrossFeedPartLookup.Add(simSet);
+                        }
                     }
                 }
             }
@@ -169,7 +173,6 @@ namespace MechJebLibBindings.FuelFlowSimulation
                 // the staging rules' part facts that change only with the vessel (a rebuild)
                 if (_manager.FillStagingFacts)
                 {
-                    part.CraftId = kspPart.craftID;
                     part.HasStagingIcon = kspPart.hasStagingIcon;
                     part.IsParachute = KspPartFacts.IsParachute(kspPart);
                     part.IsSepratronKsp = KspPartFacts.IsSepratron(kspPart);

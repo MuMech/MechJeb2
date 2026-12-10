@@ -22,6 +22,9 @@ namespace MechJebLib.FuelFlowSimulation.PartModules
         public readonly DoubleInterpolant AtmosphereCurve = DoubleInterpolant.Rent();
 
         public double G;
+
+        // Isp and Thrust are read from KSP on each update for the fuel flow simulation; a staging manager
+        // (SimVesselManager(fillStagingFacts: true)) leaves them at their defaults
         public double Isp;
         public double Thrust;
         public bool RcsEnabled;

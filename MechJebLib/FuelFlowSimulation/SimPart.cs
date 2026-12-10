@@ -17,6 +17,10 @@ namespace MechJebLib.FuelFlowSimulation
 
         public readonly List<SimPartModule> Modules = new List<SimPartModule>();
         public readonly List<SimPart> CrossFeedPartSet = new List<SimPart>();
+
+        // the parts of CrossFeedPartSet, for the staging rules' lookups: filled with it by a staging manager
+        // (SimVesselManager(fillStagingFacts: true)) only, empty elsewhere
+        public readonly HashSet<SimPart> CrossFeedPartLookup = new HashSet<SimPart>();
         public readonly List<SimPart> SymmetryCounterParts = new List<SimPart>();
         public readonly List<SimPart> Links = new List<SimPart>();
         public readonly Dictionary<int, SimResource> Resources = new Dictionary<int, SimResource>();
@@ -69,7 +73,6 @@ namespace MechJebLib.FuelFlowSimulation
         // simulation's own definition (from its own IsThrottleLocked and DecoupledInStage)
         public bool IsSepratronKsp;
         public bool HasStagingIcon;
-        public uint CraftId;
 
         // of the part's engine in use (a multi-mode engine's current mode, else an ignited engine, else the first), as
         // PartExtensions has them, for the staging rules. EngineHasFuel is PartExtensions.EngineHasFuel(Part): not flamed out
@@ -132,6 +135,7 @@ namespace MechJebLib.FuelFlowSimulation
             p.Modules.Clear();
             p.Links.Clear();
             p.CrossFeedPartSet.Clear();
+            p.CrossFeedPartLookup.Clear();
             p.SymmetryCounterParts.Clear();
             p.Resources.Clear();
             p._resourceDrains.Clear();
@@ -168,7 +172,6 @@ namespace MechJebLib.FuelFlowSimulation
             p.IsParachute = false;
             p.IsSepratronKsp = false;
             p.HasStagingIcon = false;
-            p.CraftId = 0;
             p.EngineHasFuel = false;
             p.UnstableUllageFact = false;
             p.UnstableUllageGeneration = -1;

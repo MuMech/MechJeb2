@@ -24,7 +24,7 @@ namespace MechJebLib.Staging
         private readonly SimVessel             _vessel;
         private readonly StagingPredicateCache _cache;
         private readonly int                   _currentStage;
-        private readonly StagingRules          _rules;
+        private readonly StagingRuleSettings   _rules;
         private readonly double                _currentThrustAcceleration;
         private readonly Func<double>          _lastBurnTime;
 
@@ -37,7 +37,7 @@ namespace MechJebLib.Staging
         /// <param name="rules">The staging rules that apply now (the drop of solids).</param>
         /// <param name="currentThrustAcceleration">The whole rocket's thrust over its mass, this tick.</param>
         /// <param name="lastBurnTime">The burn time of the last stage with Δv (the stage stats), +∞ when unknown.</param>
-        public SimVesselPredicates(SimVessel vessel, StagingPredicateCache cache, int currentStage, in StagingRules rules,
+        public SimVesselPredicates(SimVessel vessel, StagingPredicateCache cache, int currentStage, in StagingRuleSettings rules,
             double currentThrustAcceleration, Func<double> lastBurnTime)
         {
             _vessel                    = vessel;
@@ -371,8 +371,8 @@ namespace MechJebLib.Staging
                 _cache.BurnedResources.Add(propellant.id);
         }
 
-        // the parts the decouplers of the next stage drop, lazily collected once per tick
-        private List<SimPart> PartsDroppedInNextStage()
+        // the parts the decouplers of the next stage drop, lazily collected once per tick (internal for MechJebLibTest)
+        internal List<SimPart> PartsDroppedInNextStage()
         {
             List<SimPart> dropped = _cache.DroppedInNextStage;
             if (!_cache.DroppedInNextStageStale)
@@ -445,7 +445,7 @@ namespace MechJebLib.Staging
                     if (r.MaxAmount <= t.ResourceRequestRemainingThreshold)
                         continue;
 
-                    if (noFlow ? engine.Part == t : engine.Part.CrossFeedPartSet.Contains(t))
+                    if (noFlow ? engine.Part == t : engine.Part.CrossFeedPartLookup.Contains(t))
                         return true;
                 }
             }
@@ -556,7 +556,7 @@ namespace MechJebLib.Staging
                         }
                         else
                         {
-                            if (engine.Part.CrossFeedPartSet.Contains(p))
+                            if (engine.Part.CrossFeedPartLookup.Contains(p))
                                 return true;
                         }
                     }

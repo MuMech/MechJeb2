@@ -63,8 +63,8 @@ namespace MechJebLibTest.StagingTests
 
     public class StagingDecisionTests
     {
-        private static StagingRules Rules() =>
-            new StagingRules
+        private static StagingRuleSettings Rules() =>
+            new StagingRuleSettings
             {
                 ClampAutoStageThrustPct = 0.99, FairingMaxDynamicPressure = 5000, HotStagingLeadTime = 2, DropSolidsTwrPct = 0.5
             };
@@ -80,7 +80,7 @@ namespace MechJebLibTest.StagingTests
             return p;
         }
 
-        private static StagingAction Decide(ref FakePredicates p, StagingInputs i, StagingRules r) => StagingDecision.Decide(ref p, i, r);
+        private static StagingAction Decide(ref FakePredicates p, StagingInputs i, StagingRuleSettings r) => StagingDecision.Decide(ref p, i, r);
 
         [Fact]
         public void Decide_StageZero_AsksNothing()
@@ -96,7 +96,7 @@ namespace MechJebLibTest.StagingTests
         public void Decide_AtUserLimit_AsksNothing()
         {
             FakePredicates p = With();
-            StagingRules r = Rules();
+            StagingRuleSettings r = Rules();
             r.AutostageLimit = 3;
             Assert.Equal(StagingAction.NONE, Decide(ref p, Inputs(), r));
             Assert.Empty(p.Log);
@@ -119,7 +119,7 @@ namespace MechJebLibTest.StagingTests
             waiting.WaitingForFirstStaging = true;
             StagingInputs stageZero = Inputs();
             stageZero.CurrentStage = 0;
-            StagingRules atLimit = Rules();
+            StagingRuleSettings atLimit = Rules();
             atLimit.AutostageLimit = 3;
             Assert.True(StagingDecision.HardLimitHolds(waiting, Rules()));
             Assert.True(StagingDecision.HardLimitHolds(stageZero, Rules()));
@@ -240,7 +240,7 @@ namespace MechJebLibTest.StagingTests
             FakePredicates p = With("HasPayloadFairing(2)");
             StagingInputs i = Inputs();
             i.DynamicPressure = 6000;
-            StagingRules r = Rules();
+            StagingRuleSettings r = Rules();
             r.FairingMaxDynamicPressureEnabled = true;
             Assert.Equal(StagingAction.NONE, Decide(ref p, i, r));
         }
@@ -252,14 +252,14 @@ namespace MechJebLibTest.StagingTests
             StagingInputs i = Inputs();
             i.DynamicPressure = 6000;
             i.HasAtmosphere   = false;
-            StagingRules r = Rules();
+            StagingRuleSettings r = Rules();
             r.FairingMaxDynamicPressureEnabled = true;
             Assert.Equal(StagingAction.STAGE, Decide(ref p, i, r));
         }
 
-        private static StagingRules HotStagingRules()
+        private static StagingRuleSettings HotStagingRules()
         {
-            StagingRules r = Rules();
+            StagingRuleSettings r = Rules();
             r.HotStaging = true;
             return r;
         }
@@ -287,6 +287,42 @@ namespace MechJebLibTest.StagingTests
             p.BurnTime = 5;
             Assert.Equal(StagingAction.STAGE, Decide(ref p, Inputs(), Rules()));
             Assert.DoesNotContain("LastNonZeroDVStageBurnTime", p.Log);
+        }
+
+        // hot staging holds only while the last stage burns longer than the lead time: at the lead time it stages
+        [Fact]
+        public void HotStaging_LeadTimeReached_Stages()
+        {
+            FakePredicates p = With("HasEngines(2)");
+            p.BurnTime = 2;
+            Assert.Equal(StagingAction.STAGE, Decide(ref p, Inputs(), HotStagingRules()));
+            Assert.Contains("LastNonZeroDVStageBurnTime", p.Log);
+        }
+
+        // a next stage that fires a decoupler, or releases the clamps, isn't held for hot staging
+        [Theory]
+        [InlineData("FiresDecoupler(2)")]
+        [InlineData("ReleasesClamps(2)")]
+        public void HotStaging_DecouplerOrClampsInNextStage_Stages(string answer)
+        {
+            FakePredicates p = With("HasEngines(2)", answer);
+            p.BurnTime = 5;
+            Assert.Equal(StagingAction.STAGE, Decide(ref p, Inputs(), HotStagingRules()));
+            Assert.DoesNotContain("LastNonZeroDVStageBurnTime", p.Log);
+        }
+
+        // under an autopilot's stage limit a stage of payload fairings alone still waits for the fairing conditions
+        [Fact]
+        public void ModuleLimit_FairingOnly_ConditionNotMet_Waits()
+        {
+            FakePredicates p = With("IsPayloadFairingOnlyStage(2)", "HasPayloadFairing(2)");
+            StagingInputs i = Inputs();
+            i.ActiveModuleLimit = 3;
+            i.DynamicPressure   = 6000;
+            StagingRuleSettings r = Rules();
+            r.FairingMaxDynamicPressureEnabled = true;
+            Assert.Equal(StagingAction.NONE, Decide(ref p, i, r));
+            Assert.Equal(new[] { "IsPayloadFairingOnlyStage", "HasPayloadFairing" }, p.Log);
         }
 
         [Fact]
@@ -405,14 +441,14 @@ namespace MechJebLibTest.StagingTests
             i.DynamicPressure = 6000;
             i.AltitudeASL     = 1000;
             i.AerothermalFlux = 5000;
-            StagingRules r = Rules();
+            StagingRuleSettings r = Rules();
             r.FairingMinAltitude        = 50000;
             r.FairingMaxAerothermalFlux = 1135;
             Assert.Equal(StagingAction.STAGE, Decide(ref p, i, r));
 
             foreach (int k in new[] { 0, 1, 2 })
             {
-                StagingRules on = r;
+                StagingRuleSettings on = r;
                 on.FairingMaxDynamicPressureEnabled = k == 0;
                 on.FairingMinAltitudeEnabled        = k == 1;
                 on.FairingMaxAerothermalFluxEnabled = k == 2;
@@ -442,7 +478,7 @@ namespace MechJebLibTest.StagingTests
             StagingInputs i = Inputs();
             i.HasAtmosphere = false;
             i.AltitudeASL   = 0;
-            StagingRules r = Rules();
+            StagingRuleSettings r = Rules();
             r.FairingMinAltitudeEnabled = true;
             r.FairingMinAltitude        = 50000;
             Assert.Equal(StagingAction.STAGE, Decide(ref p, i, r));
@@ -455,7 +491,7 @@ namespace MechJebLibTest.StagingTests
             FakePredicates p = With("HasPayloadFairing(2)", "DecouplesDeactivatedEngineOrTank(2)");
             StagingInputs i = Inputs();
             i.DynamicPressure = 6000;
-            StagingRules r = Rules();
+            StagingRuleSettings r = Rules();
             r.FairingMaxDynamicPressureEnabled = true;
             Assert.Equal(StagingAction.NONE, Decide(ref p, i, r));
             Assert.DoesNotContain("DecouplesDeactivatedEngineOrTank", p.Log);

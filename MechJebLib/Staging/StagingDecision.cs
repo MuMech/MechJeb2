@@ -56,7 +56,7 @@ namespace MechJebLib.Staging
     /// </summary>
     public static class StagingDecision
     {
-        public static StagingAction Decide<T>(ref T p, in StagingInputs i, in StagingRules r) where T : struct, IStagingPredicates
+        public static StagingAction Decide<T>(ref T p, in StagingInputs i, in StagingRuleSettings r) where T : struct, IStagingPredicates
         {
             int stage = i.CurrentStage;
             int next  = stage - 1;
@@ -117,8 +117,15 @@ namespace MechJebLib.Staging
         ///     <see cref="Decide{T}" /> then returns <see cref="StagingAction.NONE" /> before any part question, so a caller can
         ///     skip refreshing the part facts on those ticks.
         /// </summary>
-        public static bool HardLimitHolds(in StagingInputs i, in StagingRules r) =>
-            i.WaitingForFirstStaging || i.CurrentStage <= 0 || i.CurrentStage <= r.AutostageLimit;
+        public static bool HardLimitHolds(in StagingInputs i, in StagingRuleSettings r) =>
+            HardLimitHolds(i.WaitingForFirstStaging, i.CurrentStage, r.AutostageLimit);
+
+        /// <summary>
+        ///     <see cref="HardLimitHolds(in StagingInputs, in StagingRuleSettings)" /> from the three values it reads, for a
+        ///     caller that reads the other inputs and rules only past the hard limits.
+        /// </summary>
+        public static bool HardLimitHolds(bool waitingForFirstStaging, int currentStage, int autostageLimit) =>
+            waitingForFirstStaging || currentStage <= 0 || currentStage <= autostageLimit;
 
         /// <summary>
         ///     The next stage fires a chosen payload fairing and a fairing condition isn't met yet. The conditions protect the
@@ -126,7 +133,7 @@ namespace MechJebLib.Staging
         ///     <see cref="Decide{T}" /> the no-active-engines rule runs before them and stages a fairing whatever they say (with
         ///     no thrust, the next engines come first), and an autopilot's stage limit (PSG's coasts) returns before that rule.
         /// </summary>
-        public static bool WaitingForFairing<T>(ref T p, in StagingInputs i, in StagingRules r) where T : struct, IStagingPredicates
+        public static bool WaitingForFairing<T>(ref T p, in StagingInputs i, in StagingRuleSettings r) where T : struct, IStagingPredicates
         {
             if (!p.HasPayloadFairing(i.CurrentStage - 1) || !i.HasAtmosphere)
                 return false;
