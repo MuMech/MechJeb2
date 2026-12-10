@@ -99,6 +99,11 @@ namespace MechJebLibBindings.FuelFlowSimulation
                 part.EngineHasFuel = KspPartFacts.PartEngineHasFuel(current);
                 part.IsThrottleLockedEngine = KspPartFacts.PartIsThrottleLockedEngine(current);
 
+                // KSP's sepratron test reads the engine in use and the staging of the decouplers above the part, which change
+                // with no event that rebuilds the vessel; only a part that activates even if disconnected can pass it
+                if (kspPart.ActivatesEvenIfDisconnected)
+                    part.IsSepratronKsp = KspPartFacts.IsSepratron(kspPart);
+
                 // the rules ask it of the next stage's engines only, and with RealFuels each answer boxes (reflection)
                 part.UnstableUllage = part.InverseStage == _manager.KspCurrentStage - 1 && KspPartFacts.PartUnstableUllage(current);
             }
