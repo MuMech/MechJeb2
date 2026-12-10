@@ -24,7 +24,11 @@ namespace MechJebLib.Staging
         /// <summary>The stage releases launch clamps.</summary>
         bool ReleasesClamps(int stage);
 
-        /// <summary>The stage lights an engine whose propellant is unsettled.</summary>
+        /// <summary>
+        ///     The stage lights an engine whose propellant is unsettled. Asked only of the next stage (the current stage - 1):
+        ///     <see cref="SimVesselPredicates" /> knows the ullage of that stage's engines only, and checks the stage asked in
+        ///     a Debug build.
+        /// </summary>
         bool HasUnstableEngines(int stage);
 
         /// <summary>The vessel has an enabled RCS module, whether or not the RCS group is on.</summary>

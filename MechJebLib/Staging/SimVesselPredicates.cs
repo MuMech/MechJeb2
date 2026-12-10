@@ -7,6 +7,7 @@ using System;
 using System.Collections.Generic;
 using MechJebLib.FuelFlowSimulation;
 using MechJebLib.FuelFlowSimulation.PartModules;
+using MechJebLib.Utils;
 
 namespace MechJebLib.Staging
 {
@@ -170,6 +171,8 @@ namespace MechJebLib.Staging
         // the SimVesselManager fills UnstableUllage only for the engines of the next stage, the only stage the rules ask
         public bool HasUnstableEngines(int stage)
         {
+            CheckDebug.True(stage == _currentStage - 1);
+
             // don't just blindly add caching here because this value is volatile and changes with ullage status
             foreach (SimModuleEngines engine in _cache.AllEngines)
                 if (engine.Part.InverseStage == stage && engine.Part.UnstableUllage)

@@ -20,9 +20,9 @@ namespace MechJebLib.Staging
 
     /// <summary>
     ///     The staging controller: each tick the rules (<see cref="StagingDecision" />) decide, and a stage they ask for goes
-    ///     through the <see cref="Timer" />. The host fires the stage, then tells the timer (<see cref="StageTimer.Fired" />,
-    ///     and <see cref="StageTimer.DecouplerStaged" /> when the stage fired a decoupler): a stage the game refuses leaves the
-    ///     countdown running.
+    ///     through the <see cref="Timer" />. The host tells the timer <see cref="StageTimer.DecouplerStaged" /> before it fires
+    ///     a stage that fires a decoupler, and <see cref="StageTimer.Fired" /> after it fired the stage: a stage the game
+    ///     refuses before either (its staging cooldown) leaves the countdown running.
     /// </summary>
     public sealed class StagingController
     {
