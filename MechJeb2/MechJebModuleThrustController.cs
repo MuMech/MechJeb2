@@ -611,6 +611,13 @@ namespace MuMech
         private readonly Stack<Part> _intakeStack = new Stack<Part>();
         private readonly List<int> _intakeOrder = new List<int>();
 
+        // The intakes for the planner, group after group, each group in its DFS order: their group, their flow, each group's first
+        // index, and the plan
+        private readonly List<int> _intakeGroupOf = new List<int>();
+        private readonly List<double> _intakeFlow = new List<double>();
+        private readonly List<int> _intakeGroupStart = new List<int>();
+        private bool[] _intakeOpen = new bool[8];
+
         private float FlameoutSafetyThrottle()
         {
             float throttle = 1;
@@ -618,53 +625,34 @@ namespace MuMech
             // the limit is on the main throttle, which every engine shares
             bool otherEngineLit = VesselState.ThrottledEngineWithoutIntakeLit;
 
-            // For every resource that is provided by intakes, find how
-            // much we need at full throttle, add a safety margin, and
-            // that's the max throttle for that resource.  Take the min of
-            // the max throttles.
+            // the lowest of the limits of every resource that intakes provide
             foreach (VesselState.ResourceInfo resource in VesselState.Resources.Values)
             {
+                // no intake provides this resource
                 if (resource.Intakes.Count == 0)
-                {
-                    // No intakes provide this resource; not our problem.
                     continue;
-                }
 
-                // Compute the amount of air we will need, plus a safety
-                // margin.  Make sure it's at least enough for last frame's
-                // requirement, since it takes time for engines to spin down.
-                // Note: this could be zero, e.g. if we have intakes but no
-                // jets.
+                var r = new IntakeResource
+                {
+                    IntakeCount           = resource.Intakes.Count,
+                    RequiredAtMaxThrottle = resource.RequiredAtMaxThrottle,
+                    Required              = resource.Required,
+                    IntakeAvailable       = resource.IntakeAvailable
+                };
 
-                double margin = 1 + 0.01 * FlameoutSafetyPct;
-                double safeRequirement = margin * resource.RequiredAtMaxThrottle;
-                safeRequirement = Math.Max(safeRequirement, resource.Required);
+                double safeRequirement = IntakePlanner.SafeRequirement(r, FlameoutSafetyPct);
 
-                // Open the right number of intakes.
                 if (ManageIntakes)
-                {
                     OptimizeIntakes(resource, safeRequirement);
-                }
 
-                // No intake can take any of it in, open or closed (vacuum, or air too thin for every intake): the engines that
-                // need it give no thrust at any throttle, and a limit would only stop the other engines. With a rocket lit, a limit
-                // would starve it to keep the jets lit.
-                if (resource.IntakeAvailable <= 0 || otherEngineLit)
+                if (IntakePlanner.NoLimit(r, otherEngineLit))
                     continue;
 
-                double provided = resource.IntakeProvided;
-                if (resource.Required >= provided)
-                {
-                    // We must cut throttle immediately, otherwise we are
-                    // flaming out immediately.  Continue doing the rest of the
-                    // loop anyway, but we'll be at zero throttle.
-                    throttle = 0;
-                }
-                else
-                {
-                    double maxthrottle = provided / safeRequirement;
-                    throttle = Mathf.Min(throttle, (float)maxthrottle);
-                }
+                // read after OptimizeIntakes, which opens and closes intakes
+                r.IntakeProvided = resource.IntakeProvided;
+
+                // a starving limit is 0: the minimum with a throttle so far in [0, 1], or NaN, is 0
+                throttle = Mathf.Min(throttle, (float)IntakePlanner.FlameoutThrottle(r, safeRequirement, otherEngineLit));
             }
 
             return throttle;
@@ -753,47 +741,50 @@ namespace MuMech
                 }
             }
 
-            // For each group in sorted order, if we need more air, open any
-            // closed intakes.  If we have enough air, close any open intakes.
-            // OrderBy is stable, so we'll always be opening the same intakes.
-            double airFlowSoFar = 0;
-            // Stable insertion sort on the group size, so we always open the same intakes
-            List<int> order = _intakeOrder;
-            order.Clear();
+            // The intakes group after group, each group in its DFS order: the planner adds the flows of a group in index order
+            List<int> groupOf = _intakeGroupOf;
+            List<double> flow = _intakeFlow;
+            List<int> start = _intakeGroupStart;
+            groupOf.Clear();
+            flow.Clear();
+            start.Clear();
             for (int g = 0; g < groupCount; g++)
             {
-                int pos = order.Count;
-                while (pos > 0 && groups[order[pos - 1]].Count > groups[g].Count)
-                    pos--;
-                order.Insert(pos, g);
+                start.Add(groupOf.Count);
+                foreach (ModuleResourceIntake intake in groups[g])
+                {
+                    groupOf.Add(g);
+                    flow.Add(data.TryGetValue(intake, out VesselState.ResourceInfo.IntakeData intakeData) ? intakeData.PredictedMassFlow : 0);
+                }
             }
 
+            if (_intakeOpen.Length < groupOf.Count)
+                _intakeOpen = new bool[Math.Max(groupOf.Count, 2 * _intakeOpen.Length)];
+            bool[] open = _intakeOpen;
+
+            List<int> order = _intakeOrder;
+            IntakePlanner.Plan(groupOf, flow, groupCount, requiredFlow, order, open);
+
+            // Open or close each group in the planner's order, its intakes in their DFS order
             for (int o = 0; o < order.Count; o++)
             {
-                List<ModuleResourceIntake> grp = groups[order[o]];
-                if (airFlowSoFar < requiredFlow)
+                int g = order[o];
+                List<ModuleResourceIntake> grp = groups[g];
+                for (int k = 0; k < grp.Count; k++)
                 {
-                    foreach (ModuleResourceIntake intake in grp)
+                    ModuleResourceIntake intake = grp[k];
+                    if (open[start[g] + k])
                     {
-                        double airFlowThisIntake = data.TryGetValue(intake, out VesselState.ResourceInfo.IntakeData intakeData) ? intakeData.PredictedMassFlow : 0;
                         if (!intake.intakeEnabled)
                         {
                             intake.Activate();
                             _intakesClosedByMechJeb.Remove(intake);
                         }
-
-                        airFlowSoFar += airFlowThisIntake;
                     }
-                }
-                else
-                {
-                    foreach (ModuleResourceIntake intake in grp)
+                    else if (intake.intakeEnabled)
                     {
-                        if (intake.intakeEnabled)
-                        {
-                            intake.Deactivate();
-                            _intakesClosedByMechJeb.Add(intake);
-                        }
+                        intake.Deactivate();
+                        _intakesClosedByMechJeb.Add(intake);
                     }
                 }
             }
