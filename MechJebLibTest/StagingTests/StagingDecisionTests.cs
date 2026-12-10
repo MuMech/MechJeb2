@@ -113,6 +113,26 @@ namespace MechJebLibTest.StagingTests
         }
 
         [Fact]
+        public void HardLimitHolds_OnlyWhereDecideAsksNothing()
+        {
+            StagingInputs waiting = Inputs();
+            waiting.WaitingForFirstStaging = true;
+            StagingInputs stageZero = Inputs();
+            stageZero.CurrentStage = 0;
+            StagingRules atLimit = Rules();
+            atLimit.AutostageLimit = 3;
+            Assert.True(StagingDecision.HardLimitHolds(waiting, Rules()));
+            Assert.True(StagingDecision.HardLimitHolds(stageZero, Rules()));
+            Assert.True(StagingDecision.HardLimitHolds(Inputs(), atLimit));
+
+            // an autopilot's stage limit asks the fairing questions, so it is no hard limit
+            StagingInputs moduleLimit = Inputs();
+            moduleLimit.ActiveModuleLimit = 3;
+            Assert.False(StagingDecision.HardLimitHolds(moduleLimit, Rules()));
+            Assert.False(StagingDecision.HardLimitHolds(Inputs(), Rules()));
+        }
+
+        [Fact]
         public void ModuleLimit_FairingOnly_Stages()
         {
             FakePredicates p = With("IsPayloadFairingOnlyStage(2)");
