@@ -81,18 +81,35 @@ namespace MechJebLibBindings.FuelFlowSimulation
                 _vessel.ResetCurrentStage(_manager.KspCurrentStage);
                 _manager._stagingChanged = false;
 
-                // FIXME: could track only parts that matter to the sim (engines+tanks) and only loop over them here
-                foreach (SimPart part in _vessel.Parts)
+                // the fuel flow simulation reads every part
+                if (!_manager.FillStagingFacts)
                 {
-                    UpdatePart(part);
+                    foreach (SimPart part in _vessel.Parts)
+                        UpdatePart(part, _inversePartMapping[part]);
+                    return;
+                }
+
+                List<SimPart> updated = _manager._updatedParts;
+                List<Part> updatedKsp = _manager._updatedKspParts;
+                for (int i = 0; i < updated.Count; i++)
+                    UpdatePart(updated[i], updatedKsp[i]);
+
+                // the parts the staging rules read only the mass and the stage of: one that changed has the vessel built again
+                List<SimPart> inert = _manager._inertParts;
+                List<Part> inertKsp = _manager._inertKspParts;
+                for (int i = 0; i < inert.Count; i++)
+                {
+                    SimPart part = inert[i];
+                    Part kspPart = inertKsp[i];
+                    part.KspMass = kspPart.mass;
+                    if (SimVesselPredicates.InertPartChanged(part, kspPart.Resources.Count, kspPart.inverseStage, kspPart.stagingOn))
+                        _manager._stagingChanged = true;
                 }
             }
 
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            private void UpdatePart(SimPart part)
+            private void UpdatePart(SimPart part, Part kspPart)
             {
-                Part kspPart = _inversePartMapping[part];
-
                 part.EngineResiduals = 0;
 
                 UpdateResources(part, kspPart);
