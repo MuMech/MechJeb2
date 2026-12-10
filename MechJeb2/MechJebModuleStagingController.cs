@@ -387,13 +387,19 @@ namespace MuMech
             }
 
             RefreshPayloadFairings();
-            RefreshStagingVessel();
+
+            LibStagingRules rules  = ToLib(Rules);
+            StagingInputs   inputs = ReadStagingInputs();
+
+            // under a hard limit (the pad before the first stage, the autostage limit) the rules ask no part question, so the
+            // staging vessel's per-tick facts aren't read: a stale vessel is built on the next tick past the limit
+            if (!StagingDecision.HardLimitHolds(in inputs, in rules))
+                RefreshStagingVessel();
 
             // the rule order and the timer are MechJebLib.Staging.StagingController's, the part questions
             // MechJebLib.Staging.SimVesselPredicates'
-            LibStagingRules rules = ToLib(Rules);
             SimVesselPredicates p = StagingPredicates(rules);
-            StagingCommand command = _staging.Step(ref p, ReadStagingInputs(), rules, VesselState.Time, TimeWarp.fixedDeltaTime);
+            StagingCommand command = _staging.Step(ref p, inputs, rules, VesselState.Time, TimeWarp.fixedDeltaTime);
 
             if (command.StageNow)
                 ImmediateStage();
