@@ -21,8 +21,8 @@ namespace MechJebLib.Staging
 
         public StagingPredicateCache(int electricChargeId) => ElectricChargeId = electricChargeId;
 
-        // the answers per stage, which stay until Clear(): the staging controller clears them when the vessel or its staging
-        // sequence is modified
+        // the answers per stage, which stay until Clear(): the staging controller clears them whenever it builds its vessel
+        // again (the vessel or its staging sequence modified, or a part moved to another stage by KSP)
         internal readonly Dictionary<int, bool> HasEngines         = new Dictionary<int, bool>(16);
         internal readonly Dictionary<int, bool> FiresDecoupler     = new Dictionary<int, bool>(16);
         internal readonly Dictionary<int, bool> ReleasesClamps     = new Dictionary<int, bool>(16);

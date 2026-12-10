@@ -192,6 +192,9 @@ namespace MuMech
             Vessel.UpdateResourceSetsIfDirty();
             _stagingVessel.Build(Vessel);
             _stagingVesselStale = false;
+            // the answers per stage follow the old numbering when KSP moved a part to another stage, and the buffers hold the
+            // old vessel's parts; the chosen payload fairings stay
+            _predicateCache.Clear();
         }
 
         private void OnGUIStageSequenceModified() => RegenerateCaches();
