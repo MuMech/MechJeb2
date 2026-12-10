@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using JetBrainsAnnotations::JetBrains.Annotations;
 using KSP.Localization;
+using MechJebLib.Throttle;
 using MechJebLibBindings;
 using UnityEngine;
 
@@ -185,6 +186,7 @@ namespace MuMech
         [GeneralInfoItem("#MechJeb_ElectricLimit", InfoItem.Category.Thrust)] //Electric limit
         public void LimitElectricInfoItem() { }
 
+        // MechJebLib.Throttle.LimitMode lists the same names in the same order: Drive casts one to the other
         public enum LimitMode
         {
             NONE, TEMPERATURE, FLAMEOUT, ACCELERATION, THROTTLE, DYNAMIC_PRESSURE, MIN_THROTTLE, ELECTRIC, UNSTABLE_IGNITION,
@@ -330,29 +332,8 @@ namespace MuMech
         [UsedImplicitly]
         public float ThrottleFixedLimit { get; set; } = 1;
 
-        /* This is an API for limits which are "temporary" or "conditional" (things like ullage status which will change very soon).
-           This will often be temporarily zero, which means the computed accelleration of the ship will be zero, which would cause
-           consumers (like the NodeExecutor) to compute infinite burntime, so this value should not be used by those consumers */
-        private void SetTempLimit(float limit, LimitMode mode)
-        {
-            ThrottleLimit = limit;
-            Limiter = mode;
-        }
-
-        /* This is an API for limits which are not temporary (like the throttle limit set in the GUI)
-           The throttleFixedLimit is what consumers like the NodeExecutor should use to compute acceleration and burntime.
-           This deliberately sets both values.  The actually applied throttle limit may be lower than thottleFixedLimit
-           (i.e. there may be a more limiting temp limit) */
-        private void SetFixedLimit(float limit, LimitMode mode)
-        {
-            if (ThrottleLimit > limit)
-            {
-                ThrottleLimit = limit;
-            }
-
-            ThrottleFixedLimit = limit;
-            Limiter = mode;
-        }
+        // the jet flameout limit of the last Drive, 1 when "Prevent jet flameout" is off
+        private float _flameoutThrottle = 1;
 
         public override void Drive(FlightCtrlState s)
         {
@@ -492,108 +473,99 @@ namespace MuMech
             if (PanicCut)
                 s.mainThrottle = 0;
 
-            // before any comparison or Mathf.Min, which turn a NaN request into the throttle limit (often full throttle)
-            if (float.IsNaN(s.mainThrottle)) s.mainThrottle = 0;
-
-            ThrottleLimit = 1;
-            ThrottleFixedLimit = 1;
-
-            Limiter = LimitMode.NONE;
+            // a NaN request is 0, as ThrottleLimiters.Apply takes it
+            float requested = float.IsNaN(s.mainThrottle) ? 0 : s.mainThrottle;
 
             IThrustLimits limits = Limits;
-            if (limits.LimitThrottle)
-            {
-                if (limits.MaxThrottle < ThrottleLimit)
-                {
-                    SetFixedLimit((float)limits.MaxThrottle, LimitMode.THROTTLE);
-                }
-            }
-
-            if (limits.LimitDynamicPressure && !BrakingToLand)
-            {
-                float limit = MaximumDynamicPressureThrottle();
-                if (limit < ThrottleLimit)
-                {
-                    SetFixedLimit(limit, LimitMode.DYNAMIC_PRESSURE);
-                }
-            }
-
-            if (limits.LimitToPreventOverheats)
-            {
-                float limit = (float)TemperatureSafetyThrottle();
-                if (limit < ThrottleLimit)
-                {
-                    SetFixedLimit(limit, LimitMode.TEMPERATURE);
-                }
-            }
-
-            if (limits.LimitAcceleration)
-            {
-                float limit = AccelerationLimitedThrottle();
-                if (limit < ThrottleLimit)
-                {
-                    SetFixedLimit(limit, LimitMode.ACCELERATION);
-                }
-            }
-
-            if (limits.ElectricThrottle && ElectricEngineRunning())
-            {
-                float limit = ElectricThrottleLimit();
-                if (limit < ThrottleLimit)
-                {
-                    SetFixedLimit(limit, LimitMode.ELECTRIC);
-                }
-            }
 
             if (!(LimitToPreventFlameout && ManageIntakes) && _intakesClosedByMechJeb.Count > 0)
                 ReopenIntakes();
 
-            if (LimitToPreventFlameout)
+            // FlameoutSafetyThrottle also opens and closes the intakes when "Manage air intakes" is on
+            _flameoutThrottle = LimitToPreventFlameout ? FlameoutSafetyThrottle() : 1;
+
+            // MuMech.ThrustLimits is another type
+            var thrustLimits = new MechJebLib.Throttle.ThrustLimits
             {
-                // This clause benefits being last: if we don't need much air
-                // due to prior limits, we can close some intakes.
-                float limit = FlameoutSafetyThrottle();
-                if (limit < ThrottleLimit)
-                {
-                    SetFixedLimit(limit, LimitMode.FLAMEOUT);
-                }
+                LimitThrottle                  = limits.LimitThrottle,
+                MaxThrottle                    = limits.MaxThrottle,
+                LimitDynamicPressure           = limits.LimitDynamicPressure,
+                MaxDynamicPressure             = limits.MaxDynamicPressure,
+                LimitToPreventOverheats        = limits.LimitToPreventOverheats,
+                LimitAcceleration              = limits.LimitAcceleration,
+                MaxAcceleration                = limits.MaxAcceleration,
+                ElectricThrottle               = limits.ElectricThrottle,
+                ElectricThrottleLo             = limits.ElectricThrottleLo,
+                ElectricThrottleHi             = limits.ElectricThrottleHi,
+                LimitToPreventFlameout         = LimitToPreventFlameout,
+                LimiterMinThrottle             = limits.LimiterMinThrottle,
+                MinThrottle                    = limits.MinThrottle,
+                LimitToPreventUnstableIgnition = limits.LimitToPreventUnstableIgnition,
+                AutoRCSUllaging                = limits.AutoRCSUllaging
+            };
+
+            var inputs = new LimiterInputs { FlameoutThrottle = _flameoutThrottle, LowestUllage = VesselState.LowestUllage };
+            if (limits.LimitDynamicPressure)
+            {
+                inputs.DynamicPressure = VesselState.DynamicPressure;
+                inputs.BrakingToLand   = BrakingToLand;
             }
 
-            // Any limiters which can limit to non-zero values must come before this, any
-            // limiters (like ullage) which enforce zero throttle should come after.  The
-            // minThrottle setting has authority over any other limiter that sets non-zero throttle.
-            if (limits.LimiterMinThrottle && Limiter != LimitMode.NONE)
+            if (limits.LimitToPreventOverheats)
+                inputs.MaxTempRatio = VesselState.MaxEngineTempRatio;
+            if (limits.LimitAcceleration)
             {
-                if (limits.MinThrottle > ThrottleFixedLimit)
-                {
-                    SetFixedLimit((float)limits.MinThrottle, LimitMode.MIN_THROTTLE);
-                }
-
-                if (limits.MinThrottle > ThrottleLimit)
-                {
-                    SetTempLimit((float)limits.MinThrottle, LimitMode.MIN_THROTTLE);
-                }
+                inputs.MinThrustAcceleration = VesselState.MinThrustAcceleration;
+                inputs.MaxThrustAcceleration = VesselState.MaxThrustAcceleration;
             }
+
+            if (limits.ElectricThrottle && ElectricEngineRunning())
+            {
+                inputs.ElectricEngineRunning = true;
+                inputs.ElectricAmount        = Vessel.TotalResourceAmount(PartResourceLibrary.ElectricityHashcode);
+                inputs.ElectricCapacity      = Vessel.MaxResourceAmount(PartResourceLibrary.ElectricityHashcode);
+            }
+
+            // the RCS thrust the ullage would give, whether the group is on or not: the ullage's own hold switches the group, so
+            // taking it as zero while the group is off would hold it one tick and release it the next, every other tick
+            var ullage = new UllageInputs
+            {
+                RealFuelsLoaded = ReflectionUtils.IsLoadedRealFuels,
+                LowestUllage    = VesselState.LowestUllage,
+                RcsThrustUp     = VesselState.RCSThrustAvailable.Up,
+                ThrustCurrent   = VesselState.ThrustCurrent,
+                ThrustAvailable = VesselState.ThrustAvailable,
+                ThrustMinimum   = VesselState.ThrustMinimum,
+                LastThrottle    = LastThrottle
+            };
+            if (ullage.RealFuelsLoaded && limits.AutoRCSUllaging && requested > 0)
+                ullage.HasEnabledRcs = Vessel.hasEnabledRCSModules();
+
+            LimiterResult result = ThrottleLimiters.Apply(requested, inputs, ullage, thrustLimits);
+
+            ThrottleLimit      = (float)result.ThrottleLimit;
+            ThrottleFixedLimit = (float)result.ThrottleFixedLimit;
+            Limiter            = (LimitMode)(int)result.Limiter;
 
             // the ullage keeps the RCS group on through the RCS controller for the ticks it fires, which gives it back after
-            _ullageRcs = false;
-            ProcessUllage(s);
-            if (_ullageRcs) Core.RCS.Users.Add(this);
-            else Core.RCS.Users.Remove(this);
+            if (result.UllageRcs)
+            {
+                s.Z = -1.0F;
+                Core.RCS.Users.Add(this);
+            }
+            else
+            {
+                Core.RCS.Users.Remove(this);
+            }
 
-            /* prevent unstable ignitions */
-            // prevent ignition if there is any chance of failure
             bool wasPreventingIgnition = _preventingIgnition;
-            _preventingIgnition = limits.LimitToPreventUnstableIgnition && s.mainThrottle > 0.0F && ThrottleLimit > 0.0F &&
-                                  VesselState.LowestUllage < 0.996;
+            _preventingIgnition = result.IgnitionPrevented;
             if (_preventingIgnition)
             {
                 // re-posting the same message keeps it on screen; the log line once as the cut starts
                 ScreenMessages.PostScreenMessage(_preventingUnstableIgnitionsMessage);
                 if (!wasPreventingIgnition)
                     Debug.Log("MechJeb Unstable Ignitions: preventing ignition in state: " + VesselState.LowestUllage);
-
-                SetTempLimit(0.0F, LimitMode.UNSTABLE_IGNITION);
             }
 
             // RssMode ("Module disabling does not kill throttle"). KSP builds each tick's FlightCtrlState from the pilot's throttle,
@@ -606,21 +578,9 @@ namespace MuMech
             // there is no copy: s.mainThrottle is then this tick's snapshot of FlightInputHandler.state, and copying it back would
             // undo a throttle another mod wrote there earlier in the OnFlyByWire chain (kRPC 0.8.0, #2870).
             if (Core.RssMode && Users.Count > 1)
-                SetFlightGlobals(s.mainThrottle);
+                SetFlightGlobals(requested);
 
-            if (double.IsNaN(ThrottleLimit)) ThrottleLimit = 1.0F;
-            ThrottleLimit = Mathf.Clamp01(ThrottleLimit);
-
-            /* we do not _apply_ the "fixed" limit, the actual throttleLimit should always be the more limited and lower one */
-            /* the purpose of the "fixed" limit is for external consumers like the node executor to consume */
-            if (double.IsNaN(ThrottleFixedLimit)) ThrottleFixedLimit = 1.0F;
-            ThrottleFixedLimit = Mathf.Clamp01(ThrottleFixedLimit);
-
-            if (s.mainThrottle < ThrottleLimit) Limiter = LimitMode.NONE;
-
-            s.mainThrottle = Mathf.Min(s.mainThrottle, ThrottleLimit);
-
-            s.mainThrottle = Mathf.Clamp01(s.mainThrottle);
+            s.mainThrottle = (float)result.Throttle;
 
 
             if (s.Z == 0 && Core.RCS.rcsThrottle && VesselState.RCSThrust) s.Z = -s.mainThrottle;
@@ -692,33 +652,6 @@ namespace MuMech
                     continue;
                 module.moduleValues.SetValue("thrustPercentage", limit.ToString(CultureInfo.InvariantCulture));
             }
-        }
-
-        //A throttle setting that throttles down when the dynamic pressure exceed a set value
-        private float MaximumDynamicPressureThrottle()
-        {
-            double maxQ = Limits.MaxDynamicPressure;
-            if (maxQ <= 0) return 1.0F;
-
-            double pressureRatio = VesselState.DynamicPressure / maxQ;
-
-            if (pressureRatio < 1.0) return 1.0F; //full throttle if under maximum dynamic pressure
-
-            //throttle down quickly as we exceed maximum dynamic pressure:
-            const double FALLOFF = 15.0;
-            return Mathf.Clamp((float)(1.0 - FALLOFF * (pressureRatio - 1.0)), 0.0F, 1.0F);
-        }
-
-        //a throttle setting that throttles down if a running engine is close to overheating: the throttle cools only the engines,
-        //and another hot part (a heat shield, an ISRU) would cut it for nothing
-        private double TemperatureSafetyThrottle()
-        {
-            double maxTempRatio = VesselState.MaxEngineTempRatio;
-
-            //reduce throttle as the max temp. ratio approaches 1 within the safety margin
-            const double TEMP_SAFETY_MARGIN = 0.05f;
-            if (maxTempRatio < 1 - TEMP_SAFETY_MARGIN) return 1.0F;
-            return (1 - maxTempRatio) / TEMP_SAFETY_MARGIN;
         }
 
         // The intakes OptimizeIntakes closed: they are opened again when it stops managing them
@@ -976,40 +909,6 @@ namespace MuMech
             return false;
         }
 
-        private float ElectricThrottleLimit()
-        {
-            double totalElectric = Vessel.MaxResourceAmount(PartResourceLibrary.ElectricityHashcode);
-            double lowJuice = totalElectric * Limits.ElectricThrottleLo;
-            double highJuice = totalElectric * Limits.ElectricThrottleHi;
-            double curElectric = Vessel.TotalResourceAmount(PartResourceLibrary.ElectricityHashcode);
-
-            if (curElectric <= lowJuice)
-                return 0;
-            if (curElectric >= highJuice)
-                return 1;
-            // Avoid divide by zero
-            if (Math.Abs(highJuice - lowJuice) < 0.01)
-                return 1;
-            return Mathf.Clamp((float)((curElectric - lowJuice) / (highJuice - lowJuice)), 0, 1);
-        }
-
-        // The lowest throttle the acceleration limit gives: at 0 a RealFuels engine shuts down and spends an ignition, so a limit under
-        // the engines' minimum thrust keeps them at their minimum instead (a stock engine gives its minimum thrust at 0 as well)
-        private const float MIN_ACCELERATION_LIMITED_THROTTLE = 0.01f;
-
-        //The throttle setting that will give an acceleration of maxAcceleration
-        private float AccelerationLimitedThrottle()
-        {
-            double range = VesselState.MaxThrustAcceleration - VesselState.MinThrustAcceleration;
-
-            // no throttle range (throttle-locked SRBs, engines that can't throttle): the throttle can only shut them down, so it is not limited
-            if (range <= 0)
-                return 1;
-
-            double throttleForMaxAccel = (Limits.MaxAcceleration - VesselState.MinThrustAcceleration) / range;
-            return Mathf.Clamp((float)throttleForMaxAccel, MIN_ACCELERATION_LIMITED_THROTTLE, 1);
-        }
-
         // Neutral controls for this vessel when the player flies it, with the player's trims kept. SetNeutralControls acts on the
         // active vessel, whichever vessel's MechJeb changed mode. The trims are the player's input state, which KSP copies into the
         // active vessel's controls every FixedUpdate.
@@ -1141,53 +1040,6 @@ namespace MuMech
             }
         }
 
-        /// <summary>
-        ///     Handles auto-RCS ullaging up to very stable.
-        /// </summary>
-        /// <param name="s"></param>
-        private void ProcessUllage(FlightCtrlState s)
-        {
-            // because we don't always return when ullage is stable below, we have to
-            // explicitly check for RF being loaded.
-            if (!ReflectionUtils.IsLoadedRealFuels)
-                return;
-
-            if (!Limits.AutoRCSUllaging || s.mainThrottle <= 0F || ThrottleLimit <= 0F)
-                return;
-
-            if (!Vessel.hasEnabledRCSModules())
-                return;
-
-            bool stableUllage = VesselState.LowestUllage >= 0.996;
-
-            // the RCS thrust the ullage would give, whether the group is on or not: the ullage's own hold switches the group, so
-            // taking it as zero while the group is off would hold it one tick and release it the next, every other tick
-            double rcsThrustUp = VesselState.RCSThrustAvailable.Up;
-
-            // ullage may dramatically drop below stable (by as much as to 0.76 in a single tick) so
-            // we cannot "detect" low ullage and compensate, but must apply RCS until thrust has come
-            // up sufficiently.
-            if (stableUllage && VesselState.ThrustCurrent > rcsThrustUp)
-                return;
-
-            // if desiredThrust is less than the RCS thrust then don't worry about ullage.  avoids RCS
-            // being applied when the user is doing dribble throttle (unlikely with RF loaded, but possible).
-            double desiredThrust = (VesselState.ThrustAvailable - VesselState.ThrustMinimum) * s.mainThrottle + VesselState.ThrustMinimum;
-
-            if (stableUllage && desiredThrust < rcsThrustUp)
-                return;
-
-            // limit the throttle only if we aren't already burning (don't waste ignitions)
-            if (LastThrottle <= 0 && !stableUllage)
-                SetTempLimit(0.0F, LimitMode.AUTO_RCS_ULLAGE);
-
-            _ullageRcs = true;
-
-            s.Z = -1.0F;
-        }
-
-        // ProcessUllage fires the RCS this tick
-        private bool _ullageRcs;
 
         private DifferentialThrottleStatus ComputeDifferentialThrottle(Vector3d torque)
         {
