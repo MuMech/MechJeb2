@@ -180,7 +180,8 @@ namespace MuMech
             _stagingVesselStale = true;
         }
 
-        // built again when an event marked it stale, or when its Update() finds a part KSP moved to another stage
+        // built again when an event marked it stale, or when its Update() finds a part KSP moved to another stage or a resource
+        // on a part built with none and no module (SimVesselManager.StagingChanged)
         private void RefreshStagingVessel()
         {
             _stagingVessel ??= new SimVesselManager(fillStagingFacts: true);
