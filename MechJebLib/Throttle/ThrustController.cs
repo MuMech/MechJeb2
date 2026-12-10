@@ -58,6 +58,40 @@ namespace MechJebLib.Throttle
         public LimiterResult Limits;
     }
 
+    /// <summary>What the frame's UpdateStep reads (see GimbalOverRcs.GimbalOnly for the latch's arguments).</summary>
+    public struct ThrustUpdateInputs
+    {
+        /// <summary>The throttle applied on the last tick: the speed hold's reset starts from it.</summary>
+        public double LastThrottle;
+
+        /// <summary>The "Gimbals before RCS" setting.</summary>
+        public bool RcsGimbalOnly;
+
+        /// <summary>The attitude controller is engaged.</summary>
+        public bool AttitudeEnabled;
+
+        /// <summary>Another mod has taken the controls.</summary>
+        public bool DeactivateControl;
+
+        /// <summary>The engines' thrust now.</summary>
+        public double CurrentThrust;
+
+        /// <summary>The gimbals' torque about x.</summary>
+        public double GimbalX;
+
+        /// <summary>The thrusters' torque about x.</summary>
+        public double RcsX;
+
+        /// <summary>The gimbals' torque about z.</summary>
+        public double GimbalZ;
+
+        /// <summary>The thrusters' torque about z.</summary>
+        public double RcsZ;
+
+        /// <summary>The fraction of the gimbals' torque under which the thrusters' torque leaves the axis to them.</summary>
+        public double Threshold;
+    }
+
     /// <summary>The thrust controller's decisions for a frame.</summary>
     public struct ThrustUpdateCommand
     {
@@ -71,8 +105,9 @@ namespace MechJebLib.Throttle
     /// <summary>
     ///     The thrust controller's decisions: the speed hold, the limiters, the differential throttle and the "Gimbals before RCS" latch.
     ///     The physics tick is two steps, RequestStep then LimitStep, so that a caller can gather the limiters' inputs knowing the request
-    ///     (the module asks whether an RCS thruster is enabled only for a request over 0); the fixed update is FixedStep and the frame
-    ///     UpdateStep. The caller gathers the vessel's state and applies the results.
+    ///     (a caller that gathers an input only for a request over 0, such as whether an RCS thruster is enabled); the fixed update is
+    ///     FixedStep and the frame UpdateStep. The caller gathers the vessel's state and applies the results. The flameout throttle is an
+    ///     input, computed by the caller with IntakePlanner, because the intake toggles are the caller's side effects.
     /// </summary>
     public sealed class ThrustController
     {
@@ -117,7 +152,7 @@ namespace MechJebLib.Throttle
 
         /// <summary>
         ///     RequestStep then LimitStep, for a caller that has every input before the tick. The limiters' inputs are all read whatever the
-        ///     request, so a caller can't skip one that only a request over 0 needs: the module calls the two steps itself.
+        ///     request, so a caller that gathers an input only for a request over 0 calls the two steps itself.
         /// </summary>
         public ThrustDriveCommand DriveStep(in ThrustDriveInputs i)
         {
@@ -131,23 +166,21 @@ namespace MechJebLib.Throttle
             Differential.Solve(engines, demandedTorque, mainThrottle, ratios);
 
         /// <summary>
-        ///     The frame: the speed hold's reset after a mode change, from the last throttle, and the "Gimbals before RCS" latch (see
-        ///     GimbalOverRcs.GimbalOnly for the arguments).
+        ///     The frame: the speed hold's reset after a mode change, from the last throttle, and the "Gimbals before RCS" latch.
         /// </summary>
-        public ThrustUpdateCommand UpdateStep(double lastThrottle, bool rcsGimbalOnly, bool attitudeEnabled, bool deactivateControl,
-            double thrustCurrent, double gimbalX, double rcsX, double gimbalZ, double rcsZ, double threshold)
+        public ThrustUpdateCommand UpdateStep(in ThrustUpdateInputs i)
         {
             var c = new ThrustUpdateCommand();
 
             if (ResetPending)
             {
-                SpeedHold.Reset(lastThrottle);
+                SpeedHold.Reset(i.LastThrottle);
                 ResetPending = false;
                 c.ResetDone  = true;
             }
 
-            GimbalOnly = GimbalOverRcs.GimbalOnly(GimbalOnly, rcsGimbalOnly, attitudeEnabled, deactivateControl, thrustCurrent, gimbalX, rcsX,
-                gimbalZ, rcsZ, threshold);
+            GimbalOnly = GimbalOverRcs.GimbalOnly(GimbalOnly, i.RcsGimbalOnly, i.AttitudeEnabled, i.DeactivateControl, i.CurrentThrust, i.GimbalX,
+                i.RcsX, i.GimbalZ, i.RcsZ, i.Threshold);
             c.GimbalOnly = GimbalOnly;
 
             return c;

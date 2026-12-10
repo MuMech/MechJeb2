@@ -178,8 +178,8 @@ namespace MechJebLibTest.ThrottleTests
             }
         }
 
-        // the module's path: the request step, then the limit step on its request, tick after tick, the same as the single step of
-        // f4f1d4b8 (the speed hold, the request, then ThrottleLimiters.Apply), rebuilt here from the pieces
+        // the request step, then the limit step on its request, tick after tick, the same as one step that runs the speed hold, builds the
+        // request and applies ThrottleLimiters.Apply, rebuilt here from the pieces
         [Fact]
         public void RequestThenLimit_SameAsSingleStep()
         {
@@ -224,7 +224,14 @@ namespace MechJebLibTest.ThrottleTests
         }
 
         private static ThrustUpdateCommand Update(ThrustController c, double lastThrottle = 0) =>
-            c.UpdateStep(lastThrottle, false, false, false, 0, 0, 0, 0, 0, 0.1);
+            c.UpdateStep(new ThrustUpdateInputs { LastThrottle = lastThrottle, Threshold = 0.1 });
+
+        private static ThrustUpdateInputs Latching(double thrust, double rcs) =>
+            new ThrustUpdateInputs
+            {
+                RcsGimbalOnly = true, AttitudeEnabled = true, CurrentThrust = thrust, GimbalX = 100, RcsX = rcs, GimbalZ = 100, RcsZ = rcs,
+                Threshold     = 0.1
+            };
 
         [Fact]
         public void Update_ModeChanged_ResetsOnce()
@@ -263,12 +270,12 @@ namespace MechJebLibTest.ThrottleTests
         {
             var c = new ThrustController();
             // gimbals 100 against thrusters 1 on both axes, engines burning
-            Assert.True(c.UpdateStep(0, true, true, false, 50, 100, 1, 100, 1, 0.1).GimbalOnly);
+            Assert.True(c.UpdateStep(Latching(50, 1)).GimbalOnly);
             Assert.True(c.GimbalOnly);
             // the thrusters' torque now reads high: the latch holds
-            Assert.True(c.UpdateStep(0, true, true, false, 50, 100, 500, 100, 500, 0.1).GimbalOnly);
+            Assert.True(c.UpdateStep(Latching(50, 500)).GimbalOnly);
             // the engines stop
-            Assert.False(c.UpdateStep(0, true, true, false, 0, 100, 500, 100, 500, 0.1).GimbalOnly);
+            Assert.False(c.UpdateStep(Latching(0, 500)).GimbalOnly);
             Assert.False(c.GimbalOnly);
         }
 

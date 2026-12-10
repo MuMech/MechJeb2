@@ -8,20 +8,50 @@ namespace MechJebLib.Throttle
     /// <summary>The throttle limits the player set: which limiters are on, and their values.</summary>
     public struct ThrustLimits
     {
-        public bool   LimitThrottle;
+        /// <summary>The throttle cap is on.</summary>
+        public bool LimitThrottle;
+
+        /// <summary>The throttle cap, 0 to 1.</summary>
         public double MaxThrottle;
-        public bool   LimitDynamicPressure;
+
+        /// <summary>The dynamic pressure limit is on.</summary>
+        public bool LimitDynamicPressure;
+
+        /// <summary>The dynamic pressure the throttle comes down over, Pa; 0 or less is no limit.</summary>
         public double MaxDynamicPressure;
-        public bool   LimitToPreventOverheats;
-        public bool   LimitAcceleration;
+
+        /// <summary>The temperature limit is on: the throttle comes down as the hottest engine nears its maximum.</summary>
+        public bool LimitToPreventOverheats;
+
+        /// <summary>The acceleration limit is on.</summary>
+        public bool LimitAcceleration;
+
+        /// <summary>The acceleration the throttle is held to, m/s².</summary>
         public double MaxAcceleration;
-        public bool   ElectricThrottle;
-        public double ElectricThrottleLo, ElectricThrottleHi;
-        public bool   LimitToPreventFlameout;
-        public bool   LimiterMinThrottle;
+
+        /// <summary>The electric charge limit is on: it applies while an electric engine runs.</summary>
+        public bool ElectricThrottle;
+
+        /// <summary>The electric charge limit's low mark: the throttle is 0 at or under it. A fraction of the vessel's capacity.</summary>
+        public double ElectricThrottleLo;
+
+        /// <summary>The electric charge limit's high mark: the throttle is 1 at or over it. A fraction of the vessel's capacity.</summary>
+        public double ElectricThrottleHi;
+
+        /// <summary>The flameout limit is on: the throttle is held to LimiterInputs.FlameoutThrottle.</summary>
+        public bool LimitToPreventFlameout;
+
+        /// <summary>The minimum throttle has authority over the other limiters that set a non-zero limit.</summary>
+        public bool LimiterMinThrottle;
+
+        /// <summary>The minimum throttle, 0 to 1.</summary>
         public double MinThrottle;
-        public bool   LimitToPreventUnstableIgnition;
-        public bool   AutoRCSUllaging;
+
+        /// <summary>The throttle is held at 0 while the engines' propellant is unstable.</summary>
+        public bool LimitToPreventUnstableIgnition;
+
+        /// <summary>The ullage hold is on: the RCS settles the propellants before the engines light.</summary>
+        public bool AutoRCSUllaging;
     }
 
     /// <summary>
@@ -41,8 +71,14 @@ namespace MechJebLib.Throttle
         /// <summary>The acceleration at the throttle's lowest and highest settings, m/s².</summary>
         public double MinThrustAcceleration, MaxThrustAcceleration;
 
-        public bool   ElectricEngineRunning;
-        public double ElectricAmount, ElectricCapacity;
+        /// <summary>An electric engine is running: the electric charge limit applies only then.</summary>
+        public bool ElectricEngineRunning;
+
+        /// <summary>The electric charge left.</summary>
+        public double ElectricAmount;
+
+        /// <summary>The vessel's electric charge capacity.</summary>
+        public double ElectricCapacity;
 
         /// <summary>The highest throttle the intakes' air allows.</summary>
         public double FlameoutThrottle;
@@ -54,7 +90,10 @@ namespace MechJebLib.Throttle
     /// <summary>What the auto-RCS ullage hold reads.</summary>
     public struct UllageInputs
     {
+        /// <summary>RealFuels is loaded: the ullage hold applies only then.</summary>
         public bool RealFuelsLoaded;
+
+        /// <summary>An RCS thruster is enabled. The ullage hold reads it only for a request and a limit over 0.</summary>
         public bool HasEnabledRcs;
 
         /// <summary>The lowest propellant stability of the running engines, 1 when stable.</summary>
@@ -63,8 +102,13 @@ namespace MechJebLib.Throttle
         /// <summary>The forward thrust the RCS would give, whether the RCS group is on or not.</summary>
         public double RcsThrustUp;
 
+        /// <summary>The engines' thrust now.</summary>
         public double ThrustCurrent;
+
+        /// <summary>The thrust the engines can give at full throttle.</summary>
         public double ThrustAvailable;
+
+        /// <summary>The thrust the engines give at their lowest throttle.</summary>
         public double ThrustMinimum;
 
         /// <summary>The throttle applied on the last tick.</summary>

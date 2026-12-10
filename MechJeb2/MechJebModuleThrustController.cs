@@ -451,7 +451,8 @@ namespace MuMech
                 ThrustMinimum   = VesselState.ThrustMinimum,
                 LastThrottle    = LastThrottle
             };
-            // a part walk, which the ullage hold reads only for a request over 0
+            // a part walk, read only for a request over 0: it still runs when an earlier limiter has capped the throttle at 0, where the
+            // ullage hold ignores it
             if (ullage.RealFuelsLoaded && limits.AutoRCSUllaging && requested > 0)
                 ullage.HasEnabledRcs = Vessel.hasEnabledRCSModules();
 
@@ -840,9 +841,19 @@ namespace MuMech
             // pitch and yaw torque than the thrusters, MechJeb's attitude control leaves pitch and yaw to the gimbals. The thrusters keep
             // roll, and get everything back when the engines stop, or while another mod has taken MechJeb's controls (RP-1 without
             // enough avionics)
-            ThrustUpdateCommand command = _thrust.UpdateStep(LastThrottle, Core.RCS.rcsGimbalOnly, Core.Attitude.Enabled, Core.DeactivateControl,
-                VesselState.ThrustCurrent, VesselState.TorqueGimbal.Positive.x, VesselState.RCSTorqueAvailable.Positive.x,
-                VesselState.TorqueGimbal.Positive.z, VesselState.RCSTorqueAvailable.Positive.z, Core.RCS.rcsGimbalThreshold);
+            ThrustUpdateCommand command = _thrust.UpdateStep(new ThrustUpdateInputs
+            {
+                LastThrottle      = LastThrottle,
+                RcsGimbalOnly     = Core.RCS.rcsGimbalOnly,
+                AttitudeEnabled   = Core.Attitude.Enabled,
+                DeactivateControl = Core.DeactivateControl,
+                CurrentThrust     = VesselState.ThrustCurrent,
+                GimbalX           = VesselState.TorqueGimbal.Positive.x,
+                RcsX              = VesselState.RCSTorqueAvailable.Positive.x,
+                GimbalZ           = VesselState.TorqueGimbal.Positive.z,
+                RcsZ              = VesselState.RCSTorqueAvailable.Positive.z,
+                Threshold         = Core.RCS.rcsGimbalThreshold
+            });
 
             if (command.ResetDone)
                 NeutralizeControlsKeepTrims();
