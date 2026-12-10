@@ -47,7 +47,7 @@ namespace MechJebLibTest.ThrottleTests
             Assert.False(StepOnce(i).Active);
         }
 
-        // the float division dev makes: 40f / 100f
+        // the float division 40f / 100f
         [Fact]
         public void Direct_IsPercent()
         {
@@ -67,7 +67,83 @@ namespace MechJebLibTest.ThrottleTests
             i.OrbitalVelocity = new V3(0, 0, 90);
             SpeedHoldResult r = StepOnce(i);
             Assert.True(r.Active);
-            Assert.True(r.TargetThrottle > 0);
+            // the first tick from a last throttle of 0: the PID's increment for a 10 m/s error, summed in float
+            Assert.Equal(0.050000008195638657, r.TargetThrottle);
+        }
+
+        // Each tick's throttle, exactly: the PID and the float sum are stateful, so a change in either shows here. The values are round-trip
+        // doubles of the floats the sum leaves.
+        private static void AssertTicks(SpeedHold hold, Func<int, SpeedHoldInputs> tick, double[] expected)
+        {
+            for (int t = 0; t < expected.Length; t++)
+            {
+                SpeedHoldResult r = hold.Step(tick(t));
+                Assert.True(r.Active);
+                Assert.Equal(expected[t], r.TargetThrottle);
+            }
+        }
+
+        // the speed rises 0.5 m/s a tick towards 120 m/s, from a last throttle of 0.3f
+        [Fact]
+        public void KeepOrbital_Ticks_ExactThrottles()
+        {
+            var hold = new SpeedHold();
+            hold.Reset(0.3f);
+            AssertTicks(hold, t =>
+            {
+                SpeedHoldInputs i = Inputs(SpeedHoldMode.KEEP_ORBITAL);
+                i.SpeedOrbital    = 90 + 0.5 * t;
+                i.TargetSpeed     = 120;
+                i.OrbitalVelocity = new V3(0, 0, i.SpeedOrbital);
+                return i;
+            }, new[]
+            {
+                0.45000004768371582, 0.47250014543533325, 0.49250030517578125, 0.51000052690505981, 0.525000810623169,
+                0.53750109672546387, 0.54750144481658936, 0.55500185489654541, 0.560002326965332, 0.56250286102294922
+            });
+        }
+
+        // the vertical speed rises 0.2 m/s a tick from -8 m/s towards 0, from a last throttle of 0.5f
+        [Fact]
+        public void KeepVertical_Ticks_ExactThrottles()
+        {
+            var hold = new SpeedHold();
+            hold.Reset(0.5f);
+            AssertTicks(hold, t =>
+            {
+                SpeedHoldInputs i = Inputs(SpeedHoldMode.KEEP_VERTICAL);
+                i.SpeedVertical = -8 + 0.2 * t;
+                i.TargetSpeed   = 0;
+                return i;
+            }, new[]
+            {
+                0.54000002145767212, 0.52900004386901855, 0.51700007915496826, 0.50400012731552124, 0.49000018835067749,
+                0.475000262260437, 0.4590003490447998, 0.44200044870376587, 0.42400056123733521, 0.40500068664550781
+            });
+        }
+
+        // Kill H/S at 3 km, the sideways speed coming down from 10 m/s and the thrust 2 degrees off the wanted direction: the throttle
+        // follows the vertical speed for two ticks, then waits on the aim error
+        [Fact]
+        public void KillH_Ticks_ExactThrottles()
+        {
+            var hold = new SpeedHold();
+            hold.Reset(0.5f);
+            AssertTicks(hold, t =>
+            {
+                SpeedHoldInputs i = Inputs(SpeedHoldMode.KEEP_VERTICAL);
+                i.KillH           = true;
+                i.AltitudeASL     = 3000;
+                i.AltitudeTrue    = 3000;
+                i.SpeedVertical   = -5 + 0.1 * t;
+                i.TargetSpeed     = 0;
+                i.SurfaceVelocity = new V3(10 - 0.3 * t, 0, 0);
+                V3 wanted = new V3(-(10 - 0.3 * t), 0, 20).normalized;
+                double a = 2 * Math.PI / 180;
+                var thrust = new V3(wanted.x * Math.Cos(a) + wanted.z * Math.Sin(a), 0, -wanted.x * Math.Sin(a) + wanted.z * Math.Cos(a));
+                i.ThrustVectorMaxThrottle = thrust * 100;
+                return i;
+            }, new[] { 0.52499997615814209, 0.52450001239776611, 0, 0, 0, 0, 0, 0, 0, 0 });
         }
 
         [Fact]
@@ -155,7 +231,7 @@ namespace MechJebLibTest.ThrottleTests
         [Fact]
         public void ActiveThrottle_NaN_IsMinimum() => Assert.Equal(0.05, SpeedHold.ActiveThrottle(double.NaN, true, false, true, 0.05));
 
-        // the throttle adds up in float as dev's does: an increment under half a float ulp of the throttle is lost
+        // the throttle adds up in float: an increment under half a float ulp of the throttle is lost
         [Fact]
         public void KeepSurface_SumIsFloat()
         {

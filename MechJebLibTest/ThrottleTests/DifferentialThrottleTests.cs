@@ -113,17 +113,37 @@ namespace MechJebLibTest.ThrottleTests
             Assert.Equal(DifferentialThrottleStatus.SUCCESS, solver.Solve(TwoSymmetric(), V3.zero, 1, ratios));
             Assert.Equal(ratios[0], ratios[1], 6);
             Assert.InRange(ratios[0], 0.99, 1);
+
+            // the reused solver answers as a fresh one does on the same inputs
+            var fresh = new DifferentialThrottle();
+            var freshRatios = new double[3];
+            var threeEngines = new List<DiffEngine> { Engine(1), Engine(0), Engine(-1) };
+            Assert.Equal(DifferentialThrottleStatus.SUCCESS, solver.Solve(threeEngines, new V3(0, 0, 20), 0.5, ratios));
+            Assert.Equal(DifferentialThrottleStatus.SUCCESS, fresh.Solve(threeEngines, new V3(0, 0, 20), 0.5, freshRatios));
+            Assert.Equal(freshRatios, ratios);
         }
 
-        // Dev's ComputeDifferentialThrottle body (on V3, its buffers and alglib state reused as dev reuses them), run in a scratch test with
-        // these two engines and this torque (Release, .NET Framework 4.8): 6,400 bytes on the second call, 6,480 on each call after.
-        // alglib allocates them inside minqpoptimize and minqpresultsbuf, which both sides call the same way.
-        private const long DEV_BYTES = 6480;
+        // Three engines at x = 1, 0 and -1 under a torque of 20 about z at half throttle: the one nearest +x has the most, as the torque is
+        // about +z. The interior-point solver stops short of the bound.
+        [Fact]
+        public void Solve_ThreeEngines_RatiosMatchGolden()
+        {
+            var ratios = new double[3];
+            var engines = new List<DiffEngine> { Engine(1), Engine(0), Engine(-1) };
+            Assert.Equal(DifferentialThrottleStatus.SUCCESS, new DifferentialThrottle().Solve(engines, new V3(0, 0, 20), 0.5, ratios));
+            Assert.Equal(0.99998268339083907, ratios[0], 9);
+            Assert.Equal(0.99996451581046242, ratios[1], 9);
+            Assert.Equal(0.60175285499649434, ratios[2], 9);
+        }
+
+        // alglib allocates this much per solve on .NET Framework (Release, the two engines and the torque below): 6,400 bytes on the second
+        // call, 6,480 on each call after, inside minqpoptimize and minqpresultsbuf. The solver's own buffers are reused.
+        private const long ALGLIB_BYTES = 6480;
 
         [Fact]
-        public void Solve_Repeated_NoMoreThanDev()
+        public void Solve_Repeated_AllocatesOnlyAlglibsBytes()
         {
-            // DEV_BYTES is alglib's allocation on .NET Framework; Mono's (CI's runtime) can be sized differently
+            // ALGLIB_BYTES is alglib's allocation on .NET Framework; Mono's (CI's runtime) can be sized differently
             if (AssertionExtensions.OnMono) return;
 
             var solver = new DifferentialThrottle();
@@ -134,14 +154,14 @@ namespace MechJebLibTest.ThrottleTests
             solver.Solve(engines, torque, 0.5, ratios);
 
             long bytes = long.MaxValue;
-            for (int pass = 0; pass < 3 && bytes > DEV_BYTES; pass++)
+            for (int pass = 0; pass < 3 && bytes > ALGLIB_BYTES; pass++)
             {
                 long start = GC.GetAllocatedBytesForCurrentThread();
                 solver.Solve(engines, torque, 0.5, ratios);
                 bytes = GC.GetAllocatedBytesForCurrentThread() - start;
             }
 
-            Assert.True(bytes <= DEV_BYTES, $"{bytes} bytes against dev's {DEV_BYTES}");
+            Assert.True(bytes <= ALGLIB_BYTES, $"{bytes} bytes against alglib's {ALGLIB_BYTES}");
         }
 
         [Fact]
@@ -154,8 +174,7 @@ namespace MechJebLibTest.ThrottleTests
             Assert.Equal(-2, t.z);
         }
 
-        // KSP's Vector3d negates with IL neg, so a zero component comes out as -0, which the module wrote into
-        // DifferentialThrottleDemandedTorque
+        // KSP's Vector3d negates with IL neg, so a zero component comes out as -0, which the demanded torque keeps
         [Fact]
         public void DemandedTorque_ZeroIsNegated()
         {
