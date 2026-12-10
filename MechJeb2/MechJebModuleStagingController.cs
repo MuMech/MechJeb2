@@ -188,6 +188,8 @@ namespace MuMech
                     return;
             }
 
+            // the crossfeed sets the build copies: KSP rebuilds them after a fuel line change only when they are next asked for
+            Vessel.UpdateResourceSetsIfDirty();
             _stagingVessel.Build(Vessel);
             _stagingVesselStale = false;
         }
@@ -205,6 +207,9 @@ namespace MuMech
         {
             if (p != null && p.vessel == Vessel) _stagingVesselStale = true;
         }
+
+        // a fuel line connected or cut: the crossfeed sets change, with no vessel modification
+        private void OnPartFuelLookupChanged(GameEvents.HostedFromToAction<bool, Part> data) => OnPartStagingOrFlowChanged(data.from);
 
         private void ClearCaches()
         {
@@ -228,6 +233,7 @@ namespace MuMech
             GameEvents.StageManager.OnGUIStageSequenceModified.Remove(OnGUIStageSequenceModified);
             GameEvents.onPartPriorityChanged.Remove(OnPartStagingOrFlowChanged);
             GameEvents.onPartCrossfeedStateChange.Remove(OnPartStagingOrFlowChanged);
+            GameEvents.onPartFuelLookupStateChange.Remove(OnPartFuelLookupChanged);
             _stagingVessel.Release();
         }
 
@@ -381,6 +387,7 @@ namespace MuMech
                     GameEvents.StageManager.OnGUIStageSequenceModified.Add(OnGUIStageSequenceModified);
                     GameEvents.onPartPriorityChanged.Add(OnPartStagingOrFlowChanged);
                     GameEvents.onPartCrossfeedStateChange.Add(OnPartStagingOrFlowChanged);
+                    GameEvents.onPartFuelLookupStateChange.Add(OnPartFuelLookupChanged);
                 }
 
                 _initializedOnce = true;
