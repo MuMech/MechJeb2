@@ -428,12 +428,11 @@ namespace MuMech
             // FlameoutSafetyThrottle also opens and closes the intakes when "Manage air intakes" is on
             float flameoutThrottle = LimitToPreventFlameout ? FlameoutSafetyThrottle() : 1;
 
-            // MuMech.ThrustLimits is another type. The throttle cap goes in as a float, as ThrottleLimit holds it: a float request
-            // equal to it is then not under it, and THROTTLE stays the limiter
+            // MuMech.ThrustLimits is another type
             var thrustLimits = new MechJebLib.Throttle.ThrustLimits
             {
                 LimitThrottle                  = limits.LimitThrottle,
-                MaxThrottle                    = (float)limits.MaxThrottle,
+                MaxThrottle                    = limits.MaxThrottle,
                 LimitDynamicPressure           = limits.LimitDynamicPressure,
                 MaxDynamicPressure             = limits.MaxDynamicPressure,
                 LimitToPreventOverheats        = limits.LimitToPreventOverheats,

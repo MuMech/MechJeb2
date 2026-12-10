@@ -112,9 +112,9 @@ namespace MechJebLibTest.ThrottleTests
             limits.LimiterMinThrottle = true;
             limits.MinThrottle        = 0.3;
             LimiterResult r = ThrottleLimiters.Apply(1, QInputs(), default, limits);
-            Assert.Equal(0.3, r.ThrottleLimit, 9);
-            Assert.Equal(0.3, r.ThrottleFixedLimit, 9);
-            Assert.Equal(0.3, r.Throttle, 9);
+            Assert.Equal(0.3f, r.ThrottleLimit, 9);
+            Assert.Equal(0.3f, r.ThrottleFixedLimit, 9);
+            Assert.Equal(0.3f, r.Throttle, 9);
             Assert.Equal(LimitMode.MIN_THROTTLE, r.Limiter);
         }
 
@@ -208,7 +208,7 @@ namespace MechJebLibTest.ThrottleTests
             var inputs = new LimiterInputs { FlameoutThrottle = 0.4 };
             var limits = new ThrustLimits { LimitToPreventFlameout = true };
             LimiterResult r = ThrottleLimiters.Apply(1, inputs, default, limits);
-            Assert.Equal(0.4, r.Throttle, 9);
+            Assert.Equal(0.4f, r.Throttle, 9);
             Assert.Equal(LimitMode.FLAMEOUT, r.Limiter);
         }
 
@@ -243,7 +243,7 @@ namespace MechJebLibTest.ThrottleTests
             var limits = new ThrustLimits { LimitThrottle = true, MaxThrottle = 0.8 };
             LimiterResult r = ThrottleLimiters.Apply(double.NaN, default, default, limits);
             Assert.Equal(0, r.Throttle, 9);
-            Assert.Equal(0.8, r.ThrottleLimit, 9);
+            Assert.Equal(0.8f, r.ThrottleLimit, 9);
             Assert.Equal(LimitMode.NONE, r.Limiter);
         }
 
@@ -255,7 +255,7 @@ namespace MechJebLibTest.ThrottleTests
             limits.LimitThrottle = true;
             limits.MaxThrottle   = 0.8;
             LimiterResult r = ThrottleLimiters.Apply(1, QInputs(true), default, limits);
-            Assert.Equal(0.8, r.Throttle, 9);
+            Assert.Equal(0.8f, r.Throttle, 9);
             Assert.Equal(LimitMode.THROTTLE, r.Limiter);
         }
 
@@ -293,14 +293,104 @@ namespace MechJebLibTest.ThrottleTests
             Assert.Equal(LimitMode.ACCELERATION, r.Limiter);
         }
 
-        // the module passes the throttle cap as the float it stores: a float request equal to it keeps THROTTLE as the limiter
+        // the throttle cap is stored as its float: a float request equal to it keeps THROTTLE as the limiter
         [Fact]
         public void Apply_FloatRequestEqualToAFloatCap_KeepsThrottle()
         {
-            var limits = new ThrustLimits { LimitThrottle = true, MaxThrottle = 0.7f };
+            var limits = new ThrustLimits { LimitThrottle = true, MaxThrottle = 0.7 };
             LimiterResult r = ThrottleLimiters.Apply(0.7f, default, default, limits);
             Assert.Equal(0.7f, r.Throttle, 9);
             Assert.Equal(LimitMode.THROTTLE, r.Limiter);
+        }
+
+        // Each limit is compared as the float the module stores. Acceleration 25 of 60: the limit is 0.41666666666666669, its float
+        // 0.4166666567. The module's float arithmetic: a request of that float is not under the float limit, so ACCELERATION stays.
+        [Fact]
+        public void Apply_RequestEqualToTheFloatOfALimit_KeepsThatLimiter()
+        {
+            var inputs = new LimiterInputs { MinThrustAcceleration = 0, MaxThrustAcceleration = 60 };
+            var limits = new ThrustLimits { LimitAcceleration = true, MaxAcceleration = 25 };
+            float request = (float)(25.0 / 60.0);
+            LimiterResult r = ThrottleLimiters.Apply(request, inputs, default, limits);
+            Assert.Equal(LimitMode.ACCELERATION, r.Limiter);
+            Assert.Equal((double)request, r.ThrottleLimit);
+            Assert.Equal((double)request, r.Throttle);
+        }
+
+        // Q gives 0.25, the acceleration limit 0.2499999999, which rounds to the float 0.25. The module's float arithmetic: the second
+        // limit is not under the first, so the first label stays.
+        [Fact]
+        public void Apply_TwoLimitsWithTheSameFloat_KeepTheFirstLabel()
+        {
+            var inputs = new LimiterInputs { DynamicPressure = 21000, MinThrustAcceleration = 0, MaxThrustAcceleration = 80 };
+            var limits = new ThrustLimits
+            {
+                LimitDynamicPressure = true, MaxDynamicPressure = 20000, LimitAcceleration = true, MaxAcceleration = 19.999999992
+            };
+            LimiterResult r = ThrottleLimiters.Apply(1, inputs, default, limits);
+            Assert.Equal(LimitMode.DYNAMIC_PRESSURE, r.Limiter);
+            Assert.Equal(0.25, r.ThrottleLimit);
+            Assert.Equal(0.25, r.ThrottleFixedLimit);
+        }
+
+        // An acceleration limit of 0.99999999 is the float 1. The module's float arithmetic: 1 is not under the starting limit of 1, so
+        // the limiter is skipped, the label stays NONE and the minimum throttle, which acts only under another limiter, stays off.
+        [Fact]
+        public void Apply_LimitWhoseFloatIsOne_IsSkipped()
+        {
+            var inputs = new LimiterInputs { MinThrustAcceleration = 0, MaxThrustAcceleration = 100 };
+            var limits = new ThrustLimits { LimitAcceleration = true, MaxAcceleration = 99.999999, LimiterMinThrottle = true, MinThrottle = 1 };
+            LimiterResult r = ThrottleLimiters.Apply(1, inputs, default, limits);
+            Assert.Equal(LimitMode.NONE, r.Limiter);
+            Assert.Equal(1.0, r.ThrottleLimit);
+            Assert.Equal(1.0, r.ThrottleFixedLimit);
+            Assert.Equal(1.0, r.Throttle);
+        }
+
+        // A throttle cap of 0.99999999 is compared as the double, so it is under 1 and sets THROTTLE, and stored as its float, 1. The
+        // module's float arithmetic: a request of 1 is not under the limit of 1, so THROTTLE stays the label.
+        [Fact]
+        public void Apply_CapWhoseFloatIsOne_ReadsThrottle()
+        {
+            var limits = new ThrustLimits { LimitThrottle = true, MaxThrottle = 0.99999999 };
+            LimiterResult r = ThrottleLimiters.Apply(1, default, default, limits);
+            Assert.Equal(LimitMode.THROTTLE, r.Limiter);
+            Assert.Equal(1.0, r.ThrottleLimit);
+            Assert.Equal(1.0, r.ThrottleFixedLimit);
+            Assert.Equal(1.0, r.Throttle);
+        }
+
+        // An electric limit of 0.01 is the float 0.0099999998. The minimum throttle of 0.01 is compared as the double, so it is over
+        // that float, and stored as the float 0.0099999998. The module's float arithmetic gives MIN_THROTTLE.
+        [Fact]
+        public void Apply_MinThrottleEqualToTheDoubleOfALimit_ReadsMinThrottle()
+        {
+            var inputs = new LimiterInputs { ElectricEngineRunning = true, ElectricAmount = 1, ElectricCapacity = 100 };
+            var limits = new ThrustLimits
+            {
+                ElectricThrottle = true, ElectricThrottleLo = 0, ElectricThrottleHi = 1, LimiterMinThrottle = true, MinThrottle = 0.01
+            };
+            LimiterResult r = ThrottleLimiters.Apply(1, inputs, default, limits);
+            Assert.Equal(LimitMode.MIN_THROTTLE, r.Limiter);
+            Assert.Equal((double)0.01f, r.ThrottleLimit);
+            Assert.Equal((double)0.01f, r.ThrottleFixedLimit);
+            Assert.Equal((double)0.01f, r.Throttle);
+        }
+
+        // RequestActiveThrottle raises a request to the minimum's float, 0.01f. With Q binding at 0.004, the minimum throttle sets its
+        // float as the limit. The module's float arithmetic: the request equals the limit, so MIN_THROTTLE stays the label.
+        [Fact]
+        public void Apply_RequestAtTheMinimumUnderABindingLimit_ReadsMinThrottle()
+        {
+            var inputs = new LimiterInputs { DynamicPressure = 21328 };
+            var limits = new ThrustLimits
+            {
+                LimitDynamicPressure = true, MaxDynamicPressure = 20000, LimiterMinThrottle = true, MinThrottle = 0.01
+            };
+            LimiterResult r = ThrottleLimiters.Apply(0.01f, inputs, default, limits);
+            Assert.Equal(LimitMode.MIN_THROTTLE, r.Limiter);
+            Assert.Equal((double)0.01f, r.ThrottleLimit);
+            Assert.Equal((double)0.01f, r.Throttle);
         }
     }
 }

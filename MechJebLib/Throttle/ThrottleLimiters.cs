@@ -15,6 +15,10 @@ namespace MechJebLib.Throttle
         ///     Applies the limiters to the requested throttle: the player's throttle cap, dynamic pressure, temperature, acceleration,
         ///     electric charge, jet flameout, the minimum throttle's authority over them, the ullage hold and the unstable-ignition cut.
         ///     A NaN limit loses every comparison and is skipped; a NaN request is 0.
+        ///     The limits are held as floats, the type of the throttle and of the limits a KSP caller stores: each computed limit is
+        ///     rounded to float before it is compared, and the throttle cap and the minimum throttle are compared as given and
+        ///     stored rounded to float. The label then follows the float values: a limit whose float is 1 is skipped, and of two
+        ///     limits with the same float the first keeps the label.
         /// </summary>
         public static LimiterResult Apply(double requested, in LimiterInputs inputs, in UllageInputs ullage, in ThrustLimits limits)
         {
@@ -26,33 +30,34 @@ namespace MechJebLib.Throttle
             if (limits.LimitThrottle)
             {
                 if (limits.MaxThrottle < r.ThrottleLimit)
-                    SetFixedLimit(ref r, limits.MaxThrottle, LimitMode.THROTTLE);
+                    SetFixedLimit(ref r, (float)limits.MaxThrottle, LimitMode.THROTTLE);
             }
 
             if (limits.LimitDynamicPressure && !inputs.BrakingToLand)
             {
-                double limit = DynamicPressureThrottle(inputs.DynamicPressure, limits.MaxDynamicPressure);
+                double limit = (float)DynamicPressureThrottle(inputs.DynamicPressure, limits.MaxDynamicPressure);
                 if (limit < r.ThrottleLimit)
                     SetFixedLimit(ref r, limit, LimitMode.DYNAMIC_PRESSURE);
             }
 
             if (limits.LimitToPreventOverheats)
             {
-                double limit = TemperatureThrottle(inputs.MaxTempRatio);
+                double limit = (float)TemperatureThrottle(inputs.MaxTempRatio);
                 if (limit < r.ThrottleLimit)
                     SetFixedLimit(ref r, limit, LimitMode.TEMPERATURE);
             }
 
             if (limits.LimitAcceleration)
             {
-                double limit = AccelerationThrottle(limits.MaxAcceleration, inputs.MinThrustAcceleration, inputs.MaxThrustAcceleration);
+                double limit = (float)AccelerationThrottle(limits.MaxAcceleration, inputs.MinThrustAcceleration,
+                    inputs.MaxThrustAcceleration);
                 if (limit < r.ThrottleLimit)
                     SetFixedLimit(ref r, limit, LimitMode.ACCELERATION);
             }
 
             if (limits.ElectricThrottle && inputs.ElectricEngineRunning)
             {
-                double limit = ElectricThrottle(inputs.ElectricAmount, inputs.ElectricCapacity, limits.ElectricThrottleLo,
+                double limit = (float)ElectricThrottle(inputs.ElectricAmount, inputs.ElectricCapacity, limits.ElectricThrottleLo,
                     limits.ElectricThrottleHi);
                 if (limit < r.ThrottleLimit)
                     SetFixedLimit(ref r, limit, LimitMode.ELECTRIC);
@@ -60,7 +65,7 @@ namespace MechJebLib.Throttle
 
             if (limits.LimitToPreventFlameout)
             {
-                double limit = inputs.FlameoutThrottle;
+                double limit = (float)inputs.FlameoutThrottle;
                 if (limit < r.ThrottleLimit)
                     SetFixedLimit(ref r, limit, LimitMode.FLAMEOUT);
             }
@@ -71,10 +76,10 @@ namespace MechJebLib.Throttle
             if (limits.LimiterMinThrottle && r.Limiter != LimitMode.NONE)
             {
                 if (limits.MinThrottle > r.ThrottleFixedLimit)
-                    SetFixedLimit(ref r, limits.MinThrottle, LimitMode.MIN_THROTTLE);
+                    SetFixedLimit(ref r, (float)limits.MinThrottle, LimitMode.MIN_THROTTLE);
 
                 if (limits.MinThrottle > r.ThrottleLimit)
-                    SetTempLimit(ref r, limits.MinThrottle, LimitMode.MIN_THROTTLE);
+                    SetTempLimit(ref r, (float)limits.MinThrottle, LimitMode.MIN_THROTTLE);
             }
 
             UllageResult hold = UllageHold.Decide(throttle, r.ThrottleLimit, limits.AutoRCSUllaging, ullage);
