@@ -16,20 +16,21 @@ namespace MechJebLibBindings
     /// </summary>
     public static class KspPartFacts
     {
-        private static readonly ClassContext  _rfModuleEnginesRf  = Assembly("RealFuels").Class("RealFuels.ModuleEnginesRF");
-        private static readonly FieldContext  _rfUllageSet        = Assembly("RealFuels").Class("RealFuels.ModuleEnginesRF").Field("ullageSet");
-        private static readonly FieldContext  _rfIgnitions        = Assembly("RealFuels").Class("RealFuels.ModuleEnginesRF").Field("ignitions");
-        private static readonly FieldContext  _rfIgnited          = Assembly("RealFuels").Class("RealFuels.ModuleEnginesRF").Field("ignited", BindingFlags.NonPublic | BindingFlags.Instance);
-        private static readonly FieldContext  _rfUllage           = Assembly("RealFuels").Class("RealFuels.ModuleEnginesRF").Field("ullage");
-        private static readonly MethodContext _rfUllageStability  = Assembly("RealFuels").Class("RealFuels.Ullage.UllageSet").Method("GetUllageStability", BindingFlags.Public | BindingFlags.Instance);
+        // MechJeb's one copy of the RealFuels reflection: VesselState's public fields point at these
+        public static readonly ClassContext  RfModuleEnginesRf = Assembly("RealFuels").Class("RealFuels.ModuleEnginesRF");
+        public static readonly FieldContext  RfUllageSet       = Assembly("RealFuels").Class("RealFuels.ModuleEnginesRF").Field("ullageSet");
+        public static readonly FieldContext  RfIgnitions       = Assembly("RealFuels").Class("RealFuels.ModuleEnginesRF").Field("ignitions");
+        public static readonly FieldContext  RfIgnited         = Assembly("RealFuels").Class("RealFuels.ModuleEnginesRF").Field("ignited", BindingFlags.NonPublic | BindingFlags.Instance);
+        public static readonly FieldContext  RfUllage          = Assembly("RealFuels").Class("RealFuels.ModuleEnginesRF").Field("ullage");
+        public static readonly MethodContext RfUllageStability = Assembly("RealFuels").Class("RealFuels.Ullage.UllageSet").Method("GetUllageStability", BindingFlags.Public | BindingFlags.Instance);
 
-        // the same members as VesselState's RealFuels check
-        private static readonly bool _isRealFuelsLoadedCorrectly;
+        /// <summary>RealFuels is loaded and every member above was found.</summary>
+        public static readonly bool IsRealFuelsLoadedCorrectly;
 
         static KspPartFacts()
         {
-            _isRealFuelsLoadedCorrectly = IsLoadedRealFuels && _rfModuleEnginesRf.IsValid && _rfUllageSet.IsValid && _rfUllageStability.IsValid &&
-                _rfIgnitions.IsValid && _rfIgnited.IsValid && _rfUllage.IsValid;
+            IsRealFuelsLoadedCorrectly = IsLoadedRealFuels && RfModuleEnginesRf.IsValid && RfUllageSet.IsValid && RfUllageStability.IsValid &&
+                RfIgnitions.IsValid && RfIgnited.IsValid && RfUllage.IsValid;
         }
 
         public static bool EngineHasFuel(ModuleEngines me) => !me.getFlameoutState && !me.engineShutdown;
@@ -66,12 +67,12 @@ namespace MechJebLibBindings
         /// <summary>EngineHasFuel(Part) for the part's engine in use, from CurrentEngine.</summary>
         public static bool PartEngineHasFuel(ModuleEngines? currentEngine) => currentEngine != null && EngineHasFuel(currentEngine);
 
-        public static bool UnstableUllage(Part p) => _isRealFuelsLoadedCorrectly && PartUnstableUllage(CurrentEngine(p));
+        public static bool UnstableUllage(Part p) => IsRealFuelsLoadedCorrectly && PartUnstableUllage(CurrentEngine(p));
 
         /// <summary>UnstableUllage(Part) for the part's engine in use, from CurrentEngine.</summary>
         public static bool PartUnstableUllage(ModuleEngines? eng)
         {
-            if (!_isRealFuelsLoadedCorrectly) // stock doesn't have this concept
+            if (!IsRealFuelsLoadedCorrectly) // stock doesn't have this concept
                 return false;
 
             if (eng is null) // this case probably doesn't make any sense
@@ -80,16 +81,16 @@ namespace MechJebLibBindings
             if (eng.finalThrust > 0 || eng.requestedThrottle > 0 || eng.getFlameoutState || eng.EngineIgnited)
                 return false;
 
-            if (!_rfModuleEnginesRf.IsInstance(eng))
+            if (!RfModuleEnginesRf.IsInstance(eng))
                 return false;
-            if (_rfIgnited.GetValue<bool>(eng))
+            if (RfIgnited.GetValue<bool>(eng))
                 return false;
-            if (_rfIgnitions.GetValue<int>(eng) is 0)
+            if (RfIgnitions.GetValue<int>(eng) is 0)
                 return false;
-            if (!_rfUllage.GetValue<bool>(eng))
+            if (!RfUllage.GetValue<bool>(eng))
                 return false;
-            object ullageSet = _rfUllageSet.GetValue<object>(eng);
-            double propellantStability = (double)_rfUllageStability.Invoke(ullageSet, Array.Empty<object>());
+            object ullageSet = RfUllageSet.GetValue<object>(eng);
+            double propellantStability = (double)RfUllageStability.Invoke(ullageSet, Array.Empty<object>());
 
             return propellantStability < 0.996;
         }
