@@ -30,7 +30,8 @@ namespace MechJebLib.Staging
         internal readonly Dictionary<int, bool> HasPayloadFairing  = new Dictionary<int, bool>(16);
         internal readonly Dictionary<int, bool> PayloadFairingOnly = new Dictionary<int, bool>(16);
 
-        // the chosen payload fairings, by the parts' craftIDs: and those of them that drop other parts with them
+        // the chosen payload fairings, by the parts' persistentIds (two docked copies of a craft share craftIDs): and those of
+        // them that drop other parts with them
         internal readonly HashSet<uint> PayloadFairings     = new HashSet<uint>();
         internal readonly HashSet<uint> PayloadFairingDrops = new HashSet<uint>();
 
@@ -72,12 +73,12 @@ namespace MechJebLib.Staging
             PayloadFairingOnly.Clear();
         }
 
-        /// <summary>The part of this craftID is a chosen payload fairing; one that drops other parts with it makes no fairing-only stage.</summary>
-        public void AddPayloadFairing(uint craftId, bool dropsOtherParts)
+        /// <summary>The part of this persistentId is a chosen payload fairing; one that drops other parts with it makes no fairing-only stage.</summary>
+        public void AddPayloadFairing(uint persistentId, bool dropsOtherParts)
         {
-            PayloadFairings.Add(craftId);
+            PayloadFairings.Add(persistentId);
             if (dropsOtherParts)
-                PayloadFairingDrops.Add(craftId);
+                PayloadFairingDrops.Add(persistentId);
             HasPayloadFairing.Clear();
             PayloadFairingOnly.Clear();
         }
