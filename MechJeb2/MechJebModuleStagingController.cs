@@ -761,7 +761,8 @@ namespace MuMech
             return p.IsFairingDecouplerCandidate(out kind);
         }
 
-        // the chosen parts, which the stage checks read (SimVesselPredicates, by their craftIDs)
+        // the chosen parts, which the stage checks read (SimVesselPredicates, by their persistentIds: the player's choice is
+        // kept by craftID, which two docked copies of a craft share)
         private void ApplyPayloadFairingChoice()
         {
             _predicateCache.ClearPayloadFairings();
@@ -772,7 +773,7 @@ namespace MuMech
                 bool drops = PayloadFairings.DropsOtherParts(g.Kind, g.Interstage);
                 foreach (Part p in g.Parts)
                     if (p != null)
-                        _predicateCache.AddPayloadFairing(p.craftID, drops);
+                        _predicateCache.AddPayloadFairing(p.persistentId, drops);
             }
 
             PayloadFairingsVersion++;
