@@ -27,7 +27,6 @@ namespace MuMech
         }
 
         public float TransSpdAct;
-        private float _transPrevThrust;
         public bool TransKillH = false;
 
         // Kill H/S brings the horizontal surface velocity to this instead of to 0: the landing's final descent steers to its target
@@ -199,7 +198,8 @@ namespace MuMech
 
         private bool _tmodeChanged;
 
-        private PIDController _pid;
+        // the Translatron's modes and Kill H/S
+        private readonly SpeedHold _speedHold = new SpeedHold();
 
         public float LastThrottle;
         private bool _userCommandingRotation => _userCommandingRotationSmoothed > 0;
@@ -251,7 +251,6 @@ namespace MuMech
             _preventingUnstableIgnitionsMessage =
                 new ScreenMessage(Localizer.Format("#MechJeb_Ascent_srcmsg1"), 2f,
                     ScreenMessageStyle.UPPER_CENTER); //"<color=orange>[MechJeb]: Killing throttle to prevent unstable ignition</color>"
-            _pid = new PIDController(0.05, 0.000001, 0.05);
             _hoverslamAutopilot = Core.GetComputerModule<MechJebModuleHoverslamAutopilot>();
             // Permanent self-pin: keep this module always Enabled so its throttle limiters and
             // auto-RCS-ullaging run every tick as an always-on safety service, even when no autopilot
@@ -282,13 +281,8 @@ namespace MuMech
         public void RequestActiveThrottle(float target, bool enforceMinimum = true, bool allowZero = false)
         {
             IThrustLimits limits = Limits;
-            if (enforceMinimum && limits.LimiterMinThrottle)
-                if (allowZero && target == 0)
-                    TargetThrottle = 0;
-                else
-                    TargetThrottle = Mathf.Max(target, (float)limits.MinThrottle);
-            else
-                TargetThrottle = target;
+            // the minimum goes in as the float the throttle compares with: the result is one of the two floats
+            TargetThrottle = (float)SpeedHold.ActiveThrottle(target, enforceMinimum, allowZero, limits.LimiterMinThrottle, (float)limits.MinThrottle);
         }
 
         private void SetFlightGlobals(double throttle)
@@ -306,23 +300,9 @@ namespace MuMech
 
         // The same, for a burn along axis (a unit vector): the thrust counts along that axis, so a burn that aims the engines'
         // thrust (INERTIAL_COT) throttles on that thrust, not on its part along the control forward.
-        public void ThrustForDv(double dV, double timeConstant, Vector3d axis)
-        {
-            timeConstant += VesselState.MaxEngineResponseTime;
-            double maxAcceleration = VesselState.MaxThrustAccelerationAlong(axis);
-            double spooldownDv = VesselState.CurrentThrustAccelerationAlong(axis) * VesselState.MaxEngineResponseTime;
-            double desiredAcceleration = (dV - spooldownDv) / timeConstant;
-
-            // with no thrust along the axis there is no ratio to take: full throttle while dV is wanted, as a ratio over a tiny
-            // positive thrust gives, and never NaN or a throttle stuck at the floor from a tiny negative one
-            if (maxAcceleration <= 0)
-            {
-                TargetThrottle = desiredAcceleration > 0 ? 1.00f : 0.01f;
-                return;
-            }
-
-            TargetThrottle = Mathf.Clamp((float)(desiredAcceleration / maxAcceleration), 0.01f, 1.00f);
-        }
+        public void ThrustForDv(double dV, double timeConstant, Vector3d axis) =>
+            TargetThrottle = (float)SpeedHold.ThrottleForDv(dV, timeConstant, VesselState.MaxEngineResponseTime,
+                VesselState.MaxThrustAccelerationAlong(axis), VesselState.CurrentThrustAccelerationAlong(axis));
 
         /* the current throttle limit, this may include transient condition such as limiting to zero due to unstable propellants in RF */
         [UsedImplicitly]
@@ -354,115 +334,54 @@ namespace MuMech
                 _userCommandingRotationSmoothed--;
             }
 
-            // ThrustAvailable is the thrust along the control forward: on a control point that faces away from the engines it is 0 or
-            // negative, and Kill H/S, which aims the engines themselves, must run there too
-            bool killH = Tmode == TMode.KEEP_VERTICAL && TransKillH;
-            if (Tmode != TMode.OFF && (killH ? VesselState.ThrustVectorMaxThrottle.sqrMagnitude > 0 : VesselState.ThrustAvailable > 0))
+            // TMode lists the same names in the same order as SpeedHoldMode
+            var holdInputs = new SpeedHoldInputs
             {
-                double spd = 0;
-                // Kill H/S: the angle between the thrust and where it's wanted, and whether the horizontal speed calls for full throttle
-                double aimError = 0;
-                bool killHFull = false;
+                Mode                    = (SpeedHoldMode)(int)Tmode,
+                KillH                   = TransKillH,
+                TargetSpeed             = TransSpdAct,
+                HorizontalTarget        = TransHorizontalTarget.ToV3(),
+                DeltaTime               = TimeWarp.fixedDeltaTime,
+                SpeedOrbital            = VesselState.SpeedOrbital,
+                SpeedSurface            = VesselState.SpeedSurface,
+                SpeedVertical           = VesselState.SpeedVertical,
+                SurfaceVelocity         = VesselState.SurfaceVelocity.ToV3(),
+                OrbitalVelocity         = VesselState.OrbitalVelocity.ToV3(),
+                Up                      = VesselState.Up.ToV3(),
+                Forward                 = VesselState.Forward.ToV3(),
+                AltitudeASL             = VesselState.AltitudeASL,
+                AltitudeTrue            = VesselState.AltitudeTrue,
+                GeeASL                  = MainBody.GeeASL,
+                ThrustVectorMaxThrottle = VesselState.ThrustVectorMaxThrottle.ToV3(),
+                ThrustAvailable         = VesselState.ThrustAvailable,
+                Mass                    = VesselState.Mass,
+                MaxThrustAcceleration   = VesselState.MaxThrustAcceleration,
+                GimbalTorqueX           = VesselState.TorqueGimbal.Positive.x,
+                GimbalTorqueZ           = VesselState.TorqueGimbal.Positive.z,
+                AvailableTorqueX        = VesselState.TorqueAvailable.x,
+                AvailableTorqueZ        = VesselState.TorqueAvailable.z,
+                DiffThrottleTorqueX     = VesselState.TorqueDifferentialThrottle.x,
+                DiffThrottleTorqueZ     = VesselState.TorqueDifferentialThrottle.z,
+                DifferentialThrottle    = DifferentialThrottle
+            };
 
-                switch (Tmode)
-                {
-                    case TMode.KEEP_ORBITAL:
-                        spd = VesselState.SpeedOrbital;
-                        break;
-                    case TMode.KEEP_SURFACE:
-                        spd = VesselState.SpeedSurface;
-                        break;
-                    case TMode.KEEP_VERTICAL:
-                        spd = VesselState.SpeedVertical;
-                        if (TransKillH)
-                        {
-                            // the horizontal velocity still to cancel: all of it, or what is past TransHorizontalTarget
-                            var hsdir = Vector3.ProjectOnPlane(VesselState.SurfaceVelocity - TransHorizontalTarget, VesselState.Up);
-                            Vector3 dir = -hsdir + VesselState.Up * Math.Max(Math.Abs(spd), 20 * MainBody.GeeASL);
-                            Vector3d rot;
-                            // High and fast: full throttle straight against the horizontal velocity. Decided every tick, so once the horizontal
-                            // speed is down the vertical speed is held again, and the mode stays KEEP_VERTICAL throughout
-                            if (Math.Min(VesselState.AltitudeASL, VesselState.AltitudeTrue) > 5000 &&
-                                hsdir.magnitude > Math.Max(Math.Abs(spd), 100 * MainBody.GeeASL) * 2)
-                            {
-                                killHFull = true;
-                                rot = -hsdir;
-                            }
-                            else
-                            {
-                                rot = dir.normalized;
-                            }
+            SpeedHoldResult hold = _speedHold.Step(holdInputs);
 
-                            // Aim the engines' thrust along rot, not the control forward, which a control point can turn away from the engines (a
-                            // lander can's "forward" or "reverse" point). The target is the whole attitude: the vessel's own, turned by what takes
-                            // its thrust to rot. A forward direction alone leaves roll to the controller, and with the thrust off the forward axis
-                            // any roll moves the thrust. When the thrust is on rot this is the current attitude, so it holds; with the engines on
-                            // the forward axis it aims the control forward. The thrust is not zero: this block only runs when the engines give some
-                            Vector3d thrustDir = VesselState.ThrustVectorMaxThrottle;
-                            Transform t = Vessel.GetTransform();
-                            QuaternionD current = QuaternionD.LookRotation(t.up, -t.forward);
-                            Core.Attitude.AttitudeTo(MathExtensions.FromToRotation(thrustDir, rot) * current, AttitudeReference.INERTIAL, null);
-
-                            // The throttle waits on the thrust's own error. The attitude controller's error is the control forward's, which
-                            // under-reads it on a control point off the engine axis: with the forward on the turn's axis it reads 0 whatever the
-                            // thrust error
-                            aimError = Vector3d.Angle(thrustDir, rot);
-                        }
-
-                        break;
-                }
-
-                // Kill H/S aims the thrust itself (above), so its full magnitude counts: MaxThrustAcceleration is the part along the control
-                // forward, which is 0 or negative on a control point turned away from the engines
-                double maxAccel = Tmode == TMode.KEEP_VERTICAL && TransKillH
-                    ? VesselState.ThrustVectorMaxThrottle.magnitude / VesselState.Mass
-                    : VesselState.MaxThrustAcceleration;
-                double tErr = (TransSpdAct - spd) / maxAccel;
-                if ((Tmode == TMode.KEEP_ORBITAL && Vector3d.Dot(VesselState.Forward, VesselState.OrbitalVelocity) < 0) ||
-                    (Tmode == TMode.KEEP_SURFACE && Vector3d.Dot(VesselState.Forward, VesselState.SurfaceVelocity) < 0))
-                {
-                    //allow thrust to declerate
-                    tErr *= -1;
-                }
-
-                double tAct = _pid.Compute(tErr);
-
-                if (Tmode != TMode.KEEP_VERTICAL
-                    || !TransKillH
-                    || aimError < 2
-                    || (Math.Min(VesselState.AltitudeASL, VesselState.AltitudeTrue) < 1000 && aimError < 90))
-                {
-                    if (Tmode == TMode.DIRECT)
-                    {
-                        _transPrevThrust = TargetThrottle = TransSpdAct / 100.0F;
-                    }
-                    else if (killHFull)
-                    {
-                        _transPrevThrust = TargetThrottle = 1;
-                    }
-                    else
-                    {
-                        _transPrevThrust = TargetThrottle = Mathf.Clamp01(_transPrevThrust + (float)tAct);
-                    }
-                }
-                else
-                {
-                    bool useGimbal = VesselState.TorqueGimbal.Positive.x > VesselState.TorqueAvailable.x * 10 ||
-                        VesselState.TorqueGimbal.Positive.z > VesselState.TorqueAvailable.z * 10;
-
-                    bool useDiffThrottle = VesselState.TorqueDifferentialThrottle.x > VesselState.TorqueAvailable.x * 10 ||
-                        VesselState.TorqueDifferentialThrottle.z > VesselState.TorqueAvailable.z * 10;
-
-                    if (useGimbal || (useDiffThrottle && Core.Thrust.DifferentialThrottle))
-                    {
-                        _transPrevThrust = TargetThrottle = 0.1F;
-                    }
-                    else
-                    {
-                        _transPrevThrust = TargetThrottle = 0;
-                    }
-                }
+            if (hold.AimThrust)
+            {
+                // Aim the engines' thrust, not the control forward. The target is the whole attitude: the vessel's own, turned by what takes
+                // its thrust to the wanted direction. A forward direction alone leaves roll to the controller, and with the thrust off the
+                // forward axis any roll moves the thrust. When the thrust is on the wanted direction this is the current attitude, so it
+                // holds; with the engines on the forward axis it aims the control forward.
+                Transform t = Vessel.GetTransform();
+                QuaternionD current = QuaternionD.LookRotation(t.up, -t.forward);
+                Core.Attitude.AttitudeTo(MathExtensions.FromToRotation(hold.ThrustDirection.ToVector3d(), hold.WantedDirection.ToVector3d()) * current,
+                    AttitudeReference.INERTIAL, null);
             }
+
+            // a float value: the cast is exact
+            if (hold.Active)
+                TargetThrottle = (float)hold.TargetThrottle;
 
             // Only command the throttle if an actual consumer is engaged; otherwise leave it to the
             // player or other mods. The module self-pins one permanent user in OnStart (to stay always
@@ -934,8 +853,7 @@ namespace MuMech
         {
             if (_tmodeChanged)
             {
-                _pid.Reset();
-                _transPrevThrust = LastThrottle;
+                _speedHold.Reset(LastThrottle);
                 _tmodeChanged = false;
                 NeutralizeControlsKeepTrims();
             }
