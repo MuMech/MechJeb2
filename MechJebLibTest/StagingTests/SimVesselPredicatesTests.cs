@@ -422,8 +422,55 @@ namespace MechJebLibTest.StagingTests
             r.BoosterEngine!.InverseStage = NEXT;
             Assert.False(Predicates(r.V, NewCache()).HasUnstableEngines(NEXT));
 
-            r.BoosterEngine.UnstableUllage = true;
+            r.BoosterEngine.UnstableUllageFact = true;
             Assert.True(Predicates(r.V, NewCache()).HasUnstableEngines(NEXT));
+        }
+
+        // the host's reflection reads: a fact is read only when a rule asks it, at most once per predicates
+        private sealed class CountingReader : IStagingFactReader
+        {
+            public int  Ullage, Dead, Fairing;
+            public bool UllageAnswer;
+
+            public bool UnstableUllage(SimPart part)
+            {
+                Ullage++;
+                return UllageAnswer;
+            }
+
+            public bool IsUnrestartableDeadEngine(SimModuleEngines engine)
+            {
+                Dead++;
+                return false;
+            }
+
+            public bool IsUnfiredProceduralFairing(SimProceduralFairingDecoupler decoupler, out SimPart? decoupledPart)
+            {
+                Fairing++;
+                decoupledPart = null;
+                return false;
+            }
+        }
+
+        [Fact]
+        public void StagingFactReader_ReadsWhenAskedOncePerPredicates()
+        {
+            Rocket r = CoreWithBooster(true);
+            r.BoosterEngine!.InverseStage = NEXT;
+            r.BoosterEngine.UnstableUllageFact = true; // the stored fact, which the reader replaces
+            var reader = new CountingReader();
+            r.V.StagingFactReader = reader;
+
+            SimVesselPredicates p = Predicates(r.V, NewCache());
+            Assert.Equal(0, reader.Ullage);
+            Assert.False(p.HasUnstableEngines(NEXT));
+            Assert.False(p.HasUnstableEngines(NEXT));
+            Assert.Equal(1, reader.Ullage);
+
+            // new predicates (the next tick, or a call outside it) read again
+            reader.UllageAnswer = true;
+            Assert.True(Predicates(r.V, NewCache()).HasUnstableEngines(NEXT));
+            Assert.Equal(2, reader.Ullage);
         }
 
         [Fact]

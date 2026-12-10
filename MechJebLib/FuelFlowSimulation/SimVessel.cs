@@ -51,6 +51,12 @@ namespace MechJebLib.FuelFlowSimulation
         public double T;
         public V3 R, V, U;
 
+        // the staging rules' reflection facts, read when a rule asks (MechJebLib.Staging.StagingFacts): the host's reader, set
+        // by a staging manager only, and the generation the read facts belong to, which each SimVesselPredicates moves on.
+        // The generation is never reset, so a part's or module's own generation (-1 when cleared) never matches by chance
+        public Staging.IStagingFactReader? StagingFactReader;
+        public int StagingFactGeneration;
+
         // CurrentStage gets scribbled over by the FuelFlowSimulation, SetCurrentStage() is intended to be used in
         // the VesselBuilder and DecouplingAnalyzer to figure out the right value, ResetCurrentStage() is called by
         // the VesselUpdater to reset it back.
@@ -284,6 +290,7 @@ namespace MechJebLib.FuelFlowSimulation
         private static void Clear(SimVessel v)
         {
             v.HasLaunchClamp = false;
+            v.StagingFactReader = null;
             v.Parts.Clear();
             v.PartsRemainingInStage.Clear();
             v.AvionicsRemainingInStage.Clear();

@@ -143,7 +143,8 @@ namespace MuMech
         private MechJebModuleStageStats _stats    => Core.GetComputerModule<MechJebModuleStageStats>();
         private List<FuelStats>         _vacStats => _stats.VacStats;
 
-        // the vessel as the staging rules read it: rebuilt when the vessel or its staging changes, refreshed each tick
+        // the vessel as the staging rules read it: rebuilt when the vessel or its staging changes, refreshed each tick past a
+        // hard limit and by ImmediateStage
         private readonly SimVesselManager _stagingVessel = new SimVesselManager(fillStagingFacts: true);
         private bool _stagingVesselStale = true;
 
@@ -440,15 +441,12 @@ namespace MuMech
             if (Vessel.isActiveVessel && !StageManager.CanSeparate)
                 return;
 
-            // asked outside StageTick too (PSG, kOS, the Stage button): the staging vessel is built first when an event marked
-            // it stale, and always while the controller has never ticked, since it then listens to no event. It is not updated
-            // here: its per-tick facts are as of the controller's last tick, the tick before while autostage runs the controller,
-            // and older when it doesn't (autostage off). A fired decoupler changes the vessel, which marks it stale
-            if (_stagingVesselStale || !_initializedOnce)
-            {
-                _stagingVessel.Build(Vessel);
-                _stagingVesselStale = false;
-            }
+            // asked outside StageTick too (PSG, kOS, the Stage button), and the tick skips the staging vessel under a hard limit:
+            // it is refreshed here, and always built while the controller has never ticked, since it then listens to no event.
+            // A staging is rare, so the extra Update() on a tick that already refreshed costs little
+            if (!_initializedOnce)
+                _stagingVesselStale = true;
+            RefreshStagingVessel();
 
             if (StagingPredicates(ToLib(Rules)).FiresDecoupler(Vessel.currentStage - 1))
             {

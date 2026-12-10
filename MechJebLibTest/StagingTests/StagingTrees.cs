@@ -81,8 +81,8 @@ namespace MechJebLibTest.StagingTests
                             n.DecoupledPart = p;
                         break;
                     case SimProceduralFairingDecoupler f:
-                        f.IsUnfired     = !f.IsDecoupled && p.StagingOn;
-                        f.DecoupledPart = f.IsUnfired ? p : null;
+                        f.IsUnfiredFact     = !f.IsDecoupled && p.StagingOn;
+                        f.DecoupledPartFact = f.IsUnfiredFact ? p : null;
                         break;
                 }
         }
@@ -108,8 +108,8 @@ namespace MechJebLibTest.StagingTests
                 case SimModuleDockingNode { IsUnfired: true } n:
                     decoupled = n.DecoupledPart;
                     return true;
-                case SimProceduralFairingDecoupler { IsUnfired: true } f:
-                    decoupled = f.DecoupledPart;
+                case SimProceduralFairingDecoupler { IsUnfiredFact: true } f:
+                    decoupled = f.DecoupledPartFact;
                     return true;
                 default:
                     decoupled = null;

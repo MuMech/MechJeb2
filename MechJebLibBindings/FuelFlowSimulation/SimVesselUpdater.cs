@@ -8,6 +8,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using MechJebLib.FuelFlowSimulation;
 using MechJebLib.FuelFlowSimulation.PartModules;
+using MechJebLib.Staging;
 using static MechJebLib.Utils.Statics;
 using static System.Math;
 using static MechJebLibBindings.ReflectionUtils;
@@ -16,7 +17,7 @@ namespace MechJebLibBindings.FuelFlowSimulation
 {
     public partial class SimVesselManager
     {
-        public class SimVesselUpdater
+        public class SimVesselUpdater : IStagingFactReader
         {
             private readonly SimVesselManager _manager;
 
@@ -48,6 +49,32 @@ namespace MechJebLibBindings.FuelFlowSimulation
 
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             internal void Update() => UpdateParts();
+
+            // the staging rules' reflection facts, read as each rule asks: each read may box
+            bool IStagingFactReader.UnstableUllage(SimPart part) =>
+                KspPartFacts.PartUnstableUllage(KspPartFacts.CurrentEngine(_inversePartMapping[part]));
+
+            bool IStagingFactReader.IsUnrestartableDeadEngine(SimModuleEngines engine) =>
+                _inversePartModuleMapping[engine] is ModuleEngines e && e.IsUnrestartableDeadEngine();
+
+            bool IStagingFactReader.IsUnfiredProceduralFairing(SimProceduralFairingDecoupler decoupler, out SimPart? decoupledPart)
+            {
+                PartModule kspPartModule = _inversePartModuleMapping[decoupler];
+
+                // KSP's own field lookup, as PartExtensions reads it
+                if (!_isProcFairingsLoadedCorrectly)
+                {
+                    bool kspUnfired = KspPartFacts.IsUnfiredProceduralFairingDecoupler(kspPartModule, out Part? decoupled);
+                    decoupledPart = SimPartOf(decoupled);
+                    return kspUnfired;
+                }
+
+                // PartExtensions' IsUnfiredProceduralFairingDecoupler: not decoupled, staging on, and it releases its own part.
+                // The field read boxes its bool, so it is read only with staging on
+                bool unfired = kspPartModule.part.stagingOn && !_pfDecoupled.GetValue<bool>(kspPartModule);
+                decoupledPart = unfired ? SimPartOf(kspPartModule.part) : null;
+                return unfired;
+            }
 
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             private void UpdateParts()
@@ -91,16 +118,13 @@ namespace MechJebLibBindings.FuelFlowSimulation
 
                 if (!part.IsEngine)
                 {
-                    part.EngineHasFuel = part.UnstableUllage = part.IsThrottleLockedEngine = false;
+                    part.EngineHasFuel = part.IsThrottleLockedEngine = false;
                     return;
                 }
 
                 ModuleEngines? current = KspPartFacts.CurrentEngine(kspPart);
                 part.EngineHasFuel = KspPartFacts.PartEngineHasFuel(current);
                 part.IsThrottleLockedEngine = KspPartFacts.PartIsThrottleLockedEngine(current);
-
-                // the rules ask it of the next stage's engines only, and with RealFuels each answer boxes (reflection)
-                part.UnstableUllage = part.InverseStage == _manager.KspCurrentStage - 1 && KspPartFacts.PartUnstableUllage(current);
             }
 
             private static SimPartState ToSimPartState(PartStates state) =>
@@ -213,9 +237,11 @@ namespace MechJebLibBindings.FuelFlowSimulation
                 }
 
                 // we need to check for launch clamps since non-airlightable engines have zero restarts but magically start
-                // when the vessel has a launch clamp
-                bool unrestartableDead = kspEngine.IsUnrestartableDeadEngine();
-                engine.IsUnrestartableDeadEngine = unrestartableDead && !_vessel.HasLaunchClamp;
+                // when the vessel has a launch clamp. Only the fuel flow simulation reads it, which a staging manager's vessel
+                // never runs: with RealFuels each read boxes, and the staging rules read KSP's answer as they ask
+                // (IStagingFactReader.IsUnrestartableDeadEngine)
+                if (!_manager.FillStagingFacts)
+                    engine.IsUnrestartableDeadEngine = kspEngine.IsUnrestartableDeadEngine() && !_vessel.HasLaunchClamp;
                 engine.IsEnabled = kspEngine.isEnabled;
                 engine.IsOperational = kspEngine.isOperational;
                 engine.ThrottleLimiter = kspEngine.thrustPercentage;
@@ -229,7 +255,6 @@ namespace MechJebLibBindings.FuelFlowSimulation
                 engine.Flameout = kspEngine.flameout;
                 if (_manager.FillStagingFacts)
                 {
-                    engine.IsUnrestartableDeadEngineKsp = unrestartableDead;
                     engine.FinalThrust = kspEngine.finalThrust;
                     engine.EngineShutdown = kspEngine.engineShutdown;
                     engine.AllowShutdown = kspEngine.allowShutdown;
@@ -335,28 +360,10 @@ namespace MechJebLibBindings.FuelFlowSimulation
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             private void UpdateProceduralFairingDecoupler(SimProceduralFairingDecoupler decoupler, PartModule kspPartModule)
             {
-                if (!_isProcFairingsLoadedCorrectly)
-                {
-                    // KSP's own field lookup, as PartExtensions reads it
-                    if (_manager.FillStagingFacts)
-                    {
-                        decoupler.IsUnfired = KspPartFacts.IsUnfiredProceduralFairingDecoupler(kspPartModule, out Part? decoupledPart);
-                        decoupler.DecoupledPart = SimPartOf(decoupledPart);
-                    }
-
+                // the field read boxes its bool. A staging manager's rules read the decoupler as they ask
+                // (IStagingFactReader.IsUnfiredProceduralFairing), and the fuel flow simulation reads IsDecoupled
+                if (!_isProcFairingsLoadedCorrectly || _manager.FillStagingFacts)
                     return;
-                }
-
-                // the field read boxes its bool, so it is read once. A staging manager reads it only when the answer can
-                // depend on it (staging on), and only for IsUnfired, which is PartExtensions' IsUnfiredProceduralFairingDecoupler:
-                // not decoupled, staging on, and it releases its own part
-                if (_manager.FillStagingFacts)
-                {
-                    bool unfired = kspPartModule.part.stagingOn && !_pfDecoupled.GetValue<bool>(kspPartModule);
-                    decoupler.IsUnfired = unfired;
-                    decoupler.DecoupledPart = unfired ? SimPartOf(kspPartModule.part) : null;
-                    return;
-                }
 
                 decoupler.IsDecoupled = _pfDecoupled.GetValue<bool>(kspPartModule);
             }
