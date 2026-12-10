@@ -475,13 +475,20 @@ namespace MechJebLibTest.StagingTests
         }
 
         [Fact]
-        public void PayloadFairing_ByCraftId()
+        public void PayloadFairing_ByPersistentId()
         {
             Rocket r = CoreWithBooster();
             SimPart fairing = PartFixtures.NewDecoupler(r.V, "fairingPanel", 7, 1, 0.1, r.Probe);
             SimVesselFixtures.Link(r.Probe, fairing);
+            // a docked copy's fairing: the same craftID, another persistentId, in the next stage
+            SimPart copy = PartFixtures.NewDecoupler(r.V, "fairingPanel", 9, NEXT, 0.1, r.Probe);
+            SimVesselFixtures.Link(r.Probe, copy);
             FillStagingTree(r.V);
             fairing.CraftId        = 70;
+            fairing.PersistentId   = 70;
+            copy.CraftId           = 70;
+            copy.PersistentId      = 71;
+            copy.HasStagingIcon    = true;
             fairing.HasStagingIcon = true;
             StagingPredicateCache cache = NewCache();
 

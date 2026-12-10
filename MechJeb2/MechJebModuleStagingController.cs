@@ -445,8 +445,8 @@ namespace MuMech
 
             // asked outside StageTick too (PSG, kOS, the Stage button): the staging vessel is built first when an event marked
             // it stale, and always while the controller has never ticked, since it then listens to no event. It is not updated:
-            // its decouplers may be a tick old, and only a stage fires a decoupler, which KSP's staging cooldown keeps more than
-            // a tick apart
+            // its decouplers are as old as the controller's last tick (or older, while the controller is off), and only a stage
+            // fires a decoupler, which KSP's staging cooldown keeps more than a tick apart
             if (_stagingVesselStale || !_initializedOnce)
             {
                 _stagingVessel.Build(Vessel);
@@ -778,7 +778,8 @@ namespace MuMech
             return p.IsFairingDecouplerCandidate(out kind);
         }
 
-        // the chosen parts, which the stage checks read (SimVesselPredicates, by their craftIDs)
+        // the chosen parts, which the stage checks read (SimVesselPredicates, by their persistentIds: the player's choice is
+        // kept by craftID, which two docked copies of a craft share)
         private void ApplyPayloadFairingChoice()
         {
             _predicateCache.ClearPayloadFairings();
@@ -789,7 +790,7 @@ namespace MuMech
                 bool drops = PayloadFairings.DropsOtherParts(g.Kind, g.Interstage);
                 foreach (Part p in g.Parts)
                     if (p != null)
-                        _predicateCache.AddPayloadFairing(p.craftID, drops);
+                        _predicateCache.AddPayloadFairing(p.persistentId, drops);
             }
 
             PayloadFairingsVersion++;
