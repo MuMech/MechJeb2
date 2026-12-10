@@ -91,8 +91,9 @@ namespace MechJebLib.FuelFlowSimulation.PartModules
         public bool Flameout;
 
         // what the staging rules read, as KSP has it (finalThrust, engineShutdown, allowShutdown, and
-        // IsUnrestartableDeadEngine() without IsUnrestartableDeadEngine's launch clamp exception); the fuel flow simulation
-        // reads none of these
+        // IsUnrestartableDeadEngineKsp: KSP's IsUnrestartableDeadEngine() as is, where IsUnrestartableDeadEngine above, the fuel
+        // flow simulation's, is false while the vessel has a launch clamp); the fuel flow simulation reads none of these. Only
+        // a staging manager (SimVesselManager(fillStagingFacts: true)) fills them: elsewhere they stay at their defaults
         public double FinalThrust;
         public bool EngineShutdown;
         public bool AllowShutdown = true;

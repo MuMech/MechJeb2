@@ -51,7 +51,8 @@ namespace MechJebLib.FuelFlowSimulation
         public bool IsEngine;
         public bool IsSepratron => IsEngine && IsThrottleLocked && ActivatesEvenIfDisconnected && InverseStage == DecoupledInStage;
 
-        // what the staging rules read, as KSP has it; the fuel flow simulation reads none of these
+        // what the staging rules read, as KSP has it; the fuel flow simulation reads none of these. Only a staging manager
+        // (SimVesselManager(fillStagingFacts: true)) fills them: elsewhere they stay at their defaults
 
         // the part tree: KSP's Part.parent and Part.children
         public SimPart? Parent;
@@ -62,11 +63,20 @@ namespace MechJebLib.FuelFlowSimulation
 
         public SimPartState State = SimPartState.IDLE;
         public bool IsParachute;
+
+        // MechJeb's PartExtensions.IsSepratron(), for the staging rules: activates even if disconnected, its engine in use is
+        // throttle locked, decoupled in its own stage, and no control source. Not IsSepratron above, the fuel flow
+        // simulation's own definition (from its own IsThrottleLocked and DecoupledInStage)
         public bool IsSepratronKsp;
         public bool HasStagingIcon;
         public uint CraftId;
 
-        // of the part's engine in use (a multi-mode engine's current mode, else an ignited engine, else the first)
+        // of the part's engine in use (a multi-mode engine's current mode, else an ignited engine, else the first), as
+        // PartExtensions has them, for the staging rules. EngineHasFuel is PartExtensions.EngineHasFuel(Part): not flamed out
+        // and not shut down (SimVesselPredicates' private EngineHasFuel asks the same of one SimModuleEngines).
+        // IsThrottleLockedEngine is that engine's throttleLocked, each tick (not IsThrottleLocked above, the fuel flow
+        // simulation's own, set at the build from the part's engine modules). UnstableUllage is RealFuels' unstable ullage, filled only for the
+        // engines of the next stage (InverseStage == the current stage - 1), the only stage the rules ask: false elsewhere
         public bool EngineHasFuel;
         public bool UnstableUllage;
         public bool IsThrottleLockedEngine;

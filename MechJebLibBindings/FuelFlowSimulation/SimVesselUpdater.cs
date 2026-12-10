@@ -243,7 +243,8 @@ namespace MechJebLibBindings.FuelFlowSimulation
                 engine.ModuleResiduals = 0;
                 engine.Ignited = false;
 
-                if (engine.IsModuleEnginesRf && _isRealFuelsLoadedCorrectly)
+                // fuel-flow facts only: a staging manager never runs a simulation, and each read boxes (reflection)
+                if (engine.IsModuleEnginesRf && _isRealFuelsLoadedCorrectly && !_manager.FillStagingFacts)
                 {
                     engine.ModuleResiduals = _rfPredictedMaximumResiduals.GetValue<double>(kspEngine);
                     engine.Ignited = _rfIgnited.GetValue<bool>(kspEngine);
@@ -334,18 +335,30 @@ namespace MechJebLibBindings.FuelFlowSimulation
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             private void UpdateProceduralFairingDecoupler(SimProceduralFairingDecoupler decoupler, PartModule kspPartModule)
             {
-                if (_manager.FillStagingFacts)
+                if (!_isProcFairingsLoadedCorrectly)
                 {
-                    decoupler.IsUnfired = KspPartFacts.IsUnfiredProceduralFairingDecoupler(kspPartModule, out Part? decoupled);
-                    decoupler.DecoupledPart = SimPartOf(decoupled);
+                    // KSP's own field lookup, as PartExtensions reads it
+                    if (_manager.FillStagingFacts)
+                    {
+                        decoupler.IsUnfired = KspPartFacts.IsUnfiredProceduralFairingDecoupler(kspPartModule, out Part? decoupledPart);
+                        decoupler.DecoupledPart = SimPartOf(decoupledPart);
+                    }
+
+                    return;
                 }
 
-                if (!_isProcFairingsLoadedCorrectly)
+                // the field read boxes its bool, so it is read once. A staging manager reads it only when the answer can
+                // depend on it (staging on), and only for IsUnfired, which is PartExtensions' IsUnfiredProceduralFairingDecoupler:
+                // not decoupled, staging on, and it releases its own part
+                if (_manager.FillStagingFacts)
+                {
+                    bool unfired = kspPartModule.part.stagingOn && !_pfDecoupled.GetValue<bool>(kspPartModule);
+                    decoupler.IsUnfired = unfired;
+                    decoupler.DecoupledPart = unfired ? SimPartOf(kspPartModule.part) : null;
                     return;
+                }
 
-                bool boolVal = _pfDecoupled.GetValue<bool>(kspPartModule);
-
-                decoupler.IsDecoupled = boolVal;
+                decoupler.IsDecoupled = _pfDecoupled.GetValue<bool>(kspPartModule);
             }
         }
     }
