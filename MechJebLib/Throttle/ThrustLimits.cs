@@ -82,9 +82,6 @@ namespace MechJebLib.Throttle
 
         /// <summary>The highest throttle the intakes' air allows.</summary>
         public double FlameoutThrottle;
-
-        /// <summary>The lowest propellant stability of the running engines, 1 when stable.</summary>
-        public double LowestUllage;
     }
 
     /// <summary>What the auto-RCS ullage hold reads.</summary>
@@ -96,7 +93,10 @@ namespace MechJebLib.Throttle
         /// <summary>An RCS thruster is enabled. The ullage hold reads it only for a request and a limit over 0.</summary>
         public bool HasEnabledRcs;
 
-        /// <summary>The lowest propellant stability of the running engines, 1 when stable.</summary>
+        /// <summary>
+        ///     The lowest propellant stability of the running engines, 1 when stable. The unstable-ignition limit reads it too:
+        ///     its default of 0 is unstable, so set it whenever that limit or the ullage hold is on.
+        /// </summary>
         public double LowestUllage;
 
         /// <summary>The forward thrust the RCS would give, whether the RCS group is on or not.</summary>

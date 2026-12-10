@@ -15,13 +15,44 @@ namespace MuMech
 {
     public class MechJebModuleThrustController : ComputerModule, IThrustLimits
     {
-        // MechJebLib.Throttle.DifferentialThrottleStatus lists the same names in the same order: the module casts one to the other
+        // MechJebLib.Throttle.DifferentialThrottleStatus has the same names: the module maps one to the other by name
         public enum DifferentialThrottleStatus
         {
             SUCCESS,
             ALL_ENGINES_OFF,
             MORE_ENGINES_REQUIRED,
             SOLVER_FAILED
+        }
+
+        // the lib's enums and the module's public ones (read by name by other mods), matched by name once: a name one side lacks
+        // maps to the safe value given, and is logged as an error at start
+        private static readonly LimitMode[] _limitModes = EnumByName<MechJebLib.Throttle.LimitMode, LimitMode>(LimitMode.NONE);
+        private static readonly SpeedHoldMode[] _speedHoldModes = EnumByName<TMode, SpeedHoldMode>(SpeedHoldMode.OFF);
+        private static readonly DifferentialThrottleStatus[] _diffThrottleStatuses =
+            EnumByName<MechJebLib.Throttle.DifferentialThrottleStatus, DifferentialThrottleStatus>(DifferentialThrottleStatus.SOLVER_FAILED);
+
+        // indexed by the value of each TFrom member
+        private static TTo[] EnumByName<TFrom, TTo>(TTo missing) where TFrom : struct, Enum where TTo : struct, Enum
+        {
+            var values = (TFrom[])Enum.GetValues(typeof(TFrom));
+            int size = 0;
+            foreach (TFrom v in values)
+                size = Math.Max(size, Convert.ToInt32(v) + 1);
+
+            var map = new TTo[size];
+            foreach (TFrom v in values)
+            {
+                string name = v.ToString();
+                if (Enum.TryParse(name, out TTo to) && Enum.IsDefined(typeof(TTo), to))
+                    map[Convert.ToInt32(v)] = to;
+                else
+                {
+                    map[Convert.ToInt32(v)] = missing;
+                    Debug.LogError($"MechJeb: {typeof(TTo).FullName} has no member {name} of {typeof(TFrom).FullName}, read as {missing}");
+                }
+            }
+
+            return map;
         }
 
         public MechJebModuleThrustController(MechJebCore core)
@@ -181,7 +212,7 @@ namespace MuMech
         [GeneralInfoItem("#MechJeb_ElectricLimit", InfoItem.Category.Thrust)] //Electric limit
         public void LimitElectricInfoItem() { }
 
-        // MechJebLib.Throttle.LimitMode lists the same names in the same order: Drive casts one to the other
+        // MechJebLib.Throttle.LimitMode has the same names: Drive maps one to the other by name (_limitModes)
         public enum LimitMode
         {
             NONE, TEMPERATURE, FLAMEOUT, ACCELERATION, THROTTLE, DYNAMIC_PRESSURE, MIN_THROTTLE, ELECTRIC, UNSTABLE_IGNITION,
@@ -325,10 +356,9 @@ namespace MuMech
                 _userCommandingRotationSmoothed--;
             }
 
-            // TMode lists the same names in the same order as SpeedHoldMode
             var holdInputs = new SpeedHoldInputs
             {
-                Mode                    = (SpeedHoldMode)(int)Tmode,
+                Mode                    = _speedHoldModes[(int)Tmode],
                 KillH                   = TransKillH,
                 TargetSpeed             = TransSpdAct,
                 HorizontalTarget        = TransHorizontalTarget.ToV3(),
@@ -419,7 +449,7 @@ namespace MuMech
                 AutoRCSUllaging                = limits.AutoRCSUllaging
             };
 
-            var inputs = new LimiterInputs { FlameoutThrottle = flameoutThrottle, LowestUllage = VesselState.LowestUllage };
+            var inputs = new LimiterInputs { FlameoutThrottle = flameoutThrottle };
             if (limits.LimitDynamicPressure)
             {
                 inputs.DynamicPressure = VesselState.DynamicPressure;
@@ -462,7 +492,7 @@ namespace MuMech
 
             ThrottleLimit      = (float)result.ThrottleLimit;
             ThrottleFixedLimit = (float)result.ThrottleFixedLimit;
-            Limiter            = (LimitMode)(int)result.Limiter;
+            Limiter            = _limitModes[(int)result.Limiter];
 
             // the ullage keeps the RCS group on through the RCS controller for the ticks it fires, which gives it back after
             if (result.UllageRcs)
@@ -974,7 +1004,8 @@ namespace MuMech
             if (_diffRatios.Length < nbEngines)
                 _diffRatios = new double[nbEngines];
 
-            var status = (DifferentialThrottleStatus)_thrust.FixedStep(_diffEngines, torque.ToV3(), Vessel.ctrlState.mainThrottle, _diffRatios);
+            DifferentialThrottleStatus status =
+                _diffThrottleStatuses[(int)_thrust.FixedStep(_diffEngines, torque.ToV3(), Vessel.ctrlState.mainThrottle, _diffRatios)];
 
             // Every other status gives the limits back: the engines would keep the last solution.
             if (status != DifferentialThrottleStatus.SUCCESS)

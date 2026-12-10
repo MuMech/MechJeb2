@@ -32,7 +32,7 @@ namespace MechJebLibTest.ThrottleTests
                         AltitudeTrue            = 100
                     }
                 },
-                Limiter = new LimiterInputs { FlameoutThrottle = 1, LowestUllage = 1 },
+                Limiter = new LimiterInputs { FlameoutThrottle = 1 },
                 Ullage  = new UllageInputs { LowestUllage = 1 }
             };
 
@@ -132,7 +132,6 @@ namespace MechJebLibTest.ThrottleTests
             c.Request.Driving        = true;
             c.Request.TargetThrottle = 1;
             c.Limits                 = new ThrustLimits { LimitToPreventUnstableIgnition = true, AutoRCSUllaging = true };
-            c.Limiter.LowestUllage   = 0.5;
             c.Ullage = new UllageInputs
             {
                 RealFuelsLoaded = true, HasEnabledRcs = true, LowestUllage = 0.5, RcsThrustUp = 2, ThrustAvailable = 100, LastThrottle = 0

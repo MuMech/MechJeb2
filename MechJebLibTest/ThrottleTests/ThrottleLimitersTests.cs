@@ -131,9 +131,9 @@ namespace MechJebLibTest.ThrottleTests
         [Fact]
         public void Apply_UnstableIgnition()
         {
-            var inputs = new LimiterInputs { LowestUllage = 0.99 };
+            var ullage = new UllageInputs { LowestUllage = 0.99 };
             var limits = new ThrustLimits { LimitToPreventUnstableIgnition = true };
-            LimiterResult r = ThrottleLimiters.Apply(0.5, inputs, default, limits);
+            LimiterResult r = ThrottleLimiters.Apply(0.5, default, ullage, limits);
             Assert.Equal(0, r.Throttle, 9);
             Assert.Equal(0, r.ThrottleLimit, 9);
             Assert.Equal(1, r.ThrottleFixedLimit, 9);
@@ -144,10 +144,9 @@ namespace MechJebLibTest.ThrottleTests
         [Fact]
         public void Apply_UllageHoldsBeforeIgnition()
         {
-            var inputs = new LimiterInputs { LowestUllage = 0.9 };
             var ullage = new UllageInputs { RealFuelsLoaded = true, HasEnabledRcs = true, LowestUllage = 0.9, LastThrottle = 0 };
             var limits = new ThrustLimits { AutoRCSUllaging = true, LimitToPreventUnstableIgnition = true };
-            LimiterResult r = ThrottleLimiters.Apply(0.5, inputs, ullage, limits);
+            LimiterResult r = ThrottleLimiters.Apply(0.5, default, ullage, limits);
             Assert.Equal(0, r.Throttle, 9);
             Assert.Equal(LimitMode.AUTO_RCS_ULLAGE, r.Limiter);
             Assert.True(r.UllageRcs);
@@ -175,9 +174,9 @@ namespace MechJebLibTest.ThrottleTests
                 ElectricEngineRunning = true,
                 ElectricAmount        = double.NaN,
                 ElectricCapacity      = double.NaN,
-                FlameoutThrottle      = double.NaN,
-                LowestUllage          = double.NaN
+                FlameoutThrottle      = double.NaN
             };
+            var ullage = new UllageInputs { LowestUllage = double.NaN };
             var limits = new ThrustLimits
             {
                 LimitThrottle                  = true,
@@ -195,7 +194,7 @@ namespace MechJebLibTest.ThrottleTests
                 MinThrottle                    = 0.3,
                 LimitToPreventUnstableIgnition = true
             };
-            LimiterResult r = ThrottleLimiters.Apply(0.7, inputs, default, limits);
+            LimiterResult r = ThrottleLimiters.Apply(0.7, inputs, ullage, limits);
             Assert.Equal(0.7, r.Throttle, 9);
             Assert.Equal(1, r.ThrottleLimit, 9);
             Assert.Equal(1, r.ThrottleFixedLimit, 9);

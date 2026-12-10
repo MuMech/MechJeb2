@@ -84,7 +84,7 @@ namespace MechJebLib.Throttle
 
             // prevent ignition if there is any chance of failure
             r.IgnitionPrevented = limits.LimitToPreventUnstableIgnition && throttle > 0 && r.ThrottleLimit > 0 &&
-                                  inputs.LowestUllage < UllageHold.STABLE_ULLAGE;
+                                  ullage.LowestUllage < UllageHold.STABLE_ULLAGE;
             if (r.IgnitionPrevented)
                 SetTempLimit(ref r, 0, LimitMode.UNSTABLE_IGNITION);
 

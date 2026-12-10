@@ -9,7 +9,7 @@ using MechJebLib.Utils;
 
 namespace MechJebLib.Throttle
 {
-    // MechJebModuleThrustController.DifferentialThrottleStatus lists the same names in the same order: the module casts one to the other
+    // MechJebModuleThrustController.DifferentialThrottleStatus has the same names: the module maps one to the other by name
     public enum DifferentialThrottleStatus { SUCCESS, ALL_ENGINES_OFF, MORE_ENGINES_REQUIRED, SOLVER_FAILED }
 
     /// <summary>One engine for the differential throttle, in the vessel's frame (Unity's axes: up is (0, 1, 0)).</summary>

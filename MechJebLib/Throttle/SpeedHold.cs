@@ -11,7 +11,7 @@ using static MechJebLib.Utils.Statics;
 namespace MechJebLib.Throttle
 {
     /// <summary>What the speed hold keeps.</summary>
-    // MechJebModuleThrustController.TMode lists the same names in the same order: the module casts one to the other
+    // MechJebModuleThrustController.TMode has the same names: the module maps one to the other by name
     public enum SpeedHoldMode { OFF, KEEP_ORBITAL, KEEP_SURFACE, KEEP_VERTICAL, DIRECT }
 
     /// <summary>The vessel's state for one tick of the speed hold. The vectors are in any one frame.</summary>
