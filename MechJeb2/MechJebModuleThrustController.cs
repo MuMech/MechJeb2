@@ -596,10 +596,16 @@ namespace MuMech
                 SetTempLimit(0.0F, LimitMode.UNSTABLE_IGNITION);
             }
 
-            // we have to force the throttle here so that rssMode can work, otherwise we don't get our last throttle command
-            // back on the next tick after disabling.  we save this before applying the throttle limits so that we preserve
-            // the requested throttle, and not the limited throttle.
-            if (Core.RssMode)
+            // RssMode ("Module disabling does not kill throttle"). KSP builds each tick's FlightCtrlState from the pilot's throttle,
+            // FlightInputHandler.state, and FlightInputHandler.FixedUpdate starts each tick from that same value. An autopilot sets
+            // only s.mainThrottle, for this tick, so when it disengages the throttle falls back to the pilot's setting (often 0): with
+            // RO's limited ignitions that cut can cost an engine. With RssMode on, the ascent autopilots skip ThrustOff() when they
+            // disengage, and while a consumer drives the throttle its requested throttle (before the limits below) is copied into
+            // FlightInputHandler.state every tick. The last driven tick's value stays there as the pilot's throttle, so the burn goes
+            // on, whatever the launch throttle (PRELAUNCH_DEFAULT_THROTTLE) was. While nothing drives (Users.Count == 1, the self-pin)
+            // there is no copy: s.mainThrottle is then this tick's snapshot of FlightInputHandler.state, and copying it back would
+            // undo a throttle another mod wrote there earlier in the OnFlyByWire chain (kRPC 0.8.0, #2870).
+            if (Core.RssMode && Users.Count > 1)
                 SetFlightGlobals(s.mainThrottle);
 
             if (double.IsNaN(ThrottleLimit)) ThrottleLimit = 1.0F;
