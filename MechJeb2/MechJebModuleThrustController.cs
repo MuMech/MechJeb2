@@ -124,8 +124,7 @@ namespace MuMech
         private readonly Dictionary<ModuleEngines, float> _thrustLimitsBeforeDifferentialThrottle =
             new Dictionary<ModuleEngines, float>();
 
-        // The differential throttle's solver, its engines and its ratios, reused from tick to tick
-        private readonly DiffThrottleSolver _diffSolver = new DiffThrottleSolver();
+        // The differential throttle's engines and ratios, reused from tick to tick
         private readonly List<DiffEngine> _diffEngines = new List<DiffEngine>();
         private double[] _diffRatios = new double[0];
 
@@ -193,19 +192,16 @@ namespace MuMech
 
         public float TargetThrottle;
 
-        private bool _tmodeChanged;
-
-        // the Translatron's modes and Kill H/S
-        private readonly SpeedHold _speedHold = new SpeedHold();
+        // the decisions: the speed hold (the Translatron's modes and Kill H/S), the limiters, the differential throttle and the
+        // "Gimbals before RCS" latch, which is set once the gimbals out-torque the thrusters and kept until the engines stop (with the
+        // flags off the thrusters' torque reads 0)
+        private readonly ThrustController _thrust = new ThrustController();
 
         public float LastThrottle;
         private bool _userCommandingRotation => _userCommandingRotationSmoothed > 0;
         private int _userCommandingRotationSmoothed;
         // 0: the thrusters rotate, 1: no pitch or yaw (the gimbals do it), 2: no rotation
         private int _lastRcsRotationOff;
-
-        // set once the gimbals out-torque the thrusters, kept until the engines stop: with the flags off the thrusters' torque reads 0
-        private bool _gimbalOnly;
 
         public enum TMode
         {
@@ -226,7 +222,7 @@ namespace MuMech
                 if (_tmode != value)
                 {
                     _tmode = value;
-                    _tmodeChanged = true;
+                    _thrust.ModeChanged();
                 }
             }
         }
@@ -249,7 +245,7 @@ namespace MuMech
                 new ScreenMessage(Localizer.Format("#MechJeb_Ascent_srcmsg1"), 2f,
                     ScreenMessageStyle.UPPER_CENTER); //"<color=orange>[MechJeb]: Killing throttle to prevent unstable ignition</color>"
             _hoverslamAutopilot = Core.GetComputerModule<MechJebModuleHoverslamAutopilot>();
-            _speedHold.ResetPid();
+            _thrust.SpeedHold.ResetPid();
             // Permanent self-pin: keep this module always Enabled so its throttle limiters and
             // auto-RCS-ullaging run every tick as an always-on safety service, even when no autopilot
             // is driving the throttle (e.g. the player is flying manually). Active throttle control is
@@ -363,35 +359,10 @@ namespace MuMech
                 DifferentialThrottle    = DifferentialThrottle
             };
 
-            SpeedHoldResult hold = _speedHold.Step(holdInputs);
-
-            if (hold.AimThrust)
-            {
-                // Aim the engines' thrust, not the control forward. The target is the whole attitude: the vessel's own, turned by what takes
-                // its thrust to the wanted direction. A forward direction alone leaves roll to the controller, and with the thrust off the
-                // forward axis any roll moves the thrust. When the thrust is on the wanted direction this is the current attitude, so it
-                // holds; with the engines on the forward axis it aims the control forward.
-                Transform t = Vessel.GetTransform();
-                QuaternionD current = QuaternionD.LookRotation(t.up, -t.forward);
-                Core.Attitude.AttitudeTo(MathExtensions.FromToRotation(hold.ThrustDirection.ToVector3d(), hold.WantedDirection.ToVector3d()) * current,
-                    AttitudeReference.INERTIAL, null);
-            }
-
-            // a float value: the cast is exact
-            if (hold.Active)
-                TargetThrottle = (float)hold.TargetThrottle;
-
             // Only command the throttle if an actual consumer is engaged; otherwise leave it to the
             // player or other mods. The module self-pins one permanent user in OnStart (to stay always
             // Enabled for the limiter/ullage service), so "a consumer is driving" means Count > 1, not > 0.
-            if (Users.Count > 1)
-                s.mainThrottle = TargetThrottle;
-
-            if (PanicCut)
-                s.mainThrottle = 0;
-
-            // a NaN request is 0, as ThrottleLimiters.Apply takes it
-            float requested = float.IsNaN(s.mainThrottle) ? 0 : s.mainThrottle;
+            bool driving = Users.Count > 1;
 
             IThrustLimits limits = Limits;
 
@@ -456,10 +427,43 @@ namespace MuMech
                 ThrustMinimum   = VesselState.ThrustMinimum,
                 LastThrottle    = LastThrottle
             };
-            if (ullage.RealFuelsLoaded && limits.AutoRCSUllaging && requested > 0)
+            // the ullage hold reads it only for a throttle over 0, which is the player's when no autopilot drives, and the target's
+            // after the speed hold when one does
+            if (ullage.RealFuelsLoaded && limits.AutoRCSUllaging && !PanicCut && (driving || s.mainThrottle > 0))
                 ullage.HasEnabledRcs = Vessel.hasEnabledRCSModules();
 
-            LimiterResult result = ThrottleLimiters.Apply(requested, inputs, ullage, thrustLimits);
+            ThrustDriveCommand command = _thrust.DriveStep(new ThrustDriveInputs
+            {
+                SpeedHold      = holdInputs,
+                Driving        = driving,
+                TargetThrottle = TargetThrottle,
+                PlayerThrottle = s.mainThrottle,
+                PanicCut       = PanicCut,
+                Limiter        = inputs,
+                Ullage         = ullage,
+                Limits         = thrustLimits
+            });
+
+            SpeedHoldResult hold = command.SpeedHold;
+            if (hold.AimThrust)
+            {
+                // Aim the engines' thrust, not the control forward. The target is the whole attitude: the vessel's own, turned by what takes
+                // its thrust to the wanted direction. A forward direction alone leaves roll to the controller, and with the thrust off the
+                // forward axis any roll moves the thrust. When the thrust is on the wanted direction this is the current attitude, so it
+                // holds; with the engines on the forward axis it aims the control forward.
+                Transform t = Vessel.GetTransform();
+                QuaternionD current = QuaternionD.LookRotation(t.up, -t.forward);
+                Core.Attitude.AttitudeTo(MathExtensions.FromToRotation(hold.ThrustDirection.ToVector3d(), hold.WantedDirection.ToVector3d()) * current,
+                    AttitudeReference.INERTIAL, null);
+            }
+
+            // float values: the casts are exact
+            if (hold.Active)
+                TargetThrottle = (float)command.TargetThrottle;
+
+            float requested = (float)command.RequestedThrottle;
+
+            LimiterResult result = command.Limits;
 
             ThrottleLimit      = (float)result.ThrottleLimit;
             ThrottleFixedLimit = (float)result.ThrottleFixedLimit;
@@ -840,25 +844,22 @@ namespace MuMech
 
         public override void OnUpdate()
         {
-            if (_tmodeChanged)
-            {
-                _speedHold.Reset(LastThrottle);
-                _tmodeChanged = false;
+            // The speed hold is reset after a mode change. "Gimbals before RCS": while the engines burn and their gimbals give far more
+            // pitch and yaw torque than the thrusters, MechJeb's attitude control leaves pitch and yaw to the gimbals. The thrusters keep
+            // roll, and get everything back when the engines stop, or while another mod has taken MechJeb's controls (RP-1 without
+            // enough avionics)
+            ThrustUpdateCommand command = _thrust.UpdateStep(LastThrottle, Core.RCS.rcsGimbalOnly, Core.Attitude.Enabled, Core.DeactivateControl,
+                VesselState.ThrustCurrent, VesselState.TorqueGimbal.Positive.x, VesselState.RCSTorqueAvailable.Positive.x,
+                VesselState.TorqueGimbal.Positive.z, VesselState.RCSTorqueAvailable.Positive.z, Core.RCS.rcsGimbalThreshold);
+
+            if (command.ResetDone)
                 NeutralizeControlsKeepTrims();
-            }
 
             // "Use RCS for rotation" off: the thrusters don't rotate the vessel, whether the pilot or the attitude controller (SmartASS and
             // every autopilot) does the turning
             bool disableThrusters = (_userCommandingRotation || Core.Attitude.Enabled) && !Core.RCS.rcsForRotation;
 
-            // "Gimbals before RCS": while the engines burn and their gimbals give far more pitch and yaw torque than the thrusters, MechJeb's
-            // attitude control leaves pitch and yaw to the gimbals. The thrusters keep roll, and get everything back when the engines stop,
-            // or while another mod has taken MechJeb's controls (RP-1 without enough avionics)
-            _gimbalOnly = GimbalOverRcs.GimbalOnly(_gimbalOnly, Core.RCS.rcsGimbalOnly, Core.Attitude.Enabled, Core.DeactivateControl,
-                VesselState.ThrustCurrent, VesselState.TorqueGimbal.Positive.x, VesselState.RCSTorqueAvailable.Positive.x,
-                VesselState.TorqueGimbal.Positive.z, VesselState.RCSTorqueAvailable.Positive.z, Core.RCS.rcsGimbalThreshold);
-
-            int rcsRotationOff = disableThrusters ? 2 : _gimbalOnly ? 1 : 0;
+            int rcsRotationOff = disableThrusters ? 2 : command.GimbalOnly ? 1 : 0;
             if (rcsRotationOff != _lastRcsRotationOff || (rcsRotationOff > 0 && Vessel.parts.Count != _rcsPartCount))
             {
                 _lastRcsRotationOff = rcsRotationOff;
@@ -968,7 +969,7 @@ namespace MuMech
             if (_diffRatios.Length < nbEngines)
                 _diffRatios = new double[nbEngines];
 
-            var status = (DifferentialThrottleStatus)_diffSolver.Solve(_diffEngines, torque.ToV3(), Vessel.ctrlState.mainThrottle, _diffRatios);
+            var status = (DifferentialThrottleStatus)_thrust.FixedStep(_diffEngines, torque.ToV3(), Vessel.ctrlState.mainThrottle, _diffRatios);
 
             // Every other status gives the limits back: the engines would keep the last solution.
             if (status != DifferentialThrottleStatus.SUCCESS)
