@@ -90,14 +90,18 @@ namespace MechJebLib.FuelFlowSimulation.PartModules
         public bool EngineIgnited;
         public bool Flameout;
 
-        // what the staging rules read, as KSP has it (finalThrust, engineShutdown, allowShutdown, and
-        // IsUnrestartableDeadEngineKsp: KSP's IsUnrestartableDeadEngine() as is, where IsUnrestartableDeadEngine above, the fuel
-        // flow simulation's, is false while the vessel has a launch clamp); the fuel flow simulation reads none of these. Only
-        // a staging manager (SimVesselManager(fillStagingFacts: true)) fills them: elsewhere they stay at their defaults
+        // what the staging rules read, as KSP has it (finalThrust, engineShutdown, allowShutdown); the fuel flow simulation reads
+        // none of these. Only a staging manager (SimVesselManager(fillStagingFacts: true)) fills them: elsewhere they stay at
+        // their defaults
         public double FinalThrust;
         public bool EngineShutdown;
         public bool AllowShutdown = true;
-        public bool IsUnrestartableDeadEngineKsp;
+
+        // KSP's IsUnrestartableDeadEngine() as is, where IsUnrestartableDeadEngine above, the fuel flow simulation's, is false
+        // while the vessel has a launch clamp. Read through MechJebLib.Staging.StagingFacts.IsUnrestartableDeadEngineKsp, which
+        // asks the vessel's staging fact reader when there is one; with none, the fact as set
+        public bool IsUnrestartableDeadEngineKspFact;
+        public int  DeadEngineGeneration = -1;
 
         // ModuleEnginesRF throttle response and ignition state, left at RealFuels' declared defaults on other engines
         public bool PressureFed;
@@ -272,7 +276,8 @@ namespace MechJebLib.FuelFlowSimulation.PartModules
             FinalThrust = 0;
             EngineShutdown = false;
             AllowShutdown = true;
-            IsUnrestartableDeadEngineKsp = false;
+            IsUnrestartableDeadEngineKspFact = false;
+            DeadEngineGeneration = -1;
             PressureFed = false;
             ThrottlePressureFedStartupMult = 0;
             ThrottleDownMult = 0;

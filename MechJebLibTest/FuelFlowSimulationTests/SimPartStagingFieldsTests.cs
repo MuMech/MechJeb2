@@ -32,7 +32,8 @@ namespace MechJebLibTest.FuelFlowSimulationTests
                 p.State = SimPartState.ACTIVE;
                 p.IsParachute = true;
                 p.IsSepratronKsp = true;
-                p.UnstableUllage = true;
+                p.UnstableUllageFact = true;
+                p.UnstableUllageGeneration = 7;
                 p.EngineHasFuel = true;
                 p.IsThrottleLockedEngine = true;
                 p.Parent = other;
@@ -47,7 +48,8 @@ namespace MechJebLibTest.FuelFlowSimulationTests
                 engine.FinalThrust = 1;
                 engine.EngineShutdown = true;
                 engine.AllowShutdown = false;
-                engine.IsUnrestartableDeadEngineKsp = true;
+                engine.IsUnrestartableDeadEngineKspFact = true;
+                engine.DeadEngineGeneration = 7;
                 p.Modules.Add(engine);
 
                 var decoupler = SimModuleDecouple.Borrow(p);
@@ -61,8 +63,9 @@ namespace MechJebLibTest.FuelFlowSimulationTests
                 p.Modules.Add(dockingNode);
 
                 var fairing = SimProceduralFairingDecoupler.Borrow(p);
-                fairing.IsUnfired = true;
-                fairing.DecoupledPart = other;
+                fairing.IsUnfiredFact = true;
+                fairing.DecoupledPartFact = other;
+                fairing.UnfiredGeneration = 7;
                 p.Modules.Add(fairing);
 
                 var rcs = SimModuleRCS.Borrow(p);
@@ -81,7 +84,8 @@ namespace MechJebLibTest.FuelFlowSimulationTests
                 Assert.Equal(SimPartState.IDLE, p.State);
                 Assert.False(p.IsParachute);
                 Assert.False(p.IsSepratronKsp);
-                Assert.False(p.UnstableUllage);
+                Assert.False(p.UnstableUllageFact);
+                Assert.Equal(-1, p.UnstableUllageGeneration);
                 Assert.False(p.EngineHasFuel);
                 Assert.False(p.IsThrottleLockedEngine);
                 Assert.Null(p.Parent);
@@ -96,7 +100,8 @@ namespace MechJebLibTest.FuelFlowSimulationTests
                 Assert.Equal(0.0, engine.FinalThrust);
                 Assert.False(engine.EngineShutdown);
                 Assert.True(engine.AllowShutdown);
-                Assert.False(engine.IsUnrestartableDeadEngineKsp);
+                Assert.False(engine.IsUnrestartableDeadEngineKspFact);
+                Assert.Equal(-1, engine.DeadEngineGeneration);
                 p.Modules.Add(engine);
 
                 var decoupler = SimModuleDecouple.Borrow(p);
@@ -110,8 +115,9 @@ namespace MechJebLibTest.FuelFlowSimulationTests
                 p.Modules.Add(dockingNode);
 
                 var fairing = SimProceduralFairingDecoupler.Borrow(p);
-                Assert.False(fairing.IsUnfired);
-                Assert.Null(fairing.DecoupledPart);
+                Assert.False(fairing.IsUnfiredFact);
+                Assert.Null(fairing.DecoupledPartFact);
+                Assert.Equal(-1, fairing.UnfiredGeneration);
                 p.Modules.Add(fairing);
 
                 var rcs = SimModuleRCS.Borrow(p);
