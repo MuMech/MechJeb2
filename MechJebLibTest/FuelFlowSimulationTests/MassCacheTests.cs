@@ -142,6 +142,8 @@ namespace MechJebLibTest.FuelFlowSimulationTests
             v.Dispose();
 
             SimVessel w = SimVessel.Borrow();
+            // the pool gave back the vessel whose cache was set
+            Assert.Same(v, w);
             Assert.Equal(int.MinValue, (int)typeof(SimVessel).GetField("_massStage",
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(w));
             w.Dispose();
@@ -162,7 +164,9 @@ namespace MechJebLibTest.FuelFlowSimulationTests
         private static string R(double d) => d.ToString("G17", CultureInfo.InvariantCulture);
 
         // each vessel run as built, with cos losses and without, then run once more from the stage it was built at, on what
-        // the second run left in its tanks; every field of every segment and every part's mass after each run
+        // the second run left in its tanks; every field of every segment and every part's mass after each run.  a finished
+        // run leaves the cache on another stage, so the rerun recomputes every mass whether Run() invalidates or not:
+        // ARunSeesTheMassesChangedSinceTheLastUpdateMass covers the invalidation
         private static string AllResults()
         {
             var sb = new StringBuilder();
@@ -193,8 +197,8 @@ namespace MechJebLibTest.FuelFlowSimulationTests
                     }
                     catch (Exception e)
                     {
-                        sb.Append("  exception ").Append(e.GetType().Name).Append(": ").Append(e.Message).Append('\n');
-                        continue;
+                        // a setup that throws compares nothing: fail it
+                        throw new InvalidOperationException($"{name} {run}: the simulation threw", e);
                     }
 
                     foreach (FuelStats s in sim.Segments)
