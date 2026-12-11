@@ -117,7 +117,8 @@ namespace MechJebLib.FuelFlowSimulation
 
         // the mass of a part without resources only changes with CurrentStage (its staged or unstaged module mass), so it is
         // computed on the first UpdateMass() of a stage, and later ones recompute only the parts with resources.  the sum
-        // adds every part's Mass in the same order either way, so Mass is the same to the last bit.
+        // adds every part's Mass in the same order either way, so Mass is the same to the last bit.  a caller that changed
+        // a part outside a FuelFlowSimulation run calls InvalidateMass() first (Run() does it).
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void UpdateMass()
         {
@@ -158,8 +159,8 @@ namespace MechJebLib.FuelFlowSimulation
             }
         }
 
-        // the parts' masses are recomputed in full on the next UpdateMass(): their dry, crew and module masses may have
-        // changed since the last one (the VesselUpdater refreshes them between runs)
+        // the parts' masses are recomputed in full on the next UpdateMass(): a part may have changed since the last one (the
+        // VesselUpdater refreshes the resources and the disabled resources' mass between runs)
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void InvalidateMass() => _massStage = int.MinValue;
 
