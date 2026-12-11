@@ -25,6 +25,7 @@ namespace MechJebLibBindings.FuelFlowSimulation
             private HashSet<int>                          _intakeResourcesWithoutOxygen => _manager._intakeResourcesWithoutOxygen;
 
             private static readonly ClassContext _rfModuleEnginesRf = Assembly("RealFuels").Class("RealFuels.ModuleEnginesRF");
+            private static readonly ClassContext _solverEngine = Assembly("SolverEngines").Class("SolverEngines.ModuleEnginesSolver");
             private static readonly FieldContext _rfSpoolUpTime = Assembly("RealFuels").Class("RealFuels.ModuleEnginesRF").Field("effectiveSpoolUpTime");
             private static readonly FieldContext _rfAutoCutoff = Assembly("RealFuels").Class("RealFuels.ModuleEnginesRF").Field("autoCutoff");
             private static readonly FieldContext _rfUllage = Assembly("RealFuels").Class("RealFuels.ModuleEnginesRF").Field("ullage");
@@ -348,7 +349,9 @@ namespace MechJebLibBindings.FuelFlowSimulation
                 engine.MaxThrust = kspEngine.maxThrust;
                 engine.MinThrust = kspEngine.minThrust;
                 engine.Clamp = kspEngine.CLAMP;
-                engine.FlameoutBar = kspEngine.flameoutBar;
+                // SolverEngines (RealFuels' ModuleEnginesRF, AJE) uses flameoutBar as a switch, float.MaxValue while flamed out
+                // and 0 while running, and flames its engines out itself: only stock ModuleEngines has a flameout threshold
+                engine.FlameoutBar = _solverEngine.IsInstance(kspEngine) ? 0 : kspEngine.flameoutBar;
                 engine.FlowMultCap = kspEngine.flowMultCap;
                 engine.FlowMultCapSharpness = kspEngine.flowMultCapSharpness;
                 engine.AtmChangeFlow = kspEngine.atmChangeFlow;

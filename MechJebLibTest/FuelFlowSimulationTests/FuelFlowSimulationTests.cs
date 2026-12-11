@@ -828,7 +828,7 @@ namespace MechJebLibTest.FuelFlowSimulationTests
             }
             else
             {
-                // each step reads the curve at the fill it starts from, a hundredth apart, which runs the motor down a touch early
+                // each step holds the flow read at its middle, a hundredth of the fill wide, a touch over the mean flow of the step
                 Assert.InRange(s.DeltaTime, 0.995 * 2 * Math.Log(2) * nominalBurn, 2 * Math.Log(2) * nominalBurn);
 
                 // the mean thrust: the impulse over the burn time
@@ -863,6 +863,32 @@ namespace MechJebLibTest.FuelFlowSimulationTests
             FuelStats s = segments[0];
             double burnt = s.StartMass - s.EndMass;
             Assert.InRange(burnt, 0.92 * SEPRATRON_SOLID_FUEL, 0.94 * SEPRATRON_SOLID_FUEL);
+        }
+
+        // a solid motor's tail-off (RO's Tiny Tim: 31 % of its thrust at 10 % fill, 3 % on the empty motor) falls steeply over
+        // the last steps.  each step holds its flow, so the curve is read at the middle of the step: read at its start, every
+        // step of the tail burns too fast, and the Tiny Tim's burn came out 6 % short in game (Spike 243).  the burn time is
+        // the integral of 1 / flow over the fill, and the flameout bar is 0, as on a SolverEngines engine
+        [Fact]
+        public void ThrustCurveTailOffKeepsTheBurnTime()
+        {
+            SimVessel v = SimVesselFixtures.SepratronTinCan(100, true);
+            SimModuleEngines e = Engine(v);
+            e.ThrustCurve.Clear();
+            const double tailFill = 0.1, tailStart = 0.314, empty = 0.03;
+            double tailSlope = (tailStart - empty) / tailFill;
+            double bodySlope = (1 - tailStart) / (1 - tailFill);
+            PartFixtures.AppendCubicHermite(e.ThrustCurve, 0, tailFill, 0, tailFill, empty, tailSlope, tailStart, tailSlope);
+            PartFixtures.AppendCubicHermite(e.ThrustCurve, tailFill, 1, tailFill, 1 - tailFill, tailStart, bodySlope, 1, bodySlope);
+            e.FlameoutBar = 0;
+            double nominalBurn = SEPRATRON_SOLID_FUEL / SEPRATRON_MAX_FUEL_FLOW;
+            double burn = nominalBurn * (Math.Log(tailStart / empty) / tailSlope + Math.Log(1 / tailStart) / bodySlope);
+
+            List<FuelStats> segments = Run(v);
+
+            FuelStats s = segments[0];
+            s.EndMass.ShouldEqual(SEPRATRON_TIN_CAN_MASS - SEPRATRON_SOLID_FUEL, 1e-6);
+            Assert.InRange(s.DeltaTime, 0.995 * burn, 1.005 * burn);
         }
 
         // RealFuels reads the curve at its curveResource's fill above the residuals, as a fraction of the capacity above them: a

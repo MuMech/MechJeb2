@@ -53,7 +53,15 @@ namespace MechJebLib.FuelFlowSimulation.PartModules
         public float MultIsp;
         public float Clamp;
 
-        // KSP flames an engine out when its flow multiplier drops below this (ModuleEngines.CalculateThrust)
+        // a thrust curve changes an engine's flow as its tanks drain, which a step at a fixed flow can't follow: while one
+        // burns, a step moves the fill the curve is read at by at most this much, and the curve is read again for the next
+        public const double THRUST_CURVE_FILL_STEP = 0.01;
+
+        // but a step is never shorter than KSP's physics frame, which is how often KSP reads the curve itself
+        public const double THRUST_CURVE_MIN_STEP = 0.02;
+
+        // KSP flames an engine out when its flow multiplier drops below this (ModuleEngines.CalculateThrust).  0 on a
+        // SolverEngines engine, which uses the field as its own flameout switch
         public double FlameoutBar;
 
         // RealFuels reads the thrust curve at the fill of its curveResource alone, net of the residuals (-1: KSP's reading, the
@@ -494,7 +502,7 @@ namespace MechJebLib.FuelFlowSimulation.PartModules
             }
 
             if (UseThrustCurve)
-                flowMultiplier *= ThrustCurve.Evaluate(ThrustCurveReading().at);
+                flowMultiplier *= ThrustCurve.Evaluate(ThrustCurveMidStep());
 
             if (UseVelCurve)
                 flowMultiplier *= VelCurve.Evaluate(_machNumber);
@@ -546,6 +554,26 @@ namespace MechJebLib.FuelFlowSimulation.PartModules
             }
 
             return (ratio, maxTime);
+        }
+
+        // the step's flow is held for the whole step, so the curve is read at the middle of the step the simulation will take:
+        // read at its start, a curve that falls steeply (a solid motor's tail-off) gives each step too much flow and the burn
+        // ends early.  the step moves the reading by the fill step, or the minimum step's worth at the drains last applied, and
+        // the last one ends where the propellant runs out
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private double ThrustCurveMidStep()
+        {
+            (double at, double maxTime) = ThrustCurveReading();
+
+            if (maxTime >= double.MaxValue)
+                return at;
+
+            double stepTime = System.Math.Max(THRUST_CURVE_FILL_STEP * maxTime, THRUST_CURVE_MIN_STEP);
+
+            if (ThrustCurveUseTime)
+                return at + 0.5 * stepTime;
+
+            return at - 0.5 * System.Math.Min(stepTime / maxTime, at);
         }
 
         // the time in which the point the thrust curve is read at moves by fillStep of the curve, at the drains of the current step
