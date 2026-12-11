@@ -17,12 +17,8 @@ namespace MechJebLib.FuelFlowSimulation
     {
         private const int MAXSTEPS = 10_000;
 
-        // a thrust curve changes an engine's flow as its tanks drain, which a step at a fixed flow can't follow: while one
-        // burns, a step moves the fill the curve is read at by at most this much, and the curve is read again for the next
-        private const double THRUST_CURVE_FILL_STEP = 0.01;
-
-        // but a step is never shorter than KSP's physics frame, which is how often KSP reads the curve itself
-        private const double THRUST_CURVE_MIN_STEP = 0.02;
+        private const double THRUST_CURVE_FILL_STEP = SimModuleEngines.THRUST_CURVE_FILL_STEP;
+        private const double THRUST_CURVE_MIN_STEP  = SimModuleEngines.THRUST_CURVE_MIN_STEP;
 
         public readonly List<FuelStats> Segments = new List<FuelStats>();
 
