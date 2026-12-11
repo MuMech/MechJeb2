@@ -2,7 +2,6 @@ extern alias JetBrainsAnnotations;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.Linq;
 using JetBrainsAnnotations::JetBrains.Annotations;
 using KSP.Localization;
 using MechJebLibBindings;
@@ -242,6 +241,9 @@ namespace MuMech
         private bool BrakingToLand =>
             (Core.Landing != null && Core.Landing.Enabled) || (_hoverslamAutopilot != null && _hoverslamAutopilot.Enabled);
 
+        // the unstable-ignition limiter held the throttle at 0 on the last tick
+        private bool _preventingIgnition;
+
         public override void OnStart(PartModule.StartState state)
         {
             _preventingUnstableIgnitionsMessage =
@@ -258,6 +260,7 @@ namespace MuMech
 
             GameEvents.onProtoVesselSave.Add(OnProtoVesselSave);
             GameEvents.onProtoVesselSave.Add(SaveThrustLimits);
+            GameEvents.onProtoVesselSave.Add(SaveClosedIntakes);
 
             base.OnStart(state);
         }
@@ -542,6 +545,9 @@ namespace MuMech
                 }
             }
 
+            if (!(LimitToPreventFlameout && ManageIntakes) && _intakesClosedByMechJeb.Count > 0)
+                ReopenIntakes();
+
             if (LimitToPreventFlameout)
             {
                 // This clause benefits being last: if we don't need much air
@@ -576,20 +582,30 @@ namespace MuMech
             else Core.RCS.Users.Remove(this);
 
             /* prevent unstable ignitions */
-            if (limits.LimitToPreventUnstableIgnition && s.mainThrottle > 0.0F && ThrottleLimit > 0.0F)
+            // prevent ignition if there is any chance of failure
+            bool wasPreventingIgnition = _preventingIgnition;
+            _preventingIgnition = limits.LimitToPreventUnstableIgnition && s.mainThrottle > 0.0F && ThrottleLimit > 0.0F &&
+                                  VesselState.LowestUllage < 0.996;
+            if (_preventingIgnition)
             {
-                if (VesselState.LowestUllage < 0.996) // prevent ignition if there is any chance of failure
-                {
-                    ScreenMessages.PostScreenMessage(_preventingUnstableIgnitionsMessage);
+                // re-posting the same message keeps it on screen; the log line once as the cut starts
+                ScreenMessages.PostScreenMessage(_preventingUnstableIgnitionsMessage);
+                if (!wasPreventingIgnition)
                     Debug.Log("MechJeb Unstable Ignitions: preventing ignition in state: " + VesselState.LowestUllage);
-                    SetTempLimit(0.0F, LimitMode.UNSTABLE_IGNITION);
-                }
+
+                SetTempLimit(0.0F, LimitMode.UNSTABLE_IGNITION);
             }
 
-            // we have to force the throttle here so that rssMode can work, otherwise we don't get our last throttle command
-            // back on the next tick after disabling.  we save this before applying the throttle limits so that we preserve
-            // the requested throttle, and not the limited throttle.
-            if (Core.RssMode)
+            // RssMode ("Module disabling does not kill throttle"). KSP builds each tick's FlightCtrlState from the pilot's throttle,
+            // FlightInputHandler.state, and FlightInputHandler.FixedUpdate starts each tick from that same value. An autopilot sets
+            // only s.mainThrottle, for this tick, so when it disengages the throttle falls back to the pilot's setting (often 0): with
+            // RO's limited ignitions that cut can cost an engine. With RssMode on, the ascent autopilots skip ThrustOff() when they
+            // disengage, and while a consumer drives the throttle its requested throttle (before the limits below) is copied into
+            // FlightInputHandler.state every tick. The last driven tick's value stays there as the pilot's throttle, so the burn goes
+            // on, whatever the launch throttle (PRELAUNCH_DEFAULT_THROTTLE) was. While nothing drives (Users.Count == 1, the self-pin)
+            // there is no copy: s.mainThrottle is then this tick's snapshot of FlightInputHandler.state, and copying it back would
+            // undo a throttle another mod wrote there earlier in the OnFlyByWire chain (kRPC 0.8.0, #2870).
+            if (Core.RssMode && Users.Count > 1)
                 SetFlightGlobals(s.mainThrottle);
 
             if (double.IsNaN(ThrottleLimit)) ThrottleLimit = 1.0F;
@@ -640,6 +656,14 @@ namespace MuMech
         {
             DisableDifferentialThrottle();
             Core.RCS?.Users.Remove(this);
+            ReopenIntakes();
+        }
+
+        // Another core is master now and this one's Drive no longer runs: the intakes it closed would stay closed
+        public override void OnControlLost()
+        {
+            ReopenIntakes();
+            base.OnControlLost();
         }
 
         public override void OnDestroy()
@@ -648,6 +672,7 @@ namespace MuMech
             GameEvents.onProtoVesselSave.Remove(OnProtoVesselSave);
             RestoreRcsRotation();
             GameEvents.onProtoVesselSave.Remove(SaveThrustLimits);
+            GameEvents.onProtoVesselSave.Remove(SaveClosedIntakes);
             base.OnDestroy();
         }
 
@@ -684,15 +709,46 @@ namespace MuMech
             return Mathf.Clamp((float)(1.0 - FALLOFF * (pressureRatio - 1.0)), 0.0F, 1.0F);
         }
 
-        //a throttle setting that throttles down if something is close to overheating
+        //a throttle setting that throttles down if a running engine is close to overheating: the throttle cools only the engines,
+        //and another hot part (a heat shield, an ISRU) would cut it for nothing
         private double TemperatureSafetyThrottle()
         {
-            double maxTempRatio = Vessel.parts.Max(p => p.temperature / p.maxTemp);
+            double maxTempRatio = VesselState.MaxEngineTempRatio;
 
             //reduce throttle as the max temp. ratio approaches 1 within the safety margin
             const double TEMP_SAFETY_MARGIN = 0.05f;
             if (maxTempRatio < 1 - TEMP_SAFETY_MARGIN) return 1.0F;
             return (1 - maxTempRatio) / TEMP_SAFETY_MARGIN;
+        }
+
+        // The intakes OptimizeIntakes closed: they are opened again when it stops managing them
+        private readonly HashSet<ModuleResourceIntake> _intakesClosedByMechJeb = new HashSet<ModuleResourceIntake>();
+
+        private void ReopenIntakes()
+        {
+            foreach (ModuleResourceIntake intake in _intakesClosedByMechJeb)
+            {
+                // a destroyed part's module compares equal to null; one now on another vessel is left as it is
+                if (intake != null && intake.vessel == Vessel && !intake.intakeEnabled)
+                    intake.Activate();
+            }
+
+            _intakesClosedByMechJeb.Clear();
+        }
+
+        // intakeEnabled is persistent and the set of intakes closed is not: a save while they are held closed writes them open, or after
+        // a load they would stay closed with no one to open them. Same snapshot hook as SaveThrustLimits.
+        private void SaveClosedIntakes(GameEvents.FromToAction<ProtoVessel, ConfigNode> data)
+        {
+            if (_intakesClosedByMechJeb.Count == 0 || data.from == null || data.to != null)
+                return;
+
+            foreach (ProtoPartSnapshot part in data.from.protoPartSnapshots)
+            foreach (ProtoPartModuleSnapshot module in part.modules)
+            {
+                if (module.moduleRef is ModuleResourceIntake intake && module.moduleValues != null && _intakesClosedByMechJeb.Contains(intake))
+                    module.moduleValues.SetValue("intakeEnabled", bool.TrueString);
+            }
         }
 
         // Buffers of OptimizeIntakes
@@ -850,8 +906,6 @@ namespace MuMech
             // closed intakes.  If we have enough air, close any open intakes.
             // OrderBy is stable, so we'll always be opening the same intakes.
             double airFlowSoFar = 0;
-            var param = new KSPActionParam(KSPActionGroup.None,
-                KSPActionType.Activate);
             // Stable insertion sort on the group size, so we always open the same intakes
             List<int> order = _intakeOrder;
             order.Clear();
@@ -873,7 +927,8 @@ namespace MuMech
                         double airFlowThisIntake = data.TryGetValue(intake, out VesselState.ResourceInfo.IntakeData intakeData) ? intakeData.PredictedMassFlow : 0;
                         if (!intake.intakeEnabled)
                         {
-                            intake.ToggleAction(param);
+                            intake.Activate();
+                            _intakesClosedByMechJeb.Remove(intake);
                         }
 
                         airFlowSoFar += airFlowThisIntake;
@@ -885,7 +940,8 @@ namespace MuMech
                     {
                         if (intake.intakeEnabled)
                         {
-                            intake.ToggleAction(param);
+                            intake.Deactivate();
+                            _intakesClosedByMechJeb.Add(intake);
                         }
                     }
                 }
@@ -937,26 +993,51 @@ namespace MuMech
             return Mathf.Clamp((float)((curElectric - lowJuice) / (highJuice - lowJuice)), 0, 1);
         }
 
+        // The lowest throttle the acceleration limit gives: at 0 a RealFuels engine shuts down and spends an ignition, so a limit under
+        // the engines' minimum thrust keeps them at their minimum instead (a stock engine gives its minimum thrust at 0 as well)
+        private const float MIN_ACCELERATION_LIMITED_THROTTLE = 0.01f;
+
         //The throttle setting that will give an acceleration of maxAcceleration
         private float AccelerationLimitedThrottle()
         {
-            double throttleForMaxAccel = (Limits.MaxAcceleration - VesselState.MinThrustAcceleration) / (VesselState.MaxThrustAcceleration - VesselState.MinThrustAcceleration);
-            return Mathf.Clamp((float)throttleForMaxAccel, 0, 1);
+            double range = VesselState.MaxThrustAcceleration - VesselState.MinThrustAcceleration;
+
+            // no throttle range (throttle-locked SRBs, engines that can't throttle): the throttle can only shut them down, so it is not limited
+            if (range <= 0)
+                return 1;
+
+            double throttleForMaxAccel = (Limits.MaxAcceleration - VesselState.MinThrustAcceleration) / range;
+            return Mathf.Clamp((float)throttleForMaxAccel, MIN_ACCELERATION_LIMITED_THROTTLE, 1);
+        }
+
+        // Neutral controls for this vessel when the player flies it, with the player's trims kept. SetNeutralControls acts on the
+        // active vessel, whichever vessel's MechJeb changed mode. The trims are the player's input state, which KSP copies into the
+        // active vessel's controls every FixedUpdate.
+        private void NeutralizeControlsKeepTrims()
+        {
+            if (Vessel != FlightGlobals.ActiveVessel)
+                return;
+
+            FlightCtrlState old = FlightInputHandler.state;
+
+            FlightInputHandler.SetNeutralControls();
+
+            FlightCtrlState state = FlightInputHandler.state;
+            state.pitchTrim         = old.pitchTrim;
+            state.yawTrim           = old.yawTrim;
+            state.rollTrim          = old.rollTrim;
+            state.wheelSteerTrim    = old.wheelSteerTrim;
+            state.wheelThrottleTrim = old.wheelThrottleTrim;
         }
 
         public override void OnUpdate()
         {
             if (_tmodeChanged)
             {
-                if (TransKillH && Tmode == TMode.OFF)
-                {
-                    Core.Attitude.AttitudeDeactivate();
-                }
-
                 _pid.Reset();
                 _transPrevThrust = LastThrottle;
                 _tmodeChanged = false;
-                FlightInputHandler.SetNeutralControls();
+                NeutralizeControlsKeepTrims();
             }
 
             // "Use RCS for rotation" off: the thrusters don't rotate the vessel, whether the pilot or the attitude controller (SmartASS and
