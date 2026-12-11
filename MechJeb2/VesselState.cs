@@ -486,6 +486,9 @@ namespace MuMech
         // lowestUllage is always VeryStable without RealFuels installed
         public double LowestUllage => _einfo.LowestUllage;
 
+        // temperature / maxTemp of the hottest running engine's part, 0 with none running
+        public double MaxEngineTempRatio => _einfo.MaxTempRatio;
+
         // for the new UI's torque comparison item
         internal Vector6 DifferentialThrottleTorque => _einfo.TorqueDifferentialThrottle;
 
@@ -1550,6 +1553,7 @@ namespace MuMech
             // Don't wait for Update, set it now so we don't invite a race condition.
             public double LowestUllage = 1.0;
             public double MaxResponseTime;
+            public double MaxTempRatio;
             public Vector3d ThrustCurrent; // thrust at throttle achieved last frame
             public Vector3d ThrustMax; // thrust at full throttle
             public Vector3d ThrustMin; // thrust at zero throttle
@@ -1560,6 +1564,7 @@ namespace MuMech
                 ThrustMax = Vector3d.zero;
                 ThrustMin = Vector3d.zero;
                 MaxResponseTime = 0;
+                MaxTempRatio = 0;
 
                 TorqueDifferentialThrottle.Reset();
 
@@ -1643,6 +1648,8 @@ namespace MuMech
                 }
 
                 if (!e.isOperational) return;
+
+                MaxTempRatio = Math.Max(MaxTempRatio, e.part.temperature / e.part.maxTemp);
 
                 float thrustLimiter = e.thrustPercentage / 100f;
 

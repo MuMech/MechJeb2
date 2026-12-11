@@ -170,7 +170,7 @@ executor flies the node).
 "Names and descriptions"). A control with a label right before it in its row is named by it; one after a switch, a button, a
 cell or another field, one alone on its row, or a drop-down or segmented bar with no text before it needs a name: pass
 `label:` (`name:` for `ComboBox`, `ArrowSelector` and an empty `CheckBox`), a `'#key'` where one exists, or a new
-`#MechJeb_NewUI_Label_*` key in `en-us.cfg` and `zh-cn.cfg`. The pattern checks fail on a model without a name (in
+`#MechJeb_NewUI_Label_*` key in all five language files (en-us, es-es, fr-fr, ru, zh-cn). The pattern checks fail on a model without a name (in
 MechJebLibTest, and in game over the bridge's controls). A control's tooltip is
 its description: put a tooltip on the control or its row (`Tooltips.Add`), or add `key + "_tooltip"` for its label's key.
 

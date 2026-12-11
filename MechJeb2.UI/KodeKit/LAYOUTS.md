@@ -30,7 +30,7 @@ places is settled:
   differ between copies:
   - `LocPrefix`: the start of KodeKit's own text keys (`#MechJeb_NewUI_` for MechJeb: a dialog's OK and Cancel, a list's
     states, the meters' words `Meter_*`, the modifier names `Key*`): 80 keys, in files of their own beside MechJeb's,
-    `Localization/KodeKit-<language>.cfg` (en-us and zh-cn). KSP keeps one text per key, so another mod ships those files with
+    `Localization/KodeKit-<language>.cfg` (en-us, es-es, fr-fr, ru, zh-cn). KSP keeps one text per key, so another mod ships those files with
     its own prefix in place of `#MechJeb_NewUI_`. A few MechJeb views reuse some of them (the palette's name, Undo and Redo).
   - `LogTag`: the start of every line KodeKit writes to KSP's log (`[MechJeb2.UI]`), so a log says which copy wrote it.
     `KodeLog.Info`, `Warning` and `Error` (`Error(message, exception)` logs the exception after it) add it: KodeKit logs only
@@ -288,6 +288,12 @@ view. Who made a change: a move in the frame the wheel turned over the list is t
 dragged or the scrollbar is held (the view's begin/end drag handlers, and a watch on the scrollbar) is the pointer's `Drag`, and
 any other, a layout's or a program's, is `Program`/`Programmatic`, even while the left button holds a slider elsewhere.
 `VirtualList` keeps `VirtualListModel`, which shares the alignment rule (`ScrollAreaModel.AlignedOffset`).
+
+A scroll list takes the width its window gives it: its rows' widths don't reach the window, so a long text in a row runs under the
+next cell. `ScrollList(…, fitWidth: true)` makes the list ask for its rows' preferred width and the scrollbar's room (a
+`ScrollFitWidth` layout element on the scroll view, read at each layout of the window), so the window widens to the rows. Give the
+rows a width that stays the same whatever is shown (the Shortcuts window sets every name cell to the widest name, up to a cap,
+past which a name ends in an ellipsis with its whole text in a tooltip), or the window's width follows a filter.
 
 The agent bridge lists a scroll list only once the view names it: `ScrollAreaView.Expose(scrollView, "#key or text")` makes it a
 `scroll` control that the agent scrolls (`scroll 40`, `scroll bottom`, see The agent bridge). Name a list the agent needs to
@@ -1424,7 +1430,7 @@ pattern checks (`Patterns.Check`) and an accessibility tree read them from the c
   <0..1>`; a form's are `apply`, `revert` and `defaults`; a toggle group's (`toggles`) are `select item` (a press) and
   `set "a, #2"`; a multi-select drop-down's `select item` turns that entry over; a free-text drop-down's are `select item`
   (the entry's text becomes the text) and `set text`). It allocates: never per frame.
-- New `'#key'` names for controls with no text on screen are `#MechJeb_NewUI_Label_*` in `en-us.cfg` and `zh-cn.cfg`.
+- New `'#key'` names for controls with no text on screen are `#MechJeb_NewUI_Label_*` in all five language files (en-us, es-es, fr-fr, ru, zh-cn).
 
 ### What goes through the commit path, and how models tell their host
 
