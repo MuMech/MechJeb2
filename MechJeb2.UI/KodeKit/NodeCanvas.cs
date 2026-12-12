@@ -422,7 +422,6 @@ namespace KodeKit
 
             public void OnDrag(PointerEventData e)
             {
-                // the pointer on another monitor than the press: no move
                 if (!View.Model.Panning || !Displays.SameDisplay(e)) return;
                 Vector2 from = View.ViewPoint(e.pressPosition, e.pressEventCamera), now = View.ViewPoint(e.position, e.pressEventCamera);
                 View.Model.PanDragBy(now.x - from.x, now.y - from.y);

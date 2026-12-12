@@ -79,7 +79,6 @@ namespace KodeKit
 
         public void OnDrag(PointerEventData e)
         {
-            // the pointer on another monitor than the press: no move
             if (View == null || !View.Model.Dragging || View.Model.DraggedHandle != Handle || !Displays.SameDisplay(e)) return;
             View.Model.DragBy(View.AxisAt(e) - pressAt);
             View.Refresh();

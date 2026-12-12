@@ -569,7 +569,6 @@ namespace KodeKit
 
         public void OnDrag(PointerEventData e)
         {
-            // the pointer on another monitor than the press: no move (uGUI's slider drops it too)
             if (!Dragging || !Displays.SameDisplay(e)) return;
             View.PanTo(grabbed - Fraction(Displays.Pointer(e.position), e.pressEventCamera) * View.Span, KodeWindow.Pointer);
         }

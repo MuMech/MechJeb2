@@ -213,7 +213,6 @@ namespace KodeKit
 
         internal void DragEdge(int index, PointerEventData e, float pressX)
         {
-            // the pointer on another monitor than the press: no move
             if (!model.ResizingColumn || !Displays.SameDisplay(e)) return;
             model.DragColumnBy(LocalX(columns[index], e.position, e.pressEventCamera) - pressX);
             Draw();

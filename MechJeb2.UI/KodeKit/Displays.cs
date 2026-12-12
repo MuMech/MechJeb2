@@ -1,4 +1,3 @@
-using KodeKit.Headless;
 using UnityEngine;
 using UnityEngine.EventSystems;
 
@@ -38,29 +37,22 @@ namespace KodeKit
             }
         }
 
-        /// <summary>The point on its display of a raw screen position, and that display's index.</summary>
-        public static Vector2 Pointer(Vector2 raw, out int display) => Pointer(raw, out display, out _);
-
-        // known: Unity placed the position on a display (false with one display, or no answer: a platform without the call)
+        // the rule of uGUI's MultipleDisplayUtilities: Unity's answer on another display is that display's own point; on the first, or
+        // no answer (0, 0, 0: one display, or a platform without the call), the raw position on display 0. known: Unity answered.
         static Vector2 Pointer(Vector2 raw, out int display, out bool known)
         {
-            if (!Multiple)
-            {
-                display = 0;
-                known = false;
-                return raw;
-            }
+            display = 0;
+            known = false;
+            if (!Multiple) return raw;
             Vector3 rel = Display.RelativeMouseAt(raw);
             known = rel != Vector3.zero;
-            display = DisplayPoint.Resolve(raw.x, raw.y, rel.x, rel.y, rel.z, out float x, out float y);
-            return new Vector2(x, y);
+            if (rel.z <= 0) return raw;
+            display = (int)rel.z;
+            return rel;
         }
 
         /// <summary>The point on its display of a raw screen position (an event's <c>position</c>, <c>pressPosition</c>, the mouse's).</summary>
-        public static Vector2 Pointer(Vector2 raw) => Pointer(raw, out _);
-
-        /// <summary>The mouse on its display, and that display's index.</summary>
-        public static Vector2 Mouse(out int display) => Pointer(Input.mousePosition, out display);
+        public static Vector2 Pointer(Vector2 raw) => Pointer(raw, out _, out _);
 
         /// <summary>
         /// The point of a raw position on <paramref name="display"/>; false (and <see cref="Away"/>) when the pointer is on another one.
@@ -78,22 +70,17 @@ namespace KodeKit
         /// The point of a raw position on the display of <paramref name="near"/>'s canvas; false (and <see cref="Away"/>) when the pointer
         /// is on another one.
         /// </summary>
-        public static bool On(Vector2 raw, Component near, out Vector2 point)
-        {
-            if (!Multiple)
-            {
-                point = raw;
-                return true;
-            }
-            return On(raw, Of(near), out point);
-        }
+        public static bool On(Vector2 raw, Component near, out Vector2 point) => On(raw, Multiple ? Of(near) : 0, out point);
 
-        /// <summary>Whether a drag's pointer is on the display its press was on (a drag event from another display is dropped).</summary>
+        /// <summary>
+        /// Whether a drag's pointer is on the display its press was on: a drag event from another display is dropped (no move, no
+        /// resize), as uGUI's slider does.
+        /// </summary>
         public static bool SameDisplay(PointerEventData e)
         {
             if (!Multiple) return true;
-            Pointer(e.position, out int now);
-            Pointer(e.pressPosition, out int press);
+            Pointer(e.position, out int now, out _);
+            Pointer(e.pressPosition, out int press, out _);
             return now == press;
         }
 
@@ -118,24 +105,15 @@ namespace KodeKit
             return root.renderMode == RenderMode.ScreenSpaceOverlay ? null : root.worldCamera;
         }
 
-        /// <summary>The camera that maps screen points on the canvas of <paramref name="near"/>.</summary>
-        public static Camera CameraOf(Component near) => near != null ? CameraOf(near.GetComponentInParent<Canvas>()) : null;
-
-        /// <summary>The height in pixels of a display (<c>Screen.height</c> for the first): the flip of a top-left origin.</summary>
-        public static float Height(int display)
+        /// <summary>
+        /// The height in pixels of the display <paramref name="near"/>'s canvas is on (<c>Screen.height</c> for the first): the flip of
+        /// a top-left origin.
+        /// </summary>
+        public static float HeightOf(Component near)
         {
+            int display = Multiple ? Of(near) : 0;
             Display[] d = Display.displays;
             return display <= 0 || display >= d.Length ? Screen.height : d[display].renderingHeight;
-        }
-
-        /// <summary>The height in pixels of the display <paramref name="near"/>'s canvas is on (<c>Screen.height</c> for the first).</summary>
-        public static float HeightOf(Component near) => Multiple ? Height(Of(near)) : Screen.height;
-
-        /// <summary>The width in pixels of a display (<c>Screen.width</c> for the first).</summary>
-        public static float Width(int display)
-        {
-            Display[] d = Display.displays;
-            return display <= 0 || display >= d.Length ? Screen.width : d[display].renderingWidth;
         }
     }
 }

@@ -99,7 +99,6 @@ namespace KodeKit
 
         public void OnDrag(PointerEventData e)
         {
-            // the pointer on another monitor than the press: no move (uGUI's slider drops it too)
             if (View == null || !Displays.SameDisplay(e)) return;
             if (pending)
             {

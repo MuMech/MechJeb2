@@ -32,7 +32,6 @@ namespace KodeKit
 
         public void OnDrag(PointerEventData e)
         {
-            // the pointer on another monitor than the press: the window stays (it doesn't follow it there)
             if (!Left(e) || !Active || !Displays.SameDisplay(e)) return;
             Vector2 at = Displays.Pointer(e.position);
             // the handle turned on during the drag: the move starts from this event's previous point

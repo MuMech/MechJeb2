@@ -85,7 +85,6 @@ namespace MuMech.UI
 
         public void OnDrag(PointerEventData e)
         {
-            // the pointer on another monitor than the press: no resize
             if (Dragging && Displays.SameDisplay(e) && Local(e.position, e.pressEventCamera, out Vector2 p) && Model.DragTo(p.x, p.y))
                 Resized(Model.Width, Model.Height);
         }
