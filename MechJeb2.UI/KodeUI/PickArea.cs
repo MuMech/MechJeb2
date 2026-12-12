@@ -69,7 +69,7 @@ namespace KodeUI
                 if (d[i].active) other = true;
             if (!other) return raw;
             Vector3 rel = Display.RelativeMouseAt(raw);
-            if (rel.z <= 0 || rel == Vector3.zero) return raw;
+            if (rel.z <= 0) return raw;
             display = (int)rel.z;
             return rel;
         }
