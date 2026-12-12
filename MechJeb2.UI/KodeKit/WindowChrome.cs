@@ -413,10 +413,10 @@ namespace KodeKit
         void Update()
         {
             // Buttons and fields consume pointer-down, so focus is handled here once per click for all windows.
-            if (lastFocusFrame != Time.frameCount && (Input.GetMouseButtonDown(0) || Input.GetMouseButtonDown(1)))
+            if (lastFocusFrame != Time.frameCount && (PointerInput.ButtonDown(0) || PointerInput.ButtonDown(1)))
             {
                 lastFocusFrame = Time.frameCount;
-                BringToFrontAt(Input.mousePosition);
+                BringToFrontAt(PointerInput.Position);
             }
 
             // the resolution or KSP's UI scale (the canvas size) changed, or the window grew: keep it on screen, as IMGUI's
@@ -427,6 +427,7 @@ namespace KodeKit
             // (camera rotation) starts over the window. Off when the host application owns the lock (MechJeb).
             // the lock part is named like the window (the title, and its translation after a language switch)
             if ((object)InputLock.Label != Frame.Label) InputLock.Label = Frame.Label;
+            // the right button from the global Input on purpose, not PointerInput: the lock is about KSP's camera, which reads Input
             ApplyLock(InputLock.Step(ManageLocks, InputLock.NeedsRightButton(ManageLocks) && Input.GetMouseButton(1)));
         }
 

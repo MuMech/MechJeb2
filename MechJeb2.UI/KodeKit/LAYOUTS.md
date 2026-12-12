@@ -2156,7 +2156,8 @@ list previews its effect, without Unity; the host computes and draws the preview
   rows catch no pointer (the view is built again when either changes).
 - **For tests and the agent bridge:** `ContextMenus.Model` (entries, `LastClose`, `LastPicked`, `Describe`), `Trigger`, `Panel`,
   `Layer`, `Placement`, `Rows`, `Buttons`, `CanvasRect`, `OpenCount`, `Open(trigger, screen)`, `Pick(index)`, `Close()`;
-  `PointerOverride` puts the pointer for the leave and press rules where a test drives the menu by events.
+  the leave and press rules read the pointer through `PointerInput` (the input module's source), so a test that drives the menu by
+  events puts the pointer there with an `inputOverride` on the module.
 
 ### Menus: submenus, menu bar, split button, popover, shortcut hints, hold to confirm (MenuModel, MenubarModel, SplitButtonModel, PopoverModel, ButtonModel)
 
