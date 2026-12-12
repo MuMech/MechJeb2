@@ -18,9 +18,21 @@ namespace MechJebLib.FuelFlowSimulation
         public double StagedMass;
         public double StartMass;
         public double StartTime;
+
+        // Thrust, MinThrust and MaxThrust are the segment's mean over its burn: with a thrust curve the thrust falls as the tanks
+        // drain, and a burn time or a guidance plan built from the thrust at ignition would be too short.  Without one they are
+        // the thrust the segment starts with.
         public double Thrust;
         public double MinThrust;
         public double MaxThrust;
+
+        // the thrust at the segment's start (0 where nothing set it: the start TWR then reads Thrust)
+        public double StartThrust;
+
+        // the highest thrust/mass over the segment's burn, where a thrust curve makes it differ from Thrust / EndMass
+        // (0 where nothing set it)
+        public double PeakAccel;
+
         public double SpoolUpTime;
         public double MaxRcsDeltaV;
         public double MinRcsDeltaV;
@@ -36,13 +48,13 @@ namespace MechJebLib.FuelFlowSimulation
         private List<EngineSignature> _engineSignatures = new List<EngineSignature>();
         public IReadOnlyList<EngineSignature> EngineSignatures => _engineSignatures;
 
-        public double MaxAccel     => EndMass > 0 ? Thrust / EndMass : 0;
+        public double MaxAccel     => PeakAccel > 0 ? PeakAccel : EndMass > 0 ? Thrust / EndMass : 0;
         public double ResourceMass => StartMass - EndMass;
 
         public double RcsStartTWR(double geeASL) => RcsStartTMR / (9.80665 * geeASL);
         public double RcsMaxTWR(double geeASL)   => RcsEndTMR / (9.80665 * geeASL);
 
-        public double StartTWR(double geeASL) => StartMass > 0 ? Thrust / (9.80665 * geeASL * StartMass) : 0;
+        public double StartTWR(double geeASL) => StartMass > 0 ? (StartThrust > 0 ? StartThrust : Thrust) / (9.80665 * geeASL * StartMass) : 0;
 
         public double MaxTWR(double geeASL) => MaxAccel / (9.80665 * geeASL);
 

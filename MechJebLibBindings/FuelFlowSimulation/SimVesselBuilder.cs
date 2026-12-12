@@ -8,6 +8,7 @@ using System.Diagnostics.CodeAnalysis;
 using KSP.UI;
 using MechJebLib.FuelFlowSimulation;
 using MechJebLib.FuelFlowSimulation.PartModules;
+using MechJebLib.Staging;
 using UnityEngine;
 using static MechJebLibBindings.ReflectionUtils;
 
@@ -24,6 +25,7 @@ namespace MechJebLibBindings.FuelFlowSimulation
             private HashSet<int>                          _intakeResourcesWithoutOxygen => _manager._intakeResourcesWithoutOxygen;
 
             private static readonly ClassContext _rfModuleEnginesRf = Assembly("RealFuels").Class("RealFuels.ModuleEnginesRF");
+            private static readonly ClassContext _solverEngine = Assembly("SolverEngines").Class("SolverEngines.ModuleEnginesSolver");
             private static readonly FieldContext _rfSpoolUpTime = Assembly("RealFuels").Class("RealFuels.ModuleEnginesRF").Field("effectiveSpoolUpTime");
             private static readonly FieldContext _rfAutoCutoff = Assembly("RealFuels").Class("RealFuels.ModuleEnginesRF").Field("autoCutoff");
             private static readonly FieldContext _rfUllage = Assembly("RealFuels").Class("RealFuels.ModuleEnginesRF").Field("ullage");
@@ -32,6 +34,9 @@ namespace MechJebLibBindings.FuelFlowSimulation
             private static readonly FieldContext _rfThrottleDownMult = Assembly("RealFuels").Class("RealFuels.ModuleEnginesRF").Field("throttleDownMult");
             private static readonly FieldContext _rfThrottleClamp = Assembly("RealFuels").Class("RealFuels.ModuleEnginesRF").Field("throttleClamp");
             private static readonly FieldContext _rfThrottleCurve = Assembly("RealFuels").Class("RealFuels.ModuleEnginesRF").Field("throttleCurve");
+            private static readonly FieldContext _rfCurveResource = Assembly("RealFuels").Class("RealFuels.ModuleEnginesRF").Field("curveResource");
+            private static readonly FieldContext _rfThrustCurveUseTime = Assembly("RealFuels").Class("RealFuels.ModuleEnginesRF").Field("thrustCurveUseTime");
+            private static readonly FieldContext _rfCurveTime = Assembly("RealFuels").Class("RealFuels.ModuleEnginesRF").Field("curveTime");
             private static readonly FieldContext _rp0ControllableMass = Assembly("RP-0").Class("RP0.ProceduralAvionics.ModuleProceduralAvionics").Field("controllableMass");
             private static readonly FieldContext _rp0MassLimit = Assembly("RP-0").Class("RP0.ModuleAvionics").Field("massLimit");
 
@@ -70,6 +75,19 @@ namespace MechJebLibBindings.FuelFlowSimulation
 
             private static double CrewMassNew(ProtoCrewMember crew) => PhysicsGlobals.KerbalCrewMass + crew.ResourceMass() + crew.InventoryMass();
 
+            // the thrust curve's highest key
+            private static double ThrustCurvePeak(FloatCurve? curve)
+            {
+                if (curve == null)
+                    return 0;
+
+                double peak = 0;
+                foreach (Keyframe key in curve.Curve.keys)
+                    peak = System.Math.Max(peak, key.value);
+
+                return peak;
+            }
+
             public SimVesselBuilder(SimVesselManager manager)
             {
                 _manager = manager;
@@ -84,11 +102,19 @@ namespace MechJebLibBindings.FuelFlowSimulation
                     // a part that isn't one of the ship's parts (in the editor, one being dragged) is left out, rather than
                     // throwing a KeyNotFoundException out of Build()
                     if (!(kspPart.parent is null) && _partMapping.TryGetValue(kspPart.parent, out SimPart parent))
+                    {
                         p.Links.Add(parent);
+                        if (_manager.FillStagingFacts)
+                            p.Parent = parent;
+                    }
 
                     foreach (Part child in kspPart.children)
                         if (_partMapping.TryGetValue(child, out SimPart simChild))
+                        {
                             p.Links.Add(simChild);
+                            if (_manager.FillStagingFacts)
+                                p.Children.Add(simChild);
+                        }
                 }
             }
 
@@ -101,7 +127,11 @@ namespace MechJebLibBindings.FuelFlowSimulation
                     foreach (Part pSet in kspPart.crossfeedPartSet.GetParts())
                     {
                         if (_partMapping.TryGetValue(pSet, out SimPart simSet))
+                        {
                             p.CrossFeedPartSet.Add(simSet);
+                            if (_manager.FillStagingFacts)
+                                p.CrossFeedPartLookup.Add(simSet);
+                        }
                     }
                 }
             }
@@ -138,7 +168,39 @@ namespace MechJebLibBindings.FuelFlowSimulation
                     _vessel.Parts.Add(part);
                     _partMapping.Add(kspPart, part);
                     _inversePartMapping.Add(part, kspPart);
+
+                    // every part is updated in full once, by the Build(), before SplitInertParts()
+                    if (_manager.FillStagingFacts)
+                    {
+                        _manager._updatedParts.Add(part);
+                        _manager._updatedKspParts.Add(kspPart);
+                    }
                 }
+            }
+
+            // a staging manager's parts the staging rules read only the mass and the stage of, as the first Update() left them
+            internal void SplitInertParts()
+            {
+                List<SimPart> updated = _manager._updatedParts;
+                List<Part> updatedKsp = _manager._updatedKspParts;
+                int kept = 0;
+
+                for (int i = 0; i < updated.Count; i++)
+                {
+                    if (SimVesselPredicates.IsInert(updated[i]))
+                    {
+                        _manager._inertParts.Add(updated[i]);
+                        _manager._inertKspParts.Add(updatedKsp[i]);
+                        continue;
+                    }
+
+                    updated[kept]    = updated[i];
+                    updatedKsp[kept] = updatedKsp[i];
+                    kept++;
+                }
+
+                updated.RemoveRange(kept, updated.Count - kept);
+                updatedKsp.RemoveRange(kept, updatedKsp.Count - kept);
             }
 
             private SimPart BuildPart(Part kspPart)
@@ -157,6 +219,14 @@ namespace MechJebLibBindings.FuelFlowSimulation
                 part.IsRoot = kspPart.parent is null;
                 part.ModulesStagedMass = GetModuleMass(kspPart, kspPart.prefabMass, ModifierStagingSituation.STAGED);
                 part.ModulesUnstagedMass = GetModuleMass(kspPart, kspPart.prefabMass, ModifierStagingSituation.UNSTAGED);
+
+                // the staging rules' part facts that change only with the vessel (a rebuild)
+                if (_manager.FillStagingFacts)
+                {
+                    part.HasStagingIcon = kspPart.hasStagingIcon;
+                    part.IsParachute = KspPartFacts.IsParachute(kspPart);
+                    part.IsSepratronKsp = KspPartFacts.IsSepratron(kspPart);
+                }
 
                 HandleCrewMass(part, kspPart);
 
@@ -292,6 +362,9 @@ namespace MechJebLibBindings.FuelFlowSimulation
                 engine.MaxThrust = kspEngine.maxThrust;
                 engine.MinThrust = kspEngine.minThrust;
                 engine.Clamp = kspEngine.CLAMP;
+                // SolverEngines (RealFuels' ModuleEnginesRF, AJE) uses flameoutBar as a switch, float.MaxValue while flamed out
+                // and 0 while running, and flames its engines out itself: only stock ModuleEngines has a flameout threshold
+                engine.FlameoutBar = _solverEngine.IsInstance(kspEngine) ? 0 : kspEngine.flameoutBar;
                 engine.FlowMultCap = kspEngine.flowMultCap;
                 engine.FlowMultCapSharpness = kspEngine.flowMultCapSharpness;
                 engine.AtmChangeFlow = kspEngine.atmChangeFlow;
@@ -302,6 +375,7 @@ namespace MechJebLibBindings.FuelFlowSimulation
                 engine.UseVelCurve = kspEngine.useVelCurve;
                 engine.UseVelCurveIsp = kspEngine.useVelCurveIsp;
                 engine.ThrustCurve.LoadFromFloatCurve(kspEngine.thrustCurve);
+                engine.ThrustCurvePeak = ThrustCurvePeak(kspEngine.thrustCurve);
                 engine.ThrottleIspCurve.LoadFromFloatCurve(kspEngine.throttleIspCurve);
                 engine.ThrottleIspCurveAtmStrength.LoadFromFloatCurve(kspEngine.throttleIspCurveAtmStrength);
                 engine.VelCurve.LoadFromFloatCurve(kspEngine.velCurve);
@@ -329,7 +403,7 @@ namespace MechJebLibBindings.FuelFlowSimulation
                 engine.Propellants.Clear();
                 foreach (Propellant p in kspEngine.propellants)
                     engine.Propellants.Add(new SimPropellant(p.id, p.ignoreForIsp, p.ratio, (SimFlowMode)p.GetFlowMode(),
-                        PropellantDensity(p.id)));
+                        PropellantDensity(p.id), p.ignoreForThrustCurve));
 
                 part.IsThrottleLocked = kspEngine.throttleLocked;
                 part.IsEngine = true;
@@ -365,6 +439,17 @@ namespace MechJebLibBindings.FuelFlowSimulation
                         var throttleCurve = _rfThrottleCurve.FieldInfo()?.GetValue(kspEngine) as FloatCurve;
                         engine.UseThrottleCurve = throttleCurve != null && throttleCurve.maxTime >= 0f;
                         engine.ThrottleCurve.LoadFromFloatCurve(throttleCurve);
+
+                        // RealFuels reads the thrust curve its own way: by one resource, or by the time since ignition, which
+                        // the updater reads at every run
+                        if (engine.UseThrustCurve && _rfCurveResource.IsValid && _rfThrustCurveUseTime.IsValid && _rfCurveTime.IsValid)
+                        {
+                            string curveResource = _rfCurveResource.GetValue<string>(kspEngine);
+                            PartResourceDefinition? definition =
+                                string.IsNullOrEmpty(curveResource) ? null : PartResourceLibrary.Instance.GetDefinition(curveResource);
+                            engine.ThrustCurveResourceId = definition?.id ?? -1;
+                            engine.ThrustCurveUseTime    = _rfThrustCurveUseTime.GetValue<bool>(kspEngine);
+                        }
                     }
                 }
 
@@ -379,6 +464,7 @@ namespace MechJebLibBindings.FuelFlowSimulation
                 rcs.ISPMult = kspModuleRCS.ispMult;
                 rcs.ThrustPercentage = kspModuleRCS.thrustPercentage;
                 rcs.MaxFuelFlow = kspModuleRCS.maxFuelFlow;
+                rcs.IsJustForShow = _manager.FillStagingFacts && kspModuleRCS.isJustForShow;
 
                 rcs.AtmosphereCurve.LoadFromFloatCurve(kspModuleRCS.atmosphereCurve);
 

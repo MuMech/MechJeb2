@@ -17,6 +17,10 @@ namespace MechJebLib.FuelFlowSimulation
 
         public readonly List<SimPartModule> Modules = new List<SimPartModule>();
         public readonly List<SimPart> CrossFeedPartSet = new List<SimPart>();
+
+        // the parts of CrossFeedPartSet, for the staging rules' lookups: filled with it by a staging manager
+        // (SimVesselManager(fillStagingFacts: true)) only, empty elsewhere
+        public readonly HashSet<SimPart> CrossFeedPartLookup = new HashSet<SimPart>();
         public readonly List<SimPart> SymmetryCounterParts = new List<SimPart>();
         public readonly List<SimPart> Links = new List<SimPart>();
         public readonly Dictionary<int, SimResource> Resources = new Dictionary<int, SimResource>();
@@ -50,6 +54,42 @@ namespace MechJebLib.FuelFlowSimulation
         public bool IsLaunchClamp;
         public bool IsEngine;
         public bool IsSepratron => IsEngine && IsThrottleLocked && ActivatesEvenIfDisconnected && InverseStage == DecoupledInStage;
+
+        // what the staging rules read, as KSP has it; the fuel flow simulation reads none of these. Only a staging manager
+        // (SimVesselManager(fillStagingFacts: true)) fills them: elsewhere they stay at their defaults
+
+        // the part tree: KSP's Part.parent and Part.children
+        public SimPart? Parent;
+        public readonly List<SimPart> Children = new List<SimPart>();
+
+        // the resources whose flow is off, which Resources leaves out
+        public readonly Dictionary<int, SimResource> DisabledResources = new Dictionary<int, SimResource>();
+
+        public SimPartState State = SimPartState.IDLE;
+        public bool IsParachute;
+
+        // MechJeb's PartExtensions.IsSepratron(), for the staging rules: activates even if disconnected, its engine in use is
+        // throttle locked, decoupled in its own stage, and no control source. Not IsSepratron above, the fuel flow
+        // simulation's own definition (from its own IsThrottleLocked and DecoupledInStage)
+        public bool IsSepratronKsp;
+        public bool HasStagingIcon;
+
+        // of the part's engine in use (a multi-mode engine's current mode, else an ignited engine, else the first), as
+        // PartExtensions has them, for the staging rules. EngineHasFuel is PartExtensions.EngineHasFuel(Part): not flamed out
+        // and not shut down (SimVesselPredicates' private EngineHasFuel asks the same of one SimModuleEngines).
+        // IsThrottleLockedEngine is that engine's throttleLocked, each tick (not IsThrottleLocked above, the fuel flow
+        // simulation's own, set at the build from the part's engine modules)
+        public bool EngineHasFuel;
+        public bool IsThrottleLockedEngine;
+
+        // RealFuels' unstable ullage of the engine in use. Read through MechJebLib.Staging.StagingFacts.UnstableUllage, which
+        // asks the vessel's staging fact reader when there is one; with none, the fact as set
+        public bool UnstableUllageFact;
+        public int  UnstableUllageGeneration = -1;
+
+        // KSP's Part.mass and Part.GetResourceMass(), this tick
+        public double KspMass;
+        public double KspResourceMass;
 
         private SimPart()
         {
@@ -95,11 +135,14 @@ namespace MechJebLib.FuelFlowSimulation
             p.Modules.Clear();
             p.Links.Clear();
             p.CrossFeedPartSet.Clear();
+            p.CrossFeedPartLookup.Clear();
             p.SymmetryCounterParts.Clear();
             p.Resources.Clear();
             p._resourceDrains.Clear();
             p._rcsDrains.Clear();
             p._resourceKeys.Clear();
+            p.Children.Clear();
+            p.DisabledResources.Clear();
 
             // every field back to its declared default: a pooled part goes to whichever vessel borrows it next, and a field
             // that the builder or the updater sets only in some cases would otherwise keep the last vessel's value
@@ -124,6 +167,17 @@ namespace MechJebLib.FuelFlowSimulation
             p.IsRoot = false;
             p.IsLaunchClamp = false;
             p.IsEngine = false;
+            p.Parent = null;
+            p.State = SimPartState.IDLE;
+            p.IsParachute = false;
+            p.IsSepratronKsp = false;
+            p.HasStagingIcon = false;
+            p.EngineHasFuel = false;
+            p.UnstableUllageFact = false;
+            p.UnstableUllageGeneration = -1;
+            p.IsThrottleLockedEngine = false;
+            p.KspMass = 0;
+            p.KspResourceMass = 0;
         }
 
         public bool TryGetResource(int resourceId, out SimResource resource) => Resources.TryGetValue(resourceId, out resource);
@@ -178,6 +232,9 @@ namespace MechJebLib.FuelFlowSimulation
         public double ResidualThreshold(int resourceId) => Resources[resourceId].ResidualThreshold + ResourceRequestRemainingThreshold;
 
         public void ClearResourceDrains() => _resourceDrains.Clear();
+
+        // the drain on a resource over the current step, in units per second
+        public double ResourceDrain(int resourceId) => _resourceDrains.TryGetValue(resourceId, out double resourceDrain) ? resourceDrain : 0;
 
         public void ClearRCSDrains() => _rcsDrains.Clear();
 
