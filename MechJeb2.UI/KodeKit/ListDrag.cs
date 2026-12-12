@@ -46,6 +46,7 @@ namespace KodeKit
         PointerEventData ped;
         readonly GameObject catcher;
         Camera cam;
+        int display; // the display the target's canvas is on: the pointer on another one is outside it
 
         /// <summary>What the last drop did (for tests and the agent bridge).</summary>
         public ListMove LastMove { get; private set; }
@@ -135,6 +136,7 @@ namespace KodeKit
             // the canvas's camera, not the event's: an event sent by code has no raycast to take it from
             Canvas canvas = Target.ContentRect.GetComponentInParent<Canvas>().rootCanvas;
             cam = canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
+            display = Displays.Of(canvas);
             AutoScroll.Reset();
             ShowGhost(index);
             Follow(e.position);
@@ -203,7 +205,8 @@ namespace KodeKit
 
             // auto-scroll: the pointer over the target's column, near (or past) its top or bottom edge
             RectTransform vp = Target.ViewportRect;
-            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(vp, ped.position, cam, out Vector2 local)) return;
+            if (!Displays.On(ped.position, display, out Vector2 screen)) return;
+            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(vp, screen, cam, out Vector2 local)) return;
             Rect r = vp.rect;
             float fromTop = r.yMax - local.y;
             if (local.x < r.xMin || local.x > r.xMax || fromTop < -ScrollReach || fromTop > r.height + ScrollReach)
@@ -218,9 +221,11 @@ namespace KodeKit
             if (Target.Model.Offset != before) Follow(ped.position);
         }
 
-        // the pointer at a screen point: the gap under it in the target, the indicator, the label
-        void Follow(Vector2 screen)
+        // the pointer at a raw screen position: the gap under it in the target, the indicator, the label (on another display than the
+        // target's canvas: outside it)
+        void Follow(Vector2 raw)
         {
+            Displays.On(raw, display, out Vector2 screen);
             RectTransform vp = Target.ViewportRect;
             bool inside = RectTransformUtility.ScreenPointToLocalPointInRectangle(vp, screen, cam, out Vector2 inVp) && vp.rect.Contains(inVp);
             if (inside && RectTransformUtility.ScreenPointToLocalPointInRectangle(Target.ContentRect, screen, cam, out Vector2 inContent))

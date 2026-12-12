@@ -58,7 +58,7 @@ namespace KodeKit
                 Canvas canvas = GetComponentInParent<Canvas>();
                 Canvas root = canvas != null ? canvas.rootCanvas : null;
                 Camera cam = root != null && root.renderMode != RenderMode.ScreenSpaceOverlay ? root.worldCamera : null;
-                if (rt != null) RectTransformUtility.ScreenPointToLocalPointInRectangle(rt, e.position, cam, out local);
+                if (rt != null) RectTransformUtility.ScreenPointToLocalPointInRectangle(rt, Displays.Pointer(e.position), cam, out local);
                 Layers.OutsidePress(local.x, local.y);
             }
         }

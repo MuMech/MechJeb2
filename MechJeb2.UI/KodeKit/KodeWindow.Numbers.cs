@@ -42,7 +42,7 @@ namespace KodeKit
         /// <summary>The position along the track, 0 to 1, that the pointer is at.</summary>
         internal float UnitAt(PointerEventData e)
         {
-            RectTransformUtility.ScreenPointToLocalPointInRectangle(Area, e.position, e.pressEventCamera, out Vector2 p);
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(Area, Displays.Pointer(e.position), e.pressEventCamera, out Vector2 p);
             Rect r = Area.rect;
             return r.width > 0 ? Mathf.Clamp01((p.x - r.xMin) / r.width) : 0;
         }
@@ -99,7 +99,7 @@ namespace KodeKit
 
         public void OnDrag(PointerEventData e)
         {
-            if (View == null) return;
+            if (View == null || !Displays.SameDisplay(e)) return;
             if (pending)
             {
                 float moved = View.UnitAt(e) - pressU;

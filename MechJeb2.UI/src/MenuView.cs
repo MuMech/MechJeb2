@@ -292,7 +292,9 @@ namespace MuMech.UI
             Rect pos = menu.windowStat == MechJebModuleMenu.WindowStat.HIDDEN
                 ? new Rect(GuiUtils.ScaledScreenWidth, GuiUtils.ScaledScreenHeight, 0, 0)
                 : menu.displayedPos;
-            RectTransformUtility.ScreenPointToLocalPointInRectangle(canvas, new Vector2(pos.x * scale, Screen.height - pos.y * scale), cam, out Vector2 local);
+            // the screen is the display the menu's canvas is on
+            float height = Displays.HeightOf(root);
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(canvas, new Vector2(pos.x * scale, height - pos.y * scale), cam, out Vector2 local);
             root.localPosition = new Vector3(local.x, local.y, root.localPosition.z);
 
             // the button: buttonPos is in the rotated space of the left and right edges (GUI.matrix = rotate -90 degrees),
@@ -300,7 +302,7 @@ namespace MuMech.UI
             Rect bp = menu.buttonPos;
             bool vertical = menu.windowSide == MechJebModuleMenu.WindowSide.LEFT || menu.windowSide == MechJebModuleMenu.WindowSide.RIGHT;
             Rect box = vertical ? new Rect(bp.y, -bp.x - bp.width, bp.height, bp.width) : bp;
-            var center = new Vector2((box.x + box.width * 0.5f) * scale, Screen.height - (box.y + box.height * 0.5f) * scale);
+            var center = new Vector2((box.x + box.width * 0.5f) * scale, height - (box.y + box.height * 0.5f) * scale);
             RectTransformUtility.ScreenPointToWorldPointInRectangle(canvas, center, cam, out Vector3 world);
             buttonRect.position = world;
             buttonRect.localRotation = Quaternion.Euler(0, 0, vertical ? 90 : 0);

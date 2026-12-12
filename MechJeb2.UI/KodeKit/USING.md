@@ -184,6 +184,12 @@ public class MyWindows : MonoBehaviour
 - **What else is there:** `KodeKit/LAYOUTS.md` is the reference to every widget, layout, dialog, menu, the keyboard and the
   agent bridge, with screenshots in `KodeKit/doc/`. List its headings first: it is long. Widget behaviour lives in Unity-free
   models in `KodeKit/Headless/`, which you can unit test without KSP.
+- **A second monitor:** a window can live on a canvas shown on another Unity display (`canvas.targetDisplay = 1`, or a camera
+  on that display; SideView gives one). Its popups, context menus and tooltips then open on that canvas, beside it
+  (`Overlay.RootFor`); dialogs, toasts and the command palette stay on the main screen. Code of yours that places something at
+  an absolute pointer position (`PointerEventData.position`, `pressPosition`, `Input.mousePosition`) converts it first with
+  `Displays.Pointer(raw)`: on another display those are raw, in the main screen's space. Differences of positions (a drag by
+  its delta) and points from `RectTransformUtility.WorldToScreenPoint` need nothing.
 
 ## 6. The agent bridge (optional)
 

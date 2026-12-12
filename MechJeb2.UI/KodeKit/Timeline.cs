@@ -558,21 +558,21 @@ namespace KodeKit
         }
 
         public void OnScroll(PointerEventData e) =>
-            View.Wheel(e.scrollDelta.y, Math.Max(0, Math.Min(1, Fraction(e.position, e.enterEventCamera))), KodeWindow.Pointer);
+            View.Wheel(e.scrollDelta.y, Math.Max(0, Math.Min(1, Fraction(Displays.Pointer(e.position), e.enterEventCamera))), KodeWindow.Pointer);
 
         public void OnBeginDrag(PointerEventData e)
         {
             Dragging = false;
             if (e.button != PointerEventData.InputButton.Left) return;
             Dragging = true;
-            grabbed = View.FromFraction(Fraction(e.pressPosition, e.pressEventCamera));
+            grabbed = View.FromFraction(Fraction(Displays.Pointer(e.pressPosition), e.pressEventCamera));
             OnDrag(e);
         }
 
         public void OnDrag(PointerEventData e)
         {
-            if (!Dragging) return;
-            View.PanTo(grabbed - Fraction(e.position, e.pressEventCamera) * View.Span, KodeWindow.Pointer);
+            if (!Dragging || !Displays.SameDisplay(e)) return;
+            View.PanTo(grabbed - Fraction(Displays.Pointer(e.position), e.pressEventCamera) * View.Span, KodeWindow.Pointer);
         }
 
         public void OnEndDrag(PointerEventData e) => Dragging = false;
@@ -587,7 +587,8 @@ namespace KodeKit
                 return;
             }
 
-            LastClick = Owner.Model.Click(Fraction(e.position, e.pressEventCamera), Row(e.position, e.pressEventCamera), KodeWindow.Pointer);
+            Vector2 at = Displays.Pointer(e.position);
+            LastClick = Owner.Model.Click(Fraction(at, e.pressEventCamera), Row(at, e.pressEventCamera), KodeWindow.Pointer);
         }
 
         void OnDisable() => Dragging = false;

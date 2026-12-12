@@ -375,10 +375,13 @@ namespace KodeKit
 
         // ---- the pointer ----
 
-        /// <summary>A screen point as a point of the view: canvas units from its top-left corner, y down.</summary>
-        internal Vector2 ViewPoint(Vector2 screen, Camera cam)
+        /// <summary>
+        /// An event's raw screen position (<c>position</c>, <c>pressPosition</c>) as a point of the view: canvas units from its top-left
+        /// corner, y down.
+        /// </summary>
+        internal Vector2 ViewPoint(Vector2 raw, Camera cam)
         {
-            RectTransformUtility.ScreenPointToLocalPointInRectangle(area, screen, cam, out Vector2 p);
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(area, Displays.Pointer(raw), cam, out Vector2 p);
             Rect r = area.rect;
             return new Vector2(p.x - r.xMin, r.yMax - p.y);
         }
@@ -427,7 +430,7 @@ namespace KodeKit
 
             public void OnDrag(PointerEventData e)
             {
-                if (!View.Model.Panning) return;
+                if (!View.Model.Panning || !Displays.SameDisplay(e)) return;
                 Vector2 from = View.ViewPoint(e.pressPosition, e.pressEventCamera), now = View.ViewPoint(e.position, e.pressEventCamera);
                 View.Model.PanDragBy(now.x - from.x, now.y - from.y);
             }
@@ -471,7 +474,7 @@ namespace KodeKit
 
             public void OnDrag(PointerEventData e)
             {
-                if (!dragging) return;
+                if (!dragging || !Displays.SameDisplay(e)) return;
                 Vector2 from = view.ViewPoint(e.pressPosition, e.pressEventCamera), now = view.ViewPoint(e.position, e.pressEventCamera);
                 view.Model.DragNodeBy(now.x - from.x, now.y - from.y);
             }
@@ -523,6 +526,7 @@ namespace KodeKit
 
             void Follow(PointerEventData e)
             {
+                if (!Displays.SameDisplay(e)) return;
                 Vector2 p = view.ViewPoint(e.position, e.pressEventCamera);
                 view.Model.SetPointer(p.x, p.y);
             }
@@ -532,7 +536,8 @@ namespace KodeKit
                 CanvasModel m = view.Model;
                 if (m.LinkFrom.IsNone) return;
                 Vector2 p = view.ViewPoint(e.position, e.pressEventCamera);
-                PortRef target = m.PortAt(p.x, p.y);
+                // released on another monitor: on no port
+                PortRef target = Displays.SameDisplay(e) ? m.PortAt(p.x, p.y) : PortRef.None;
                 if (target.IsNone) m.CancelLink();
                 else m.LinkTo(target, KodeWindow.Pointer);
             }

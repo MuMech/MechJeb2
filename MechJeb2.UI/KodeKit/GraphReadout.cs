@@ -199,7 +199,7 @@ namespace KodeKit
                 if (mouse != lastMouse)
                 {
                     lastMouse = mouse;
-                    Owner.PointerAt(mouse);
+                    Owner.PointerAt(Displays.Pointer(mouse));
                 }
                 else Owner.Still();
             }

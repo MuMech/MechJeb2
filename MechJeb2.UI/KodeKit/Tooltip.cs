@@ -71,7 +71,7 @@ namespace KodeKit
         /// <summary>What <see cref="Tooltips.Hover"/> knows this trigger by: its <see cref="Key"/>, or itself.</summary>
         public object HoverKey => Target.HoverKey;
 
-        public void OnPointerEnter(PointerEventData e) => Tooltips.Enter(this, e.position);
+        public void OnPointerEnter(PointerEventData e) => Tooltips.Enter(this, Displays.Pointer(e.position));
         public void OnPointerExit(PointerEventData e) => Tooltips.Leave(this);
         void OnDisable() => Tooltips.Cancel(this);
     }
@@ -101,7 +101,9 @@ namespace KodeKit
         // when tooltips and cards open and close, what is shown, the text that follows the pointer and the live-value timer
         readonly TooltipModel model = new TooltipModel();
         HoverModel hover => model.Timing;
-        Vector2 pointer;
+        Vector2 pointer;          // a point of the display the tooltip canvas is on
+        Component near;           // what the tooltip or card shown next is for: its canvas's display is the tooltip's
+        Camera cam;               // the camera of the canvas the tooltip canvas is on (none: an overlay canvas)
         RectTransform root, panel;
         LayoutElement width;
         TextMeshProUGUI label;
@@ -205,6 +207,7 @@ namespace KodeKit
         {
             Tooltips i = Instance;
             i.pointer = screenPos;
+            i.near = t;
             i.model.Enter(t.Target, Now, Delay, CardCloseDelay);
         }
 
@@ -248,9 +251,10 @@ namespace KodeKit
 
         void Build()
         {
+            // the windows' canvas, or the canvas of what it is for when that is on another display (a window on a second monitor)
+            Canvas canvas = Overlay.RootFor(near);
             if (root == null)
             {
-                Canvas canvas = Overlay.Root;
                 var go = new GameObject("TooltipCanvas", typeof(RectTransform)) { layer = canvas.gameObject.layer };
                 root = (RectTransform)go.transform;
                 root.SetParent(canvas.transform, false);
@@ -259,6 +263,14 @@ namespace KodeKit
                 root.offsetMin = root.offsetMax = Vector2.zero;
                 Overlay.Setup(go.AddComponent<Canvas>(), canvas, Overlay.TooltipOrder); // above everything
             }
+            else if (root.parent != canvas.transform)
+            {
+                // moves to that canvas with its panels (they keep their content and are placed again where they show)
+                root.gameObject.layer = canvas.gameObject.layer;
+                root.SetParent(canvas.transform, false);
+                Overlay.Setup(root.GetComponent<Canvas>(), canvas, Overlay.TooltipOrder);
+            }
+            cam = Displays.CameraOf(canvas);
             if (panel != null) return;
 
             LayoutPanel p = UIKit.CreateUI<LayoutPanel>(root, "Tooltip");
@@ -330,7 +342,9 @@ namespace KodeKit
             if (follow != null)
             {
                 if (hover.Hovered != null) model.Reset();
-                pointer = PointerInput.Position;
+                pointer = Displays.Pointer(PointerInput.Position);
+                // the text that follows the pointer is about the game's view (a target to pick): on the windows' canvas
+                near = null;
                 if (Visible && label.text == follow) Place();
                 else Show(follow);
                 return;
@@ -390,7 +404,6 @@ namespace KodeKit
         {
             // below-right of the pointer, kept on screen
             var parent = (RectTransform)panel.parent;
-            Camera cam = Overlay.Root.worldCamera;
             RectTransformUtility.ScreenPointToLocalPointInRectangle(parent, pointer + new Vector2(12, -16), cam, out Vector2 local);
             // the pointer placement is the tooltip's own; the clamp on screen is the popups' (PopupPlacer)
             Vector2 size = panel.rect.size;
@@ -407,6 +420,7 @@ namespace KodeKit
 
         void ShowCard(TooltipTrigger t)
         {
+            near = t;
             Build();
             EnsureCardPanel();
             Theme th = KodeWindow.ThemeOf(t.gameObject);
@@ -544,6 +558,7 @@ namespace KodeKit
 
         void ShowFollowCard(object owner, RectTransform scaleOf, Action<HoverCard> build, Vector2 screen)
         {
+            near = scaleOf;
             Build();
             EnsureCardPanel();
             Theme th = KodeWindow.ThemeOf(scaleOf.gameObject);
@@ -595,7 +610,6 @@ namespace KodeKit
                 }
             }
 
-            Camera cam = Overlay.Root.worldCamera;
             RectTransformUtility.ScreenPointToLocalPointInRectangle(root, screen, cam, out Vector2 local);
             Vector2 size = cardPanel.rect.size;
             cardPlacedSize = size;

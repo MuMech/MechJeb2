@@ -23,7 +23,7 @@ namespace KodeKit
         public void OnPointerClick(PointerEventData e)
         {
             if (e.button != PointerEventData.InputButton.Right || !IsClick(e)) return;
-            ContextMenus.Open(this, e.position, KodeWindow.Pointer);
+            ContextMenus.Open(this, Displays.Pointer(e.position), KodeWindow.Pointer);
         }
 
         /// <summary>
@@ -151,7 +151,8 @@ namespace KodeKit
         static void Build(ContextMenuTrigger t, Vector2 screen)
         {
             popup = new MenuPopup(Model, t.transform, t.GetComponentInParent<WindowBehaviour>(), null, "ContextMenu") { Order = OrderFor(t) };
-            Vector2 local = Local(screen);
+            Canvas root = Overlay.RootFor(t);
+            RectTransformUtility.ScreenPointToLocalPointInRectangle((RectTransform)root.transform, screen, Displays.CameraOf(root), out Vector2 local);
             // below-right of the pointer (a point anchor), flipped above or left when there is no room, kept on screen
             popup.Build(new FrameBox(local.x, local.y, local.x, local.y), PopupSide.Below, PopupAlign.Start, null, t.gameObject);
         }
@@ -163,16 +164,16 @@ namespace KodeKit
         internal static int OrderFor(Component t)
         {
             Canvas own = t != null ? t.GetComponentInParent<Canvas>() : null;
-            Canvas root = Overlay.Root;
+            Canvas root = Overlay.RootFor(t);
             if (own == null || root == null || !own.overrideSorting) return Overlay.MenuOrder;
             // own's order holds this copy's offset already (Overlay.Setup adds it again)
             return Mathf.Max(Overlay.MenuOrder, own.sortingOrder - root.sortingOrder - KodeKitHost.OverlayOrderOffset + 1);
         }
 
+        // a point of the open menu's display in its canvas's units
         static Vector2 Local(Vector2 screen)
         {
-            Camera cam = Overlay.Root.worldCamera;
-            RectTransformUtility.ScreenPointToLocalPointInRectangle(CanvasRect ?? (RectTransform)Overlay.Root.transform, screen, cam, out Vector2 local);
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(CanvasRect, screen, popup.Camera, out Vector2 local);
             return local;
         }
 
@@ -201,7 +202,8 @@ namespace KodeKit
                 // its window was rescaled (MechJeb's UI scale): drawn at the new scale, placed again at the same point
                 popup.Rescale();
 
-                Vector2 screen = PointerInput.Position;
+                // the pointer on the menu's display; on another one it is away from the menu (a press there is outside it)
+                Displays.On(PointerInput.Position, CanvasRect, out Vector2 screen);
                 Vector2 local = Local(screen);
                 bool mouse = PointerInput.AnyButtonDown();
                 // a press outside: the popup stack closes the menu (the top layer); the press goes on to what is under it
