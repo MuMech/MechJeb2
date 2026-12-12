@@ -23,7 +23,7 @@ namespace KodeKit
     public static class Displays
     {
         /// <summary>A point far off every canvas: where a pointer on another display is, for a canvas's hit tests.</summary>
-        public static readonly Vector2 Away = new Vector2(-1e6f, -1e6f);
+        static readonly Vector2 Away = new Vector2(-1e6f, -1e6f);
 
         /// <summary>Whether a display other than the first is active (only then is any position converted).</summary>
         public static bool Multiple
