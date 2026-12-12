@@ -342,7 +342,7 @@ namespace KodeKit
             if (follow != null)
             {
                 if (hover.Hovered != null) model.Reset();
-                pointer = Displays.Pointer(Input.mousePosition);
+                pointer = Displays.Pointer(PointerInput.Position);
                 // the text that follows the pointer is about the game's view (a target to pick): on the windows' canvas
                 near = null;
                 if (Visible && label.text == follow) Place();
@@ -360,7 +360,7 @@ namespace KodeKit
 
             if (hover.Hovered == null) return;
             // any press cancels the tooltip or card under the pointer, shown or still waiting
-            if (Input.GetMouseButtonDown(0) || Input.GetMouseButtonDown(1) || Input.GetMouseButtonDown(2))
+            if (PointerInput.ButtonDown(0) || PointerInput.ButtonDown(1) || PointerInput.ButtonDown(2))
             {
                 Press();
                 return;

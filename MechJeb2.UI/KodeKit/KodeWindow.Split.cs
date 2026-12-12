@@ -112,14 +112,18 @@ namespace KodeKit
         /// <paramref name="load"/>. A split is pointer-only in game: its keys are the model's, for the bridge and the tests.
         /// </summary>
         public SplitView Split(UIObject parent, int panels, bool horizontal, float height, string label = null, string id = null,
-            Func<string, float[]> load = null, Action<string, float[], Headless.ChangeSource, Headless.ChangeReason> save = null) =>
-            Split(parent, panels, horizontal, height, out _, label, id, load, save);
+            Func<string, float[]> load = null, Action<string, float[], Headless.ChangeSource, Headless.ChangeReason> save = null, Func<bool> enabled = null) =>
+            Split(parent, panels, horizontal, height, out _, label, id, load, save, enabled);
 
-        /// <summary><see cref="Split(UIObject, int, bool, float, string, string, Func{string, float[]}, Action{string, float[], Headless.ChangeSource, Headless.ChangeReason})"/> that also gives the model it draws.</summary>
+        /// <summary><see cref="Split(UIObject, int, bool, float, string, string, Func{string, float[]}, Action{string, float[], Headless.ChangeSource, Headless.ChangeReason}, Func{bool})"/> that also gives the model it draws.</summary>
         public SplitView Split(UIObject parent, int panels, bool horizontal, float height, out Headless.SplitModel model, string label = null,
-            string id = null, Func<string, float[]> load = null, Action<string, float[], Headless.ChangeSource, Headless.ChangeReason> save = null)
+            string id = null, Func<string, float[]> load = null, Action<string, float[], Headless.ChangeSource, Headless.ChangeReason> save = null,
+            Func<bool> enabled = null)
         {
-            var made = new Headless.SplitModel(panels, horizontal, id, load, save);
+            // enabled while the caller's function and the groups above the handles allow it (the first handle's answer: they share
+            // their parents)
+            StyledPart first = null;
+            var made = new Headless.SplitModel(panels, horizontal, id, load, save, () => (enabled == null || enabled()) && (first == null || first.GroupsAllowed));
             made.Label = Loc(label ?? LabelBefore(parent) ?? Behaviour.Frame.Label);
             model = made;
             int n = made.PanelCount;
@@ -174,7 +178,8 @@ namespace KodeKit
                     hle.flexibleHeight = 0;
                     hle.flexibleWidth = 1;
                 }
-                StyledPart part = StyledPart.Add(go, Headless.StyleParts.SplitHandle, img);
+                StyledPart part = StyledPart.Add(go, Headless.StyleParts.SplitHandle, img).FollowGroups();
+                if (first == null) first = part;
                 binder.Bind(Headless.SplitModel.HandleSlot, i, part);
                 var drag = go.AddComponent<SplitHandleDrag>();
                 drag.View = view;

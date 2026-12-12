@@ -436,7 +436,9 @@ namespace KodeKit
             if (text == m.Text) return;
             m.Text = text;
             m.Label.tmpText.text = text;
-            m.TextWidth = m.Label.tmpText.GetPreferredValues(text).x;
+            m.TextWidth = theme != null
+                ? TextMeasure.MeasureStyled(text, theme, labelSize, FontStyles.Normal).x
+                : m.Label.tmpText.GetPreferredValues(text).x;
         }
 
         void PlaceLabel(Mark m, float x, int row, bool shown, TimelineItem it)

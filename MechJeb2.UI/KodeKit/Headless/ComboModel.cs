@@ -526,7 +526,10 @@ namespace KodeKit.Headless
         {
             switch (slot)
             {
-                case ButtonSlot: return PartProps.If(IsOpen, PartFlags.Expanded) | PartProps.If(!Enabled, PartFlags.Disabled);
+                // Busy while the list is loading, Invalid once it failed: the closed button shows it too
+                case ButtonSlot:
+                    return PartProps.If(IsOpen, PartFlags.Expanded) | PartProps.If(!Enabled, PartFlags.Disabled)
+                        | PartProps.If(status.State == ListState.Loading, PartFlags.Busy) | PartProps.If(status.State == ListState.Failed, PartFlags.Invalid);
                 case FilterSlot: return PartProps.If(NoMatch, PartFlags.Invalid);
                 case RowSlot:
                     if (item < 0 || item >= rows.Count || rows[item] < 0) return PartFlags.None;

@@ -119,6 +119,7 @@ namespace MuMech.UI
             pr.anchorMax = new Vector2(1, 1);
             pr.pivot = new Vector2(0.5f, 1);
             KodeWindow.Styled(editPanel.gameObject, th => editPanelHeight = -1);
+            w.Behaviour.AddRelocalize(() => editPanelHeight = -1);
 
             Layout limits = KodeWindow.Row(editPanel);
             KodeWindow.Label(limits, "  Radius: ");
@@ -331,6 +332,8 @@ namespace MuMech.UI
             }
             if (editPanelHeight < 0)
             {
+                // a panel under an inactive page has no layout to measure: try again once the page shows
+                if (!editPanel.gameObject.activeInHierarchy) return;
                 RectTransform pr = editPanel.rectTransform;
                 LayoutRebuilder.ForceRebuildLayoutImmediate(pr);
                 editPanelHeight = LayoutUtility.GetPreferredHeight(pr);

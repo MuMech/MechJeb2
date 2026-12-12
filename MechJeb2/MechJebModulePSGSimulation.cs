@@ -262,6 +262,18 @@ namespace MuMech
         /// <summary>The same, short, for the autopilot status: "computing the ascent, step 2 of 5 (1m 12s)".</summary>
         public string? ProgressShort;
 
+        /// <summary>
+        ///     The steps of the first solve running, for the Ascent window's pips: the optimizer passes it makes if each converges, or
+        ///     the pass running when it is past them. 0 while no first solve runs.
+        /// </summary>
+        public int ProgressSteps;
+
+        /// <summary>The steps done, with a half for the one running: 1.5 while the second runs. 0 while no first solve runs.</summary>
+        public double ProgressStepsDone;
+
+        /// <summary>What the step running does, capitalized ("Adding the unguided stages"), or null while no first solve runs.</summary>
+        public string? ProgressStepName;
+
         private int _progressPass, _progressSeconds, _progressIterations;
 
         // rebuilt when the step, the whole second or the iteration count changes, so about once a second or per iteration
@@ -269,19 +281,32 @@ namespace MuMech
         {
             if (p.Pass == 0)
             {
-                ProgressDetail = ProgressShort = null;
+                ClearProgress();
                 return;
             }
+
+            ProgressSteps     = Math.Max(p.Pass, p.PassCount);
+            ProgressStepsDone = p.Pass - 0.5;
 
             int seconds = (int)p.PassSeconds;
             if (ProgressDetail != null && p.Pass == _progressPass && seconds == _progressSeconds && p.Iterations == _progressIterations)
                 return;
+
+            if (p.Pass != _progressPass || ProgressStepName == null)
+                ProgressStepName = string.IsNullOrEmpty(p.Name) ? null : char.ToUpperInvariant(p.Name![0]) + p.Name.Substring(1);
 
             _progressPass       = p.Pass;
             _progressSeconds    = seconds;
             _progressIterations = p.Iterations;
 
             (ProgressShort, ProgressDetail) = PSGFeedback.ProgressText(p);
+        }
+
+        private void ClearProgress()
+        {
+            ProgressDetail    = ProgressShort = ProgressStepName = null;
+            ProgressSteps     = 0;
+            ProgressStepsDone = 0;
         }
         private double _lastTime;
 
@@ -625,7 +650,7 @@ namespace MuMech
                 return;
             }
 
-            ProgressDetail = ProgressShort = null;
+            ClearProgress();
 
             GatherException();
 

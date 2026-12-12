@@ -998,6 +998,109 @@ namespace MechJebLibTest.PSGTests
             Assert.Equal(2, flight.EngineOf(2).Burns);
         }
 
+        // The spin-up is asked for in the coast's last SpinupLeadTime seconds, then held through an unguided burn after it (a
+        // spin-stabilised upper stage), not through a guided one
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void SpinupHeldThroughTheUnguidedBurnAfterTheCoast(bool unguided)
+        {
+            AscentFlight flight = TwoStages();
+            flight.SpinupStage = 1;
+            // BURN:0 COAST_AFTER:1 BURN:1
+            Solution solution = Solve(flight.Plan(AFTER, 1), MET0, Cut(30), Coast(20), Fixed(30));
+            solution.Phases[2].Unguided = unguided;
+            double spinFrom = solution.EndTime(1) - flight.SpinupLeadTime;
+            flight.Engage(solution);
+
+            flight.Fly();
+
+            Assert.Equal("PRELAUNCH PITCH_PROGRAM BURNING COASTING JETTISON BURNING FINISHED", flight.Sequence());
+            Assert.All(flight.In(PSGState.COASTING).Where(t => t.Met < spinFrom - DT), t => Assert.False(t.Command.Spinup));
+            Assert.All(flight.In(PSGState.COASTING).Where(t => t.Met > spinFrom + DT), t => Assert.True(t.Command.Spinup));
+            Assert.Contains(flight.In(PSGState.COASTING), t => t.Command.Spinup);
+            Assert.All(flight.Log.Where(t => t.Met < flight.EnteredAt(PSGState.COASTING)), t => Assert.False(t.Command.Spinup));
+            double after = flight.EnteredAt(PSGState.JETTISON);
+            Assert.All(flight.Log.Where(t => t.Met >= after && t.State != PSGState.FINISHED), t => Assert.Equal(unguided, t.Command.Spinup));
+            Assert.All(flight.In(PSGState.FINISHED), t => Assert.False(t.Command.Spinup));
+        }
+
+        // two unguided burns after the spin-up coast (a spin-stabilised upper stack): the spin is asked for every tick through
+        // both, and the staging between them
+        [Fact]
+        public void SpinupHeldThroughTwoUnguidedBurns()
+        {
+            var flight = new AscentFlight(2);
+            flight.AddEngine(1, 0, -1, 30);
+            flight.AddEngine(2, 1, 0, 30);
+            flight.AddEngine(3, 2, 1, 40);
+            flight.SpinupStage = 2;
+            // BURN:0 BURN:1 COAST_AFTER:2 BURN:2
+            Solution solution = Solve(flight.Plan(AFTER, 2), MET0, Cut(30), Coast(20), Fixed(30), Fixed(30));
+            solution.Phases[2].Unguided = true;
+            solution.Phases[3].Unguided = true;
+            flight.Engage(solution);
+
+            flight.Fly();
+
+            double after = flight.EnteredAt(PSGState.JETTISON);
+            Assert.All(flight.Log.Where(t => t.Met >= after && t.State != PSGState.FINISHED), t => Assert.True(t.Command.Spinup));
+            Assert.Equal(2, flight.Log.Where(t => t.Met >= after).Select(t => t.Stage).Distinct().Count(s => s < 2));
+        }
+
+        // the spin-up on each kind of coast before the unguided burns (a spin-stabilised upper stack): asked in the coast's last
+        // SpinupLeadTime seconds in its KSP stage, and held from the coast's end to the end of the ascent.  (A coast during a
+        // stage isn't one: the rest of its stage burns guided after it.)
+        [Theory]
+        [InlineData(BEFORE)]
+        [InlineData(AFTER)]
+        [InlineData(DEDICATED)]
+        public void SpinupOnEachKindOfCoast(PlanEditor.CoastKind kind)
+        {
+            AscentFlight flight;
+            Solution     solution;
+            // the plan as the window makes it: the last burn (KSP stage 0) unguided and full, the coast before it with the spin-up
+            switch (kind)
+            {
+                case BEFORE:
+                    flight = ThreeStages();
+                    // BURN:0 BURN:1 COAST_BEFORE:0 BURN:2
+                    solution = Solve(flight.Plan(BEFORE, 0, unguided: 1, spinup: true), MET0, Fixed(60), Cut(30), Coast(20), Fixed(30));
+                    break;
+                case AFTER:
+                    flight = ThreeStages();
+                    // BURN:0 BURN:1 COAST_AFTER:1 BURN:2
+                    solution = Solve(flight.Plan(AFTER, 1, unguided: 1, spinup: true), MET0, Fixed(60), Cut(30), Coast(20), Fixed(30));
+                    break;
+                default:
+                    // KSP stage 1 only drops the booster
+                    flight = new AscentFlight(2);
+                    flight.AddEngine(1, 0, -1, 30);
+                    flight.AddEngine(3, 2, 1, 60);
+                    // BURN:0 COAST_DEDICATED:1 BURN:2
+                    solution = Solve(flight.Plan(DEDICATED, 1, unguided: 1, spinup: true), MET0, Cut(50), Coast(20), Fixed(30));
+                    break;
+            }
+
+            int coast = Enumerable.Range(0, solution.Phases.Count).Single(p => solution.Phases[p].Coast);
+            Assert.True(solution.Phases[solution.Phases.Count - 1].Unguided);
+            flight.SpinupStage = solution.Phases[coast].KSPStage;
+            double coastEnd = solution.EndTime(coast);
+            double spinFrom = coastEnd - flight.SpinupLeadTime;
+            flight.Engage(solution);
+
+            flight.Fly();
+
+            Assert.Contains("COASTING", flight.Sequence());
+            Assert.All(flight.Log.Where(t => t.Met < spinFrom - DT), t => Assert.False(t.Command.Spinup));
+            Assert.All(flight.Log.Where(t => t.Met > spinFrom + DT && t.State != PSGState.FINISHED), t => Assert.True(t.Command.Spinup));
+            Assert.Contains(flight.Log, t => t.Met > coastEnd + 10 && t.Command.Spinup);
+            Assert.All(flight.In(PSGState.FINISHED), t => Assert.False(t.Command.Spinup));
+            // the spin may start only in the coast: past it, it is held, never started under thrust
+            Assert.All(flight.In(PSGState.COASTING), t => Assert.False(t.Command.SpinupHoldOnly));
+            Assert.All(flight.Log.Where(t => t.Command.Spinup && t.State != PSGState.COASTING), t => Assert.True(t.Command.SpinupHoldOnly));
+        }
+
         [Fact]
         public void CoastAfterJettisonsTheCarriedBurn()
         {

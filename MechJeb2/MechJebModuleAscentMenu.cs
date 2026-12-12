@@ -40,6 +40,9 @@ namespace MuMech
 
         internal IAscentAutopilot                   _autopilot       => Core.Ascent;
 
+        /// <summary>Whether the Ascent window shows the steps of PSG's first solve: with PSG selected, while one runs.</summary>
+        internal bool ShowsSolveSteps => _ascentSettings.AscentType == AscentType.PSG && Core.PSGSimulation.ProgressSteps > 0;
+
         protected override bool AutopilotEngaged => Core.Ascent != null && Core.Ascent.Enabled;
         internal MechJebModuleAscentSettings        _ascentSettings  => Core.AscentSettings;
         internal MechJebModuleAscentClassicPathMenu _classicPathMenu => Core.GetComputerModule<MechJebModuleAscentClassicPathMenu>();
@@ -175,6 +178,11 @@ namespace MuMech
         // the severity that goes with autopilotStatus, which MechJeb2.UI turns into a colour
         internal AscentStatusLevel autopilotStatusLevel;
 
+        // the Ascent window's status line, under the phase strip: what the ascent does now with its numbers (IAscentAutopilot.Detail),
+        // or the status where it has none, and always while the status is a warning or an error. No "Autopilot status:" before it:
+        // the line reads the same with a detail or a status
+        internal string autopilotLine;
+
         [UsedImplicitly]
         [Persistent(pass = (int)Pass.GLOBAL)]
         public EditableInt _refreshRate = 10;
@@ -231,6 +239,7 @@ namespace MuMech
 
             autopilotStatus      = CachedLocalizer.Instance.MechJebAscentLabel35 + _autopilot.Status.Text;
             autopilotStatusLevel = _autopilot.Status.Severity;
+            autopilotLine = (autopilotStatusLevel == AscentStatusLevel.NORMAL && _autopilot.Enabled ? _autopilot.Detail : null) ?? _autopilot.Status.Text;
             UpdatePhaseLines();
             Profiler.EndSample();
         }

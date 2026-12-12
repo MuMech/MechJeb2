@@ -358,6 +358,9 @@ namespace KodeKit
                 f.PreferredSize(width, th.RowHeight * rows);
                 Fit(input.text);
             });
+            // its look is the theme's (above); the skin's "field" rules fade it with its text while it is disabled (a refused value's bad
+            // tone shows under the fade). A widget that draws the field as a part of its own (a stepper) makes this part whole
+            StyledPart.Fade(f.gameObject, Headless.StyleParts.Field, input);
 
             // a frame in the accent while the field has the keyboard. Made on the first focus: most fields never get one. Not a sprite of
             // the field's states: TMP_InputField shows a focused field as highlighted, its hover look

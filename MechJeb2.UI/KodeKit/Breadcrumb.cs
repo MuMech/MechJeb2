@@ -39,7 +39,7 @@ namespace KodeKit
         {
             Row = row;
             Model = model;
-            binder = new PartBinder(model);
+            binder = new PartBinder(model, StyleStates.FromModel, StyleFlags.Highlighted);
             model.MoreRequested += OpenMore;
             // the model outlives the view (a file picker's, a host's): the window closing detaches both
             DestroyHook.On(row.gameObject, () =>
@@ -182,9 +182,9 @@ namespace KodeKit
         /// reported by <see cref="BreadcrumbModel.ValueChanged"/>. A path longer than <paramref name="maxShown"/> entries folds its middle
         /// into a "…" entry that opens a menu of the places folded. The crumbs are pointer-only in game, as a tree's rows.
         /// </summary>
-        public BreadcrumbView Breadcrumb(UIObject parent, out BreadcrumbModel model, int maxShown = 4, string label = null)
+        public BreadcrumbView Breadcrumb(UIObject parent, out BreadcrumbModel model, int maxShown = 4, string label = null, Func<bool> enabled = null)
         {
-            var made = new BreadcrumbModel(maxShown);
+            var made = new BreadcrumbModel(maxShown, enabled);
             made.Label = ShownLabel(label ?? LabelBefore(parent)) ?? Behaviour.Frame.Label;
             model = made;
             return Breadcrumb(parent, made);

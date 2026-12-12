@@ -118,10 +118,10 @@ TOOLS = [
                        "[row, at]; button press; disclosure expand|collapse|toggle; table select [row]|hide [header]|sort [header, asc|desc|none]|resize [header, width|fit]; split size [panel, units]|collapse [handle]; scroll scroll [pixels, "
                        "signed, + down | top | bottom | to, offset | fraction, 0 to 1 | notches, n (+ up)] (view state, no commit; a list "
                        "that fits refuses); dialog (ref "
-                       "\"dialog\") confirm|cancel|other|type [text]; palette (ref \"palette\", while the command palette is open: in MechJeb, open it with the "
+                       "\"dialog\") confirm|cancel|other|type [text] (its items are its buttons; a message has OK alone, and cancel closes it as Escape does); palette (ref \"palette\", while the command palette is open: in MechJeb, open it with the "
                        "MechJeb menu's Command palette button) type [query]|enter|pick [result #]|up|down|close: a command that changes "
                        "the flight (an autopilot, a node) runs only on a second enter (or pick), the first arms it and shows what it will do. "
-                       "While a dialog is open only the dialog takes a step; while the palette is open the windows' controls refuse. Each value "
+                       "While a dialog is open only the dialog and the controls of its own window (marked dialog in the snapshot) take a step; while the palette is open the windows' controls refuse. Each value "
                        "change is one commit with the source agent; a set that didn't take is an error. Returns ok, error {step, "
                        "message}, and the acted controls' new values.",
         "inputSchema": {

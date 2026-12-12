@@ -1,6 +1,6 @@
 name: build
 
-# pull_request:      build, run the tests and comment the build zip on the PR
+# pull_request:      build, run the tests and upload the build zip as a workflow artifact (on the run's page)
 # push (dev/master): build, run the tests and publish the release zip as a workflow artifact
 #                    (dev builds are stamped "Dev #<build>" in the MechJeb window title and also
 #                    published as a public pre-release named dev-<AssemblyFileVersion>-<build>,
@@ -73,7 +73,6 @@ jobs:
       options: --user 1001:1001 # the image's unprivileged runner user, as on GitHub's hosted runners
     permissions:
       contents: read
-      pull-requests: write # comment the build on the PR
     outputs:
       label: ${{ steps.meta.outputs.label }}
       sha: ${{ steps.meta.outputs.sha }} # the commit built, which create-release.yml tags
@@ -188,36 +187,11 @@ jobs:
 
       # GitHub downloads the artifact as MechJeb2-<label>.zip, with the MechJeb2 folder at its root: unzip it in GameData
       - name: Upload artifact
-        id: upload
         uses: actions/upload-artifact@v7
         with:
           name: MechJeb2-${{ steps.meta.outputs.label }}
           path: ${{ runner.temp }}/package
           if-no-files-found: error
-
-      # Forks only get a read-only token: they can still download the artifact from the run page
-      - name: Comment PR
-        if: ${{ !env.ACT && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
-        uses: actions/github-script@v9
-        env:
-          ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
-          ZIP_NAME: MechJeb2-${{ steps.meta.outputs.label }}.zip # the name GitHub gives the artifact download
-        with:
-          script: |
-            const marker = '<!-- mechjeb-build-artifact -->';
-            const { owner, repo } = context.repo;
-            const issue_number = context.issue.number;
-            const sha = context.payload.pull_request.head.sha.slice(0, 7);
-            const body = `${marker}\n## ✅ Build Artifact 🚀\n\n[${process.env.ZIP_NAME}](${process.env.ARTIFACT_URL}) (built from ${sha})`;
-
-            // Update the previous comment instead of adding a new one on every push
-            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number });
-            const previous = comments.find(c => c.body && c.body.includes(marker));
-            if (previous) {
-              await github.rest.issues.updateComment({ owner, repo, comment_id: previous.id, body });
-            } else {
-              await github.rest.issues.createComment({ owner, repo, issue_number, body });
-            }
 
   # Publishes every dev build as a public pre-release (dev-<AssemblyFileVersion>-<build>) and keeps the most recent ones.
   # No concurrency group: a group holds one pending job, and the next job to queue cancels it, even when the pending job
