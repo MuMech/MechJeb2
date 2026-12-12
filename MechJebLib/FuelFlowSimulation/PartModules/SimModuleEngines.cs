@@ -70,6 +70,15 @@ namespace MechJebLib.FuelFlowSimulation.PartModules
         public int    ThrustCurveResourceId = -1;
         public bool   ThrustCurveUseTime;
         public double ThrustCurveTime;
+
+        // the highest key of the thrust curve (0: not known, no cutoff).  a curve read by fill counts the engine as burned out
+        // once it reads under THRUST_CURVE_CUTOFF of it: a solid motor's curve tails off towards 0 on the empty motor, and its
+        // last propellant would burn at next to no thrust for hours, where the game's thrust has long faded out.  and its fill
+        // step shrinks with the reading, so that a step is about the same time all through the burn: the tail-off, which
+        // burns slowly, is followed as closely as the rest, and the cutoff is found within a short step
+        public double ThrustCurvePeak;
+        public const double THRUST_CURVE_CUTOFF = 0.01;
+        private bool _thrustCurveBurnedOut;
         public float FlowMultCap;
         public float FlowMultCapSharpness;
         public bool ThrottleLocked;
@@ -179,6 +188,9 @@ namespace MechJebLib.FuelFlowSimulation.PartModules
 
             // a flow multiplier under the bar flames the engine out: an air-breather too high up, or a thrust curve near its end
             if (FlowMultiplier < FlameoutBar)
+                return false;
+
+            if (UseThrustCurve && _thrustCurveBurnedOut)
                 return false;
 
             SimVessel vessel = Part.Vessel;
@@ -310,6 +322,8 @@ namespace MechJebLib.FuelFlowSimulation.PartModules
             ThrustCurveResourceId = -1;
             ThrustCurveUseTime = false;
             ThrustCurveTime = 0;
+            ThrustCurvePeak = 0;
+            _thrustCurveBurnedOut = false;
             ThrustDirectionVectors.Clear();
             PropellantFlowModes.Clear();
             ResourceConsumptions.Clear();
@@ -502,7 +516,11 @@ namespace MechJebLib.FuelFlowSimulation.PartModules
             }
 
             if (UseThrustCurve)
-                flowMultiplier *= ThrustCurve.Evaluate(ThrustCurveMidStep());
+            {
+                double reading = ThrustCurve.Evaluate(ThrustCurveMidStep());
+                _thrustCurveBurnedOut = !ThrustCurveUseTime && reading < THRUST_CURVE_CUTOFF * ThrustCurvePeak;
+                flowMultiplier *= reading;
+            }
 
             if (UseVelCurve)
                 flowMultiplier *= VelCurve.Evaluate(_machNumber);
@@ -568,7 +586,7 @@ namespace MechJebLib.FuelFlowSimulation.PartModules
             if (maxTime >= double.MaxValue)
                 return at;
 
-            double stepTime = System.Math.Max(THRUST_CURVE_FILL_STEP * maxTime, THRUST_CURVE_MIN_STEP);
+            double stepTime = System.Math.Max(ThrustCurveFillStep(at) * maxTime, THRUST_CURVE_MIN_STEP);
 
             if (ThrustCurveUseTime)
                 return at + 0.5 * stepTime;
@@ -576,11 +594,32 @@ namespace MechJebLib.FuelFlowSimulation.PartModules
             return at - 0.5 * System.Math.Min(stepTime / maxTime, at);
         }
 
-        // the time in which the point the thrust curve is read at moves by fillStep of the curve, at the drains of the current step
-        public double ThrustCurveMaxTime(double fillStep)
+        // the time in which the point the thrust curve is read at moves by its fill step, at the drains of the current step
+        public double ThrustCurveMaxTime()
         {
-            double maxTime = ThrustCurveReading().maxTime;
-            return maxTime < double.MaxValue ? fillStep * maxTime : maxTime;
+            (double at, double maxTime) = ThrustCurveReading();
+            return maxTime < double.MaxValue ? ThrustCurveFillStep(at) * maxTime : maxTime;
+        }
+
+        // the fill step, shrunk by the curve's reading at the start of the step over its peak (see ThrustCurvePeak), down to
+        // the cutoff's share of it.  and halved until the curve at the step's end still reads at least half of its start: a
+        // tail-off can fall off a cliff within one step (RO's Castor 30XL: from 0.23 to 0.001 over the last 0.23 % of the fill),
+        // and a step that spans it holds the reading at its middle all the way down, or ends the burn over the cliff's edge
+        private const double THRUST_CURVE_MIN_FILL_STEP = 1e-6;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private double ThrustCurveFillStep(double at)
+        {
+            if (ThrustCurveUseTime || ThrustCurvePeak <= 0)
+                return THRUST_CURVE_FILL_STEP;
+
+            double reading = ThrustCurve.Evaluate(at);
+            double step    = THRUST_CURVE_FILL_STEP * System.Math.Min(System.Math.Max(reading / ThrustCurvePeak, THRUST_CURVE_CUTOFF), 1);
+
+            while (step > THRUST_CURVE_MIN_FILL_STEP && ThrustCurve.Evaluate(System.Math.Max(at - step, 0)) < 0.5 * reading)
+                step *= 0.5;
+
+            return step;
         }
 
         // the amount, capacity and current drain of a propellant over the parts the engine draws it from: the sets KSP's
