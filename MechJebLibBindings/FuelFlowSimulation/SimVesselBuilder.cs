@@ -75,6 +75,19 @@ namespace MechJebLibBindings.FuelFlowSimulation
 
             private static double CrewMassNew(ProtoCrewMember crew) => PhysicsGlobals.KerbalCrewMass + crew.ResourceMass() + crew.InventoryMass();
 
+            // the thrust curve's highest key
+            private static double ThrustCurvePeak(FloatCurve? curve)
+            {
+                if (curve == null)
+                    return 0;
+
+                double peak = 0;
+                foreach (Keyframe key in curve.Curve.keys)
+                    peak = System.Math.Max(peak, key.value);
+
+                return peak;
+            }
+
             public SimVesselBuilder(SimVesselManager manager)
             {
                 _manager = manager;
@@ -362,6 +375,7 @@ namespace MechJebLibBindings.FuelFlowSimulation
                 engine.UseVelCurve = kspEngine.useVelCurve;
                 engine.UseVelCurveIsp = kspEngine.useVelCurveIsp;
                 engine.ThrustCurve.LoadFromFloatCurve(kspEngine.thrustCurve);
+                engine.ThrustCurvePeak = ThrustCurvePeak(kspEngine.thrustCurve);
                 engine.ThrottleIspCurve.LoadFromFloatCurve(kspEngine.throttleIspCurve);
                 engine.ThrottleIspCurveAtmStrength.LoadFromFloatCurve(kspEngine.throttleIspCurveAtmStrength);
                 engine.VelCurve.LoadFromFloatCurve(kspEngine.velCurve);

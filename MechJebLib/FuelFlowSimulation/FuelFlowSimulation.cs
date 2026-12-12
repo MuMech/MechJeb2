@@ -17,7 +17,6 @@ namespace MechJebLib.FuelFlowSimulation
     {
         private const int MAXSTEPS = 10_000;
 
-        private const double THRUST_CURVE_FILL_STEP = SimModuleEngines.THRUST_CURVE_FILL_STEP;
         private const double THRUST_CURVE_MIN_STEP  = SimModuleEngines.THRUST_CURVE_MIN_STEP;
 
         public readonly List<FuelStats> Segments = new List<FuelStats>();
@@ -467,7 +466,7 @@ namespace MechJebLib.FuelFlowSimulation
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private static double MinimumTimeStep(double maxTime) => maxTime > 0.001 ? maxTime : 0.001;
 
-        // the longest step the thrust curves of the running engines allow, in which none drifts further than the fill step
+        // the longest step the thrust curves of the running engines allow, in which none drifts further than its fill step
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private static double ThrustCurveMaxTime(SimVessel vessel)
         {
@@ -478,7 +477,7 @@ namespace MechJebLib.FuelFlowSimulation
                 SimModuleEngines e = vessel.ActiveEngines[i];
 
                 if (e.UseThrustCurve)
-                    maxTime = Min(maxTime, Max(e.ThrustCurveMaxTime(THRUST_CURVE_FILL_STEP), THRUST_CURVE_MIN_STEP));
+                    maxTime = Min(maxTime, Max(e.ThrustCurveMaxTime(), THRUST_CURVE_MIN_STEP));
             }
 
             return maxTime;
