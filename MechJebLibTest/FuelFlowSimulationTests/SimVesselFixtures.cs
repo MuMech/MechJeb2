@@ -1208,13 +1208,15 @@ namespace MechJebLibTest.FuelFlowSimulationTests
         public static void CrossFeed(params SimPart[] parts) => CrossFeedSet(parts, parts);
 
         // gives each of the members the crossfeed set, in the order KSP lists it, which may include parts that have sets of
-        // their own
+        // their own. The lookup the staging rules read is filled with it, as a staging manager fills it
         public static void CrossFeedSet(SimPart[] set, params SimPart[] members)
         {
             foreach (SimPart p in members)
             {
                 p.CrossFeedPartSet.Clear();
                 p.CrossFeedPartSet.AddRange(set);
+                p.CrossFeedPartLookup.Clear();
+                p.CrossFeedPartLookup.UnionWith(set);
             }
         }
 
