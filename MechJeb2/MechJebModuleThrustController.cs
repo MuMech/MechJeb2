@@ -4,19 +4,55 @@ using System.Collections.Generic;
 using System.Globalization;
 using JetBrainsAnnotations::JetBrains.Annotations;
 using KSP.Localization;
+using MechJebLib.Primitives;
+using MechJebLib.Throttle;
 using MechJebLibBindings;
 using UnityEngine;
+// the module's DifferentialThrottle setting hides the lib's class of that name
+using DiffThrottleSolver = MechJebLib.Throttle.DifferentialThrottle;
 
 namespace MuMech
 {
     public class MechJebModuleThrustController : ComputerModule, IThrustLimits
     {
+        // MechJebLib.Throttle.DifferentialThrottleStatus has the same names: the module maps one to the other by name
         public enum DifferentialThrottleStatus
         {
             SUCCESS,
             ALL_ENGINES_OFF,
             MORE_ENGINES_REQUIRED,
             SOLVER_FAILED
+        }
+
+        // the lib's enums and the module's public ones (read by name by other mods), matched by name once: a name one side lacks
+        // maps to the safe value given, and is logged as an error at start
+        private static readonly LimitMode[] _limitModes = EnumByName<MechJebLib.Throttle.LimitMode, LimitMode>(LimitMode.NONE);
+        private static readonly SpeedHoldMode[] _speedHoldModes = EnumByName<TMode, SpeedHoldMode>(SpeedHoldMode.OFF);
+        private static readonly DifferentialThrottleStatus[] _diffThrottleStatuses =
+            EnumByName<MechJebLib.Throttle.DifferentialThrottleStatus, DifferentialThrottleStatus>(DifferentialThrottleStatus.SOLVER_FAILED);
+
+        // indexed by the value of each TFrom member
+        private static TTo[] EnumByName<TFrom, TTo>(TTo missing) where TFrom : struct, Enum where TTo : struct, Enum
+        {
+            var values = (TFrom[])Enum.GetValues(typeof(TFrom));
+            int size = 0;
+            foreach (TFrom v in values)
+                size = Math.Max(size, Convert.ToInt32(v) + 1);
+
+            var map = new TTo[size];
+            foreach (TFrom v in values)
+            {
+                string name = v.ToString();
+                if (Enum.TryParse(name, out TTo to) && Enum.IsDefined(typeof(TTo), to))
+                    map[Convert.ToInt32(v)] = to;
+                else
+                {
+                    map[Convert.ToInt32(v)] = missing;
+                    Debug.LogError($"MechJeb: {typeof(TTo).FullName} has no member {name} of {typeof(TFrom).FullName}, read as {missing}");
+                }
+            }
+
+            return map;
         }
 
         public MechJebModuleThrustController(MechJebCore core)
@@ -26,7 +62,6 @@ namespace MuMech
         }
 
         public float TransSpdAct;
-        private float _transPrevThrust;
         public bool TransKillH = false;
 
         // Kill H/S brings the horizontal surface velocity to this instead of to 0: the landing's final descent steers to its target
@@ -120,17 +155,9 @@ namespace MuMech
         private readonly Dictionary<ModuleEngines, float> _thrustLimitsBeforeDifferentialThrottle =
             new Dictionary<ModuleEngines, float>();
 
-        // Buffers of the differential throttle solve, reused while the engine count stays the same
-        private readonly List<VesselState.EngineWrapper> _diffEngines = new List<VesselState.EngineWrapper>();
-        private double[,] _diffA = new double[0, 0];
-        private double[] _diffB = new double[0];
-        private double[] _diffBoundL = new double[0];
-        private double[] _diffBoundU = new double[0];
-
-        // The solver, its solution and its report, reused with the buffers above: created again only when the engine count changes
-        private alglib.minqpstate _diffState;
-        private double[] _diffX = new double[0];
-        private readonly alglib.minqpreport _diffReport = new alglib.minqpreport();
+        // The differential throttle's engines and ratios, reused from tick to tick
+        private readonly List<DiffEngine> _diffEngines = new List<DiffEngine>();
+        private double[] _diffRatios = new double[0];
 
         [Persistent(pass = (int)Pass.LOCAL)]
         public bool ElectricThrottle;
@@ -185,6 +212,7 @@ namespace MuMech
         [GeneralInfoItem("#MechJeb_ElectricLimit", InfoItem.Category.Thrust)] //Electric limit
         public void LimitElectricInfoItem() { }
 
+        // MechJebLib.Throttle.LimitMode has the same names: Drive maps one to the other by name (_limitModes)
         public enum LimitMode
         {
             NONE, TEMPERATURE, FLAMEOUT, ACCELERATION, THROTTLE, DYNAMIC_PRESSURE, MIN_THROTTLE, ELECTRIC, UNSTABLE_IGNITION,
@@ -195,18 +223,16 @@ namespace MuMech
 
         public float TargetThrottle;
 
-        private bool _tmodeChanged;
-
-        private PIDController _pid;
+        // the decisions: the speed hold (the Translatron's modes and Kill H/S), the limiters, the differential throttle and the
+        // "Gimbals before RCS" latch, which is set once the gimbals out-torque the thrusters and kept until the engines stop (with the
+        // flags off the thrusters' torque reads 0)
+        private readonly ThrustController _thrust = new ThrustController();
 
         public float LastThrottle;
         private bool _userCommandingRotation => _userCommandingRotationSmoothed > 0;
         private int _userCommandingRotationSmoothed;
         // 0: the thrusters rotate, 1: no pitch or yaw (the gimbals do it), 2: no rotation
         private int _lastRcsRotationOff;
-
-        // set once the gimbals out-torque the thrusters, kept until the engines stop: with the flags off the thrusters' torque reads 0
-        private bool _gimbalOnly;
 
         public enum TMode
         {
@@ -227,7 +253,7 @@ namespace MuMech
                 if (_tmode != value)
                 {
                     _tmode = value;
-                    _tmodeChanged = true;
+                    _thrust.ModeChanged();
                 }
             }
         }
@@ -249,8 +275,8 @@ namespace MuMech
             _preventingUnstableIgnitionsMessage =
                 new ScreenMessage(Localizer.Format("#MechJeb_Ascent_srcmsg1"), 2f,
                     ScreenMessageStyle.UPPER_CENTER); //"<color=orange>[MechJeb]: Killing throttle to prevent unstable ignition</color>"
-            _pid = new PIDController(0.05, 0.000001, 0.05);
             _hoverslamAutopilot = Core.GetComputerModule<MechJebModuleHoverslamAutopilot>();
+            _thrust.SpeedHold.ResetPid();
             // Permanent self-pin: keep this module always Enabled so its throttle limiters and
             // auto-RCS-ullaging run every tick as an always-on safety service, even when no autopilot
             // is driving the throttle (e.g. the player is flying manually). Active throttle control is
@@ -280,13 +306,8 @@ namespace MuMech
         public void RequestActiveThrottle(float target, bool enforceMinimum = true, bool allowZero = false)
         {
             IThrustLimits limits = Limits;
-            if (enforceMinimum && limits.LimiterMinThrottle)
-                if (allowZero && target == 0)
-                    TargetThrottle = 0;
-                else
-                    TargetThrottle = Mathf.Max(target, (float)limits.MinThrottle);
-            else
-                TargetThrottle = target;
+            // the minimum goes in as the float the throttle compares with: the result is one of the two floats
+            TargetThrottle = (float)SpeedHold.ActiveThrottle(target, enforceMinimum, allowZero, limits.LimiterMinThrottle, (float)limits.MinThrottle);
         }
 
         private void SetFlightGlobals(double throttle)
@@ -304,23 +325,9 @@ namespace MuMech
 
         // The same, for a burn along axis (a unit vector): the thrust counts along that axis, so a burn that aims the engines'
         // thrust (INERTIAL_COT) throttles on that thrust, not on its part along the control forward.
-        public void ThrustForDv(double dV, double timeConstant, Vector3d axis)
-        {
-            timeConstant += VesselState.MaxEngineResponseTime;
-            double maxAcceleration = VesselState.MaxThrustAccelerationAlong(axis);
-            double spooldownDv = VesselState.CurrentThrustAccelerationAlong(axis) * VesselState.MaxEngineResponseTime;
-            double desiredAcceleration = (dV - spooldownDv) / timeConstant;
-
-            // with no thrust along the axis there is no ratio to take: full throttle while dV is wanted, as a ratio over a tiny
-            // positive thrust gives, and never NaN or a throttle stuck at the floor from a tiny negative one
-            if (maxAcceleration <= 0)
-            {
-                TargetThrottle = desiredAcceleration > 0 ? 1.00f : 0.01f;
-                return;
-            }
-
-            TargetThrottle = Mathf.Clamp((float)(desiredAcceleration / maxAcceleration), 0.01f, 1.00f);
-        }
+        public void ThrustForDv(double dV, double timeConstant, Vector3d axis) =>
+            TargetThrottle = (float)SpeedHold.ThrottleForDv(dV, timeConstant, VesselState.MaxEngineResponseTime,
+                VesselState.MaxThrustAccelerationAlong(axis), VesselState.CurrentThrustAccelerationAlong(axis));
 
         /* the current throttle limit, this may include transient condition such as limiting to zero due to unstable propellants in RF */
         [UsedImplicitly]
@@ -329,30 +336,6 @@ namespace MuMech
         /* the fixed throttle limit (i.e. user limited in the GUI), does not include transient conditions as limiting to zero due to unstable propellants in RF */
         [UsedImplicitly]
         public float ThrottleFixedLimit { get; set; } = 1;
-
-        /* This is an API for limits which are "temporary" or "conditional" (things like ullage status which will change very soon).
-           This will often be temporarily zero, which means the computed accelleration of the ship will be zero, which would cause
-           consumers (like the NodeExecutor) to compute infinite burntime, so this value should not be used by those consumers */
-        private void SetTempLimit(float limit, LimitMode mode)
-        {
-            ThrottleLimit = limit;
-            Limiter = mode;
-        }
-
-        /* This is an API for limits which are not temporary (like the throttle limit set in the GUI)
-           The throttleFixedLimit is what consumers like the NodeExecutor should use to compute acceleration and burntime.
-           This deliberately sets both values.  The actually applied throttle limit may be lower than thottleFixedLimit
-           (i.e. there may be a more limiting temp limit) */
-        private void SetFixedLimit(float limit, LimitMode mode)
-        {
-            if (ThrottleLimit > limit)
-            {
-                ThrottleLimit = limit;
-            }
-
-            ThrottleFixedLimit = limit;
-            Limiter = mode;
-        }
 
         public override void Drive(FlightCtrlState s)
         {
@@ -373,227 +356,162 @@ namespace MuMech
                 _userCommandingRotationSmoothed--;
             }
 
-            // ThrustAvailable is the thrust along the control forward: on a control point that faces away from the engines it is 0 or
-            // negative, and Kill H/S, which aims the engines themselves, must run there too
-            bool killH = Tmode == TMode.KEEP_VERTICAL && TransKillH;
-            if (Tmode != TMode.OFF && (killH ? VesselState.ThrustVectorMaxThrottle.sqrMagnitude > 0 : VesselState.ThrustAvailable > 0))
+            var holdInputs = new SpeedHoldInputs
             {
-                double spd = 0;
-                // Kill H/S: the angle between the thrust and where it's wanted, and whether the horizontal speed calls for full throttle
-                double aimError = 0;
-                bool killHFull = false;
-
-                switch (Tmode)
-                {
-                    case TMode.KEEP_ORBITAL:
-                        spd = VesselState.SpeedOrbital;
-                        break;
-                    case TMode.KEEP_SURFACE:
-                        spd = VesselState.SpeedSurface;
-                        break;
-                    case TMode.KEEP_VERTICAL:
-                        spd = VesselState.SpeedVertical;
-                        if (TransKillH)
-                        {
-                            // the horizontal velocity still to cancel: all of it, or what is past TransHorizontalTarget
-                            var hsdir = Vector3.ProjectOnPlane(VesselState.SurfaceVelocity - TransHorizontalTarget, VesselState.Up);
-                            Vector3 dir = -hsdir + VesselState.Up * Math.Max(Math.Abs(spd), 20 * MainBody.GeeASL);
-                            Vector3d rot;
-                            // High and fast: full throttle straight against the horizontal velocity. Decided every tick, so once the horizontal
-                            // speed is down the vertical speed is held again, and the mode stays KEEP_VERTICAL throughout
-                            if (Math.Min(VesselState.AltitudeASL, VesselState.AltitudeTrue) > 5000 &&
-                                hsdir.magnitude > Math.Max(Math.Abs(spd), 100 * MainBody.GeeASL) * 2)
-                            {
-                                killHFull = true;
-                                rot = -hsdir;
-                            }
-                            else
-                            {
-                                rot = dir.normalized;
-                            }
-
-                            // Aim the engines' thrust along rot, not the control forward, which a control point can turn away from the engines (a
-                            // lander can's "forward" or "reverse" point). The target is the whole attitude: the vessel's own, turned by what takes
-                            // its thrust to rot. A forward direction alone leaves roll to the controller, and with the thrust off the forward axis
-                            // any roll moves the thrust. When the thrust is on rot this is the current attitude, so it holds; with the engines on
-                            // the forward axis it aims the control forward. The thrust is not zero: this block only runs when the engines give some
-                            Vector3d thrustDir = VesselState.ThrustVectorMaxThrottle;
-                            Transform t = Vessel.GetTransform();
-                            QuaternionD current = QuaternionD.LookRotation(t.up, -t.forward);
-                            Core.Attitude.AttitudeTo(MathExtensions.FromToRotation(thrustDir, rot) * current, AttitudeReference.INERTIAL, null);
-
-                            // The throttle waits on the thrust's own error. The attitude controller's error is the control forward's, which
-                            // under-reads it on a control point off the engine axis: with the forward on the turn's axis it reads 0 whatever the
-                            // thrust error
-                            aimError = Vector3d.Angle(thrustDir, rot);
-                        }
-
-                        break;
-                }
-
-                // Kill H/S aims the thrust itself (above), so its full magnitude counts: MaxThrustAcceleration is the part along the control
-                // forward, which is 0 or negative on a control point turned away from the engines
-                double maxAccel = Tmode == TMode.KEEP_VERTICAL && TransKillH
-                    ? VesselState.ThrustVectorMaxThrottle.magnitude / VesselState.Mass
-                    : VesselState.MaxThrustAcceleration;
-                double tErr = (TransSpdAct - spd) / maxAccel;
-                if ((Tmode == TMode.KEEP_ORBITAL && Vector3d.Dot(VesselState.Forward, VesselState.OrbitalVelocity) < 0) ||
-                    (Tmode == TMode.KEEP_SURFACE && Vector3d.Dot(VesselState.Forward, VesselState.SurfaceVelocity) < 0))
-                {
-                    //allow thrust to declerate
-                    tErr *= -1;
-                }
-
-                double tAct = _pid.Compute(tErr);
-
-                if (Tmode != TMode.KEEP_VERTICAL
-                    || !TransKillH
-                    || aimError < 2
-                    || (Math.Min(VesselState.AltitudeASL, VesselState.AltitudeTrue) < 1000 && aimError < 90))
-                {
-                    if (Tmode == TMode.DIRECT)
-                    {
-                        _transPrevThrust = TargetThrottle = TransSpdAct / 100.0F;
-                    }
-                    else if (killHFull)
-                    {
-                        _transPrevThrust = TargetThrottle = 1;
-                    }
-                    else
-                    {
-                        _transPrevThrust = TargetThrottle = Mathf.Clamp01(_transPrevThrust + (float)tAct);
-                    }
-                }
-                else
-                {
-                    bool useGimbal = VesselState.TorqueGimbal.Positive.x > VesselState.TorqueAvailable.x * 10 ||
-                        VesselState.TorqueGimbal.Positive.z > VesselState.TorqueAvailable.z * 10;
-
-                    bool useDiffThrottle = VesselState.TorqueDifferentialThrottle.x > VesselState.TorqueAvailable.x * 10 ||
-                        VesselState.TorqueDifferentialThrottle.z > VesselState.TorqueAvailable.z * 10;
-
-                    if (useGimbal || (useDiffThrottle && Core.Thrust.DifferentialThrottle))
-                    {
-                        _transPrevThrust = TargetThrottle = 0.1F;
-                    }
-                    else
-                    {
-                        _transPrevThrust = TargetThrottle = 0;
-                    }
-                }
-            }
+                Mode                    = (uint)Tmode < (uint)_speedHoldModes.Length ? _speedHoldModes[(int)Tmode] : SpeedHoldMode.OFF,
+                KillH                   = TransKillH,
+                TargetSpeed             = TransSpdAct,
+                HorizontalTarget        = TransHorizontalTarget.ToV3(),
+                DeltaTime               = TimeWarp.fixedDeltaTime,
+                SpeedOrbital            = VesselState.SpeedOrbital,
+                SpeedSurface            = VesselState.SpeedSurface,
+                SpeedVertical           = VesselState.SpeedVertical,
+                SurfaceVelocity         = VesselState.SurfaceVelocity.ToV3(),
+                OrbitalVelocity         = VesselState.OrbitalVelocity.ToV3(),
+                Up                      = VesselState.Up.ToV3(),
+                Forward                 = VesselState.Forward.ToV3(),
+                AltitudeASL             = VesselState.AltitudeASL,
+                AltitudeTrue            = VesselState.AltitudeTrue,
+                GeeASL                  = MainBody.GeeASL,
+                ThrustVectorMaxThrottle = VesselState.ThrustVectorMaxThrottle.ToV3(),
+                ThrustAvailable         = VesselState.ThrustAvailable,
+                Mass                    = VesselState.Mass,
+                MaxThrustAcceleration   = VesselState.MaxThrustAcceleration,
+                GimbalTorqueX           = VesselState.TorqueGimbal.Positive.x,
+                GimbalTorqueZ           = VesselState.TorqueGimbal.Positive.z,
+                AvailableTorqueX        = VesselState.TorqueAvailable.x,
+                AvailableTorqueZ        = VesselState.TorqueAvailable.z,
+                DiffThrottleTorqueX     = VesselState.TorqueDifferentialThrottle.x,
+                DiffThrottleTorqueZ     = VesselState.TorqueDifferentialThrottle.z,
+                DifferentialThrottle    = DifferentialThrottle
+            };
 
             // Only command the throttle if an actual consumer is engaged; otherwise leave it to the
             // player or other mods. The module self-pins one permanent user in OnStart (to stay always
             // Enabled for the limiter/ullage service), so "a consumer is driving" means Count > 1, not > 0.
-            if (Users.Count > 1)
-                s.mainThrottle = TargetThrottle;
+            ThrustRequest request = _thrust.RequestStep(new ThrustRequestInputs
+            {
+                SpeedHold      = holdInputs,
+                Driving        = Users.Count > 1,
+                TargetThrottle = TargetThrottle,
+                PlayerThrottle = s.mainThrottle,
+                PanicCut       = PanicCut
+            });
 
-            if (PanicCut)
-                s.mainThrottle = 0;
+            SpeedHoldResult hold = request.SpeedHold;
+            if (hold.AimThrust)
+            {
+                // Aim the engines' thrust, not the control forward. The target is the whole attitude: the vessel's own, turned by what takes
+                // its thrust to the wanted direction. A forward direction alone leaves roll to the controller, and with the thrust off the
+                // forward axis any roll moves the thrust. When the thrust is on the wanted direction this is the current attitude, so it
+                // holds; with the engines on the forward axis it aims the control forward.
+                Transform t = Vessel.GetTransform();
+                QuaternionD current = QuaternionD.LookRotation(t.up, -t.forward);
+                Core.Attitude.AttitudeTo(MathExtensions.FromToRotation(hold.ThrustDirection.ToVector3d(), hold.WantedDirection.ToVector3d()) * current,
+                    AttitudeReference.INERTIAL, null);
+            }
 
-            // before any comparison or Mathf.Min, which turn a NaN request into the throttle limit (often full throttle)
-            if (float.IsNaN(s.mainThrottle)) s.mainThrottle = 0;
+            // float values: the casts are exact
+            if (hold.Active)
+                TargetThrottle = (float)request.TargetThrottle;
 
-            ThrottleLimit = 1;
-            ThrottleFixedLimit = 1;
-
-            Limiter = LimitMode.NONE;
+            // the target or the player's throttle, 0 on the panic cut, 0 for NaN. Written to the controls before the limiters run, so
+            // that if one throws (MechJebCore catches it) the tick still carries the request and the panic cut's 0
+            float requested = (float)request.RequestedThrottle;
+            s.mainThrottle = requested;
 
             IThrustLimits limits = Limits;
-            if (limits.LimitThrottle)
-            {
-                if (limits.MaxThrottle < ThrottleLimit)
-                {
-                    SetFixedLimit((float)limits.MaxThrottle, LimitMode.THROTTLE);
-                }
-            }
-
-            if (limits.LimitDynamicPressure && !BrakingToLand)
-            {
-                float limit = MaximumDynamicPressureThrottle();
-                if (limit < ThrottleLimit)
-                {
-                    SetFixedLimit(limit, LimitMode.DYNAMIC_PRESSURE);
-                }
-            }
-
-            if (limits.LimitToPreventOverheats)
-            {
-                float limit = (float)TemperatureSafetyThrottle();
-                if (limit < ThrottleLimit)
-                {
-                    SetFixedLimit(limit, LimitMode.TEMPERATURE);
-                }
-            }
-
-            if (limits.LimitAcceleration)
-            {
-                float limit = AccelerationLimitedThrottle();
-                if (limit < ThrottleLimit)
-                {
-                    SetFixedLimit(limit, LimitMode.ACCELERATION);
-                }
-            }
-
-            if (limits.ElectricThrottle && ElectricEngineRunning())
-            {
-                float limit = ElectricThrottleLimit();
-                if (limit < ThrottleLimit)
-                {
-                    SetFixedLimit(limit, LimitMode.ELECTRIC);
-                }
-            }
 
             if (!(LimitToPreventFlameout && ManageIntakes) && _intakesClosedByMechJeb.Count > 0)
                 ReopenIntakes();
 
-            if (LimitToPreventFlameout)
+            // FlameoutSafetyThrottle also opens and closes the intakes when "Manage air intakes" is on
+            float flameoutThrottle = LimitToPreventFlameout ? FlameoutSafetyThrottle() : 1;
+
+            // MuMech.ThrustLimits is another type
+            var thrustLimits = new MechJebLib.Throttle.ThrustLimits
             {
-                // This clause benefits being last: if we don't need much air
-                // due to prior limits, we can close some intakes.
-                float limit = FlameoutSafetyThrottle();
-                if (limit < ThrottleLimit)
-                {
-                    SetFixedLimit(limit, LimitMode.FLAMEOUT);
-                }
+                LimitThrottle                  = limits.LimitThrottle,
+                MaxThrottle                    = limits.MaxThrottle,
+                LimitDynamicPressure           = limits.LimitDynamicPressure,
+                MaxDynamicPressure             = limits.MaxDynamicPressure,
+                LimitToPreventOverheats        = limits.LimitToPreventOverheats,
+                LimitAcceleration              = limits.LimitAcceleration,
+                MaxAcceleration                = limits.MaxAcceleration,
+                ElectricThrottle               = limits.ElectricThrottle,
+                ElectricThrottleLo             = limits.ElectricThrottleLo,
+                ElectricThrottleHi             = limits.ElectricThrottleHi,
+                LimitToPreventFlameout         = LimitToPreventFlameout,
+                LimiterMinThrottle             = limits.LimiterMinThrottle,
+                MinThrottle                    = limits.MinThrottle,
+                LimitToPreventUnstableIgnition = limits.LimitToPreventUnstableIgnition,
+                AutoRCSUllaging                = limits.AutoRCSUllaging
+            };
+
+            var inputs = new LimiterInputs { FlameoutThrottle = flameoutThrottle };
+            if (limits.LimitDynamicPressure)
+            {
+                inputs.DynamicPressure = VesselState.DynamicPressure;
+                inputs.BrakingToLand   = BrakingToLand;
             }
 
-            // Any limiters which can limit to non-zero values must come before this, any
-            // limiters (like ullage) which enforce zero throttle should come after.  The
-            // minThrottle setting has authority over any other limiter that sets non-zero throttle.
-            if (limits.LimiterMinThrottle && Limiter != LimitMode.NONE)
+            if (limits.LimitToPreventOverheats)
+                inputs.MaxTempRatio = VesselState.MaxEngineTempRatio;
+            if (limits.LimitAcceleration)
             {
-                if (limits.MinThrottle > ThrottleFixedLimit)
-                {
-                    SetFixedLimit((float)limits.MinThrottle, LimitMode.MIN_THROTTLE);
-                }
-
-                if (limits.MinThrottle > ThrottleLimit)
-                {
-                    SetTempLimit((float)limits.MinThrottle, LimitMode.MIN_THROTTLE);
-                }
+                inputs.MinThrustAcceleration = VesselState.MinThrustAcceleration;
+                inputs.MaxThrustAcceleration = VesselState.MaxThrustAcceleration;
             }
+
+            if (limits.ElectricThrottle && ElectricEngineRunning())
+            {
+                inputs.ElectricEngineRunning = true;
+                inputs.ElectricAmount        = Vessel.TotalResourceAmount(PartResourceLibrary.ElectricityHashcode);
+                inputs.ElectricCapacity      = Vessel.MaxResourceAmount(PartResourceLibrary.ElectricityHashcode);
+            }
+
+            // the RCS thrust the ullage would give, whether the group is on or not: the ullage's own hold switches the group, so
+            // taking it as zero while the group is off would hold it one tick and release it the next, every other tick
+            var ullage = new UllageInputs
+            {
+                RealFuelsLoaded = ReflectionUtils.IsLoadedRealFuels,
+                LowestUllage    = VesselState.LowestUllage,
+                RcsThrustUp     = VesselState.RCSThrustAvailable.Up,
+                ThrustCurrent   = VesselState.ThrustCurrent,
+                ThrustAvailable = VesselState.ThrustAvailable,
+                ThrustMinimum   = VesselState.ThrustMinimum,
+                LastThrottle    = LastThrottle
+            };
+            // a part walk, read only for a request over 0: it still runs when an earlier limiter has capped the throttle at 0, where the
+            // ullage hold ignores it
+            if (ullage.RealFuelsLoaded && limits.AutoRCSUllaging && requested > 0)
+                ullage.HasEnabledRcs = Vessel.hasEnabledRCSModules();
+
+            LimiterResult result = _thrust.LimitStep(requested, inputs, ullage, thrustLimits);
+
+            ThrottleLimit      = (float)result.ThrottleLimit;
+            ThrottleFixedLimit = (float)result.ThrottleFixedLimit;
+            Limiter            = _limitModes[(int)result.Limiter];
 
             // the ullage keeps the RCS group on through the RCS controller for the ticks it fires, which gives it back after
-            _ullageRcs = false;
-            ProcessUllage(s);
-            if (_ullageRcs) Core.RCS.Users.Add(this);
-            else Core.RCS.Users.Remove(this);
+            if (result.UllageRcs)
+            {
+                s.Z = -1.0F;
+                Core.RCS.Users.Add(this);
+            }
+            else
+            {
+                Core.RCS.Users.Remove(this);
+            }
 
-            /* prevent unstable ignitions */
-            // prevent ignition if there is any chance of failure
             bool wasPreventingIgnition = _preventingIgnition;
-            _preventingIgnition = limits.LimitToPreventUnstableIgnition && s.mainThrottle > 0.0F && ThrottleLimit > 0.0F &&
-                                  VesselState.LowestUllage < 0.996;
+            _preventingIgnition = result.IgnitionPrevented;
             if (_preventingIgnition)
             {
                 // re-posting the same message keeps it on screen; the log line once as the cut starts
                 ScreenMessages.PostScreenMessage(_preventingUnstableIgnitionsMessage);
                 if (!wasPreventingIgnition)
                     Debug.Log("MechJeb Unstable Ignitions: preventing ignition in state: " + VesselState.LowestUllage);
-
-                SetTempLimit(0.0F, LimitMode.UNSTABLE_IGNITION);
             }
 
             // RssMode ("Module disabling does not kill throttle"). KSP builds each tick's FlightCtrlState from the pilot's throttle,
@@ -606,21 +524,9 @@ namespace MuMech
             // there is no copy: s.mainThrottle is then this tick's snapshot of FlightInputHandler.state, and copying it back would
             // undo a throttle another mod wrote there earlier in the OnFlyByWire chain (kRPC 0.8.0, #2870).
             if (Core.RssMode && Users.Count > 1)
-                SetFlightGlobals(s.mainThrottle);
+                SetFlightGlobals(requested);
 
-            if (double.IsNaN(ThrottleLimit)) ThrottleLimit = 1.0F;
-            ThrottleLimit = Mathf.Clamp01(ThrottleLimit);
-
-            /* we do not _apply_ the "fixed" limit, the actual throttleLimit should always be the more limited and lower one */
-            /* the purpose of the "fixed" limit is for external consumers like the node executor to consume */
-            if (double.IsNaN(ThrottleFixedLimit)) ThrottleFixedLimit = 1.0F;
-            ThrottleFixedLimit = Mathf.Clamp01(ThrottleFixedLimit);
-
-            if (s.mainThrottle < ThrottleLimit) Limiter = LimitMode.NONE;
-
-            s.mainThrottle = Mathf.Min(s.mainThrottle, ThrottleLimit);
-
-            s.mainThrottle = Mathf.Clamp01(s.mainThrottle);
+            s.mainThrottle = (float)result.Throttle;
 
 
             if (s.Z == 0 && Core.RCS.rcsThrottle && VesselState.RCSThrust) s.Z = -s.mainThrottle;
@@ -629,8 +535,8 @@ namespace MuMech
 
             if (!Core.Attitude.Enabled)
             {
-                var act = new Vector3d(s.pitch, s.yaw, s.roll);
-                DifferentialThrottleDemandedTorque = -Vector3d.Scale(act.xzy, VesselState.TorqueDifferentialThrottle * s.mainThrottle * 0.5f);
+                DifferentialThrottleDemandedTorque = DiffThrottleSolver.DemandedTorque(new V3(s.pitch, s.yaw, s.roll),
+                    VesselState.TorqueDifferentialThrottle.ToV3(), s.mainThrottle).ToVector3d();
             }
         }
 
@@ -694,33 +600,6 @@ namespace MuMech
             }
         }
 
-        //A throttle setting that throttles down when the dynamic pressure exceed a set value
-        private float MaximumDynamicPressureThrottle()
-        {
-            double maxQ = Limits.MaxDynamicPressure;
-            if (maxQ <= 0) return 1.0F;
-
-            double pressureRatio = VesselState.DynamicPressure / maxQ;
-
-            if (pressureRatio < 1.0) return 1.0F; //full throttle if under maximum dynamic pressure
-
-            //throttle down quickly as we exceed maximum dynamic pressure:
-            const double FALLOFF = 15.0;
-            return Mathf.Clamp((float)(1.0 - FALLOFF * (pressureRatio - 1.0)), 0.0F, 1.0F);
-        }
-
-        //a throttle setting that throttles down if a running engine is close to overheating: the throttle cools only the engines,
-        //and another hot part (a heat shield, an ISRU) would cut it for nothing
-        private double TemperatureSafetyThrottle()
-        {
-            double maxTempRatio = VesselState.MaxEngineTempRatio;
-
-            //reduce throttle as the max temp. ratio approaches 1 within the safety margin
-            const double TEMP_SAFETY_MARGIN = 0.05f;
-            if (maxTempRatio < 1 - TEMP_SAFETY_MARGIN) return 1.0F;
-            return (1 - maxTempRatio) / TEMP_SAFETY_MARGIN;
-        }
-
         // The intakes OptimizeIntakes closed: they are opened again when it stops managing them
         private readonly HashSet<ModuleResourceIntake> _intakesClosedByMechJeb = new HashSet<ModuleResourceIntake>();
 
@@ -760,6 +639,12 @@ namespace MuMech
         private readonly Stack<Part> _intakeStack = new Stack<Part>();
         private readonly List<int> _intakeOrder = new List<int>();
 
+        // The intakes for the planner, group after group, each group in its DFS order: their flow, each group's first index, and the
+        // plan
+        private readonly List<double> _intakeFlow = new List<double>();
+        private readonly List<int> _intakeGroupStart = new List<int>();
+        private bool[] _intakeOpen = new bool[8];
+
         private float FlameoutSafetyThrottle()
         {
             float throttle = 1;
@@ -767,53 +652,33 @@ namespace MuMech
             // the limit is on the main throttle, which every engine shares
             bool otherEngineLit = VesselState.ThrottledEngineWithoutIntakeLit;
 
-            // For every resource that is provided by intakes, find how
-            // much we need at full throttle, add a safety margin, and
-            // that's the max throttle for that resource.  Take the min of
-            // the max throttles.
+            // the lowest of the limits of every resource that intakes provide
             foreach (VesselState.ResourceInfo resource in VesselState.Resources.Values)
             {
+                // no intake provides this resource
                 if (resource.Intakes.Count == 0)
-                {
-                    // No intakes provide this resource; not our problem.
                     continue;
-                }
 
-                // Compute the amount of air we will need, plus a safety
-                // margin.  Make sure it's at least enough for last frame's
-                // requirement, since it takes time for engines to spin down.
-                // Note: this could be zero, e.g. if we have intakes but no
-                // jets.
+                var r = new IntakeResource
+                {
+                    RequiredAtMaxThrottle = resource.RequiredAtMaxThrottle,
+                    Required              = resource.Required,
+                    IntakeAvailable       = resource.IntakeAvailable
+                };
 
-                double margin = 1 + 0.01 * FlameoutSafetyPct;
-                double safeRequirement = margin * resource.RequiredAtMaxThrottle;
-                safeRequirement = Math.Max(safeRequirement, resource.Required);
+                double safeRequirement = IntakePlanner.SafeRequirement(r, FlameoutSafetyPct);
 
-                // Open the right number of intakes.
                 if (ManageIntakes)
-                {
                     OptimizeIntakes(resource, safeRequirement);
-                }
 
-                // No intake can take any of it in, open or closed (vacuum, or air too thin for every intake): the engines that
-                // need it give no thrust at any throttle, and a limit would only stop the other engines. With a rocket lit, a limit
-                // would starve it to keep the jets lit.
-                if (resource.IntakeAvailable <= 0 || otherEngineLit)
+                if (IntakePlanner.NoLimit(r, otherEngineLit))
                     continue;
 
-                double provided = resource.IntakeProvided;
-                if (resource.Required >= provided)
-                {
-                    // We must cut throttle immediately, otherwise we are
-                    // flaming out immediately.  Continue doing the rest of the
-                    // loop anyway, but we'll be at zero throttle.
-                    throttle = 0;
-                }
-                else
-                {
-                    double maxthrottle = provided / safeRequirement;
-                    throttle = Mathf.Min(throttle, (float)maxthrottle);
-                }
+                // read after OptimizeIntakes, which opens and closes intakes
+                r.IntakeProvided = resource.IntakeProvided;
+
+                // a starving limit is 0: the minimum with a throttle so far in [0, 1], or NaN, is 0
+                throttle = Mathf.Min(throttle, (float)IntakePlanner.FlameoutThrottle(r, safeRequirement));
             }
 
             return throttle;
@@ -902,47 +767,45 @@ namespace MuMech
                 }
             }
 
-            // For each group in sorted order, if we need more air, open any
-            // closed intakes.  If we have enough air, close any open intakes.
-            // OrderBy is stable, so we'll always be opening the same intakes.
-            double airFlowSoFar = 0;
-            // Stable insertion sort on the group size, so we always open the same intakes
-            List<int> order = _intakeOrder;
-            order.Clear();
+            // The intakes group after group, each group in its DFS order: the planner adds the flows of a group in index order
+            List<double> flow = _intakeFlow;
+            List<int> start = _intakeGroupStart;
+            flow.Clear();
+            start.Clear();
             for (int g = 0; g < groupCount; g++)
             {
-                int pos = order.Count;
-                while (pos > 0 && groups[order[pos - 1]].Count > groups[g].Count)
-                    pos--;
-                order.Insert(pos, g);
+                start.Add(flow.Count);
+                foreach (ModuleResourceIntake intake in groups[g])
+                    flow.Add(data.TryGetValue(intake, out VesselState.ResourceInfo.IntakeData intakeData) ? intakeData.PredictedMassFlow : 0);
             }
 
+            if (_intakeOpen.Length < flow.Count)
+                _intakeOpen = new bool[Math.Max(flow.Count, 2 * _intakeOpen.Length)];
+            bool[] open = _intakeOpen;
+
+            List<int> order = _intakeOrder;
+            IntakePlanner.Plan(flow, start, requiredFlow, order, open);
+
+            // Open or close each group in the planner's order, its intakes in their DFS order
             for (int o = 0; o < order.Count; o++)
             {
-                List<ModuleResourceIntake> grp = groups[order[o]];
-                if (airFlowSoFar < requiredFlow)
+                int g = order[o];
+                List<ModuleResourceIntake> grp = groups[g];
+                for (int k = 0; k < grp.Count; k++)
                 {
-                    foreach (ModuleResourceIntake intake in grp)
+                    ModuleResourceIntake intake = grp[k];
+                    if (open[start[g] + k])
                     {
-                        double airFlowThisIntake = data.TryGetValue(intake, out VesselState.ResourceInfo.IntakeData intakeData) ? intakeData.PredictedMassFlow : 0;
                         if (!intake.intakeEnabled)
                         {
                             intake.Activate();
                             _intakesClosedByMechJeb.Remove(intake);
                         }
-
-                        airFlowSoFar += airFlowThisIntake;
                     }
-                }
-                else
-                {
-                    foreach (ModuleResourceIntake intake in grp)
+                    else if (intake.intakeEnabled)
                     {
-                        if (intake.intakeEnabled)
-                        {
-                            intake.Deactivate();
-                            _intakesClosedByMechJeb.Add(intake);
-                        }
+                        intake.Deactivate();
+                        _intakesClosedByMechJeb.Add(intake);
                     }
                 }
             }
@@ -976,40 +839,6 @@ namespace MuMech
             return false;
         }
 
-        private float ElectricThrottleLimit()
-        {
-            double totalElectric = Vessel.MaxResourceAmount(PartResourceLibrary.ElectricityHashcode);
-            double lowJuice = totalElectric * Limits.ElectricThrottleLo;
-            double highJuice = totalElectric * Limits.ElectricThrottleHi;
-            double curElectric = Vessel.TotalResourceAmount(PartResourceLibrary.ElectricityHashcode);
-
-            if (curElectric <= lowJuice)
-                return 0;
-            if (curElectric >= highJuice)
-                return 1;
-            // Avoid divide by zero
-            if (Math.Abs(highJuice - lowJuice) < 0.01)
-                return 1;
-            return Mathf.Clamp((float)((curElectric - lowJuice) / (highJuice - lowJuice)), 0, 1);
-        }
-
-        // The lowest throttle the acceleration limit gives: at 0 a RealFuels engine shuts down and spends an ignition, so a limit under
-        // the engines' minimum thrust keeps them at their minimum instead (a stock engine gives its minimum thrust at 0 as well)
-        private const float MIN_ACCELERATION_LIMITED_THROTTLE = 0.01f;
-
-        //The throttle setting that will give an acceleration of maxAcceleration
-        private float AccelerationLimitedThrottle()
-        {
-            double range = VesselState.MaxThrustAcceleration - VesselState.MinThrustAcceleration;
-
-            // no throttle range (throttle-locked SRBs, engines that can't throttle): the throttle can only shut them down, so it is not limited
-            if (range <= 0)
-                return 1;
-
-            double throttleForMaxAccel = (Limits.MaxAcceleration - VesselState.MinThrustAcceleration) / range;
-            return Mathf.Clamp((float)throttleForMaxAccel, MIN_ACCELERATION_LIMITED_THROTTLE, 1);
-        }
-
         // Neutral controls for this vessel when the player flies it, with the player's trims kept. SetNeutralControls acts on the
         // active vessel, whichever vessel's MechJeb changed mode. The trims are the player's input state, which KSP copies into the
         // active vessel's controls every FixedUpdate.
@@ -1032,26 +861,32 @@ namespace MuMech
 
         public override void OnUpdate()
         {
-            if (_tmodeChanged)
+            // The speed hold is reset after a mode change. "Gimbals before RCS": while the engines burn and their gimbals give far more
+            // pitch and yaw torque than the thrusters, MechJeb's attitude control leaves pitch and yaw to the gimbals. The thrusters keep
+            // roll, and get everything back when the engines stop, or while another mod has taken MechJeb's controls (RP-1 without
+            // enough avionics)
+            ThrustUpdateCommand command = _thrust.UpdateStep(new ThrustUpdateInputs
             {
-                _pid.Reset();
-                _transPrevThrust = LastThrottle;
-                _tmodeChanged = false;
+                LastThrottle      = LastThrottle,
+                RcsGimbalOnly     = Core.RCS.rcsGimbalOnly,
+                AttitudeEnabled   = Core.Attitude.Enabled,
+                DeactivateControl = Core.DeactivateControl,
+                CurrentThrust     = VesselState.ThrustCurrent,
+                GimbalX           = VesselState.TorqueGimbal.Positive.x,
+                RcsX              = VesselState.RCSTorqueAvailable.Positive.x,
+                GimbalZ           = VesselState.TorqueGimbal.Positive.z,
+                RcsZ              = VesselState.RCSTorqueAvailable.Positive.z,
+                Threshold         = Core.RCS.rcsGimbalThreshold
+            });
+
+            if (command.ResetDone)
                 NeutralizeControlsKeepTrims();
-            }
 
             // "Use RCS for rotation" off: the thrusters don't rotate the vessel, whether the pilot or the attitude controller (SmartASS and
             // every autopilot) does the turning
             bool disableThrusters = (_userCommandingRotation || Core.Attitude.Enabled) && !Core.RCS.rcsForRotation;
 
-            // "Gimbals before RCS": while the engines burn and their gimbals give far more pitch and yaw torque than the thrusters, MechJeb's
-            // attitude control leaves pitch and yaw to the gimbals. The thrusters keep roll, and get everything back when the engines stop,
-            // or while another mod has taken MechJeb's controls (RP-1 without enough avionics)
-            _gimbalOnly = Core.RCS.rcsGimbalOnly && Core.Attitude.Enabled && !Core.DeactivateControl && VesselState.ThrustCurrent > 0 && (_gimbalOnly ||
-                GimbalOutTorquesRcs(VesselState.TorqueGimbal.Positive.x, VesselState.RCSTorqueAvailable.Positive.x) &&
-                GimbalOutTorquesRcs(VesselState.TorqueGimbal.Positive.z, VesselState.RCSTorqueAvailable.Positive.z));
-
-            int rcsRotationOff = disableThrusters ? 2 : _gimbalOnly ? 1 : 0;
+            int rcsRotationOff = disableThrusters ? 2 : command.GimbalOnly ? 1 : 0;
             if (rcsRotationOff != _lastRcsRotationOff || (rcsRotationOff > 0 && Vessel.parts.Count != _rcsPartCount))
             {
                 _lastRcsRotationOff = rcsRotationOff;
@@ -1073,8 +908,6 @@ namespace MuMech
         // the part count when the flags were last turned off: thrusters that come with a docking or go with staging or an undock
         // are caught again
         private int _rcsPartCount = -1;
-
-        private bool GimbalOutTorquesRcs(double gimbal, double rcs) => gimbal > 0 && rcs < gimbal * Core.RCS.rcsGimbalThreshold;
 
         private void DisableRcsRotation(bool keepRoll = false)
         {
@@ -1141,182 +974,52 @@ namespace MuMech
             }
         }
 
-        /// <summary>
-        ///     Handles auto-RCS ullaging up to very stable.
-        /// </summary>
-        /// <param name="s"></param>
-        private void ProcessUllage(FlightCtrlState s)
-        {
-            // because we don't always return when ullage is stable below, we have to
-            // explicitly check for RF being loaded.
-            if (!ReflectionUtils.IsLoadedRealFuels)
-                return;
-
-            if (!Limits.AutoRCSUllaging || s.mainThrottle <= 0F || ThrottleLimit <= 0F)
-                return;
-
-            if (!Vessel.hasEnabledRCSModules())
-                return;
-
-            bool stableUllage = VesselState.LowestUllage >= 0.996;
-
-            // the RCS thrust the ullage would give, whether the group is on or not: the ullage's own hold switches the group, so
-            // taking it as zero while the group is off would hold it one tick and release it the next, every other tick
-            double rcsThrustUp = VesselState.RCSThrustAvailable.Up;
-
-            // ullage may dramatically drop below stable (by as much as to 0.76 in a single tick) so
-            // we cannot "detect" low ullage and compensate, but must apply RCS until thrust has come
-            // up sufficiently.
-            if (stableUllage && VesselState.ThrustCurrent > rcsThrustUp)
-                return;
-
-            // if desiredThrust is less than the RCS thrust then don't worry about ullage.  avoids RCS
-            // being applied when the user is doing dribble throttle (unlikely with RF loaded, but possible).
-            double desiredThrust = (VesselState.ThrustAvailable - VesselState.ThrustMinimum) * s.mainThrottle + VesselState.ThrustMinimum;
-
-            if (stableUllage && desiredThrust < rcsThrustUp)
-                return;
-
-            // limit the throttle only if we aren't already burning (don't waste ignitions)
-            if (LastThrottle <= 0 && !stableUllage)
-                SetTempLimit(0.0F, LimitMode.AUTO_RCS_ULLAGE);
-
-            _ullageRcs = true;
-
-            s.Z = -1.0F;
-        }
-
-        // ProcessUllage fires the RCS this tick
-        private bool _ullageRcs;
 
         private DifferentialThrottleStatus ComputeDifferentialThrottle(Vector3d torque)
         {
-            //var stopwatch = new  Stopwatch();
-            //stopwatch.Start();
+            List<VesselState.EngineWrapper> wrappers = VesselState.EngineWrappers;
+            int nbEngines = wrappers.Count;
 
-            float mainThrottle = Vessel.ctrlState.mainThrottle;
-
-            if (mainThrottle == 0)
-            {
-                torque = Vector3d.zero;
-                mainThrottle = 1;
-            }
-
-            int nbEngines = VesselState.EngineWrappers.Count;
-
-            double torqueScale = 0;
-            double forceScale = 0;
-            var force = new Vector3d();
-
+            _diffEngines.Clear();
             for (int i = 0; i < nbEngines; i++)
             {
-                torque -= VesselState.EngineWrappers[i].ConstantTorque;
-                torqueScale += VesselState.EngineWrappers[i].MaxVariableTorque.magnitude;
-
-                force += Vector3d.Dot(mainThrottle * VesselState.EngineWrappers[i].MaxVariableForce, Vector3d.up) * Vector3d.up;
-                forceScale += VesselState.EngineWrappers[i].MaxVariableForce.magnitude * 10;
-            }
-
-            List<VesselState.EngineWrapper> engines = _diffEngines;
-            engines.Clear();
-            for (int i = 0; i < nbEngines; i++)
-            {
-                if (!VesselState.EngineWrappers[i].Engine.throttleLocked)
-                    engines.Add(VesselState.EngineWrappers[i]);
-            }
-
-            int n = engines.Count;
-
-            // Every early return gives the limits back: the engines left in the list would keep the last solution.
-            if (nbEngines == 0)
-            {
-                DisableDifferentialThrottle();
-                return DifferentialThrottleStatus.ALL_ENGINES_OFF;
-            }
-
-            if (nbEngines == 1 || n == 0)
-            {
-                DisableDifferentialThrottle();
-                return DifferentialThrottleStatus.MORE_ENGINES_REQUIRED;
-            }
-
-            // No variable torque or force: the matrix would be 0/0 and minqpsetquadraticterm would throw
-            if (torqueScale <= 0 || forceScale <= 0)
-            {
-                DisableDifferentialThrottle();
-                return DifferentialThrottleStatus.SOLVER_FAILED;
-            }
-
-
-            if (_diffB.Length != n || _diffState == null)
-            {
-                _diffA = new double[n, n];
-                _diffB = new double[n];
-                _diffBoundL = new double[n];
-                _diffBoundU = new double[n];
-                _diffX = new double[n];
-                alglib.minqpcreate(n, out _diffState);
-                alglib.minqpsetalgodensegenipm(_diffState, 0.0);
-            }
-
-            double[,] a = _diffA;
-            double[] b = _diffB;
-            double[] boundL = _diffBoundL;
-            double[] boundU = _diffBoundU;
-
-            for (int i = 0; i < n; i++)
-            {
-                for (int j = 0; j < n; j++)
+                VesselState.EngineWrapper w = wrappers[i];
+                _diffEngines.Add(new DiffEngine
                 {
-                    a[i, j] = Vector3d.Dot(engines[i].MaxVariableTorque, engines[j].MaxVariableTorque) / (torqueScale * torqueScale)
-                        + Vector3d.Dot(engines[i].MaxVariableForce, engines[j].MaxVariableForce) / (forceScale * forceScale);
-                }
-
-                b[i] = -Vector3d.Dot(engines[i].MaxVariableTorque, torque) / (torqueScale * torqueScale)
-                    - Vector3d.Dot(engines[i].MaxVariableForce, force) / (forceScale * forceScale);
-
-                boundL[i] = 0;
-                boundU[i] = mainThrottle;
+                    ConstantTorque    = w.ConstantTorque.ToV3(),
+                    MaxVariableTorque = w.MaxVariableTorque.ToV3(),
+                    MaxVariableForce  = w.MaxVariableForce.ToV3(),
+                    ThrottleLocked    = w.Engine.throttleLocked
+                });
             }
 
-            alglib.minqpstate state = _diffState;
-            alglib.minqpsetquadraticterm(state, a, false);
-            alglib.minqpsetlinearterm(state, b);
-            alglib.minqpsetbc(state, boundL, boundU);
-            //var t1 = stopwatch.ElapsedMilliseconds;
-            alglib.minqpoptimize(state);
-            //var t2 = stopwatch.ElapsedMilliseconds;
-            alglib.minqpresultsbuf(state, ref _diffX, _diffReport);
-            double[] x = _diffX;
-            //var t3 = stopwatch.ElapsedMilliseconds;
-            //UnityEngine.Debug.LogFormat("[DiffThrottle] t1: {0}, t2: {1}, t3: {2}", t1, t2 - t1, t3 - t2);
+            if (_diffRatios.Length < nbEngines)
+                _diffRatios = new double[nbEngines];
 
-            if (HasNaN(x))
+            DifferentialThrottleStatus status =
+                _diffThrottleStatuses[(int)_thrust.FixedStep(_diffEngines, torque.ToV3(), Vessel.ctrlState.mainThrottle, _diffRatios)];
+
+            // Every other status gives the limits back: the engines would keep the last solution.
+            if (status != DifferentialThrottleStatus.SUCCESS)
             {
                 DisableDifferentialThrottle();
-                return DifferentialThrottleStatus.SOLVER_FAILED;
+                return status;
             }
 
-            for (int i = 0; i < n; i++)
+            for (int i = 0; i < nbEngines; i++)
             {
-                if (!_thrustLimitsBeforeDifferentialThrottle.ContainsKey(engines[i].Engine))
-                    _thrustLimitsBeforeDifferentialThrottle.Add(engines[i].Engine, engines[i].Engine.thrustPercentage);
+                // a throttle-locked engine keeps its own limit
+                if (double.IsNaN(_diffRatios[i]))
+                    continue;
 
-                engines[i].ThrustRatio = (float)(x[i] / mainThrottle);
+                ModuleEngines engine = wrappers[i].Engine;
+                if (!_thrustLimitsBeforeDifferentialThrottle.ContainsKey(engine))
+                    _thrustLimitsBeforeDifferentialThrottle.Add(engine, engine.thrustPercentage);
+
+                wrappers[i].ThrustRatio = (float)_diffRatios[i];
             }
 
             return DifferentialThrottleStatus.SUCCESS;
-        }
-
-        private static bool HasNaN(double[] x)
-        {
-            for (int i = 0; i < x.Length; i++)
-            {
-                if (double.IsNaN(x[i]))
-                    return true;
-            }
-
-            return false;
         }
 
         internal void DisableDifferentialThrottle() // internal: also called by the uGUI Utilities view (MechJeb2.UI)
