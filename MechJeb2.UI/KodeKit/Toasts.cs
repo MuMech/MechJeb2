@@ -263,7 +263,7 @@ namespace KodeKit
             int n = q.Visible.Count;
             if (n == 0) return false;
             Camera cam = Overlay.Root.worldCamera;
-            Vector2 p = Input.mousePosition;
+            Vector2 p = PointerInput.Position;
             for (int i = 0; i < rows.Length; i++)
                 if (rows[i].gameObject.activeSelf && RectTransformUtility.RectangleContainsScreenPoint(rows[i].Rect, p, cam)) return true;
             return false;

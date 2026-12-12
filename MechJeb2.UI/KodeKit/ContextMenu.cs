@@ -87,9 +87,6 @@ namespace KodeKit
         /// <summary>Whether the pointer is over the open menu or its submenu (a host that owns the click-through lock reads it).</summary>
         public static bool Hovered => popup != null && popup.Hovered;
 
-        /// <summary>For tests: the pointer's screen position, instead of the mouse's, for the leave and press rules (null: the mouse).</summary>
-        public static Vector2? PointerOverride;
-
         /// <summary>How many menus opened since the game started (for tests).</summary>
         public static int OpenCount { get; private set; }
 
@@ -187,13 +184,6 @@ namespace KodeKit
             Trigger = null;
         }
 
-        static bool AnyMouseDown()
-        {
-            for (int b = 0; b < 7; b++)
-                if (Input.GetMouseButtonDown(b)) return true;
-            return false;
-        }
-
         /// <summary>Feeds the open menu the pointer, the presses and the keys, once a frame.</summary>
         sealed class Driver : MonoBehaviour
         {
@@ -211,9 +201,9 @@ namespace KodeKit
                 // its window was rescaled (MechJeb's UI scale): drawn at the new scale, placed again at the same point
                 popup.Rescale();
 
-                Vector2 screen = PointerOverride ?? (Vector2)Input.mousePosition;
+                Vector2 screen = PointerInput.Position;
                 Vector2 local = Local(screen);
-                bool mouse = AnyMouseDown();
+                bool mouse = PointerInput.AnyButtonDown();
                 // a press outside: the popup stack closes the menu (the top layer); the press goes on to what is under it
                 if (mouse && !popup.Holds(local.x, local.y))
                 {

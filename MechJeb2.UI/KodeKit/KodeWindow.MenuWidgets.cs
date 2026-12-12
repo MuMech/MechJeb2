@@ -297,9 +297,6 @@ namespace KodeKit
         public RectTransform[] Exempt;
         public KodeWindow Window;
 
-        /// <summary>For tests: the pointer's screen position instead of the mouse's, for the leave and press rules (null: the mouse).</summary>
-        public static Vector2? PointerOverride;
-
         MenuPopup popup;
         int openedFrame = -1;
         bool hooked;
@@ -361,13 +358,6 @@ namespace KodeKit
             else Menu.Close(CloseReason.OwnerClosed, ChangeSource.Program);
         }
 
-        static bool AnyMouseDown()
-        {
-            for (int b = 0; b < 7; b++)
-                if (Input.GetMouseButtonDown(b)) return true;
-            return false;
-        }
-
         bool OverExempt(Vector2 screen)
         {
             if (Exempt == null) return false;
@@ -383,9 +373,9 @@ namespace KodeKit
             // the press that opened it went down this frame or the one before; nothing of that frame is about the new menu yet
             if (Time.frameCount == openedFrame) return;
             popup.Rescale();
-            Vector2 screen = PointerOverride ?? (Vector2)Input.mousePosition;
+            Vector2 screen = PointerInput.Position;
             RectTransformUtility.ScreenPointToLocalPointInRectangle(popup.CanvasRect, screen, Overlay.Root.worldCamera, out Vector2 local);
-            bool mouse = AnyMouseDown();
+            bool mouse = PointerInput.AnyButtonDown();
             if (mouse && !popup.Holds(local.x, local.y))
             {
                 // on a control that opens it: its click decides (a press on the open one closes it)

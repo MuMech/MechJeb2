@@ -330,7 +330,7 @@ namespace KodeKit
             if (follow != null)
             {
                 if (hover.Hovered != null) model.Reset();
-                pointer = Input.mousePosition;
+                pointer = PointerInput.Position;
                 if (Visible && label.text == follow) Place();
                 else Show(follow);
                 return;
@@ -346,7 +346,7 @@ namespace KodeKit
 
             if (hover.Hovered == null) return;
             // any press cancels the tooltip or card under the pointer, shown or still waiting
-            if (Input.GetMouseButtonDown(0) || Input.GetMouseButtonDown(1) || Input.GetMouseButtonDown(2))
+            if (PointerInput.ButtonDown(0) || PointerInput.ButtonDown(1) || PointerInput.ButtonDown(2))
             {
                 Press();
                 return;

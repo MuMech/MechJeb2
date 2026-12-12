@@ -44,7 +44,16 @@ namespace KodeUI
 
         void Update()
         {
-            if (Hovered && Hover != null) Hover(Normalised(Input.mousePosition, cam));
+            if (Hovered && Hover != null) Hover(Normalised(PointerPosition(), cam));
+        }
+
+        // Unity 2019 sends no pointer-move event: hover reads the input module's source, so the module's inputOverride
+        // (fake input in tests, another mod's override) is seen here too; Input only when there is no module.
+        static Vector2 PointerPosition()
+        {
+            EventSystem es = EventSystem.current;
+            BaseInputModule module = es != null ? es.currentInputModule : null;
+            return module != null && module.input != null ? module.input.mousePosition : (Vector2)Input.mousePosition;
         }
     }
 }

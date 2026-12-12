@@ -633,7 +633,7 @@ namespace KodeKit
             void Update()
             {
                 if (Owner == null) enabled = false;
-                else if (!Input.GetMouseButton(1)) Owner.ReleaseRight();
+                else if (!PointerInput.Button(1)) Owner.ReleaseRight();
             }
         }
 

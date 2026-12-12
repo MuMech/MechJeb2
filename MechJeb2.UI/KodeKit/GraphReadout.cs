@@ -182,8 +182,8 @@ namespace KodeKit
 
             internal void Watch()
             {
-                // the real pointer's place now: only a move of it from here moves the read-out (a test's synthetic pointer stays)
-                lastMouse = Input.mousePosition;
+                // the pointer's place now: only a move of it from here moves the read-out (a pointer event sent by a test stays)
+                lastMouse = PointerInput.Position;
                 enabled = true;
             }
 
@@ -195,7 +195,7 @@ namespace KodeKit
                     return;
                 }
 
-                Vector2 mouse = Input.mousePosition;
+                Vector2 mouse = PointerInput.Position;
                 if (mouse != lastMouse)
                 {
                     lastMouse = mouse;
