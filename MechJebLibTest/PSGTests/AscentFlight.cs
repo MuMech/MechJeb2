@@ -410,7 +410,11 @@ namespace MechJebLibTest.PSGTests
                 phase.FlightPlanIndex = indices[k];
                 phase.PreciseShutdown = k == precise;
                 phase.TerminalStage = k == legs.Length - 1;
-                phase.Skip = !phase.TerminalStage && leg.Seconds / TIME_SCALE < SolutionBuilder.SKIP_TIME;
+                // as SolutionBuilder.AnalyzeStages: a burn cut with propellant left is flown however short, except before a
+                // coast-during
+                bool cutBurn = phase.PropellantLeft &&
+                    !(k + 1 < legs.Length && plan.Stages[indices[k + 1]].StageType == StageType.COAST_DURING);
+                phase.Skip = !phase.TerminalStage && leg.Seconds / TIME_SCALE < SolutionBuilder.SKIP_TIME && !cutBurn;
                 tbar = tbar1;
             }
 
