@@ -32,8 +32,6 @@
         <Compile Include="..\MechJeb2.UI\KodeKit\Headless\*.cs" Link="KodeKitTests\Headless\%(Filename)%(Extension)"/>
         <!-- the PSG Stages table's lines as drawn (no Unity, MechJebLib types only) -->
         <Compile Include="..\MechJeb2.UI\src\PsgTableRows.cs" Link="KodeKitTests\PsgTableRows.cs"/>
-        <!-- which shader bundle each player loads (no Unity type) -->
-        <Compile Include="..\MechJeb2\ShaderBundleFiles.cs" Link="ShaderBundleFiles.cs"/>
     </ItemGroup>
 
     <ItemGroup>
