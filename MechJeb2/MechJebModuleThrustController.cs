@@ -361,19 +361,19 @@ namespace MuMech
                 Mode                    = (uint)Tmode < (uint)_speedHoldModes.Length ? _speedHoldModes[(int)Tmode] : SpeedHoldMode.OFF,
                 KillH                   = TransKillH,
                 TargetSpeed             = TransSpdAct,
-                HorizontalTarget        = TransHorizontalTarget.ToV3(),
+                HorizontalTarget        = TransHorizontalTarget.WorldToV3Rotated(),
                 DeltaTime               = TimeWarp.fixedDeltaTime,
                 SpeedOrbital            = VesselState.SpeedOrbital,
                 SpeedSurface            = VesselState.SpeedSurface,
                 SpeedVertical           = VesselState.SpeedVertical,
-                SurfaceVelocity         = VesselState.SurfaceVelocity.ToV3(),
-                OrbitalVelocity         = VesselState.OrbitalVelocity.ToV3(),
-                Up                      = VesselState.Up.ToV3(),
-                Forward                 = VesselState.Forward.ToV3(),
+                SurfaceVelocity         = VesselState.SurfaceVelocity.WorldToV3Rotated(),
+                OrbitalVelocity         = VesselState.OrbitalVelocity.WorldToV3Rotated(),
+                Up                      = VesselState.Up.WorldToV3Rotated(),
+                Forward                 = VesselState.Forward.WorldToV3Rotated(),
                 AltitudeASL             = VesselState.AltitudeASL,
                 AltitudeTrue            = VesselState.AltitudeTrue,
                 GeeASL                  = MainBody.GeeASL,
-                ThrustVectorMaxThrottle = VesselState.ThrustVectorMaxThrottle.ToV3(),
+                ThrustVectorMaxThrottle = VesselState.ThrustVectorMaxThrottle.WorldToV3Rotated(),
                 ThrustAvailable         = VesselState.ThrustAvailable,
                 Mass                    = VesselState.Mass,
                 MaxThrustAcceleration   = VesselState.MaxThrustAcceleration,
@@ -407,7 +407,7 @@ namespace MuMech
                 // holds; with the engines on the forward axis it aims the control forward.
                 Transform t = Vessel.GetTransform();
                 QuaternionD current = QuaternionD.LookRotation(t.up, -t.forward);
-                Core.Attitude.AttitudeTo(MathExtensions.FromToRotation(hold.ThrustDirection.ToVector3d(), hold.WantedDirection.ToVector3d()) * current,
+                Core.Attitude.AttitudeTo(MathExtensions.FromToRotation(hold.ThrustDirection.V3ToWorldRotated(), hold.WantedDirection.V3ToWorldRotated()) * current,
                     AttitudeReference.INERTIAL, null);
             }
 

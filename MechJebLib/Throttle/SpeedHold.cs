@@ -14,7 +14,10 @@ namespace MechJebLib.Throttle
     // MechJebModuleThrustController.TMode has the same names: the module maps one to the other by name
     public enum SpeedHoldMode { OFF, KEEP_ORBITAL, KEEP_SURFACE, KEEP_VERTICAL, DIRECT }
 
-    /// <summary>The vessel's state for one tick of the speed hold. The vectors are in any one frame.</summary>
+    /// <summary>
+    ///     The vessel's state for one tick of the speed hold. The vectors are in MechJebLib's inertial frame (WorldToV3Rotated), and
+    ///     so are the directions in SpeedHoldResult.
+    /// </summary>
     public struct SpeedHoldInputs
     {
         public SpeedHoldMode Mode;
