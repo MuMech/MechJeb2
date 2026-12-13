@@ -30,8 +30,9 @@ public static class CreateAssetBundles
         public GraphicsDeviceType[] Apis;
     }
 
-    // KSP 1.12's players: D3D11 by default on Windows (-force-d3d12, -force-glcore, -force-vulkan), Metal or GL Core on macOS,
-    // GL Core by default on Linux (-force-vulkan)
+    // Every API a desktop player can take, whether or not KSP's own players start with it: D3D11 (KSP's default on Windows),
+    // D3D12, GL Core (the default on macOS and Linux), Metal and Vulkan. KSP 1.12.5's Windows player crashes at start with
+    // -force-vulkan; the Vulkan programs stay in its bundle anyway. Each build target takes only its own platform's APIs.
     private static readonly Target[] Targets =
     {
         new Target
