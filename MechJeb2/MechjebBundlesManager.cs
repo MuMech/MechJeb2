@@ -36,7 +36,7 @@ namespace MuMech
                 yield break;
 
             // each player has its own bundle, holding the shader programs of its graphics APIs (MechJeb2-Unity/build-bundles.ps1)
-            string file = ShaderBundleFiles.FileFor(Application.platform.ToString());
+            string file = BundleFile(Application.platform);
             if (file == null)
             {
                 Unusable("there is no shader bundle for " + Application.platform);
@@ -87,6 +87,25 @@ namespace MuMech
             diffuseAmbient        = diffuse;
             diffuseAmbientIgnoreZ = ignoreZ;
             MechJebCore.Print("Loaded shader bundle " + file + " on " + SystemInfo.graphicsDeviceType);
+        }
+
+        // a bundle holds the shader programs of its own player's graphics APIs only: null for a player without one
+        private static string BundleFile(RuntimePlatform platform)
+        {
+            switch (platform)
+            {
+                case RuntimePlatform.WindowsPlayer:
+                case RuntimePlatform.WindowsEditor:
+                    return "shaders_win.bundle";
+                case RuntimePlatform.OSXPlayer:
+                case RuntimePlatform.OSXEditor:
+                    return "shaders_osx.bundle";
+                case RuntimePlatform.LinuxPlayer:
+                case RuntimePlatform.LinuxEditor:
+                    return "shaders_linux.bundle";
+                default:
+                    return null;
+            }
         }
 
         private static void Unusable(string why)
