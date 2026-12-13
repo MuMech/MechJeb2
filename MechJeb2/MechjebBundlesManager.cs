@@ -26,11 +26,14 @@ namespace MuMech
                 MakeComboBoxBackground();
 
             // We do this in MainMenu because something is going on in that scene that kills anything loaded with a bundle
-            if ((diffuseAmbient && diffuseAmbientIgnoreZ) || unusable)
+            if (diffuseAmbient && diffuseAmbientIgnoreZ)
             {
                 MechJebCore.Print("Shaders already loaded");
                 yield break;
             }
+
+            if (unusable)
+                yield break;
 
             // each player has its own bundle, holding the shader programs of its graphics APIs (MechJeb2-Unity/build-bundles.ps1)
             string file = ShaderBundleFiles.FileFor(Application.platform.ToString());
