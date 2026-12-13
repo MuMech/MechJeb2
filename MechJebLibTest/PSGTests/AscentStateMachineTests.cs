@@ -4,9 +4,13 @@
  */
 
 using System.Linq;
+using MechJebLib.Functions;
+using MechJebLib.Primitives;
 using MechJebLib.PSG;
 using Xunit;
 using static MechJebLibTest.PSGTests.AscentFlight;
+using static MechJebLibTest.PSGTests.SolutionTests;
+using static MechJebLib.Utils.Statics;
 
 namespace MechJebLibTest.PSGTests
 {
@@ -58,91 +62,18 @@ namespace MechJebLibTest.PSGTests
          * Before guidance
          */
 
-        [Fact]
-        public void GuidanceTakesOverOnTheSecondTickInAVacuum()
-        {
-            AscentFlight flight = ThreeStages();
-            flight.Engage(Solve(flight.Plan(), MET0, Fixed(60), Fixed(40), Fixed(30)));
-
-            flight.Step();
-
-            // the pitch program starts at 90° with the guidance throttle, and doesn't hand over in the tick it starts
-            Assert.Equal(PSGState.PITCH_PROGRAM, flight.Machine.State);
-            AscentCommand cmd = flight.Log.Last().Command;
-            Assert.Equal(AscentAttitude.PITCH_HEADING, cmd.Attitude);
-            Assert.Equal(90, cmd.Pitch);
-            Assert.Equal(AscentThrottle.GUIDED, cmd.Throttle);
-            Assert.Equal(1, cmd.ThrottleValue);
-
-            flight.Step();
-
-            Assert.Equal("PRELAUNCH PITCH_PROGRAM BURNING", flight.Sequence());
-            Assert.Equal(AscentAttitude.INERTIAL, flight.Log.Last().Command.Attitude);
-        }
-
-        [Fact]
-        public void PadThroughThePitchProgram()
-        {
-            AscentFlight flight = ThreeStages();
-            flight.HasAtmosphere = true;
-            flight.Grounded = true;
-            flight.LiftedOff = false;
-            flight.AltitudeBottom = 0;
-            flight.PrelaunchDone = false;
-            flight.PitchRate = 10;
-            flight.Engage(Solve(flight.Plan(), MET0, Fixed(60), Fixed(40), Fixed(30)));
-
-            // the countdown's prelaunch, with the throttle off and the axes let go
-            flight.Step();
-            Assert.Equal(PSGState.PRELAUNCH, flight.Machine.State);
-            AscentCommand cmd = flight.Log.Last().Command;
-            Assert.True(cmd.DrivePrelaunch);
-            Assert.Equal(AscentThrottle.OFF, cmd.Throttle);
-            Assert.Equal(AscentAttitude.OFF, cmd.Attitude);
-            Assert.False(cmd.DriveAscentParts);
-
-            // released, awaiting liftoff (the staging, then the clamps): straight up under the guidance throttle, still in PRELAUNCH
-            flight.PrelaunchDone = true;
-            flight.Run(1);
-            Assert.Equal(PSGState.PRELAUNCH, flight.Machine.State);
-            cmd = flight.Log.Last().Command;
-            Assert.Equal(AscentAttitude.VERTICAL, cmd.Attitude);
-            Assert.Equal(AscentThrottle.GUIDED, cmd.Throttle);
-            Assert.True(cmd.DriveAscentParts);
-            Assert.NotEqual(-1, cmd.AutostageLimit);
-
-            // off the pad, below the pitch start height: the vertical ascent starts as the vessel leaves the ground
-            flight.Grounded = false;
-            flight.LiftedOff = true;
-            flight.AltitudeBottom = 50;
-            flight.Run(1);
-            Assert.Equal(PSGState.VERTICAL_ASCENT, flight.Machine.State);
-            cmd = flight.Log.Last().Command;
-            Assert.Equal(AscentAttitude.VERTICAL, cmd.Attitude);
-            Assert.Equal(AscentThrottle.GUIDED, cmd.Throttle);
-
-            flight.AltitudeBottom = 150;
-            flight.Step();
-            Assert.Equal(PSGState.PITCH_PROGRAM, flight.Machine.State);
-            double start = flight.Log.Last().Met;
-            Assert.Equal(90, flight.Log.Last().Command.Pitch);
-
-            // the pitch program pitches over at 10°/s until it meets the guidance pitch, which is near the horizon
-            Assert.True(flight.RunUntil(PSGState.BURNING, 20));
-            Assert.InRange(flight.EnteredAt(PSGState.BURNING) - start, 8.5, 9.1);
-            Assert.Equal("PRELAUNCH VERTICAL_ASCENT PITCH_PROGRAM BURNING", flight.Sequence());
-        }
-
         // A solution computed on the ground starts its phases at the top of the vertical rise, which it planned at full
         // throttle (VerticalRise), so the vertical ascent flies full throttle whatever the first phase's throttle is, from the
-        // pad (PRELAUNCH, awaiting liftoff) until the pitch program, which flies the planned throttle.  Without the rise the
-        // vertical ascent flies the first phase's throttle.
+        // pad (PRELAUNCH, awaiting liftoff) until the pitchover, at the plan's speed at the top of the rise, which flies the
+        // planned throttle.  Without the rise there is none to fly: the pitchover starts at liftoff, at its throttle, and with
+        // no path to fly guidance does.
         [Fact]
         public void TheVerticalRiseIsFlownAtFullThrottle()
         {
             AscentFlight flight = OnThePad();
-            flight.Engage(SolveWithRise(flight.Plan(), MET0, MET0 + 2, 0.5, Fixed(60), Fixed(40), Fixed(30)));
-            Assert.True(flight.Machine.Solution!.HasRise);
+            flight.Engage(PadSolution(flight.Plan(), 0.5));
+            Solution pad = flight.Machine.Solution!;
+            Assert.True(pad.HasRise);
 
             flight.Step();
             Assert.Equal(PSGState.PRELAUNCH, flight.Machine.State);
@@ -151,45 +82,224 @@ namespace MechJebLibTest.PSGTests
             Assert.Equal(AscentThrottle.GUIDED, cmd.Throttle);
             Assert.Equal(1, cmd.ThrottleValue);
 
-            // off the pad, below the pitch start height, still in the rise
+            // off the pad, short of the plan's speed at the top of the rise (2 s up), still in the rise
             flight.Grounded = false;
             flight.LiftedOff = true;
-            flight.AltitudeBottom = 50;
             flight.Run(1);
             Assert.Equal(PSGState.VERTICAL_ASCENT, flight.Machine.State);
             Assert.All(flight.Log, t => Assert.Equal(1, t.Command.ThrottleValue));
 
-            flight.AltitudeBottom = 150;
-            flight.Step();
-            Assert.Equal(PSGState.PITCH_PROGRAM, flight.Machine.State);
+            // the pitchover from where the vessel reaches it
+            Assert.True(flight.RunUntil(PSGState.PITCHOVER, 2));
+            AtAbout(pad.EndTime(0), flight.Log.Last().TrajectoryT);
             cmd = flight.Log.Last().Command;
             Assert.Equal(AscentThrottle.GUIDED, cmd.Throttle);
             cmd.ThrottleValue.ShouldEqual(0.5, 1e-12);
 
-            AscentFlight noRise = OnThePad();
-            noRise.Engage(SolveWithRise(noRise.Plan(), double.NaN, MET0, 0.5, Fixed(60), Fixed(40), Fixed(30)));
-            Assert.False(noRise.Machine.Solution!.HasRise);
+            foreach (bool path in new[] { true, false })
+            {
+                AscentFlight noRise = OnThePad();
+                noRise.Engage(path
+                    ? SolveWithRise(noRise.Plan(), double.NaN, MET0, 0.5, Pitchover(8), ZeroLift(20, true), Fixed(32), Fixed(40),
+                        Fixed(30))
+                    : SolveWithRise(noRise.Plan(), double.NaN, MET0, 0.5, Fixed(60), Fixed(40), Fixed(30)));
+                Assert.False(noRise.Machine.Solution!.HasRise);
 
-            noRise.Step();
-            Assert.Equal(PSGState.PRELAUNCH, noRise.Machine.State);
-            noRise.Log.Last().Command.ThrottleValue.ShouldEqual(0.5, 1e-12);
+                noRise.Step();
+                Assert.Equal(PSGState.PRELAUNCH, noRise.Machine.State);
+                noRise.Log.Last().Command.ThrottleValue.ShouldEqual(0.5, 1e-12);
 
-            noRise.Grounded = false;
-            noRise.LiftedOff = true;
-            noRise.AltitudeBottom = 50;
-            noRise.Step();
-            Assert.Equal(PSGState.VERTICAL_ASCENT, noRise.Machine.State);
-            noRise.Log.Last().Command.ThrottleValue.ShouldEqual(0.5, 1e-12);
+                noRise.Grounded = false;
+                noRise.LiftedOff = true;
+                noRise.Step();
+                Assert.Equal(path ? "PRELAUNCH PITCHOVER" : "PRELAUNCH BURNING", noRise.Sequence());
+                noRise.Log.Last().Command.ThrottleValue.ShouldEqual(0.5, 1e-12);
+            }
+        }
+
+        // A Solution computed on the ground in an atmosphere, for the three stages: the vertical rise (2 s), the pitchover (8 s)
+        // and the zero-lift gravity turn (20 s), which hands over to guidance in the booster's stage, for its last 30 s
+        private static Solution PadSolution(FlightPlan plan, double throttle = 1) =>
+            SolveWithRise(plan, MET0, MET0 + 2, throttle, Pitchover(8), ZeroLift(20, true), Fixed(30), Fixed(40), Fixed(30));
+
+        // the pitch and heading (degrees) the plan has at MET t of its path (from the pitchover, after the rise), the pitchover's
+        // heading its kick's where it starts
+        private static (double pitch, double heading) PathAttitude(Solution solution, double t)
+        {
+            int o = solution.FirstSolved;
+            int p = o;
+            while (t >= solution.EndTime(p) && solution.PathPhase(p + 1))
+                p++;
+
+            InterpolantLayout x = solution.State(p, t);
+            (double pitch, double heading) = Astro.ECIToPitchHeading(x.R, x.U);
+            if (p == o)
+                heading = Astro.ECIToPitchHeading(solution.State(o, solution.StartTime(o)).R, solution.State(o, solution.EndTime(o)).U).heading;
+            return (Rad2Deg(pitch), Rad2Deg(heading));
+        }
+
+        // The pitchover and the gravity turn are flown by the vessel's speed, with no optimizer (no Solution is taken): at each
+        // speed the pitch, heading and throttle the plan has at that speed, and guidance takes over at the plan's speed where
+        // it ends.  The vessel falls behind the plan's clock (0.9 s of the trajectory a second), so the path's states end at
+        // the plan's points of the trajectory, well after the plan's times, the vertical rise's included.  The vertical ascent
+        // flies at the pitchover's heading (Solution.PitchoverHeading), which its roll is left free of (the KSP side).
+        [Fact]
+        public void ThePathIsFlownBySpeed()
+        {
+            AscentFlight flight = OnThePad();
+            flight.TrajectoryRate = 0.9;
+            flight.Engage(PadSolution(flight.Plan()));
+            Solution pad = flight.Machine.Solution!;
+
+            flight.Run(1);
+            flight.Grounded = false;
+            flight.LiftedOff = true;
+            flight.Run(2);
+            Assert.Equal(PSGState.VERTICAL_ASCENT, flight.Machine.State);
+            Assert.False(flight.Machine.TakesSolution);
+
+            // straight up, at the kick's heading (the pitchover's first point, straight up, has none)
+            double kick = Rad2Deg(pad.PitchoverHeading);
+            kick.ShouldEqual(Rad2Deg(Astro.ECIToPitchHeading(pad.State(1, pad.StartTime(1)).R, pad.State(1, pad.EndTime(1)).U).heading), 1e-9);
+            Assert.InRange(kick, 59, 61);
+            Assert.All(flight.Log, t =>
+            {
+                Assert.Equal(AscentAttitude.VERTICAL, t.Command.Attitude);
+                t.Command.Heading.ShouldEqual(kick, 1e-9);
+            });
+
+            // the pitchover from the plan's speed at the top of the rise, at the kick's heading from its first tick (straight up)
+            Assert.True(flight.RunUntil(PSGState.PITCHOVER, 1));
+            Assert.False(flight.Machine.TakesSolution);
+            AtAbout(pad.EndTime(0), flight.Log.Last().TrajectoryT, 1e-6, 0.9 * DT);
+            flight.Log.Last().Command.Heading.ShouldEqual(kick, 1e-9);
+            Assert.True(flight.RunUntil(PSGState.GRAVITY_TURN, 60));
+            Assert.False(flight.Machine.TakesSolution);
+            Assert.True(flight.Machine.SpeedToHandover > 0);
+            Assert.True(flight.RunUntil(PSGState.BURNING, 60));
+            Assert.True(flight.Machine.TakesSolution);
+            Assert.Equal(0, flight.Machine.SpeedToHandover);
+            Assert.Equal("PRELAUNCH VERTICAL_ASCENT PITCHOVER GRAVITY_TURN BURNING", flight.Sequence());
+
+            Tick turn = flight.Log.First(t => t.State == PSGState.GRAVITY_TURN);
+            Tick guided = flight.Log.First(t => t.State == PSGState.BURNING);
+            AtAbout(pad.EndTime(1), turn.TrajectoryT, 1e-6, 0.9 * DT);
+            AtAbout(pad.EndTime(2), guided.TrajectoryT, 1e-6, 0.9 * DT);
+            Assert.True(turn.Met > pad.EndTime(1) + 0.5);
+            Assert.True(guided.Met > pad.EndTime(2) + 2);
+
+            Tick[] path = flight.Log.Where(t => t.State == PSGState.PITCHOVER || t.State == PSGState.GRAVITY_TURN).ToArray();
+            Assert.All(path, t =>
+            {
+                Assert.Equal(AscentAttitude.PITCH_HEADING, t.Command.Attitude);
+                (double pitch, double heading) = PathAttitude(pad, t.TrajectoryT);
+                t.Command.Pitch.ShouldEqual(pitch, 1e-6);
+                t.Command.Heading.ShouldEqual(heading, 1e-6);
+                Assert.Equal(AscentThrottle.GUIDED, t.Command.Throttle);
+                Assert.Equal(1, t.Command.ThrottleValue);
+            });
+            Assert.InRange(path.First().Command.Pitch, 85, 90);
+            Assert.InRange(path.Last().Command.Pitch, 0, 10);
+
+            // guidance flies the guided rest of the booster's stage, by the clock: never the rise (phase 0), which it is past
+            pad.Phases[0].Rise.ShouldBeTrue();
+            Assert.Equal(AscentAttitude.INERTIAL, guided.Command.Attitude);
+            guided.Command.Direction.ShouldEqual(pad.InertialGuidance(3, guided.Met, 0).Item1, 1e-12);
+            flight.Machine.CurrentPhaseTgo.ShouldEqual(pad.Tgo(flight.Log.Last().Met, 3), 1e-12);
+        }
+
+        // In a vacuum the pitchover hands straight over to guidance, at the plan's speed at its end.  From in flight (as the
+        // stand-in rockets start) the first tick goes on through the vertical ascent to the pitchover.
+        [Fact]
+        public void InAVacuumThePitchoverHandsOver()
+        {
+            AscentFlight flight = ThreeStages();
+            flight.TrajectoryRate = 0.9;
+            flight.Engage(Solve(flight.Plan(), MET0, Pitchover(8), Fixed(52), Fixed(40), Fixed(30)));
+            Solution pad = flight.Machine.Solution!;
+
+            Assert.True(flight.RunUntil(PSGState.BURNING, 20));
+            Assert.Equal("PRELAUNCH PITCHOVER BURNING", flight.Sequence());
+
+            Tick guided = flight.Log.First(t => t.State == PSGState.BURNING);
+            AtAbout(pad.EndTime(0), guided.TrajectoryT, 1e-6, 0.9 * DT);
+            Assert.True(guided.Met > pad.EndTime(0) + 0.5);
+            Assert.Equal(AscentAttitude.INERTIAL, guided.Command.Attitude);
+            guided.Command.Direction.ShouldEqual(pad.InertialGuidance(1, guided.Met, 0).Item1, 1e-12);
+        }
+
+        // A gravity turn carried up the rocket (Ascent.SplitForGuidance) goes on through the staging, and hands over in the
+        // stage after it, at the plan's speed there.
+        [Fact]
+        public void TheGravityTurnGoesOnThroughTheStaging()
+        {
+            AscentFlight flight = ThreeStages();
+            flight.Engage(Solve(flight.Plan(), MET0, Pitchover(8), ZeroLift(52), ZeroLift(10, true), Fixed(30), Fixed(30)));
+            Solution pad = flight.Machine.Solution!;
+
+            Assert.True(flight.RunUntil(PSGState.BURNING, 100));
+            Assert.Equal("PRELAUNCH PITCHOVER GRAVITY_TURN BURNING", flight.Sequence());
+
+            Assert.Single(flight.Stagings);
+            AtAbout(pad.EndTime(1), flight.Stagings[0].Met, 0, 1);
+            Tick guided = flight.Log.First(t => t.State == PSGState.BURNING);
+            Assert.Equal(1, guided.Stage);
+            AtAbout(pad.EndTime(2), guided.TrajectoryT, 1e-6, DT);
+            guided.Command.Direction.ShouldEqual(pad.InertialGuidance(3, guided.Met, 0).Item1, 1e-12);
+        }
+
+        // A vessel so far behind the plan (half a second of the trajectory a second) that the stage guidance takes over in burns
+        // out short of the plan's speed there: once it has burned out (gone from the stage stats), there is no more of the path
+        // to fly, and guidance takes over, before autostaging stages it off.
+        [Fact]
+        public void GuidanceTakesOverWhenTheHandoverStageBurnsOut()
+        {
+            AscentFlight flight = ThreeStages();
+            flight.TrajectoryRate = 0.5;
+            flight.Engage(Solve(flight.Plan(), MET0, Pitchover(8), ZeroLift(40, true), Fixed(12), Fixed(40), Fixed(30)));
+            Solution pad = flight.Machine.Solution!;
+
+            Assert.True(flight.RunUntil(PSGState.BURNING, 100));
+            Assert.Equal("PRELAUNCH PITCHOVER GRAVITY_TURN BURNING", flight.Sequence());
+
+            // the booster's 60 s of propellant, and the stage stats' refresh
+            Tick guided = flight.Log.First(t => t.State == PSGState.BURNING);
+            Assert.Equal(2, guided.Stage);
+            AtAbout(MET0 + 60, guided.Met, 0, flight.StatsPeriod + DT);
+            Assert.True(guided.TrajectoryT < pad.EndTime(1) - 10);
+        }
+
+        // The launch site guidance flies a Solution computed on the ground from (RotateToLaunchSite) is where the vessel left
+        // the ground: on the pad it follows the vessel round with the planet, and from liftoff on it holds, so the plan isn't
+        // turned to follow the vessel downrange.  Engaged in flight there is none.
+        [Fact]
+        public void TheLaunchSiteHoldsFromLiftoff()
+        {
+            AscentFlight flight = OnThePad();
+            flight.Engage(PadSolution(flight.Plan()));
+            flight.Run(1);
+            V3 site = flight.Machine.LaunchSite;
+            site.ShouldEqual(ExpectedR(flight.Log.Last().TrajectoryT), 1e-15);
+
+            flight.Grounded = false;
+            flight.LiftedOff = true;
+            flight.Run(5);
+            Assert.Equal(PSGState.PITCHOVER, flight.Machine.State);
+            Assert.Equal(site, flight.Machine.LaunchSite);
+            Assert.True((ExpectedR(flight.TrajectoryT) - site).magnitude > 1000);
+
+            AscentFlight inFlight = ThreeStages();
+            inFlight.Engage(PadSolution(inFlight.Plan()));
+            inFlight.Run(1);
+            Assert.Equal(V3.zero, inFlight.Machine.LaunchSite);
         }
 
         // the three stages on the pad, the countdown's prelaunch done
         private static AscentFlight OnThePad()
         {
             AscentFlight flight = ThreeStages();
-            flight.HasAtmosphere = true;
             flight.Grounded = true;
             flight.LiftedOff = false;
-            flight.AltitudeBottom = 0;
             return flight;
         }
 
@@ -209,7 +319,7 @@ namespace MechJebLibTest.PSGTests
             Assert.Equal("ENABLED", flight.Machine.GuidanceStatus);
 
             // the first solve arrives: straight up under the guidance throttle, awaiting liftoff
-            Assert.True(flight.Machine.SetSolution(Solve(flight.Plan(), MET0, Fixed(60), Fixed(40), Fixed(30))));
+            Assert.True(flight.Machine.SetSolution(PadSolution(flight.Plan())));
             flight.Step();
             Assert.Equal(PSGState.PRELAUNCH, flight.Machine.State);
             cmd = flight.Log.Last().Command;
@@ -220,7 +330,6 @@ namespace MechJebLibTest.PSGTests
             // liftoff
             flight.Grounded = false;
             flight.LiftedOff = true;
-            flight.AltitudeBottom = 1;
             flight.Step();
             Assert.Equal(PSGState.VERTICAL_ASCENT, flight.Machine.State);
             Assert.Equal("BURNING", flight.Machine.GuidanceStatus);
@@ -231,7 +340,7 @@ namespace MechJebLibTest.PSGTests
         {
             AscentFlight flight = OnThePad();
             flight.CountdownActive = true;
-            flight.Engage(Solve(flight.Plan(), MET0, Fixed(60), Fixed(40), Fixed(30)));
+            flight.Engage(PadSolution(flight.Plan()));
 
             // a Solution, but no throttle and no autostaging until T-0
             flight.Run(1);
@@ -254,7 +363,6 @@ namespace MechJebLibTest.PSGTests
             // the clamps let go
             flight.Grounded = false;
             flight.LiftedOff = true;
-            flight.AltitudeBottom = 1;
             flight.Step();
             Assert.Equal(PSGState.VERTICAL_ASCENT, flight.Machine.State);
         }
@@ -266,7 +374,7 @@ namespace MechJebLibTest.PSGTests
         public void TheClampsHoldInPrelaunch()
         {
             AscentFlight flight = OnThePad();
-            flight.Engage(SolveWithRise(flight.Plan(), MET0, MET0 + 2, 0.5, Fixed(60), Fixed(40), Fixed(30)));
+            flight.Engage(PadSolution(flight.Plan(), 0.5));
 
             flight.Run(10);
             Assert.All(flight.Log, t =>
@@ -278,17 +386,21 @@ namespace MechJebLibTest.PSGTests
             });
 
             Assert.True(flight.Machine.TakesSolution);
-            Solution resolved = SolveWithRise(flight.Plan(), MET0, MET0 + 2, 0.5, Fixed(60), Fixed(40), Fixed(30));
+            Solution resolved = PadSolution(flight.Plan(), 0.5);
             Assert.True(flight.Machine.SetSolution(resolved));
 
             flight.Grounded = false;
             flight.LiftedOff = true;
-            flight.AltitudeBottom = 1;
             flight.Step();
             Assert.Equal(PSGState.VERTICAL_ASCENT, flight.Machine.State);
             Assert.False(flight.Machine.TakesSolution);
             Assert.Same(resolved, flight.Machine.Solution);
             Assert.Equal("PRELAUNCH VERTICAL_ASCENT", flight.Sequence());
+
+            // guidance's phase is the guided rest of the stage after the path: never the rise (phase 0), which VERTICAL_ASCENT
+            // flies, nor the pitchover and the gravity turn (1 and 2)
+            resolved.Phases[0].Rise.ShouldBeTrue();
+            flight.Machine.CurrentPhaseTgo.ShouldEqual(resolved.Tgo(flight.Log.Last().Met, 3), 1e-12);
         }
 
         // The player stages by hand (solid boosters) before the first solve arrives: nothing flies without a Solution, so the
@@ -303,7 +415,6 @@ namespace MechJebLibTest.PSGTests
 
             flight.Grounded = false;
             flight.LiftedOff = true;
-            flight.AltitudeBottom = 50;
             flight.Run(1);
             Assert.Equal(PSGState.PRELAUNCH, flight.Machine.State);
             AscentCommand cmd = flight.Log.Last().Command;
@@ -312,7 +423,8 @@ namespace MechJebLibTest.PSGTests
             Assert.True(flight.Machine.TakesSolution);
             Assert.Equal("ENABLED", flight.Machine.GuidanceStatus);
 
-            Assert.True(flight.Machine.SetSolution(Solve(flight.Plan(), MET0, Fixed(60), Fixed(40), Fixed(30))));
+            // the first solve, started on the pad, plans the rise from there
+            Assert.True(flight.Machine.SetSolution(PadSolution(flight.Plan())));
             flight.Step();
             Assert.Equal(PSGState.VERTICAL_ASCENT, flight.Machine.State);
             Assert.Equal("PRELAUNCH VERTICAL_ASCENT", flight.Sequence());
@@ -345,10 +457,9 @@ namespace MechJebLibTest.PSGTests
         public void ASolutionDroppedInTheClimbGoesBackToPrelaunch()
         {
             AscentFlight flight = ThreeStages();
-            flight.HasAtmosphere = true;
-            flight.Engage(Solve(flight.Plan(), MET0, Fixed(60), Fixed(40), Fixed(30)));
+            flight.Engage(PadSolution(flight.Plan()));
             flight.Step();
-            Assert.Equal(PSGState.PITCH_PROGRAM, flight.Machine.State);
+            Assert.Equal(PSGState.VERTICAL_ASCENT, flight.Machine.State);
 
             flight.Machine.ResetGuidance();
             flight.Step();
@@ -356,7 +467,7 @@ namespace MechJebLibTest.PSGTests
             AscentCommand cmd = flight.Log.Last().Command;
             Assert.Equal(AscentThrottle.OFF, cmd.Throttle);
             Assert.Equal(AscentAttitude.OFF, cmd.Attitude);
-            Assert.Equal("PRELAUNCH PITCH_PROGRAM PRELAUNCH", flight.Sequence());
+            Assert.Equal("PRELAUNCH VERTICAL_ASCENT PRELAUNCH", flight.Sequence());
         }
 
         // In-flight engagement isn't supported, but it doesn't fly without a Solution: the countdown's prelaunch skips itself off
@@ -385,42 +496,39 @@ namespace MechJebLibTest.PSGTests
             });
             Assert.True(flight.Machine.TakesSolution);
 
-            // above the pitch start height, it goes on through the vertical ascent to the pitch program in one tick
+            // with no path to fly (nor a rise), it goes on through the vertical ascent to guidance in one tick
             Assert.True(flight.Machine.SetSolution(Solve(flight.Plan(), MET0, Fixed(100))));
             flight.Step();
-            Assert.Equal("PRELAUNCH PITCH_PROGRAM", flight.Sequence());
+            Assert.Equal("PRELAUNCH BURNING", flight.Sequence());
         }
 
-        // The vertical ascent and the pitch program fly the pad Solution to guidance, so a Solution that arrives in them (a solve
-        // still running at liftoff) is refused: it would move the pitch the pitch program hands over at.  On the pad they are
-        // taken until liftoff.
+        // The vertical ascent, the pitchover and the gravity turn fly the pad Solution to guidance, so a Solution that arrives in
+        // them (a solve still running at liftoff) is refused: the path is flown with no optimizer.  On the pad they are taken
+        // until liftoff.
         [Fact]
         public void ClimbRefusesALateSolution()
         {
             AscentFlight flight = OnThePad();
-            flight.Engage(Solve(flight.Plan(), MET0, Fixed(60), Fixed(40), Fixed(30)));
+            flight.Engage(PadSolution(flight.Plan()));
 
             flight.Step();
             Assert.Equal(PSGState.PRELAUNCH, flight.Machine.State);
             Assert.True(flight.Machine.TakesSolution);
-            Solution pad = Solve(flight.Plan(), MET0, Fixed(60), Fixed(40), Fixed(30));
+            Solution pad = PadSolution(flight.Plan());
             Assert.True(flight.Machine.SetSolution(pad));
 
-            // off the pad, below the pitch start height
+            // off the pad, short of the plan's speed at the top of the rise
             flight.Grounded = false;
             flight.LiftedOff = true;
-            flight.AltitudeBottom = 50;
             flight.Step();
             Assert.Equal(PSGState.VERTICAL_ASCENT, flight.Machine.State);
             Assert.False(flight.Machine.TakesSolution);
-            Assert.False(flight.Machine.SetSolution(Solve(flight.Plan(), MET0, Fixed(60), Fixed(40), Fixed(30))));
+            Assert.False(flight.Machine.SetSolution(PadSolution(flight.Plan())));
 
-            // above it
-            flight.AltitudeBottom = 150;
-            flight.Step();
-            Assert.Equal(PSGState.PITCH_PROGRAM, flight.Machine.State);
+            // past it
+            Assert.True(flight.RunUntil(PSGState.PITCHOVER, 3));
             Assert.False(flight.Machine.TakesSolution);
-            Assert.False(flight.Machine.SetSolution(Solve(flight.Plan(), MET0, Fixed(60), Fixed(40), Fixed(30))));
+            Assert.False(flight.Machine.SetSolution(PadSolution(flight.Plan())));
 
             Assert.Same(pad, flight.Machine.Solution);
         }
@@ -438,7 +546,7 @@ namespace MechJebLibTest.PSGTests
 
             flight.Fly();
 
-            Assert.Equal("PRELAUNCH PITCH_PROGRAM BURNING TERMINAL FINISHED", flight.Sequence());
+            Assert.Equal("PRELAUNCH BURNING TERMINAL FINISHED", flight.Sequence());
             AtAbout(solution.Tf - 10, flight.EnteredAt(PSGState.TERMINAL), DT);
             // cut on the target's angular momentum, a tick ahead
             AtAbout(solution.Tf, flight.EnteredAt(PSGState.FINISHED), 2 * DT);
@@ -465,7 +573,7 @@ namespace MechJebLibTest.PSGTests
 
             flight.Fly();
 
-            Assert.Equal("PRELAUNCH PITCH_PROGRAM BURNING TERMINAL TERMINAL_RCS FINISHED", flight.Sequence());
+            Assert.Equal("PRELAUNCH BURNING TERMINAL TERMINAL_RCS FINISHED", flight.Sequence());
             // the engines are cut two ticks ahead of the target, and the RCS trims the last one
             AtAbout(solution.Tf - 2 * DT, flight.EnteredAt(PSGState.TERMINAL_RCS), 2 * DT);
             Assert.Single(flight.In(PSGState.TERMINAL_RCS));
@@ -519,7 +627,7 @@ namespace MechJebLibTest.PSGTests
 
             flight.Fly();
 
-            Assert.Equal("PRELAUNCH PITCH_PROGRAM BURNING TERMINAL FINISHED", flight.Sequence());
+            Assert.Equal("PRELAUNCH BURNING TERMINAL FINISHED", flight.Sequence());
             AtAbout(solution.Tf, flight.EnteredAt(PSGState.FINISHED), 2 * DT);
             // it says the RCS is off, and leaves it off
             Assert.Equal(1, flight.Count(AscentMessages.RCS_OFF));
@@ -580,7 +688,7 @@ namespace MechJebLibTest.PSGTests
 
             // it burns on into its residuals past its end, and a second without thrust after that is the end, with the
             // propellant the stage stats still show
-            Assert.Equal("PRELAUNCH PITCH_PROGRAM BURNING FINISHED", flight.Sequence());
+            Assert.Equal("PRELAUNCH BURNING FINISHED", flight.Sequence());
             AtAbout(MET0 + 46, flight.EnteredAt(PSGState.FINISHED), DT, 2 * DT);
             Assert.InRange(engine.Fuel, 4.9, 5.1);
         }
@@ -595,7 +703,7 @@ namespace MechJebLibTest.PSGTests
             flight.Fly();
 
             // the stage stats show it empty at their next run
-            Assert.Equal("PRELAUNCH PITCH_PROGRAM BURNING FINISHED", flight.Sequence());
+            Assert.Equal("PRELAUNCH BURNING FINISHED", flight.Sequence());
             AtAbout(MET0 + 30, flight.EnteredAt(PSGState.FINISHED), 0, flight.StatsPeriod + 2 * DT);
         }
 
@@ -615,7 +723,7 @@ namespace MechJebLibTest.PSGTests
 
             flight.Fly();
 
-            Assert.Equal("PRELAUNCH PITCH_PROGRAM BURNING FINISHED", flight.Sequence());
+            Assert.Equal("PRELAUNCH BURNING FINISHED", flight.Sequence());
             Assert.Equal(1, engine.Burns);
             AtAbout(MET0 + 45, flight.EnteredAt(PSGState.FINISHED), 0, flight.StatsPeriod + 2 * DT);
         }
@@ -632,7 +740,7 @@ namespace MechJebLibTest.PSGTests
             flight.Fly();
 
             // past its end, it has not lit since the vessel staged into it
-            Assert.Equal("PRELAUNCH PITCH_PROGRAM BURNING FINISHED", flight.Sequence());
+            Assert.Equal("PRELAUNCH BURNING FINISHED", flight.Sequence());
             Assert.Equal(1, engine.Burns);
             Assert.Equal(0, engine.Fuel);
             AtAbout(MET0 + 47, flight.EnteredAt(PSGState.FINISHED), 0, flight.StatsPeriod + 2 * DT);
@@ -650,7 +758,7 @@ namespace MechJebLibTest.PSGTests
             flight.Fly();
 
             // unlit for IGNITION_TIMEOUT (10 s) after the vessel staged into it, past its end, and a second without thrust
-            Assert.Equal("PRELAUNCH PITCH_PROGRAM BURNING FINISHED", flight.Sequence());
+            Assert.Equal("PRELAUNCH BURNING FINISHED", flight.Sequence());
             Assert.Equal(0, engine.Burns);
             AtAbout(MET0 + 51, flight.EnteredAt(PSGState.FINISHED), 0, 2 * DT);
         }
@@ -728,7 +836,7 @@ namespace MechJebLibTest.PSGTests
 
             flight.Fly();
 
-            Assert.Equal("PRELAUNCH PITCH_PROGRAM BURNING JETTISON BURNING FINISHED", flight.Sequence());
+            Assert.Equal("PRELAUNCH BURNING JETTISON BURNING FINISHED", flight.Sequence());
             AtAbout(MET0 + 50, flight.EnteredAt(PSGState.JETTISON));
 
             // a tick with the throttle off: the stage drops the booster's engine at once
@@ -763,7 +871,7 @@ namespace MechJebLibTest.PSGTests
 
             flight.Fly();
 
-            Assert.Equal("PRELAUNCH PITCH_PROGRAM BURNING JETTISON BURNING FINISHED", flight.Sequence());
+            Assert.Equal("PRELAUNCH BURNING JETTISON BURNING FINISHED", flight.Sequence());
             AtAbout(MET0 + 50 + late, flight.EnteredAt(PSGState.JETTISON), 1e-6, 1e-6);
         }
 
@@ -781,7 +889,7 @@ namespace MechJebLibTest.PSGTests
 
             flight.Fly();
 
-            Assert.Equal("PRELAUNCH PITCH_PROGRAM BURNING JETTISON BURNING FINISHED", flight.Sequence());
+            Assert.Equal("PRELAUNCH BURNING JETTISON BURNING FINISHED", flight.Sequence());
             AtAbout(MET0 + 50, flight.EnteredAt(PSGState.JETTISON));
 
             // two stages, the second when KSP's staging cooldown allows it, with the throttle off throughout
@@ -804,7 +912,7 @@ namespace MechJebLibTest.PSGTests
             flight.Fly();
 
             // it asks every tick, with the throttle off, until KSP stages
-            Assert.Equal("PRELAUNCH PITCH_PROGRAM BURNING JETTISON BURNING FINISHED", flight.Sequence());
+            Assert.Equal("PRELAUNCH BURNING JETTISON BURNING FINISHED", flight.Sequence());
             Assert.InRange(flight.In(PSGState.JETTISON).Count(), 100, 102);
             Assert.All(flight.In(PSGState.JETTISON), t =>
             {
@@ -838,7 +946,7 @@ namespace MechJebLibTest.PSGTests
 
             flight.Fly();
 
-            Assert.Equal("PRELAUNCH PITCH_PROGRAM BURNING JETTISON BURNING FINISHED", flight.Sequence());
+            Assert.Equal("PRELAUNCH BURNING JETTISON BURNING FINISHED", flight.Sequence());
             Assert.All(flight.Engines, e => Assert.Equal(1, e.Burns));
         }
 
@@ -855,7 +963,7 @@ namespace MechJebLibTest.PSGTests
 
             flight.Fly();
 
-            Assert.Equal("PRELAUNCH PITCH_PROGRAM BURNING JETTISON BURNING FINISHED", flight.Sequence());
+            Assert.Equal("PRELAUNCH BURNING JETTISON BURNING FINISHED", flight.Sequence());
             AtAbout(MET0 + 30, flight.EnteredAt(PSGState.JETTISON));
             // the boosters leave and the sustainer burns on (FlightPlan.PartsJettisonedWith)
             Assert.Single(flight.In(PSGState.JETTISON));
@@ -879,7 +987,7 @@ namespace MechJebLibTest.PSGTests
 
             flight.Fly();
 
-            Assert.Equal("PRELAUNCH PITCH_PROGRAM BURNING JETTISON BURNING FINISHED", flight.Sequence());
+            Assert.Equal("PRELAUNCH BURNING JETTISON BURNING FINISHED", flight.Sequence());
             // one stage takes it to the last stage's KSP stage, where autostaging stops, with the engine still on the vessel:
             // guidance gives up on it (with a warning) and the next burn's throttle relights it
             Staging staging = Assert.Single(flight.Stagings);
@@ -899,7 +1007,7 @@ namespace MechJebLibTest.PSGTests
             flight.Fly();
 
             // autostaging drops the empty stages, and guidance never stages
-            Assert.Equal("PRELAUNCH PITCH_PROGRAM BURNING FINISHED", flight.Sequence());
+            Assert.Equal("PRELAUNCH BURNING FINISHED", flight.Sequence());
             Assert.All(flight.Log, t => Assert.Equal(AscentStaging.NONE, t.Command.Staging));
             Assert.Equal(2, flight.Stagings.Count);
             Assert.All(flight.Stagings, s => Assert.Equal(StagedBy.AUTOSTAGING, s.By));
@@ -923,7 +1031,7 @@ namespace MechJebLibTest.PSGTests
 
             flight.Fly();
 
-            Assert.Equal("PRELAUNCH PITCH_PROGRAM BURNING COASTING BURNING FINISHED", flight.Sequence());
+            Assert.Equal("PRELAUNCH BURNING COASTING BURNING FINISHED", flight.Sequence());
             AtAbout(coastStart, flight.EnteredAt(PSGState.COASTING));
             Assert.Equal(1, flight.Count(AscentEvents.COAST_STARTED));
             AtAbout(coastStart, flight.At(AscentEvents.COAST_STARTED));
@@ -970,7 +1078,7 @@ namespace MechJebLibTest.PSGTests
 
             flight.Fly();
 
-            Assert.Equal("PRELAUNCH PITCH_PROGRAM BURNING COASTING BURNING FINISHED", flight.Sequence());
+            Assert.Equal("PRELAUNCH BURNING COASTING BURNING FINISHED", flight.Sequence());
             AtAbout(MET0 + 50 + late, flight.EnteredAt(PSGState.COASTING), 1e-6, 1e-6);
             AtAbout(MET0 + 80 + late, flight.At(AscentEvents.COAST_ENDED), 1e-6, 1e-6);
         }
@@ -985,7 +1093,7 @@ namespace MechJebLibTest.PSGTests
 
             flight.Fly();
 
-            Assert.Equal("PRELAUNCH PITCH_PROGRAM BURNING COASTING BURNING FINISHED", flight.Sequence());
+            Assert.Equal("PRELAUNCH BURNING COASTING BURNING FINISHED", flight.Sequence());
             AtAbout(solution.StartTime(1), flight.EnteredAt(PSGState.COASTING));
             AtAbout(solution.EndTime(1), flight.At(AscentEvents.COAST_ENDED));
             Assert.Equal(1, flight.Count(AscentEvents.COAST_STARTED));
@@ -1015,7 +1123,7 @@ namespace MechJebLibTest.PSGTests
 
             flight.Fly();
 
-            Assert.Equal("PRELAUNCH PITCH_PROGRAM BURNING COASTING JETTISON BURNING FINISHED", flight.Sequence());
+            Assert.Equal("PRELAUNCH BURNING COASTING JETTISON BURNING FINISHED", flight.Sequence());
             Assert.All(flight.In(PSGState.COASTING).Where(t => t.Met < spinFrom - DT), t => Assert.False(t.Command.Spinup));
             Assert.All(flight.In(PSGState.COASTING).Where(t => t.Met > spinFrom + DT), t => Assert.True(t.Command.Spinup));
             Assert.Contains(flight.In(PSGState.COASTING), t => t.Command.Spinup);
@@ -1112,7 +1220,7 @@ namespace MechJebLibTest.PSGTests
 
             flight.Fly();
 
-            Assert.Equal("PRELAUNCH PITCH_PROGRAM BURNING COASTING JETTISON BURNING FINISHED", flight.Sequence());
+            Assert.Equal("PRELAUNCH BURNING COASTING JETTISON BURNING FINISHED", flight.Sequence());
             AtAbout(solution.StartTime(1), flight.EnteredAt(PSGState.COASTING));
 
             // the coast is in the KSP stage of the burn it carries, which JETTISON drops as the coast ends
@@ -1144,7 +1252,7 @@ namespace MechJebLibTest.PSGTests
 
             flight.Fly();
 
-            Assert.Equal("PRELAUNCH PITCH_PROGRAM BURNING COASTING BURNING FINISHED", flight.Sequence());
+            Assert.Equal("PRELAUNCH BURNING COASTING BURNING FINISHED", flight.Sequence());
 
             // COASTING stages the cut booster off into the coast's stage, and autostaging lights the last stage as it ends
             Assert.Equal(2, flight.Stagings.Count);
@@ -1184,7 +1292,7 @@ namespace MechJebLibTest.PSGTests
 
             flight.Fly();
 
-            Assert.Equal("PRELAUNCH PITCH_PROGRAM BURNING TERMINAL FINISHED", flight.Sequence());
+            Assert.Equal("PRELAUNCH BURNING TERMINAL FINISHED", flight.Sequence());
             AtAbout(solution.Tf - 10, flight.EnteredAt(PSGState.TERMINAL), DT);
             AtAbout(solution.Tf, flight.EnteredAt(PSGState.FINISHED), 2 * DT);
             NoCoast(flight);
@@ -1203,7 +1311,7 @@ namespace MechJebLibTest.PSGTests
 
             flight.Fly();
 
-            Assert.Equal("PRELAUNCH PITCH_PROGRAM BURNING FINISHED", flight.Sequence());
+            Assert.Equal("PRELAUNCH BURNING FINISHED", flight.Sequence());
             NoCoast(flight);
             Assert.All(flight.Log, t => Assert.Equal(AscentStaging.NONE, t.Command.Staging));
             Staging staging = Assert.Single(flight.Stagings);
@@ -1224,7 +1332,7 @@ namespace MechJebLibTest.PSGTests
 
             flight.Fly();
 
-            Assert.Equal("PRELAUNCH PITCH_PROGRAM BURNING JETTISON BURNING FINISHED", flight.Sequence());
+            Assert.Equal("PRELAUNCH BURNING JETTISON BURNING FINISHED", flight.Sequence());
             AtAbout(MET0 + 50, flight.EnteredAt(PSGState.JETTISON));
             NoCoast(flight);
             Assert.Equal(StagedBy.IMMEDIATE, flight.Stagings[0].By);
@@ -1245,7 +1353,7 @@ namespace MechJebLibTest.PSGTests
 
             flight.Fly();
 
-            Assert.Equal("PRELAUNCH PITCH_PROGRAM BURNING COASTING BURNING FINISHED", flight.Sequence());
+            Assert.Equal("PRELAUNCH BURNING COASTING BURNING FINISHED", flight.Sequence());
             AtAbout(MET0 + 60, flight.EnteredAt(PSGState.COASTING));
             Assert.Equal(1, flight.Count(AscentEvents.COAST_STARTED));
             AtAbout(solution.EndTime(2), flight.At(AscentEvents.COAST_ENDED));
@@ -1263,7 +1371,7 @@ namespace MechJebLibTest.PSGTests
 
             flight.Fly();
 
-            Assert.Equal("PRELAUNCH PITCH_PROGRAM BURNING COASTING BURNING FINISHED", flight.Sequence());
+            Assert.Equal("PRELAUNCH BURNING COASTING BURNING FINISHED", flight.Sequence());
             // the coast starts when the burn before it runs dry, 5 s before its planned start, and still ends on time
             AtAbout(MET0 + 45, flight.EnteredAt(PSGState.COASTING), 0, 2 * DT);
             AtAbout(solution.EndTime(1), flight.At(AscentEvents.COAST_ENDED));
@@ -1284,7 +1392,7 @@ namespace MechJebLibTest.PSGTests
 
             // the coast waits for the booster to burn out (to under a m/s), and the burn before the coast, past its time, is cut
             // before it lights: the coast stages both off into its KSP stage
-            Assert.Equal("PRELAUNCH PITCH_PROGRAM BURNING COASTING BURNING FINISHED", flight.Sequence());
+            Assert.Equal("PRELAUNCH BURNING COASTING BURNING FINISHED", flight.Sequence());
             AtAbout(MET0 + 100, flight.EnteredAt(PSGState.COASTING), 0, flight.StatsPeriod + 2 * DT);
             AtAbout(solution.EndTime(2), flight.At(AscentEvents.COAST_ENDED));
             Assert.InRange(flight.EngineOf(3).Fuel, 0, 1e-9);
@@ -1363,7 +1471,7 @@ namespace MechJebLibTest.PSGTests
 
             flight.Fly();
 
-            Assert.Equal("PRELAUNCH PITCH_PROGRAM BURNING COASTING BURNING FINISHED", flight.Sequence());
+            Assert.Equal("PRELAUNCH BURNING COASTING BURNING FINISHED", flight.Sequence());
             Assert.Equal(1, flight.Count(AscentEvents.COAST_STARTED));
             Assert.Equal(1, flight.Count(AscentEvents.COAST_ENDED));
             Assert.All(flight.Engines, e => Assert.Equal(1, e.Burns));
@@ -1380,7 +1488,7 @@ namespace MechJebLibTest.PSGTests
             flight.Fly();
 
             // JETTISON sees the booster's engine leave the vessel, and guidance moves on to the next stage without the stats
-            Assert.Equal("PRELAUNCH PITCH_PROGRAM BURNING JETTISON BURNING FINISHED", flight.Sequence());
+            Assert.Equal("PRELAUNCH BURNING JETTISON BURNING FINISHED", flight.Sequence());
             Assert.Single(flight.In(PSGState.JETTISON));
             Assert.Equal(StagedBy.IMMEDIATE, flight.Stagings[0].By);
             Assert.All(flight.Stagings.Skip(1), s => Assert.Equal(StagedBy.AUTOSTAGING, s.By));
@@ -1419,7 +1527,7 @@ namespace MechJebLibTest.PSGTests
 
             // the last stage is past the target as it starts: one tick from BURNING through TERMINAL to TERMINAL_RCS, which
             // still says terminal guidance started
-            Assert.Equal("PRELAUNCH PITCH_PROGRAM BURNING TERMINAL_RCS FINISHED", flight.Sequence());
+            Assert.Equal("PRELAUNCH BURNING TERMINAL_RCS FINISHED", flight.Sequence());
             Assert.Equal(1, flight.Count(AscentEvents.TERMINAL_STARTED));
             Assert.Equal(1, flight.Count(AscentMessages.RCS_TRIM));
             AtAbout(MET0 + 75, flight.EnteredAt(PSGState.TERMINAL_RCS), 0, flight.StatsPeriod + 2 * DT);

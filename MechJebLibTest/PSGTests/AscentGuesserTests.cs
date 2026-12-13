@@ -38,7 +38,8 @@ namespace MechJebLibTest.PSGTests
             Print($"guess took {stopwatch.ElapsedMilliseconds} ms, tf: {(solution.Tf - solution.T0) * problem.Scale.TimeScale} s");
             Print($"rf/rT - 1: {rf.magnitude / rT - 1} fpa: {Astro.FlightPathAngle(rf, vf)} rT*vf^2 - 1: {rT * vf.sqrMagnitude - 1} inc: {Rad2Deg(incf)}");
 
-            solution.Segments.ShouldEqual(phases.Count);
+            // the rise in front of the guess's phases, when the problem has one
+            solution.Segments.ShouldEqual(phases.Count + (problem.Rise != null ? 1 : 0));
 
             // never underground
             for (int i = 0; i <= 1000; i++)
@@ -70,7 +71,7 @@ namespace MechJebLibTest.PSGTests
             {
                 solution.HasRise.ShouldBeTrue();
 
-                double t = solution.T0 + 0.5 / top.Scale.TimeScale;
+                double t = solution.StartTime(1) + 0.5 / top.Scale.TimeScale;
                 Rad2Deg(V3.Angle(solution.U(t), solution.R(t))).ShouldBeGreaterThan(0.01);
             });
         }

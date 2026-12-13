@@ -18,10 +18,9 @@ namespace MechJebLib.PSG
     ///     A SI Solution sampled for plotting and export: a row per sample, phase by phase, with SamplesPerNode samples across
     ///     each interpolant node so that what the cubic pieces do between their collocation points shows.  Each phase is sampled
     ///     on its own interpolant from its start to its end, so a jump at a phase boundary shows as two rows at the same MET.
-    ///     The vertical rise of a solution computed on the ground comes first, as phase -1 in the first phase's stage.  It
-    ///     also keeps the phase boundaries, the node boundaries and the collocation points of the phases, which the rise, not
-    ///     being optimizer output, doesn't add to.  Sampling evaluates the solution, which updates its lookup caches: sample
-    ///     on the thread that owns it.
+    ///     It also keeps the phase boundaries, the node boundaries and the collocation points of the phases (the vertical rise
+    ///     of a solution computed on the ground, its first phase, is integrated and has none).  Sampling evaluates the
+    ///     solution, which updates its lookup caches: sample on the thread that owns it.
     /// </summary>
     public sealed class SolutionTrace
     {
@@ -51,10 +50,10 @@ namespace MechJebLib.PSG
 
         private readonly List<double>[] _columns = new List<double>[ColumnCount];
 
-        // the MET where the rise and each phase starts, and the end of the last one
+        // the MET where each phase starts, and the end of the last one
         public readonly List<double> PhaseBoundaries = new List<double>();
 
-        // the number of phases, without the rise
+        // the number of phases, the rise included
         public int PhaseCount { get; private set; }
 
         // the bounds between interpolant nodes, of every phase
@@ -102,26 +101,11 @@ namespace MechJebLib.PSG
 
             Clear();
             Aero = solution.Aero;
-            T0 = solution.TStart;
+            T0 = solution.T0;
             Tf = solution.Tf;
             PhaseCount = solution.Segments;
 
             var bounds = new List<double>();
-
-            if (solution.HasRise)
-            {
-                PhaseBoundaries.Add(solution.TStart);
-                solution.RiseNodeBoundaries(bounds);
-
-                for (int n = 0; n + 1 < bounds.Count; n++)
-                {
-                    double left = bounds[n], right = bounds[n + 1];
-                    for (int k = 0; k < samplesPerNode; k++)
-                        AddRiseRow(solution, left + (right - left) * k / samplesPerNode);
-                }
-
-                AddRiseRow(solution, solution.T0);
-            }
 
             for (int p = 0; p < solution.Segments; p++)
             {
@@ -160,13 +144,6 @@ namespace MechJebLib.PSG
             Phase phase = solution.Phases[p];
             double dv = solution.DV(Math.Min(Math.Max(t, solution.StartTime(p)), solution.EndTime(p)));
             AddRow(solution, solution.State(p, t), t, p, phase.KSPStage, phase.MJPhase, phase.Coast, phase.Unguided, dv);
-        }
-
-        // a row on the vertical rise, which the first phase's stage burns, guided straight up
-        private void AddRiseRow(Solution solution, double t)
-        {
-            Phase phase = solution.Phases[0];
-            AddRow(solution, solution.RiseState(t), t, -1, phase.KSPStage, phase.MJPhase, false, false, solution.DV(t));
         }
 
         private void AddRow(Solution solution, InterpolantLayout x, double t, int p, int kspStage, int mjPhase, bool coast, bool unguided,

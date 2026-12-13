@@ -21,6 +21,9 @@ namespace MechJebLibTest.PSGTests
     {
         private const double RISE = 100;
 
+        // the dynamic pressure guidance takes over the first stage at from the zero-lift gravity turn, past max Q, in Pa
+        private const double Q_GUIDANCE = 2500;
+
         // the first stage of KerbinTests' Mainsail Tin Can, on its launch site
         private static readonly V3 _tinCanR0 = new V3(365592.912061998, -475862.737003702, -1017.92554628857);
         private static readonly V3 _tinCanV0 = new V3(138.749920001822, 106.593409136045, 5.05460467277035E-06);
@@ -47,7 +50,7 @@ namespace MechJebLibTest.PSGTests
             V3 w = atmosphere ? new V3(0, 0, 0.000291570900559802) : V3.zero;
 
             var problem = new Problem(_tinCanR0, _tinCanV0, _tinCanU0, TIN_CAN_M0, 0, KERBIN_MU, 600000, h0, rho0CdAref, w,
-                new Kepler3(700000, 0, 0));
+                new Kepler3(700000, 0, 0), padStart: true, zeroLift: atmosphere);
 
             using Phase stage = Phase.NewStage(TIN_CAN_M0, mf, thrust, TIN_CAN_ISP, 0, 0, ispCurrent: TIN_CAN_ISP_CURRENT, minThrottle: 0);
             return (problem, new PhaseCollection { stage.Rescale(problem.Scale) });
@@ -69,6 +72,7 @@ namespace MechJebLibTest.PSGTests
 
             Assert.NotNull(top.Rise);
             top.PadStart.ShouldBeTrue();
+            Assert.Equal(pad.ZeroLift, top.ZeroLift);
             top.Rise!.MinT.ShouldEqual(pad.T0, 0);
             top.Rise.MaxT.ShouldEqual(top.T0, 0);
             Assert.InRange(top.T0 * pad.Scale.TimeScale, 4.5, atmosphere ? 5.5 : 4.9);
@@ -104,6 +108,21 @@ namespace MechJebLibTest.PSGTests
                 Assert.True(phase.VexCurrent > before.VexCurrent && phase.VexCurrent < phase.VexVacuum);
             else
                 phase.VexCurrent.ShouldEqual(before.VexCurrent, 0);
+
+            // the rise's own phase, for the Solution: the first stage as it was flown up from the ground, for the time to the top
+            Phase rise = top.RisePhase!;
+            rise.Rise.ShouldBeTrue();
+            rise.Pitchover.ShouldBeFalse();
+            rise.ZeroLift.ShouldBeFalse();
+            rise.AllowShutdown.ShouldBeFalse();
+            rise.M0.ShouldEqual(pad.M0, 0);
+            rise.Bt.ShouldEqual(top.T0 - pad.T0, 0);
+            rise.MinT.ShouldEqual(rise.Bt, 0);
+            rise.MaxT.ShouldEqual(rise.Bt, 0);
+            rise.VexCurrent.ShouldEqual(before.VexCurrent, 0);
+            rise.KSPStage.ShouldEqual(before.KSPStage);
+            rise.MJPhase.ShouldEqual(before.MJPhase);
+            phase.Rise.ShouldBeFalse();
         }
 
         // without a rise to fly the problem is the one on the pad, and the phases are left alone
@@ -117,6 +136,7 @@ namespace MechJebLibTest.PSGTests
                 Problem problem = VerticalRise.Presolve(pad, phases, height / pad.Scale.LengthScale);
 
                 Assert.Null(problem.Rise);
+                Assert.Null(problem.RisePhase);
                 problem.T0.ShouldEqual(pad.T0, 0);
                 problem.R0.ShouldEqual(pad.R0, 0);
                 problem.M0.ShouldEqual(pad.M0, 0);
@@ -145,7 +165,7 @@ namespace MechJebLibTest.PSGTests
         }
 
         // On the pad the solve starts at the top of a rise straight up at full throttle from the pad, which the solution keeps
-        // in front of its phases, and the rise is the first phase's: it counts in that phase's time and delta-v left.
+        // as its first phase, in the first stage, in front of the optimizer's phases (the pitchover first).
         [Fact]
         public void Titan2RisesStraightUpFromThePad()
         {
@@ -156,12 +176,21 @@ namespace MechJebLibTest.PSGTests
             psg.Success().ShouldBeTrue();
             using Solution solution = (psg.Solution ?? throw new Exception("null solution")).DeNormalized();
 
-            double t0 = solution.T0;
+            double t0 = solution.EndTime(0);
             Logger.Print($"rise {t0} s, Vgo {solution.Vgo(0)} m/s, Tgo {solution.Tgo(0)} s");
 
             solution.HasRise.ShouldBeTrue();
+            solution.FirstSolved.ShouldEqual(1);
+            solution.Phases[0].Rise.ShouldBeTrue();
+            solution.Phases[1].Pitchover.ShouldBeTrue();
+            for (int p = 1; p < solution.Segments; p++)
+                solution.Phases[p].Rise.ShouldBeFalse();
+            solution.KSPStage(0).ShouldEqual(solution.KSPStage(1));
+            solution.MJPhase(0).ShouldEqual(solution.MJPhase(1));
+            solution.FlightPlanIndex(0).ShouldEqual(solution.FlightPlanIndex(1));
             solution.FromPad.ShouldBeTrue();
-            solution.TStart.ShouldEqual(0, 0);
+            solution.T0.ShouldEqual(0, 0);
+            solution.StartTime(1).ShouldEqual(t0, 0);
             // 0.5 g up for 100 m
             Assert.InRange(t0, 6.0, 6.4);
 
@@ -170,14 +199,14 @@ namespace MechJebLibTest.PSGTests
             solution.M(0).ShouldEqual(TITAN2_M0, 1e-12);
             (solution.R(t0).magnitude - _titan2R0.magnitude).ShouldEqual(RISE, 1e-7);
 
-            // the first phase starts where the rise ends, to the optimizer's accuracy on the initial state it pins
-            InterpolantLayout top = solution.RiseState(t0);
-            InterpolantLayout first = solution.State(0, t0);
+            // the pitchover starts where the rise ends, to the optimizer's accuracy on the initial state it pins
+            InterpolantLayout top = solution.State(0, t0);
+            InterpolantLayout first = solution.State(1, t0);
             first.R.ShouldEqual(top.R, 1e-9);
             first.V.ShouldEqual(top.V, 1e-9);
             first.M.ShouldEqual(top.M, 1e-9);
 
-            // straight up at full throttle (at T0 U is the first phase's steering)
+            // straight up at full throttle (at the top U is the pitchover's steering)
             double mdot = TITAN2_THRUST / (TITAN2_ISP * G0);
             top.M.ShouldEqual(TITAN2_M0 - mdot * t0, 1e-10);
             top.U.ShouldEqual(top.R.normalized, 1e-9);
@@ -185,7 +214,7 @@ namespace MechJebLibTest.PSGTests
             {
                 double t = t0 * i / SAMPLES;
                 solution.U(t).ShouldEqual(solution.R(t).normalized, 1e-9);
-                solution.RiseState(t).T.ShouldEqual(1, 1e-14);
+                solution.State(0, t).T.ShouldEqual(1, 1e-14);
                 Assert.True(solution.R(t).magnitude > _titan2R0.magnitude - 1e-6);
             }
 
@@ -194,9 +223,12 @@ namespace MechJebLibTest.PSGTests
             solution.DV(t0).ShouldEqual(vex * Math.Log(TITAN2_M0 / top.M), 1e-10);
             solution.Vgo(0).ShouldEqual(solution.DV(solution.Tf), 0);
             solution.Tgo(0).ShouldEqual(solution.Tf, 0);
-            solution.Tgo(0, 0).ShouldEqual(solution.EndTime(0), 0);
-            solution.Tgo(t0 / 2, 0).ShouldEqual(solution.EndTime(0) - t0 / 2, 1e-12);
-            solution.DV(0, 0).ShouldEqual(solution.DV(t0) + solution.DV(t0, 0), 1e-10);
+            // the rise's time and delta-v left, and the pitchover's, all of it until the top
+            solution.Tgo(0, 0).ShouldEqual(t0, 0);
+            solution.Tgo(t0 / 2, 0).ShouldEqual(t0 / 2, 1e-12);
+            solution.DV(0, 0).ShouldEqual(solution.DV(t0), 1e-10);
+            solution.Tgo(0, 1).ShouldEqual(solution.EndTime(1) - t0, 0);
+            solution.DV(0, 1).ShouldEqual(solution.DV(t0, 1), 0);
 
             (V3 rf, V3 vf) = solution.TerminalStateVectors();
             (double smaf, double eccf, double incf, _, _, _, _) = Astro.KeplerianFromStateVectors(EARTH_MU, rf, vf);
@@ -221,21 +253,21 @@ namespace MechJebLibTest.PSGTests
             using Solution copy           = solution.DeepCopy();
             using Solution normalizedCopy = normalized.DeepCopy();
 
-            double t0 = solution.T0;
+            double t0 = solution.EndTime(0);
             normalizedCopy.HasRise.ShouldBeTrue();
             copy.HasRise.ShouldBeTrue();
 
             for (int i = 0; i <= SAMPLES; i++)
             {
                 double t = t0 * i / SAMPLES;
-                InterpolantLayout x = solution.RiseState(t);
+                InterpolantLayout x = solution.State(0, t);
 
-                InterpolantLayout c = copy.RiseState(t);
+                InterpolantLayout c = copy.State(0, t);
                 c.R.ShouldEqual(x.R, 0);
                 c.V.ShouldEqual(x.V, 0);
                 c.M.ShouldEqual(x.M, 0);
 
-                InterpolantLayout xbar = normalizedCopy.RiseState(t / scale.TimeScale);
+                InterpolantLayout xbar = normalizedCopy.State(0, t / scale.TimeScale);
                 (xbar.R * scale.LengthScale).ShouldEqual(x.R, 1e-14);
                 (xbar.V * scale.VelocityScale).ShouldEqual(x.V, 1e-14);
                 (xbar.M * scale.MassScale).ShouldEqual(x.M, 1e-14);
@@ -250,7 +282,7 @@ namespace MechJebLibTest.PSGTests
             turned.RotateToLaunchSite(turn * _titan2R0);
 
             turned.R(0).ShouldEqual(turn * _titan2R0, 1e-12);
-            turned.RiseState(t0 / 2).R.ShouldEqual(turn * solution.RiseState(t0 / 2).R, 1e-12);
+            turned.State(0, t0 / 2).R.ShouldEqual(turn * solution.State(0, t0 / 2).R, 1e-12);
             for (int i = 0; i <= SAMPLES; i++)
             {
                 double t = solution.Tf * i / SAMPLES;
@@ -270,7 +302,7 @@ namespace MechJebLibTest.PSGTests
             using Solution s1 = (psg.Solution ?? throw new Exception("null solution")).DeNormalized();
 
             s1.HasRise.ShouldBeTrue();
-            s1.T0.ShouldEqual(t0, 0);
+            s1.EndTime(0).ShouldEqual(t0, 0);
             s1.Tf.ShouldEqual(solution.Tf, 1e-6);
             s1.Vgo(0).ShouldEqual(solution.Vgo(0), 1e-6);
         }
@@ -291,8 +323,8 @@ namespace MechJebLibTest.PSGTests
 
             solution.HasRise.ShouldBeTrue();
             solution.FromPad.ShouldBeFalse();
-            solution.TStart.ShouldEqual(MET0, 0);
-            Assert.InRange(solution.T0 - MET0, 6.0, 6.4);
+            solution.T0.ShouldEqual(MET0, 0);
+            Assert.InRange(solution.EndTime(0) - MET0, 6.0, 6.4);
             solution.R(MET0).ShouldEqual(_titan2R0, 1e-12);
             solution.DV(MET0).ShouldEqual(0, 0);
             solution.Tgo(MET0, 0).ShouldEqual(solution.EndTime(0) - MET0, 0);
@@ -329,7 +361,7 @@ namespace MechJebLibTest.PSGTests
                .AddStage(2848.62586760223, 1363.71123994759, thrust2, 270.15767003304, 1, 1)
                .AddCoast(678.290157913434, 678.290157913434, 0, 450, 1, 1)
                .AddStage(678.290157913434, 177.582604389742, thrust3, 230.039271734103, 0, 0, true, false)
-               .VerticalRise(RISE)
+               .PadStart(RISE, qGuidance: Q_GUIDANCE)
                .Build();
 
             ascent.Run();
@@ -338,14 +370,15 @@ namespace MechJebLibTest.PSGTests
             psg.PrimalFeasibility.ShouldBeZero(1e-5);
             using Solution solution = (psg.Solution ?? throw new Exception("null solution")).DeNormalized();
 
-            Logger.Print($"rise {solution.T0} s, Vgo {solution.Vgo(0)} m/s, Tgo {solution.Tgo(0)} s");
+            double top = solution.EndTime(0);
+            Logger.Print($"rise {top} s, Vgo {solution.Vgo(0)} m/s, Tgo {solution.Tgo(0)} s");
 
             solution.HasRise.ShouldBeTrue();
             solution.FromPad.ShouldBeTrue();
             // 0.30 g up for 100 m, rising as the propellant burns
-            Assert.InRange(solution.T0, 7, 9);
+            Assert.InRange(top, 7, 9);
             solution.R(0).ShouldEqual(r0, 1e-12);
-            (solution.R(solution.T0).magnitude - r0.magnitude).ShouldEqual(RISE, 1e-7);
+            (solution.R(top).magnitude - r0.magnitude).ShouldEqual(RISE, 1e-7);
             solution.M(0).ShouldEqual(49119.7842689869, 1e-12);
 
             (V3 rf, V3 vf) = solution.TerminalStateVectors();
@@ -356,7 +389,7 @@ namespace MechJebLibTest.PSGTests
             rf.magnitude.ShouldEqual(PE_R, 1e-6);
         }
 
-        // the rise is traced first, as phase -1 in the first phase's stage, without node or collocation markers
+        // the rise is traced first, as phase 0 in the booster's stage, like any phase
         [Fact]
         public void TraceSamplesTheRiseFirst()
         {
@@ -365,17 +398,17 @@ namespace MechJebLibTest.PSGTests
             trace.Sample(solution, 8);
 
             trace.Count.ShouldEqual(6 * 9);
-            trace.PhaseCount.ShouldEqual(5);
+            trace.PhaseCount.ShouldEqual(6);
             trace.T0.ShouldEqual(4064, 0);
             trace.Tf.ShouldEqual(4384, 0);
             Assert.Equal(new double[] { 4064, 4096, 4160, 4192, 4224, 4352, 4384 }, trace.PhaseBoundaries);
-            Assert.Equal(new double[] { 4096, 4160, 4160, 4192, 4192, 4224, 4224, 4352, 4352, 4384 }, trace.NodeBoundaries);
+            Assert.Equal(new double[] { 4064, 4096, 4096, 4160, 4160, 4192, 4192, 4224, 4224, 4352, 4352, 4384 }, trace.NodeBoundaries);
             Assert.Equal(trace.NodeBoundaries, trace.Knots);
 
             double vex = 256 * G0;
             for (int row = 0; row < 9; row++)
             {
-                trace[Column.PHASE, row].ShouldEqual(-1);
+                trace[Column.PHASE, row].ShouldEqual(0);
                 trace[Column.MET, row].ShouldEqual(4064 + 32.0 * row / 8, 1e-12);
                 trace[Column.KSP_STAGE, row].ShouldEqual(4);
                 trace[Column.MJ_PHASE, row].ShouldEqual(7);
@@ -390,9 +423,9 @@ namespace MechJebLibTest.PSGTests
             trace[Column.PITCH, 0].ShouldEqual(90, 1e-5);
             trace[Column.PITCH, 8].ShouldEqual(90, 1e-5);
 
-            // then the phases, from the top of the rise, where the booster has burned its share
+            // then the optimizer's phases, from the top of the rise, where the booster has burned its share
             for (int row = 9; row < trace.Count; row++)
-                trace[Column.PHASE, row].ShouldEqual((row - 9) / 9);
+                trace[Column.PHASE, row].ShouldEqual(row / 9);
             trace[Column.MET, 8].ShouldEqual(trace[Column.MET, 9], 0);
             trace[Column.MASS, 8].ShouldEqual(trace[Column.MASS, 9], 1e-9);
             trace[Column.DELTA_V, 9].ShouldEqual(vex * Math.Log(2), 1e-9);
@@ -401,7 +434,8 @@ namespace MechJebLibTest.PSGTests
                 (trace[Column.DELTA_V, row] + trace[Column.DELTA_V_LEFT, row]).ShouldEqual(solution.DV(solution.Tf), 1e-9);
         }
 
-        // the queries by time see the rise in front of the phases, and the phases are the same as without it
+        // the rise is the first phase, in the booster's stage, in front of the optimizer's phases, which are the same as without
+        // it
         [Fact]
         public void TheRiseIsInFrontOfThePhases()
         {
@@ -410,22 +444,34 @@ namespace MechJebLibTest.PSGTests
 
             solution.HasRise.ShouldBeTrue();
             plain.HasRise.ShouldBeFalse();
+            solution.FirstSolved.ShouldEqual(1);
+            plain.FirstSolved.ShouldEqual(0);
+            solution.Phases[0].Rise.ShouldBeTrue();
+            solution.KSPStage(0).ShouldEqual(plain.KSPStage(0));
+            solution.MJPhase(0).ShouldEqual(plain.MJPhase(0));
+            solution.CoastPhase(0).ShouldBeFalse();
+            solution.Skip(0).ShouldBeFalse();
             // not at liftoff, so it is never turned
             solution.FromPad.ShouldBeFalse();
-            solution.TStart.ShouldEqual(4064, 0);
-            solution.T0.ShouldEqual(4096, 0);
-            solution.Segments.ShouldEqual(plain.Segments);
-            for (int p = 0; p < solution.Segments; p++)
+            solution.T0.ShouldEqual(4064, 0);
+            solution.EndTime(0).ShouldEqual(4096, 0);
+            solution.Segments.ShouldEqual(plain.Segments + 1);
+            for (int p = 0; p < plain.Segments; p++)
             {
-                solution.StartTime(p).ShouldEqual(plain.StartTime(p), 0);
-                solution.EndTime(p).ShouldEqual(plain.EndTime(p), 0);
+                solution.Phases[p + 1].Rise.ShouldBeFalse();
+                solution.StartTime(p + 1).ShouldEqual(plain.StartTime(p), 0);
+                solution.EndTime(p + 1).ShouldEqual(plain.EndTime(p), 0);
             }
+
+            solution.TerminalIndex().ShouldEqual(plain.TerminalIndex() + 1);
+            solution.CoastIndex().ShouldEqual(plain.CoastIndex() + 1);
 
             solution.R(4080).ShouldEqual(ExpectedR(4080), 1e-12);
             solution.V(4080).ShouldEqual(ExpectedV(4080), 1e-12);
             solution.M(4080).ShouldEqual(12288, 1e-12);
             solution.M(4096).ShouldEqual(8192, 1e-12);
-            solution.State(0, 4080).M.ShouldEqual(plain.State(0, 4080).M, 0);
+            solution.State(0, 4080).M.ShouldEqual(12288, 1e-12);
+            solution.State(1, 4080).M.ShouldEqual(plain.State(0, 4080).M, 0);
 
             // the booster burns the rise: 16384 kg down to 8192 kg before its phase, then down to 4096 kg
             double vex = 256 * G0;
@@ -443,26 +489,26 @@ namespace MechJebLibTest.PSGTests
             solution.Vgo(4064).ShouldEqual(plain.Vgo(4096) + riseDV, 1e-12);
             solution.Tgo(4064).ShouldEqual(320, 0);
 
-            // the time and delta-v left in the booster count the rest of the rise, and the other phases' are the same
-            solution.Tgo(4000, 0).ShouldEqual(96, 0);
-            solution.Tgo(4080, 0).ShouldEqual(80, 0);
-            solution.Tgo(4128, 0).ShouldEqual(plain.Tgo(4128, 0), 0);
-            solution.DV(4000, 0).ShouldEqual(vex * Math.Log(4), 1e-12);
-            solution.DV(4080, 0).ShouldEqual(vex * Math.Log(12288.0 / 4096), 1e-12);
-            solution.DV(4128, 0).ShouldEqual(plain.DV(4128, 0), 0);
-            for (int p = 1; p < solution.Segments; p++)
+            // the time and delta-v left on the rise, and the optimizer's phases' are the same as without it
+            solution.Tgo(4000, 0).ShouldEqual(32, 0);
+            solution.Tgo(4080, 0).ShouldEqual(16, 0);
+            solution.Tgo(4096, 0).ShouldEqual(0, 0);
+            solution.DV(4000, 0).ShouldEqual(riseDV, 1e-12);
+            solution.DV(4080, 0).ShouldEqual(vex * Math.Log(12288.0 / 8192), 1e-12);
+            solution.DV(4096, 0).ShouldEqual(0, 0);
+            for (int p = 0; p < plain.Segments; p++)
             {
-                solution.Tgo(4080, p).ShouldEqual(plain.Tgo(4080, p), 0);
-                solution.DV(4080, p).ShouldEqual(plain.DV(4080, p), 0);
+                solution.Tgo(4080, p + 1).ShouldEqual(plain.Tgo(4080, p), 0);
+                solution.DV(4080, p + 1).ShouldEqual(plain.DV(4080, p), 0);
+                solution.Tgo(4128, p + 1).ShouldEqual(plain.Tgo(4128, p), 0);
+                solution.DV(4128, p + 1).ShouldEqual(plain.DV(4128, p), 0);
             }
 
-            // RiseState is on the rise whatever the time, and the copies carry it
-            solution.RiseState(4080).M.ShouldEqual(12288, 1e-12);
+            // the copies carry it
             using Solution copy = solution.DeepCopy();
+            copy.HasRise.ShouldBeTrue();
             copy.M(4080).ShouldEqual(solution.M(4080), 0);
-            copy.TStart.ShouldEqual(4064, 0);
-
-            Assert.ThrowsAny<Exception>(() => plain.RiseState(4080));
+            copy.T0.ShouldEqual(4064, 0);
         }
     }
 }

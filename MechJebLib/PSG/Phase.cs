@@ -72,13 +72,18 @@ namespace MechJebLib.PSG
         // true if the stage is inertially fixed
         public bool Unguided;
 
-        // the pitchover of the first stage off the pad in an atmosphere (Ascent.SplitForPitchover): the stage's first phase,
-        // for a fixed time, with the thrust ramping from straight up to one inertially fixed direction at its end (the kick
-        // angle and its heading, AscentProblem.PitchoverDirection)
+        // the vertical rise off the ground at full throttle (VerticalRise), presolved ahead of the optimizer: the first phase of
+        // a Solution computed on the ground, of the first stage's burn, but never one of the optimizer's phases and never steered
+        public bool Rise;
+
+        // the pitchover of the first stage off the pad (AscentBuilder.PadStart, Ascent.SplitForPitchover): the stage's first
+        // phase, for a fixed time, with the thrust ramping from straight up to one inertially fixed direction at its end (the
+        // kick angle and its heading, AscentProblem.PitchoverDirection)
         public bool Pitchover;
 
-        // the zero-lift gravity turn of the rest of the stage after the pitchover: thrust at full throttle along the velocity
-        // relative to the surface, with no control of its own
+        // the zero-lift gravity turn of the stage after the pitchover (Problem.ZeroLift), or of a whole stage it is carried on
+        // through (Ascent.CarryGravityTurn): thrust at full throttle along the velocity relative to the surface, with no control
+        // of its own, until guidance takes over the rest of a stage past max Q (Problem.QGuidance, Ascent.SplitForGuidance)
         public bool ZeroLift;
 
         // true if this phase has been converted to normalized units
@@ -136,6 +141,7 @@ namespace MechJebLib.PSG
             phase.Skip = false;
             phase.MassContinuity = false;
             phase.Unguided = false;
+            phase.Rise = false;
             phase.Pitchover = false;
             phase.ZeroLift = false;
             phase.Normalized = false;
@@ -281,6 +287,8 @@ namespace MechJebLib.PSG
             sb.Append($"stage: {KSPStage} m0: {M0:F4} mf: {Mf:F4} thrust: {VacThrust:F4} bt: {MinT:F4}<={Bt:F4}<={MaxT:F4} ve: {VexVacuum:F4}/{VexCurrent:F4} mdot: {Mdot:F4} minThrottle: {MinThrottle:P1}");
             if (Unguided)
                 sb.Append(" (unguided)");
+            if (Rise)
+                sb.Append(" (rise)");
             if (Pitchover)
                 sb.Append(" (pitchover)");
             if (ZeroLift)

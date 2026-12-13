@@ -78,7 +78,9 @@ namespace MechJebLib.PSG
         // the passes of a first solve, counted before it starts: every one that runs when each converges
         private int CountPasses()
         {
-            int pitchover = PadPitchover ? 1 : 0;
+            // the pitchover, and the handover to guidance after the gravity turn in a pass of its own: each stage the gravity
+            // turn is carried through adds one as it starts (AddGravityTurnStage)
+            int pitchover = (PadPitchover ? 1 : 0) + (HandoverAfterPitchover ? 1 : 0);
 
             if (_fixedBurnTime)
                 return 2 + pitchover;

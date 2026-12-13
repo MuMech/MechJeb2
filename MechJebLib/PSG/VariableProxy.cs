@@ -32,6 +32,10 @@ namespace MechJebLib.PSG
                 if (phases.IsDuringCoast(p))
                     cons += 1; // coast vanishing constraint
 
+            for (int p = 0; p < phases.Count; p++)
+                if (phases.HandsOverToGuidance(p))
+                    cons += 2; // the dynamic pressure and its rate at the handover to guidance
+
             cons += terminal.NumConstraints; // terminal constraints
 
             cons += 0;

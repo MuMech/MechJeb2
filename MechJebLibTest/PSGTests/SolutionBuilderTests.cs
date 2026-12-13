@@ -168,7 +168,7 @@ namespace MechJebLibTest.PSGTests
             {
                 NewBurn(1, 1, 4096, 1024, 300, 64, allowShutdown),
                 NewBurn(0, 0, 768, 256, 300, 64)
-            }, 5 / TIME_SCALE);
+            }, 5 / TIME_SCALE, true);
 
             PhaseCollection phases = Analyze(split.ToArray(), S(5, 3856), S(59, 1024), S(0.05, 767.6));
 

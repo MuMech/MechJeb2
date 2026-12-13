@@ -22,17 +22,22 @@ namespace MechJebLib.PSG
         // the planet's angular velocity
         public readonly V3 W;
 
-        public AeroModel(double rBody, double h0, V3 w)
+        // the density at the surface, for the dynamic pressure (zero when it isn't known)
+        public readonly double Rho0;
+
+        public AeroModel(double rBody, double h0, V3 w, double rho0 = 0)
         {
             RBody = rBody;
             H0 = h0;
             W = w;
+            Rho0 = rho0;
         }
 
-        public static AeroModel From(Problem problem) => new AeroModel(problem.RBody, problem.H0, problem.W);
+        public static AeroModel From(Problem problem) => new AeroModel(problem.RBody, problem.H0, problem.W, problem.Rho0);
 
         // the same model in SI units, for a model in the units of scale
-        public AeroModel DeNormalize(Scale scale) => new AeroModel(RBody * scale.LengthScale, H0 * scale.LengthScale, W / scale.TimeScale);
+        public AeroModel DeNormalize(Scale scale) =>
+            new AeroModel(RBody * scale.LengthScale, H0 * scale.LengthScale, W / scale.TimeScale, Rho0 * scale.DensityScale);
 
         public bool Atmosphere => H0 > 0;
 
@@ -50,5 +55,8 @@ namespace MechJebLib.PSG
                 return 0;
             return Atan2(V3.Cross(vr, u).magnitude, V3.Dot(vr, u));
         }
+
+        // the dynamic pressure, from the velocity relative to the surface (in Pa in SI units), zero without an atmosphere
+        public double DynamicPressure(V3 r, V3 v) => 0.5 * Rho0 * RelativeDensity(r) * SurfaceVelocity(r, v).sqrMagnitude;
     }
 }

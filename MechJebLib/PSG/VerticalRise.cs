@@ -11,12 +11,12 @@ using MechJebLib.Utils;
 namespace MechJebLib.PSG
 {
     /// <summary>
-    ///     Guidance flies a fixed vertical ascent off the ground, at full throttle straight up, before the pitch program hands
-    ///     over to the solution: so a problem on the ground is solved from the top of that rise instead of from the ground.
+    ///     Guidance flies a fixed vertical ascent off the ground, at full throttle straight up, before the pitchover: so a
+    ///     problem on the ground is solved from the top of that rise instead of from the ground.
     ///     The rise is integrated ahead of the solve with the optimizer's own dynamics (AscentProblem.FullThrottleAcceleration)
-    ///     in the first burn, and the problem starts where it ends.  The rise itself is not a phase: the optimizer, its warm
-    ///     start and guidance's phase indices all start at the first phase.  The problem carries it (Problem.Rise) for each
-    ///     Solution to keep as the trajectory from the ground to its T0.
+    ///     in the first burn, and the problem starts where it ends.  The rise is not one of the optimizer's phases, which start
+    ///     at the top: the problem carries it (Problem.Rise and Problem.RisePhase), and each Solution for it starts with the
+    ///     rise as its first phase (Phase.Rise), the optimizer's phases after it (Solution.FirstSolved).
     /// </summary>
     internal static class VerticalRise
     {
@@ -89,6 +89,16 @@ namespace MechJebLib.PSG
             var y1 = InterpolantLayout.CreateFrom(yfVec);
             double t1 = solver.T;
 
+            // the rise is the Solution's first phase, of the first burn's stage as it was flown up from the ground
+            Phase risePhase = phase.DeepCopy();
+            risePhase.Rise = true;
+            risePhase.Pitchover = false;
+            risePhase.ZeroLift = false;
+            risePhase.Unguided = false;
+            risePhase.AllowShutdown = false;
+            risePhase.M0 = pad.M0;
+            risePhase.Bt = risePhase.MinT = risePhase.MaxT = t1 - pad.T0;
+
             // the first burn starts at the top, with the propellant the rise left it
             phase.M0 = y1.M;
             phase.Bt = phase.BurnTimeFromMass(y1.M);
@@ -107,7 +117,7 @@ namespace MechJebLib.PSG
             }
 
             return new Problem(pad.Scale, y1.R, y1.V, y1.R.normalized, y1.M, t1, pad.Mu, pad.RBody, pad.H0, pad.Rho0CdAref, pad.W,
-                pad.Terminal, rise);
+                pad.Terminal, rise, risePhase, pad.PadStart, pad.ZeroLift, pad.Rho0, pad.QGuidance);
         }
     }
 }
