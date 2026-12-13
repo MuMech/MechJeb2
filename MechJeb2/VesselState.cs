@@ -619,7 +619,21 @@ namespace MuMech
 
             UpdateMoIAndAngularMom();
 
+            UpdateLibVectors();
+
             return true;
+        }
+
+        // MechJebLib's copies of the vectors, in its rotated frame (WorldToV3Rotated), turned once a tick for every reader
+        public V3 UpV3, ForwardV3, OrbitalVelocityV3, SurfaceVelocityV3, ThrustVectorMaxThrottleV3;
+
+        private void UpdateLibVectors()
+        {
+            UpV3                      = Up.WorldToV3Rotated();
+            ForwardV3                 = Forward.WorldToV3Rotated();
+            OrbitalVelocityV3         = OrbitalVelocity.WorldToV3Rotated();
+            SurfaceVelocityV3         = SurfaceVelocity.WorldToV3Rotated();
+            ThrustVectorMaxThrottleV3 = ThrustVectorMaxThrottle.WorldToV3Rotated();
         }
 
         // TODO memo for later. egg found out that vessel.pos is actually 1 frame in the future while vessel.obt_vel is not.
