@@ -300,7 +300,8 @@ namespace MuMech.UI
             {
                 string text = row.Kind == PlanEditor.RowKind.NO_ENGINE
                     ? L("#MechJeb_NewUI_PsgStageNoEngines", row.KSPStage) //Stage <<1>> (no engines)
-                    : Localizer.Format("#MechJeb_NewUI_PsgStageSkippedDv", row.KSPStage.ToString(), row.Stats.DeltaV.ToString("F0")); //Stage <<1>>   <<2>> m/s, under Min ΔV: skipped
+                    : L("#MechJeb_NewUI_PsgStage", row.KSPStage) + "   " + // the gap in code: the cfg loader collapses spaces
+                      Localizer.Format("#MechJeb_NewUI_PsgStageSkippedDv", row.Stats.DeltaV.ToString("F0")); //<<1>> m/s, under Min ΔV: skipped
                 KodeWindow.ToneText(KodeWindow.Label(line, text, true), Tone.Dim);
                 return;
             }
