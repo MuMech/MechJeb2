@@ -52,9 +52,15 @@ namespace MuMech.UI
             });
         }
 
-        /// <summary>label [field] unit on an IEditable (MechJeb's labels often start with spaces: they are trimmed).</summary>
+        /// <summary>
+        /// label [field] unit on an IEditable. A '#key' is passed on as it is, so the row follows a language switch and gets the
+        /// key's tooltip; a literal text is trimmed (MechJeb's built strings often end with ": ").
+        /// </summary>
         public static Layout Field(KodeWindow.PropertyGrid g, string label, IEditable ed, string unit, float width = 60) =>
-            g.Field(KodeWindow.Loc(label).Trim(), () => ed.Text, s => ed.Text = s, width, unit, EditUi.Valid(ed), FieldKind.Number, EditUi.Range(ed));
+            g.Field(IsKey(label) ? label : label?.Trim(), () => ed.Text, s => ed.Text = s, width, unit, EditUi.Valid(ed), FieldKind.Number,
+                EditUi.Range(ed));
+
+        static bool IsKey(string label) => label != null && label.Length > 1 && label[0] == '#';
 
         /// <summary>
         /// The thrust limiters of <paramref name="l"/> (the controller's general ones, or a module's own), one switch row each,
@@ -156,11 +162,11 @@ namespace MuMech.UI
             Field(g, "#MechJeb_Ascent_label42", r.AutostageLimit, "", 40); //"Stop at stage #"
             Field(g, "#MechJeb_NewUI_PreDelay", r.AutostagePreDelay, "s", 50); //Delay before staging
             Field(g, "#MechJeb_NewUI_PostDelay", r.AutostagePostDelay, "s", 50); //Delay after staging
-            g.Field(CachedLocalizer.Instance.MechJebAscentLabel44.Trim(), () => r.ClampAutoStageThrustPct.Text, x => SetClamp(r, x), 50, "%",
+            g.Field("#MechJeb_Ascent_label44", () => r.ClampAutoStageThrustPct.Text, x => SetClamp(r, x), 50, "%",
                 () => r.ClampAutoStageThrustPct.IsParsed, FieldKind.Number, EditUi.Range(r.ClampAutoStageThrustPct)); //"Clamp AutoStage Thrust "
 
             Switch(g, "#MechJeb_Ascent_hotStaging", () => r.HotStaging, v => r.HotStaging = v); //"Support hotstaging"
-            Layout lead = Field(g, s._sLeadTime.TrimEnd(':', ' '), r.HotStagingLeadTime, "s", 50);
+            Layout lead = Field(g, "#MechJeb_Ascent_leadTime", r.HotStagingLeadTime, "s", 50); //lead time
             g.Dim(lead.gameObject, null, () => !r.HotStaging);
             Switch(g, "#MechJeb_Ascent_dropSolids", () => r.DropSolids, v => r.DropSolids = v, r.DropSolidsTwrPct, "% rocket accel", 50); //"Drop solids early"
 
