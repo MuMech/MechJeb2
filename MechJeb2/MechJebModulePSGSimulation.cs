@@ -255,11 +255,14 @@ namespace MuMech
 
         /// <summary>
         ///     While a first solve runs, where it is, for the Ascent window: "computing the ascent, step 2 of 5, adding the unguided
-        ///     stages: 1m 12s, iteration 143, error 3.1e-02". Null otherwise, and for in-flight re-solves.
+        ///     stages: 1m 12s of at most 2m 00s, iteration 143, error 3.1e-02". Null otherwise, and for in-flight re-solves.
         /// </summary>
         public string? ProgressDetail;
 
-        /// <summary>The same, short, for the autopilot status: "computing the ascent, step 2 of 5 (1m 12s)".</summary>
+        /// <summary>
+        ///     The same, short, for the autopilot status: "computing the ascent, step 2 of 5 (1m 12s of at most 2m 00s, iteration
+        ///     143)".
+        /// </summary>
         public string? ProgressShort;
 
         /// <summary>

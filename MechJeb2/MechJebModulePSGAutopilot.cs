@@ -635,7 +635,7 @@ namespace MuMech
          * Status and drawing
          */
 
-        // "Awaiting liftoff: computing the ascent, step 2 of 5 (1m 12s)", or "Holding launch for guidance: …" once T-0 waits for
+        // "Awaiting liftoff: computing the ascent, step 2 of 5 (1m 12s of at most 2m 00s, iteration 143)", or "Holding launch for guidance: …" once T-0 waits for
         // it, rebuilt only when the progress text or the hold changes
         private string AwaitingComputing(bool holding)
         {
