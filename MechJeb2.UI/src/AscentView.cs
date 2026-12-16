@@ -156,7 +156,7 @@ namespace MuMech.UI
 
             // RefreshRateGUI
             Layout refresh = KodeWindow.Row(r);
-            KodeWindow.Label(refresh, "Update Interval");
+            KodeWindow.Label(refresh, "#MechJeb_NewUI_UpdateInterval"); //Update Interval
             EditFields.Field(w, refresh, () => menu._refreshRate.Text, s =>
             {
                 int old = menu._refreshRate;
@@ -284,7 +284,7 @@ namespace MuMech.UI
 
             AscentUi.ToggledBox(w, opt, "#MechJeb_Ascent_attachAlt", () => Psgs.BurnoutAltitudeFlag, v => Psgs.BurnoutAltitudeFlag = v,
                 Psgs.BurnoutAltitude, "km", 100);
-            AscentUi.ToggledBox(w, opt, "Arg Periapsis:", () => Psgs.ArgPFlag, v => Psgs.ArgPFlag = v, Psgs.ArgP, "°", 100);
+            AscentUi.ToggledBox(w, opt, "#MechJeb_NewUI_ArgPeriapsis", () => Psgs.ArgPFlag, v => Psgs.ArgPFlag = v, Psgs.ArgP, "°", 100); //Arg Periapsis:
 
             UIText high = AscentUi.ToneText(opt, "#MechJeb_Ascent_warnAttachAltHigh", Tone.Caution); //Attach > Ap: apoapsis insertion
             w.Visible(high.gameObject, () => Psgs.ApoapsisAltitude >= 0 && !ApLtPe() && Psgs.BurnoutAltitudeFlag &&
@@ -293,7 +293,7 @@ namespace MuMech.UI
             w.Visible(l4.gameObject, () => Psgs.ApoapsisAltitude < 0 && !TooShallow());
             // a negative apoapsis is the hyperbola's apoapsis radius, which has to be under minus the periapsis radius
             bool TooShallow() => Psgs.ApoapsisAltitude < 0 && Psgs.ApoapsisAltitude >= -(BodyRadius + Psgs.PeriapsisAltitude);
-            UIText shallow = AscentUi.ToneText(opt, "Neg Ap must be below -(Pe + radius)", Tone.Bad);
+            UIText shallow = AscentUi.ToneText(opt, "#MechJeb_NewUI_NegApTooShallow", Tone.Bad); //Neg Ap must be below -(Pe + radius)
             w.Visible(shallow.gameObject, TooShallow);
             UIText low = AscentUi.ToneText(opt, "#MechJeb_Ascent_warnAttachAltLow", Tone.Caution); //Attach < Pe: periapsis insertion
             w.Visible(low.gameObject, () => Psgs.BurnoutAltitudeFlag && Psgs.BurnoutAltitude < Psgs.PeriapsisAltitude);
@@ -301,12 +301,11 @@ namespace MuMech.UI
             // PSG without: flight path angle (unless a plane is controlled) and attach altitude
             Layout fixedPlan = KodeWindow.Panel(box);
             w.Visible(fixedPlan.gameObject, () => psg && !optimize);
-            Layout fpa = AscentUi.SimpleBox(w, fixedPlan, "Flight Path Angle", Psgs.FPA, "°");
+            Layout fpa = AscentUi.SimpleBox(w, fixedPlan, "#MechJeb_NewUI_FlightPathAngle", Psgs.FPA, "°"); //Flight Path Angle
             w.Visible(fpa.gameObject, () => !anyPlaneControl);
             AscentUi.SimpleBox(w, fixedPlan, "#MechJeb_Ascent_attachAlt", Psgs.BurnoutAltitude, "km");
             // why Pe and Ap are gone: nothing can be shut down early, so there is no orbit to aim at, only the energy to maximize
-            UIText fixedNote = AscentUi.ToneText(fixedPlan, "Every stage has a fixed burn time: PSG reaches this burnout altitude and flight " +
-                "path angle with all the energy the rocket has, and can't aim at a periapsis or apoapsis.", Tone.Dim, true);
+            UIText fixedNote = AscentUi.ToneText(fixedPlan, "#MechJeb_NewUI_FixedBurnNote", Tone.Dim, true); //Every stage has a fixed burn time: ...
             KodeWindow.WrapToWidth(fixedNote);
 
             // Classic
@@ -359,6 +358,13 @@ namespace MuMech.UI
             return psg ? launchNamesPsg : launchNamesClassic;
         }
 
+        // what each launch does, by LaunchKind
+        static readonly string[] LaunchTooltips =
+        {
+            "#MechJeb_NewUI_LaunchNow_tooltip", "#MechJeb_NewUI_LaunchPlaneOfTarget_tooltip", "#MechJeb_NewUI_LaunchTargetLan_tooltip",
+            "#MechJeb_NewUI_LaunchLan_tooltip"
+        };
+
         MechJebModuleAscentMenu.LaunchKind Choice => menu.EffectiveLaunchChoice;
 
         bool TargetChoice => Choice == MechJebModuleAscentMenu.LaunchKind.PLANE_OF_TARGET || Choice == MechJebModuleAscentMenu.LaunchKind.TARGET_LAN;
@@ -375,9 +381,14 @@ namespace MuMech.UI
             Layout idle = KodeWindow.Panel(box);
             w.Visible(idle.gameObject, () => !anyPlaneControl);
             Layout choiceRow = KodeWindow.Row(idle);
-            KodeWindow.Label(choiceRow, "#MechJeb_NewUI_Launch"); //Launch
-            new ComboBox(w, choiceRow, () => (int)Choice, i => menu.LaunchChoice = (int)launchKinds[i], LaunchNames);
+            UIText choiceLabel = KodeWindow.Label(choiceRow, "#MechJeb_NewUI_Launch"); //Launch
+            var choice = new ComboBox(w, choiceRow, () => (int)Choice, i => menu.LaunchChoice = (int)launchKinds[i], LaunchNames);
             w.Behaviour.AddRelocalize(() => launchNames = null);
+            // each entry's card in the open list, and the chosen one's text on the row (its label's key is the header's too)
+            choice.EntryCard = (i, card) => card.Text(LaunchTooltips[(int)launchKinds[i]]);
+            choiceLabel.tmpText.raycastTarget = true;
+            Tooltips.Add(choiceLabel.gameObject, () => LaunchTooltips[(int)Choice]);
+            Tooltips.Add(choice.Button.gameObject, () => LaunchTooltips[(int)Choice]);
 
             Layout offset = AscentUi.SimpleBox(w, idle, "#MechJeb_NewUI_LanOffset", Settings.LaunchLANDifference, "°", 60); //LAN offset
             w.Visible(offset.gameObject, () => TargetChoice);
@@ -392,7 +403,7 @@ namespace MuMech.UI
             w.Visible(select.gameObject, () => TargetChoice && !Core.Target.NormalTargetExists);
 
             UnityEngine.UI.Toggle overrideWarp = w.SwitchRow(idle, "#MechJeb_NewUI_LaunchAtOnce", () => Settings.OverrideWarpToPlane,
-                v => Settings.OverrideWarpToPlane = v); //Launch at once, without waiting for the plane
+                v => Settings.OverrideWarpToPlane = v); //Launch at once (its _tooltip key adds the tooltip)
             w.Visible(overrideWarp, () => Choice != MechJebModuleAscentMenu.LaunchKind.NOW);
 
             // the countdown: where warp stops before T-0, and under PSG when guidance starts

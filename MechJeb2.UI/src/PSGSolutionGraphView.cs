@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using KodeKit;
 using KodeKit.Headless;
 using KodeUI;
+using KSP.Localization;
 using MechJebLib.PSG;
 using TMPro;
 using UnityEngine;
@@ -352,12 +353,18 @@ namespace MuMech.UI
             shownHold = g.Hold;
 
             if (Plan.Count == 0)
-                statusText = "No PSG solution yet: engage the PSG ascent";
+                statusText = Localizer.Format("#MechJeb_NewUI_PsgGraphNoSolution"); //No PSG solution yet: engage the PSG ascent
             else
-                statusText = $"Solution {g.Sampled}: MET {Plan.T0:F0} to {Plan.Tf:F0} s, {Plan.PhaseCount} phases" +
-                             (current ? "" : g.Hold ? " (held, guidance has a newer one)" : " (guidance has none now)");
+                statusText = SolutionText(g.Sampled.ToString(), Plan.T0.ToString("F0"), Plan.Tf.ToString("F0"), Plan.PhaseCount.ToString(),
+                    current ? null : g.Hold ? "#MechJeb_NewUI_PsgGraphHeld" : "#MechJeb_NewUI_PsgGraphGone");
             return statusText;
         }
+
+        // "Solution 3: MET 0 to 420 s, 5 phases", then " (held, guidance has a newer one)" or " (guidance has none now)" when the
+        // solution shown isn't guidance's current one
+        static string SolutionText(string sampled, string t0, string tf, string phases, string suffixKey) =>
+            Localizer.Format("#MechJeb_NewUI_PsgGraphSolution", sampled, t0, tf, phases) + //Solution <<1>>: MET <<2>> to <<3>> s, <<4>> phases
+            (suffixKey == null ? "" : " " + Localizer.Format(suffixKey));
 
         string ViewText()
         {
@@ -365,7 +372,7 @@ namespace MuMech.UI
             if (graph.ViewMin.Equals(shownViewMin) && graph.VisibleWidth.Equals(shownViewWidth)) return viewText;
             shownViewMin = graph.ViewMin;
             shownViewWidth = graph.VisibleWidth;
-            viewText = $"MET {graph.ViewMin:F0} to {graph.ViewMin + graph.VisibleWidth:F0} s";
+            viewText = Localizer.Format("#MechJeb_NewUI_PsgGraphView", graph.ViewMin.ToString("F0"), (graph.ViewMin + graph.VisibleWidth).ToString("F0")); //MET <<1>> to <<2>> s
             return viewText;
         }
 
@@ -395,21 +402,22 @@ namespace MuMech.UI
         void Summarize()
         {
             var lines = new List<string>();
-            if (Plan.Count > 0) lines.Add("Current: " + Peaks(Plan));
-            if (Pad.Count > 0 && !g.PlanIsPad) lines.Add("Pad: " + Peaks(Pad));
+            if (Plan.Count > 0) lines.Add(Localizer.Format("#MechJeb_NewUI_PsgGraphPeaksCurrent", Peaks(Plan))); //Current: <<1>>
+            if (Pad.Count > 0 && !g.PlanIsPad) lines.Add(Localizer.Format("#MechJeb_NewUI_PsgGraphPeaksPad", Peaks(Pad))); //Pad: <<1>>
             summaryText = string.Join("\n", lines);
         }
 
         static string Peaks(SolutionTrace t)
         {
-            if (!t.Aero.Atmosphere) return "no atmosphere in the plan";
+            if (!t.Aero.Atmosphere) return Localizer.Format("#MechJeb_NewUI_PsgGraphNoAtmosphere"); //no atmosphere in the plan
             int qa = ArgMax(t, Column.Q_ALPHA_FRACTION), q = ArgMax(t, Column.Q_FRACTION), aoa = ArgMax(t, Column.AOA);
             var parts = new List<string>();
-            if (t.Aero.HasQAlphaLimit)
-                parts.Add($"max Qα {t[Column.Q_ALPHA_FRACTION, qa] * 100:F1} % of limit at MET {t[Column.MET, qa]:F0} s");
-            if (t.Aero.HasQLimit)
-                parts.Add($"max Q {t[Column.Q_FRACTION, q] * 100:F1} % at MET {t[Column.MET, q]:F0} s");
-            parts.Add($"max AoA {t[Column.AOA, aoa]:F1}° at MET {t[Column.MET, aoa]:F0} s");
+            if (t.Aero.HasQAlphaLimit) //max Qα <<1>> % of limit at MET <<2>> s
+                parts.Add(Localizer.Format("#MechJeb_NewUI_PsgGraphMaxQAlpha", (t[Column.Q_ALPHA_FRACTION, qa] * 100).ToString("F1"), t[Column.MET, qa].ToString("F0")));
+            if (t.Aero.HasQLimit) //max Q <<1>> % at MET <<2>> s
+                parts.Add(Localizer.Format("#MechJeb_NewUI_PsgGraphMaxQ", (t[Column.Q_FRACTION, q] * 100).ToString("F1"), t[Column.MET, q].ToString("F0")));
+            //max AoA <<1>>° at MET <<2>> s
+            parts.Add(Localizer.Format("#MechJeb_NewUI_PsgGraphMaxAoA", t[Column.AOA, aoa].ToString("F1"), t[Column.MET, aoa].ToString("F0")));
             return string.Join(", ", parts);
         }
 
@@ -433,20 +441,24 @@ namespace MuMech.UI
             shownWidth = shownPlotHeight = -1;
             dragStartPlotHeight = -1;
             traces = new[] { Plan, Pad };
+            // the status, range and peaks texts are made again in the new language
+            w.Behaviour.AddRelocalize(() =>
+            {
+                shownSampled = -1;
+                shownViewMin = double.NaN;
+                Summarize();
+            });
 
             Layout top = KodeWindow.Row(r);
-            w.BoundLabel(top, "Solution 999: MET 9999 to 9999 s, 99 phases (held, guidance has a newer one)", StatusText, true);
-            KodeWindow.Button(top, "CSV", () => g.ExportCsv());
+            w.BoundLabel(top, SolutionText("999", "9999", "9999", "99", "#MechJeb_NewUI_PsgGraphHeld"), StatusText, true);
+            KodeWindow.Button(top, "#MechJeb_NewUI_PsgGraphCsv", () => g.ExportCsv()); //CSV
 
             Layout options = KodeWindow.Row(r);
-            KodeWindow.Label(options, "Zoom");
+            KodeWindow.Label(options, "#MechJeb_NewUI_PsgGraphZoom"); //Zoom
             Nudge(w, options, "×256.0", ZoomText, () => ZoomStep(-1), () => ZoomStep(1));
-            w.BoundLabel(options, "MET 9999 to 9999 s", ViewText);
+            w.BoundLabel(options, Localizer.Format("#MechJeb_NewUI_PsgGraphView", "9999", "9999"), ViewText);
             KodeWindow.FlexibleSpace(options);
-            UnityEngine.UI.Toggle hold = w.Toggle(options, "Hold", () => g.Hold, v => g.Hold = v);
-            Tooltips.Add(KodeWindow.RowOf(hold),
-                "Keep showing this solution while guidance computes new ones, to study, zoom or export it. The pad solution and " +
-                "the flown track still update. Off: the window follows guidance's newest solution.");
+            w.Toggle(options, "#MechJeb_NewUI_PsgGraphHold", () => g.Hold, v => g.Hold = v); //Hold
 
             Layout chips = KodeWindow.FlowWrap(KodeWindow.Row(r), 4);
             for (int i = 0; i < Infos.Length; i++)
@@ -600,19 +612,16 @@ namespace MuMech.UI
             var white = new Color(0.95f, 0.95f, 0.95f);
 
             Layout lines = KodeWindow.FlowWrap(KodeWindow.Row(r), 10);
-            w.Toggle(LegendCell(lines, white, PlanThickness, false), "Current solution", () => g.ShowCurrent, v => g.ShowCurrent = v);
-            w.Toggle(LegendCell(lines, PadShade(white), PadThickness, false, true), "Pad solution (the one it lifted off with)",
+            w.Toggle(LegendCell(lines, white, PlanThickness, false), "#MechJeb_NewUI_PsgGraphCurrent", () => g.ShowCurrent, v => g.ShowCurrent = v); //Current solution
+            w.Toggle(LegendCell(lines, PadShade(white), PadThickness, false, true), "#MechJeb_NewUI_PsgGraphPad", //Pad solution (the one it lifted off with)
                 () => g.ShowPad, v => g.ShowPad = v);
-            w.Toggle(LegendCell(lines, FlownShade(white), FlownThickness, false), "Flown", () => g.ShowFlown, v => g.ShowFlown = v);
+            w.Toggle(LegendCell(lines, FlownShade(white), FlownThickness, false), "#MechJeb_NewUI_PsgGraphFlown", () => g.ShowFlown, v => g.ShowFlown = v); //Flown
 
             Layout marks = KodeWindow.FlowWrap(KodeWindow.Row(r), 10);
-            w.Toggle(LegendCell(marks, PhaseColor, 1, true), "Phase start/end", () => g.ShowPhases, v => g.ShowPhases = v);
-            w.Toggle(LegendCell(marks, NodeColor, 1, true), "Node edge", () => g.ShowNodes, v => g.ShowNodes = v);
-            UnityEngine.UI.Toggle knots = w.Toggle(LegendCell(marks, KnotColor, 1, true), "Collocation point", () => g.ShowKnots, v => g.ShowKnots = v);
-            Tooltips.Add(KodeWindow.RowOf(knots),
-                "Each phase is a chain of nodes, each a cubic through two collocation points: the optimizer enforces the Qα and Q " +
-                "limits only at those points.");
-            LegendItem(marks, NowColor, 1, true, "Vessel's MET");
+            w.Toggle(LegendCell(marks, PhaseColor, 1, true), "#MechJeb_NewUI_PsgGraphPhases", () => g.ShowPhases, v => g.ShowPhases = v); //Phase start/end
+            w.Toggle(LegendCell(marks, NodeColor, 1, true), "#MechJeb_NewUI_PsgGraphNodes", () => g.ShowNodes, v => g.ShowNodes = v); //Node edge
+            w.Toggle(LegendCell(marks, KnotColor, 1, true), "#MechJeb_NewUI_PsgGraphKnots", () => g.ShowKnots, v => g.ShowKnots = v); //Collocation point
+            LegendItem(marks, NowColor, 1, true, "#MechJeb_NewUI_PsgGraphNow"); //Vessel's MET
         }
 
         // a swatch then a label, kept together when the row wraps

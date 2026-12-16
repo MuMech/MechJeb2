@@ -26,7 +26,7 @@ namespace MuMech.UI
         MechJebModuleThrustController Thrust => Core.Thrust;
         MechJebModulePSGSimulation Psgs => Core.PSGSimulation;
 
-        const string ArefNote = "Aref is 0: PSG plans the ascent with no drag. Set the rocket's cross-section area.";
+        const string ArefNote = "#MechJeb_NewUI_ArefZeroNote"; //Aref is 0: PSG plans the ascent with no drag. Set the rocket's cross-section area.
 
         bool psg;
 
@@ -87,9 +87,9 @@ namespace MuMech.UI
             g = w.Group(r, "#MechJeb_NewUI_Steering"); //Steering
             KodeWindow.PropertyGrid steer = w.Properties(g);
             OptionRows.Switch(steer, "#MechJeb_Ascent_checkbox2", () => Settings.ForceRoll, v => Settings.ForceRoll = v); //Force Roll
-            Layout climb = OptionRows.Field(steer, menu._climbString, Settings.VerticalRoll, "°", 50); //climb
-            Layout turn = OptionRows.Field(steer, menu._turnString, Settings.TurnRoll, "°", 50); //turn
-            Layout alt = OptionRows.Field(steer, "Alt: ", Settings.RollAltitude, "m", 50);
+            Layout climb = OptionRows.Field(steer, "#MechJeb_NewUI_ForceRollClimb", Settings.VerticalRoll, "°", 50); //climb:
+            Layout turn = OptionRows.Field(steer, "#MechJeb_NewUI_ForceRollTurn", Settings.TurnRoll, "°", 50); //turn:
+            Layout alt = OptionRows.Field(steer, "#MechJeb_NewUI_ForceRollAlt", Settings.RollAltitude, "m", 50); //Alt:
             foreach (Layout row in new[] { climb, turn, alt })
                 w.Visible(row.gameObject, () => Settings.ForceRoll);
 

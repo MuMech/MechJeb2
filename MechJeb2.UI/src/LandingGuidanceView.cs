@@ -217,12 +217,16 @@ namespace MuMech.UI
             // the four 10 m nudges as one pad, the step in its centre
             KodeWindow.CompassGrid pad = KodeWindow.Compass(coords, 20);
             pad.Grid.FlexibleLayout(0f, 0f); // 0, not -1: the grid itself asks for flexible width
-            KodeWindow.IconButton(pad[Dir.N], Sprites.Arrow(Sprites.Direction.Up), () => Move(true, 10));
-            KodeWindow.IconButton(pad[Dir.W], Sprites.Arrow(Sprites.Direction.Left), () => Move(false, -10));
+            Tooltips.Add(KodeWindow.IconButton(pad[Dir.N], Sprites.Arrow(Sprites.Direction.Up), () => Move(true, 10)).gameObject,
+                "#MechJeb_NewUI_NudgeNorth_tooltip"); //Move the target 10 m north.
+            Tooltips.Add(KodeWindow.IconButton(pad[Dir.W], Sprites.Arrow(Sprites.Direction.Left), () => Move(false, -10)).gameObject,
+                "#MechJeb_NewUI_NudgeWest_tooltip");
             UIText step = KodeWindow.Label(pad[Dir.C], "10m");
             step.tmpText.alignment = TextAlignmentOptions.Center;
-            KodeWindow.IconButton(pad[Dir.E], Sprites.Arrow(Sprites.Direction.Right), () => Move(false, 10));
-            KodeWindow.IconButton(pad[Dir.S], Sprites.Arrow(Sprites.Direction.Down), () => Move(true, -10));
+            Tooltips.Add(KodeWindow.IconButton(pad[Dir.E], Sprites.Arrow(Sprites.Direction.Right), () => Move(false, 10)).gameObject,
+                "#MechJeb_NewUI_NudgeEast_tooltip");
+            Tooltips.Add(KodeWindow.IconButton(pad[Dir.S], Sprites.Arrow(Sprites.Direction.Down), () => Move(true, -10)).gameObject,
+                "#MechJeb_NewUI_NudgeSouth_tooltip");
 
             foreach (UIText t in TargetReadouts(w, target)) KodeWindow.ToneText(t, KodeWindow.Tone.Dim);
 

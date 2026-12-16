@@ -141,8 +141,8 @@ namespace MuMech.UI
             // DisplaySmoothControlUI + EXECUTE, common to both
             Layout common = KodeWindow.Panel(p);
             Layout smooth = KodeWindow.Row(common);
-            w.Toggle(smooth, "Smooth Control:", () => ss.smoothControl, v => ss.smoothControl = v);
-            EditUi.Field(w, smooth, () => ss.degreesPerSecond, 40, label: "Smooth Control:");
+            w.Toggle(smooth, "#MechJeb_NewUI_SmartAssSmooth", () => ss.smoothControl, v => ss.smoothControl = v); //Smooth Control:
+            EditUi.Field(w, smooth, () => ss.degreesPerSecond, 40, label: "#MechJeb_NewUI_SmartAssSmooth");
             KodeWindow.Label(smooth, "°/s");
             KodeWindow.Button(common, "#MechJeb_SmartASS_button58", () => ss.Engage(), ButtonRole.Primary, true); // "EXECUTE"
             w.Visible(common.gameObject, () => ss.ShowsSurfaceAngles);
