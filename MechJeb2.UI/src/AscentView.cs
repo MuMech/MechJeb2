@@ -392,7 +392,8 @@ namespace MuMech.UI
             w.Visible(select.gameObject, () => TargetChoice && !Core.Target.NormalTargetExists);
 
             UnityEngine.UI.Toggle overrideWarp = w.SwitchRow(idle, "#MechJeb_NewUI_LaunchAtOnce", () => Settings.OverrideWarpToPlane,
-                v => Settings.OverrideWarpToPlane = v); //Launch at once, without waiting for the plane
+                v => Settings.OverrideWarpToPlane = v); //Launch at once
+            Tooltips.Add(overrideWarp.transform.parent.gameObject, "#MechJeb_NewUI_LaunchAtOnce_tooltip");
             w.Visible(overrideWarp, () => Choice != MechJebModuleAscentMenu.LaunchKind.NOW);
 
             // the countdown: where warp stops before T-0, and under PSG when guidance starts
