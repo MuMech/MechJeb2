@@ -363,13 +363,13 @@ namespace MuMech.UI
 
         static void BuildKos(Panel<KosAttitudeController> p)
         {
-            p.Edit("Max stopping time", c => c.MaxStoppingTime, 40);
-            p.Edit("Roll control range", c => c.RollControlRange, 40);
+            p.Edit("#MechJeb_HybridController_label1", c => c.MaxStoppingTime, 40); //Max stopping time
+            p.Edit("#MechJeb_HybridController_checkbox2", c => c.RollControlRange, 40); //Roll control range
             Layout diag = Diagnostics(p, "KosControllerDiagnostics");
-            p.Vec("Actuation", c => c._actuation, parent: diag);
-            p.Vec("Phi vector", c => c._phiVector, parent: diag);
-            p.Vec("Target torque", c => c._targetTorque, parent: diag);
-            p.Vec("Control torque", c => c._controlTorque, parent: diag);
+            p.Vec("#MechJeb_HybridController_label2", c => c._actuation, parent: diag); //Actuation
+            p.Vec("#MechJeb_HybridController_label3", c => c._phiVector, parent: diag); //Phi vector
+            p.Vec("#MechJeb_HybridController_label4", c => c._targetTorque, parent: diag); //Target torque
+            p.Vec("#MechJeb_HybridController_label5", c => c._controlTorque, parent: diag); //Control torque
         }
 
         // ---- HybridController ----
@@ -383,8 +383,8 @@ namespace MuMech.UI
             Layout diag = Diagnostics(p, "HybridControllerDiagnostics");
             p.Vec("#MechJeb_HybridController_label2", c => c._actuation, parent: diag); //"Actuation"
             p.Vec("#MechJeb_HybridController_label3", c => c._phiVector, parent: diag); //"Phi vector"
-            p.Vec("Omega", c => c._omega, parent: diag);
-            p.Vec("Max omega", c => c._maxOmega, parent: diag);
+            p.Vec("#MechJeb_NewUI_AttOmega", c => c._omega, parent: diag); //Omega
+            p.Vec("#MechJeb_NewUI_AttMaxOmega", c => c._maxOmega, parent: diag); //Max omega
             p.Vec("#MechJeb_HybridController_label4", c => c._targetTorque, parent: diag); //"Target torque"
             p.Vec("#MechJeb_HybridController_label5", c => c._controlTorque, parent: diag); //"Control torque"
             Magnitude(p, "#MechJeb_HybridController_label6", c => p.Att.Inertia, diag); //"Inertia"
@@ -394,9 +394,9 @@ namespace MuMech.UI
 
         static void BuildBetter(Panel<BetterController> p)
         {
-            p.ToggleEdit("Maximum Stopping Time", c => c.UseStoppingTime, (c, v) => c.UseStoppingTime = v, c => c.MaxStoppingTime, 60);
-            p.Edit("Maximum Stopping Angle", c => c.MaxStoppingAngle, 60);
-            p.ToggleEdit("Minimum Flip Time", c => c.UseFlipTime, (c, v) => c.UseFlipTime = v, c => c.MinFlipTime, 60);
+            p.ToggleEdit("#MechJeb_NewUI_BetterMaxStoppingTime", c => c.UseStoppingTime, (c, v) => c.UseStoppingTime = v, c => c.MaxStoppingTime, 60); //Maximum Stopping Time
+            p.Edit("#MechJeb_NewUI_BetterMaxStoppingAngle", c => c.MaxStoppingAngle, 60); //Maximum Stopping Angle
+            p.ToggleEdit("#MechJeb_NewUI_BetterMinFlipTime", c => c.UseFlipTime, (c, v) => c.UseFlipTime = v, c => c.MinFlipTime, 60); //Minimum Flip Time
             p.ToggleEdit("#MechJeb_HybridController_checkbox2", c => c.UseControlRange, (c, v) => c.UseControlRange = v, //"RollControlRange"
                 c => c.RollControlRange, 60);
             p.Sync(c => c.FixFlipTime());
@@ -406,59 +406,58 @@ namespace MuMech.UI
 
             Layout head = p.Row();
             Cell(head, "", COL1, true);
-            Cell(head, "Velocity", COL, false);
-            Cell(head, "Position", COL, false);
+            Cell(head, "#MechJeb_NewUI_BetterVelocity", COL, false); //Velocity
+            Cell(head, "#MechJeb_NewUI_BetterPosition", COL, false); //Position
 
-            Grid(p, "Gain (Kp)", "Proportional gain of the PID.", c => c.VelKp, c => c.PosKp);
-            Grid(p, "Integral time (Ti)", "Integral time constant, in seconds: smaller corrects a lasting error faster.", c => c.VelTi, c => c.PosTi);
-            Grid(p, "Derivative time (Td)", "Derivative time constant, in seconds: larger damps more.", c => c.VelTd, c => c.PosTd);
-            Grid(p, "Filter (N)", "Derivative filter: the derivative term is low-pass filtered at N / Td.", c => c.VelN, c => c.PosN);
-            Grid(p, "P weight (B)", "Setpoint weight of the proportional term.", c => c.VelB, c => c.PosB);
-            Grid(p, "D weight (C)", "Setpoint weight of the derivative term.", c => c.VelC, c => c.PosC);
-            Grid(p, "Deadband", "Errors smaller than this are treated as zero.", c => c.VelDeadband, c => c.PosDeadband);
-            Grid(p, "Smooth in", "Smoothing of the input.", c => c.VelSmoothIn, c => c.PosSmoothIn);
-            Grid(p, "Smooth out", "Smoothing of the output.", c => c.VelSmoothOut, c => c.PosSmoothOut);
+            // the fields keep their English names: an agent's name for a control is the same in every language
+            Grid(p, "#MechJeb_NewUI_BetterKp", "Gain (Kp)", c => c.VelKp, c => c.PosKp);
+            Grid(p, "#MechJeb_NewUI_BetterTi", "Integral time (Ti)", c => c.VelTi, c => c.PosTi);
+            Grid(p, "#MechJeb_NewUI_BetterTd", "Derivative time (Td)", c => c.VelTd, c => c.PosTd);
+            Grid(p, "#MechJeb_NewUI_BetterN", "Filter (N)", c => c.VelN, c => c.PosN);
+            Grid(p, "#MechJeb_NewUI_BetterB", "P weight (B)", c => c.VelB, c => c.PosB);
+            Grid(p, "#MechJeb_NewUI_BetterC", "D weight (C)", c => c.VelC, c => c.PosC);
+            Grid(p, "#MechJeb_NewUI_BetterDeadband", "Deadband", c => c.VelDeadband, c => c.PosDeadband);
+            Grid(p, "#MechJeb_NewUI_BetterSmoothIn", "Smooth in", c => c.VelSmoothIn, c => c.PosSmoothIn);
+            Grid(p, "#MechJeb_NewUI_BetterSmoothOut", "Smooth out", c => c.VelSmoothOut, c => c.PosSmoothOut);
 
             // "Clegg" once, as the row's label, a toggle under each of the Velocity and Position fields
             Layout clegg = p.Row();
-            Tooltips.Add(Cell(clegg, "Clegg", COL1, true).gameObject, "Clegg integrator: the integral term resets when the error changes sign.");
+            Cell(clegg, "#MechJeb_NewUI_BetterClegg", COL1, true); //Clegg
             p.W.Named(p.Tog(Column(clegg, COL), "", c => c.VelClegg, (c, v) => c.VelClegg = v), "Clegg (velocity)");
             p.W.Named(p.Tog(Column(clegg, COL), "", c => c.PosClegg, (c, v) => c.PosClegg = v), "Clegg (position)");
 
-            p.Edit("Smooth torque", c => c.SmoothTorque, 50);
-            p.Edit("Soften", c => c.Soften, 50);
-            p.Button("Reset tuning values", c => c.Defaults());
+            p.Edit("#MechJeb_NewUI_BetterSmoothTorque", c => c.SmoothTorque, 50); //Smooth torque
+            p.Edit("#MechJeb_NewUI_BetterSoften", c => c.Soften, 50); //Soften
+            p.Button("#MechJeb_NewUI_BetterResetTuning", c => c.Defaults()); //Reset tuning values
 
-            Layout options = p.W.Section(p.Parent, "Options", true, "BetterControllerOptions");
+            Layout options = p.W.Section(p.Parent, "#MechJeb_NewUI_BetterOptions", true, "BetterControllerOptions"); //Options
             var s = new Panel<BetterController>(p.W, options, p.Att);
-            Tooltips.Add(s.Tog(options, "Nose first, roll blended in", c => c.UseNosePointing, (c, v) => c.UseNosePointing = v).gameObject,
-                "On by default. Pitch and yaw follow the shortest rotation of the nose and roll is the turn left about it. Roll comes " +
-                "in gradually between the roll fade angle and the roll control range, no faster than pitch and yaw can follow.");
-            s.Edit("Roll fade angle", c => c.RollFadeAngle, 50);
+            s.Tog(options, "#MechJeb_NewUI_BetterNoseFirst", c => c.UseNosePointing, (c, v) => c.UseNosePointing = v); //Nose first, roll blended in
+            s.Edit("#MechJeb_NewUI_BetterRollFade", c => c.RollFadeAngle, 50); //Roll fade angle
 
             Layout diag = Diagnostics(p, "BetterControllerDiagnostics");
-            p.Vec("Pos P term", c => new Vector3d(c._posPID[0].PTerm, c._posPID[1].PTerm, c._posPID[2].PTerm), PlainSci, SciTemplate, diag);
-            p.Vec("Pos I term", c => new Vector3d(c._posPID[0].ITerm, c._posPID[1].ITerm, c._posPID[2].ITerm), PlainSci, SciTemplate, diag);
-            p.Vec("Pos D term", c => new Vector3d(c._posPID[0].DTerm, c._posPID[1].DTerm, c._posPID[2].DTerm), PlainSci, SciTemplate, diag);
-            p.Vec("Vel P term", c => new Vector3d(c._velPID[0].PTerm, c._velPID[1].PTerm, c._velPID[2].PTerm), PlainSci, SciTemplate, diag);
-            p.Vec("Vel I term", c => new Vector3d(c._velPID[0].ITerm, c._velPID[1].ITerm, c._velPID[2].ITerm), PlainSci, SciTemplate, diag);
-            p.Vec("Vel D term", c => new Vector3d(c._velPID[0].DTerm, c._velPID[1].DTerm, c._velPID[2].DTerm), PlainSci, SciTemplate, diag);
+            p.Vec("#MechJeb_NewUI_BetterPosP", c => new Vector3d(c._posPID[0].PTerm, c._posPID[1].PTerm, c._posPID[2].PTerm), PlainSci, SciTemplate, diag);
+            p.Vec("#MechJeb_NewUI_BetterPosI", c => new Vector3d(c._posPID[0].ITerm, c._posPID[1].ITerm, c._posPID[2].ITerm), PlainSci, SciTemplate, diag);
+            p.Vec("#MechJeb_NewUI_BetterPosD", c => new Vector3d(c._posPID[0].DTerm, c._posPID[1].DTerm, c._posPID[2].DTerm), PlainSci, SciTemplate, diag);
+            p.Vec("#MechJeb_NewUI_BetterVelP", c => new Vector3d(c._velPID[0].PTerm, c._velPID[1].PTerm, c._velPID[2].PTerm), PlainSci, SciTemplate, diag);
+            p.Vec("#MechJeb_NewUI_BetterVelI", c => new Vector3d(c._velPID[0].ITerm, c._velPID[1].ITerm, c._velPID[2].ITerm), PlainSci, SciTemplate, diag);
+            p.Vec("#MechJeb_NewUI_BetterVelD", c => new Vector3d(c._velPID[0].DTerm, c._velPID[1].DTerm, c._velPID[2].DTerm), PlainSci, SciTemplate, diag);
 
             // a second grid under the first, in the same fold
             Layout state = KodeWindow.Panel(diag);
-            p.Vec("Current", c => c._current, parent: state);
-            p.Vec("Desired", c => c._desired, parent: state);
-            p.Vec("Error", c => c._error, parent: state);
-            p.Vec("Target omega", c => c._targetOmega, parent: state);
-            p.Vec("Omega", c => c._vessel == null ? Vector3d.zero : c._vessel.angularVelocityD, parent: state);
+            p.Vec("#MechJeb_NewUI_BetterCurrent", c => c._current, parent: state); //Current
+            p.Vec("#MechJeb_NewUI_BetterDesired", c => c._desired, parent: state); //Desired
+            p.Vec("#MechJeb_AttitudeController_label15", c => c._error, parent: state); //Error
+            p.Vec("#MechJeb_NewUI_BetterTargetOmega", c => c._targetOmega, parent: state); //Target omega
+            p.Vec("#MechJeb_NewUI_AttOmega", c => c._vessel == null ? Vector3d.zero : c._vessel.angularVelocityD, parent: state); //Omega
             p.Vec("#MechJeb_HybridController_label2", c => c._actuation, parent: state); //"Actuation"
             p.Vec("#MechJeb_HybridController_label4", c => c._targetTorque, parent: state); //"Target torque"
             p.Vec("#MechJeb_HybridController_label5", c => c._controlTorque, parent: state); //"Control torque"
-            p.Vec("Target alpha", c => c._targetAlpha, parent: state);
-            p.Vec("Max alpha", c => c._maxAlpha, parent: state);
+            p.Vec("#MechJeb_NewUI_BetterTargetAlpha", c => c._targetAlpha, parent: state); //Target alpha
+            p.Vec("#MechJeb_NewUI_BetterMaxAlpha", c => c._maxAlpha, parent: state); //Max alpha
             p.Vec("MOI", c => Moi(c._vessel), parent: state);
-            p.Vec("Response speed", c => p.Att.VesselState == null ? Vector3d.zero : p.Att.VesselState.TorqueResponseSpeed, parent: state);
-            p.Vec("Roll weight", c => new Vector3d(0, c._rollWeight, 0), parent: state);
+            p.Vec("#MechJeb_NewUI_BetterResponseSpeed", c => p.Att.VesselState == null ? Vector3d.zero : p.Att.VesselState.TorqueResponseSpeed, parent: state); //Response speed
+            p.Vec("#MechJeb_NewUI_BetterRollWeight", c => new Vector3d(0, c._rollWeight, 0), parent: state); //Roll weight
         }
 
         /// <summary>A text in a cell of fixed width (or a flexible one), so the columns of a grid line up with its fields.</summary>
@@ -487,13 +486,17 @@ namespace MuMech.UI
             return col;
         }
 
-        static void Grid(Panel<BetterController> p, string label, string tooltip, Func<BetterController, EditableDoubleMult> vel,
+        /// <summary>
+        /// A label ('#key', its tooltip the key's _tooltip) and the velocity and position fields, named "<paramref name="name"/> (velocity)"
+        /// and "(position)".
+        /// </summary>
+        static void Grid(Panel<BetterController> p, string key, string name, Func<BetterController, EditableDoubleMult> vel,
             Func<BetterController, EditableDoubleMult> pos)
         {
             Layout row = p.Row();
-            Tooltips.Add(Cell(row, label, 100, true).gameObject, tooltip);
-            p.Fld(row, vel, 56, label + " (velocity)");
-            p.Fld(row, pos, 56, label + " (position)");
+            Cell(row, key, 100, true);
+            p.Fld(row, vel, 56, name + " (velocity)");
+            p.Fld(row, pos, 56, name + " (position)");
         }
     }
 }

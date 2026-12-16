@@ -205,19 +205,23 @@ namespace MuMech.UI
         {
             Layout panel = KodeWindow.Panel(parent);
             KodeWindow.Label(panel, headerKey);
-            GuidanceUi.Pair(w, panel, "Pos", "[ -99999.999, -99999.999, -99999.999 ]", ct => ct.PrettyPrint(source().Positive));
-            GuidanceUi.Pair(w, panel, "Neg", "[ -99999.999, -99999.999, -99999.999 ]", ct => ct.PrettyPrint(source().Negative));
+            GuidanceUi.Pair(w, panel, "#MechJeb_NewUI_RcsVectorPos", "[ -99999.999, -99999.999, -99999.999 ]", ct => ct.PrettyPrint(source().Positive)); //Pos
+            GuidanceUi.Pair(w, panel, "#MechJeb_NewUI_RcsVectorNeg", "[ -99999.999, -99999.999, -99999.999 ]", ct => ct.PrettyPrint(source().Negative)); //Neg
         }
 
         // "Torque sources": names on the left, the largest component-wise torque of each source on the right
         static void TorqueCompare(KodeWindow w, UIObject parent, List<Action> refresh, VesselState vs)
         {
             Layout panel = KodeWindow.Panel(parent);
-            KodeWindow.Label(panel, "Torque sources");
+            KodeWindow.Label(panel, "#MechJeb_NewUI_TorqueSources"); //Torque sources
             Layout row = KodeWindow.Row(panel);
             Layout names = InfoText.Column(row, true);
             Layout values = InfoText.Column(row, false);
-            string[] labels = { "ReactionWheel", "RCS", "ControlSurface", "Gimbal", "Diff Throttle", "Others (FAR)" };
+            string[] labels =
+            {
+                "#MechJeb_NewUI_TorqueWheels", "RCS", "#MechJeb_NewUI_TorqueSurfaces", "#MechJeb_NewUI_TorqueGimbal", //Reaction wheels, Control surfaces, Gimbal
+                "#MechJeb_NewUI_TorqueDiffThrottle", "#MechJeb_NewUI_TorqueOthers" //Differential throttle, Others (FAR)
+            };
             var chars = new CharText[labels.Length];
             for (int i = 0; i < labels.Length; i++)
             {
@@ -355,26 +359,26 @@ namespace MuMech.UI
         static void RcsPid(KodeWindow w, UIObject parent, MechJebModuleRCSController c)
         {
             Layout panel = KodeWindow.Panel(parent);
-            w.Toggle(panel, "RCS Manual Pid", () => c.rcsManualPID, v => c.rcsManualPID = v);
+            w.Toggle(panel, "#MechJeb_NewUI_RcsManualPid", () => c.rcsManualPID, v => c.rcsManualPID = v); //RCS manual PID
 
             // manual: P and I are fields
             Layout manual = KodeWindow.Row(panel);
             w.Visible(manual.gameObject, () => c.rcsManualPID);
-            KodeWindow.Label(manual, "P");
+            KodeWindow.Label(manual, "#MechJeb_NewUI_RcsPidP"); //P
             EditUi.Field(w, manual, () => c.Kp, 60);
-            KodeWindow.Label(manual, "I");
+            KodeWindow.Label(manual, "#MechJeb_NewUI_RcsPidI"); //I
             EditUi.Field(w, manual, () => c.Ki, 60);
 
             // automatic: Tf is a field, P and I are computed
             Layout auto = KodeWindow.Panel(panel);
             w.Visible(auto.gameObject, () => !c.rcsManualPID);
             Layout tf = KodeWindow.Row(auto);
-            KodeWindow.Label(tf, "Tf");
+            KodeWindow.Label(tf, "#MechJeb_NewUI_RcsPidTf"); //Tf
             EditUi.Field(w, tf, () => c.Tf, 40);
             Layout pid = KodeWindow.Row(auto);
-            KodeWindow.Label(pid, "P");
+            KodeWindow.Label(pid, "#MechJeb_NewUI_RcsPidP"); //P
             GuidanceUi.Live(w, pid, "0.0000", true, ct => ct.Append(c.Kp.Val, 4));
-            KodeWindow.Label(pid, "I");
+            KodeWindow.Label(pid, "#MechJeb_NewUI_RcsPidI"); //I
             GuidanceUi.Live(w, pid, "0.0000", true, ct => ct.Append(c.Ki.Val, 4));
 
             // the IMGUI item pushed the parameters into the PID controller on every draw. Manual mode only copies two

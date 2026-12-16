@@ -73,7 +73,7 @@ namespace MuMech.UI
             // Automatic | Manual: the turn from the two sliders, or from the three fields
             Layout mode = KodeWindow.Row(r);
             KodeWindow.Label(mode, "#MechJeb_NewUI_PathTurn"); //Turn
-            string[] modes = { KodeWindow.Loc("#MechJeb_NewUI_PathAutomatic"), KodeWindow.Loc("#MechJeb_NewUI_PathManual") }; //Automatic, Manual
+            string[] modes = { "#MechJeb_NewUI_PathAutomatic", "#MechJeb_NewUI_PathManual" }; //Automatic, Manual
             w.Segmented(mode, modes, () => Autopilot.AutoPath ? 0 : 1, i => Autopilot.AutoPath = i == 0);
 
             // automatic: each slider on its own row, the window's full width (a short slider is too coarse to set), under its label

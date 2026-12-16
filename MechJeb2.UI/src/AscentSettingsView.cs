@@ -26,7 +26,7 @@ namespace MuMech.UI
         MechJebModuleThrustController Thrust => Core.Thrust;
         MechJebModulePSGSimulation Psgs => Core.PSGSimulation;
 
-        const string ArefNote = "Aref is 0: PSG plans the ascent with no drag. Set the rocket's cross-section area.";
+        const string ArefNote = "#MechJeb_NewUI_ArefZeroNote"; //Aref is 0: PSG plans the ascent with no drag. Set the rocket's cross-section area.
 
         bool psg;
 
