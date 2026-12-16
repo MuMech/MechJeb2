@@ -172,12 +172,12 @@ namespace MuMech.UI
 
             // last, so that the payload fairings below follow them
             g.Note("#MechJeb_Ascent_label38"); //"Stage fairings when:"
-            Switch(g, s._sFairingMaxDynamicPressure.Trim(), () => r.FairingMaxDynamicPressureEnabled, v => r.FairingMaxDynamicPressureEnabled = v,
-                r.FairingMaxDynamicPressure, "kPa", 50);
-            Switch(g, s._sFairingMinAltitude.Trim(), () => r.FairingMinAltitudeEnabled, v => r.FairingMinAltitudeEnabled = v,
-                r.FairingMinAltitude, "km", 50);
-            Switch(g, s._sFairingMaxAerothermalFlux.Trim(), () => r.FairingMaxAerothermalFluxEnabled, v => r.FairingMaxAerothermalFluxEnabled = v,
-                r.FairingMaxAerothermalFlux, "W/m²", 50);
+            Switch(g, "#MechJeb_NewUI_FairingMaxQ", () => r.FairingMaxDynamicPressureEnabled, v => r.FairingMaxDynamicPressureEnabled = v,
+                r.FairingMaxDynamicPressure, "kPa", 50); //dynamic pressure <
+            Switch(g, "#MechJeb_NewUI_FairingMinAltitude", () => r.FairingMinAltitudeEnabled, v => r.FairingMinAltitudeEnabled = v,
+                r.FairingMinAltitude, "km", 50); //altitude >
+            Switch(g, "#MechJeb_NewUI_FairingMaxFlux", () => r.FairingMaxAerothermalFluxEnabled, v => r.FairingMaxAerothermalFluxEnabled = v,
+                r.FairingMaxAerothermalFlux, "W/m²", 50); //aerothermal flux <
 
             PayloadFairings(w, parent, s);
             return g;
