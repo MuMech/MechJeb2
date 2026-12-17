@@ -51,7 +51,7 @@ env:
   DEV_BUILD_FLOOR: 1716
   # Range advertised in the dev builds' CKAN entries; matches the KSP version build.yml itself targets.
   KSP_VERSION_MIN: '1.12.0'
-  KSP_VERSION_MAX: '1.12.90'
+  KSP_VERSION_MAX: '1.13.99'
 
 jobs:
   build:
