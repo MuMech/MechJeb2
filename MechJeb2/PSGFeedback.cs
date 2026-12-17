@@ -106,9 +106,10 @@ namespace MuMech
         }
 
         /// <summary>
-        ///     The first solve's progress: short, for the autopilot status ("computing the ascent, step 2 of 5 (1m 12s)"), and
-        ///     detailed, for the Ascent window ("computing the ascent, step 2 of 5, adding the unguided stages: 1m 12s, iteration
-        ///     143, error 3.1e-02"). Both null before the first pass.
+        ///     The first solve's progress: short, for the autopilot status ("computing the ascent, step 2 of 5 (1m 12s of at most
+        ///     2m 00s, iteration 143)"), and detailed, for the Ascent window ("computing the ascent, step 2 of 5, adding the unguided
+        ///     stages: 1m 12s of at most 2m 00s, iteration 143, error 3.1e-02"). A step's iterations can't be known in advance, so
+        ///     the count and the step's time limit stand in for a percentage. Both null before the first pass.
         /// </summary>
         internal static (string? shortText, string? detail) ProgressText(SolveProgress p)
         {
@@ -116,12 +117,14 @@ namespace MuMech
                 return (null, null);
 
             string time = GuiUtils.TimeToDHMS((int)p.PassSeconds);
-            string step = $"computing the ascent, step {p.Pass} of {Max(p.Pass, p.PassCount)}";
-            string detail = p.Iterations > 0 && !double.IsNaN(p.Infeasibility)
-                ? $"{step}, {p.Name}: {time}, iteration {p.Iterations}, error {p.Infeasibility:0.0e+00}"
-                : $"{step}, {p.Name}: {time}";
+            if (!double.IsInfinity(p.PassLimitSeconds))
+                time += " of at most " + GuiUtils.TimeToDHMS((int)p.PassLimitSeconds);
 
-            return ($"{step} ({time})", detail);
+            string step = $"computing the ascent, step {p.Pass} of {Max(p.Pass, p.PassCount)}";
+            string iteration = p.Iterations > 0 ? $", iteration {p.Iterations}" : string.Empty;
+            string error = p.Iterations > 0 && !double.IsNaN(p.Infeasibility) ? $", error {p.Infeasibility:0.0e+00}" : string.Empty;
+
+            return ($"{step} ({time}{iteration})", $"{step}, {p.Name}: {time}{iteration}{error}");
         }
 
         /// <summary>The autopilot's status when another mod has taken MechJeb's controls (DeactivateControl).</summary>

@@ -31,14 +31,22 @@ namespace MechJebLib.PSG
         /// <summary>Largest constraint violation at the pass's last iterate, in the solver's scaled units, NaN before the first.</summary>
         public readonly double Infeasibility;
 
-        public SolveProgress(int pass, int passCount, string? name, double passSeconds, int iterations, double infeasibility)
+        /// <summary>
+        ///     The most seconds the pass can run: the optimizer's timeout, which stops it there. Infinity when it has no timeout, or
+        ///     while no optimizer runs.
+        /// </summary>
+        public readonly double PassLimitSeconds;
+
+        public SolveProgress(int pass, int passCount, string? name, double passSeconds, int iterations, double infeasibility,
+            double passLimitSeconds = double.PositiveInfinity)
         {
-            Pass          = pass;
-            PassCount     = passCount;
-            Name          = name;
-            PassSeconds   = passSeconds;
-            Iterations    = iterations;
-            Infeasibility = infeasibility;
+            Pass             = pass;
+            PassCount        = passCount;
+            Name             = name;
+            PassSeconds      = passSeconds;
+            Iterations       = iterations;
+            Infeasibility    = infeasibility;
+            PassLimitSeconds = passLimitSeconds;
         }
     }
 
@@ -59,7 +67,12 @@ namespace MechJebLib.PSG
             long start = System.Threading.Interlocked.Read(ref _passStartTicks);
             double seconds = start == 0 ? 0 : (DateTime.UtcNow.Ticks - start) / (double)TimeSpan.TicksPerSecond;
 
-            return new SolveProgress(_pass, _passCount, _passName, seconds, running?.LiveIterations ?? 0, running?.LiveInfeasibility ?? double.NaN);
+            double limit = running == null || running.OptimizerTimeout == System.Threading.Timeout.Infinite
+                ? double.PositiveInfinity
+                : running.OptimizerTimeout / 1000.0;
+
+            return new SolveProgress(_pass, _passCount, _passName, seconds, running?.LiveIterations ?? 0, running?.LiveInfeasibility ?? double.NaN,
+                limit);
         }
 
         // the passes of a first solve, counted before it starts: every one that runs when each converges

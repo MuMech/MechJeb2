@@ -255,11 +255,14 @@ namespace MuMech
 
         /// <summary>
         ///     While a first solve runs, where it is, for the Ascent window: "computing the ascent, step 2 of 5, adding the unguided
-        ///     stages: 1m 12s, iteration 143, error 3.1e-02". Null otherwise, and for in-flight re-solves.
+        ///     stages: 1m 12s of at most 2m 00s, iteration 143, error 3.1e-02". Null otherwise, and for in-flight re-solves.
         /// </summary>
         public string? ProgressDetail;
 
-        /// <summary>The same, short, for the autopilot status: "computing the ascent, step 2 of 5 (1m 12s)".</summary>
+        /// <summary>
+        ///     The same, short, for the autopilot status: "computing the ascent, step 2 of 5 (1m 12s of at most 2m 00s, iteration
+        ///     143)".
+        /// </summary>
         public string? ProgressShort;
 
         /// <summary>
@@ -274,6 +277,9 @@ namespace MuMech
         /// <summary>What the step running does, capitalized ("Adding the unguided stages"), or null while no first solve runs.</summary>
         public string? ProgressStepName;
 
+        /// <summary>The first solve's last progress report, Pass 0 while no first solve runs.</summary>
+        public SolveProgress Progress;
+
         private int _progressPass, _progressSeconds, _progressIterations;
 
         // rebuilt when the step, the whole second or the iteration count changes, so about once a second or per iteration
@@ -284,6 +290,8 @@ namespace MuMech
                 ClearProgress();
                 return;
             }
+
+            Progress = p;
 
             ProgressSteps     = Math.Max(p.Pass, p.PassCount);
             ProgressStepsDone = p.Pass - 0.5;
@@ -304,6 +312,7 @@ namespace MuMech
 
         private void ClearProgress()
         {
+            Progress          = default;
             ProgressDetail    = ProgressShort = ProgressStepName = null;
             ProgressSteps     = 0;
             ProgressStepsDone = 0;

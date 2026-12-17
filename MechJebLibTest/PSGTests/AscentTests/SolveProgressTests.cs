@@ -21,7 +21,7 @@ namespace MechJebLibTest.PSGTests.AscentTests
         private const double M0 = 79699.9986022711;
 
         // the vacuum Mainsail Tin Can of KerbinTests, burn-coast-burn to a 100 km circular orbit
-        private static Ascent TinCan() =>
+        private static Ascent TinCan(int timeoutMilliseconds = Optimizer.DEFAULT_TIMEOUT) =>
             Ascent.Builder()
                .AddStage(M0, 15700.0014199451, 1500000.09246676, 310.000018173591, 0, 0, allowShutdown: true, ispCurrent: 285.387620615011, minThrottle: 0.0)
                .AddCoast(M0, M0, 0, 450, 0, 0, massContinuity: true)
@@ -31,6 +31,7 @@ namespace MechJebLibTest.PSGTests.AscentTests
                     new V3(0.608250428397881, -0.793743408918215, -0.00172494351863861), 0, MU, 600000)
                .VerticalRise(RISE)
                .SetTarget(700000, 700000, 700000, 0, 0, 0, 0, false, false, false)
+               .OptimizerTimeout(timeoutMilliseconds)
                .Build();
 
         [Fact]
@@ -57,6 +58,17 @@ namespace MechJebLibTest.PSGTests.AscentTests
             progress.Name.ShouldEqual("adding throttling");
             (progress.Iterations > 0).ShouldBeTrue();
             double.IsNaN(progress.Infeasibility).ShouldBeFalse();
+            progress.PassLimitSeconds.ShouldEqual(Optimizer.DEFAULT_TIMEOUT / 1000.0);
+        }
+
+        // no time limit, no limit to show
+        [Fact]
+        private void NoLimitWithoutATimeout()
+        {
+            Ascent ascent = TinCan(System.Threading.Timeout.Infinite);
+            ascent.Run();
+
+            double.IsPositiveInfinity(ascent.GetProgress().PassLimitSeconds).ShouldBeTrue();
         }
 
         // read from another thread while the solve runs, as the game does: the pass only goes up and never passes the count
