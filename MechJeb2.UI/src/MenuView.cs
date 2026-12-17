@@ -39,7 +39,20 @@ namespace MuMech.UI
 
         protected override float MinWidth => 200; // colWidth
 
-        const float ButtonWidth = 100, ButtonHeight = 25;
+        const float ButtonHeight = 25;
+
+        // the dev builds' label is longer
+        float buttonWidth = 100;
+
+        const string DevPrefix = "Dev #";
+
+        /// <summary>
+        /// The edge button's text: "DevJeb #2224" on a dev build (the build workflow stamps "Dev #2224" as the version), else "MechJeb".
+        /// </summary>
+        internal static string ButtonLabel(string version) =>
+            version != null && version.StartsWith(DevPrefix, StringComparison.Ordinal)
+                ? "DevJeb #" + version.Substring(DevPrefix.Length)
+                : "MechJeb";
 
         MechJebCore Core => menu.Core;
 
@@ -124,9 +137,11 @@ namespace MuMech.UI
             UIText locked = GuidanceUi.Wrapped(r, "#MechJeb_ModuleAreLocked"); //"Some modules are disabled until you unlock the proper node in the R&D tree or upgrade the tracking station."
             w.Visible(locked.gameObject, () => Core.someModuleAreLocked);
 
-            // the "MechJeb" button on the edge
+            // the "MechJeb" button on the edge, "DevJeb #<build>" on a dev build
             // "▲ MechJeb ▲": the arrows are sprites, KSP's fonts have no ▲▼
-            button = KodeWindow.Button(r, "MechJeb", menu.ShowHideWindow);
+            string label = ButtonLabel(Core.version);
+            buttonWidth = label == "MechJeb" ? 100 : 140;
+            button = KodeWindow.Button(r, label, menu.ShowHideWindow);
             button.Content.Spacing(4);
             arrowBefore = KodeWindow.AddIcon(button, Sprites.Arrow(Sprites.Direction.Up), true);
             arrowAfter = KodeWindow.AddIcon(button, Sprites.Arrow(Sprites.Direction.Up), false);
@@ -135,7 +150,7 @@ namespace MuMech.UI
             button.gameObject.AddComponent<MenuButtonRightPress>().Menu = menu;
             buttonRect = button.rectTransform;
             buttonRect.anchorMin = buttonRect.anchorMax = buttonRect.pivot = new Vector2(0.5f, 0.5f);
-            buttonRect.sizeDelta = new Vector2(ButtonWidth, ButtonHeight); // like the text inside, it scales with the canvas
+            buttonRect.sizeDelta = new Vector2(buttonWidth, ButtonHeight); // like the text inside, it scales with the canvas
             w.Visible(button.gameObject, () => !menu.HideMenuButton);
         }
 
@@ -286,7 +301,7 @@ namespace MuMech.UI
             // IMGUI units (screen pixels / MechJeb scale) per local unit
             float k = root.lossyScale.x / scale;
             menu.SetMeasuredSize(root.rect.width * k, root.rect.height * k);
-            menu.SetButtonSize(ButtonWidth * k, ButtonHeight * k);
+            menu.SetButtonSize(buttonWidth * k, ButtonHeight * k);
 
             // the panel: displayedPos, or just below the screen while hidden (like IMGUI's "so the mouse can't hover it")
             Rect pos = menu.windowStat == MechJebModuleMenu.WindowStat.HIDDEN
