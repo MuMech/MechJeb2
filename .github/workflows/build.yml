@@ -55,7 +55,9 @@ env:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    # Pinned: the Mono packages installed below are built for Ubuntu 20.04 (stable-focal), and they do not install on
+    # Ubuntu 26.04, which ubuntu-latest is
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: read
