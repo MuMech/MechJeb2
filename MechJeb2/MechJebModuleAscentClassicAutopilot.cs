@@ -229,7 +229,7 @@ namespace MuMech
                         return Localizer.Format("#MechJeb_NewUI_AscentDetailTurn", Status.Text, //<<1>>: apoapsis <<2>> of <<3>> km
                             (Orbit.ApA / 1000).ToString("F1"), (AscentSettings.DesiredOrbitAltitude / 1000).ToString("F0"));
                     case AscentPhase.COAST:
-                        return Localizer.Format("#MechJeb_NewUI_AscentDetailCoast", //Coasting to the edge of the atmosphere: <<1>> of <<2>> km
+                        return Localizer.Format("#MechJeb_NewUI_AscentDetailCoast", //Coasting to space: <<1>> of <<2>> km
                             (VesselState.AltitudeASL / 1000).ToString("F1"), (MainBody.RealMaxAtmosphereAltitude() / 1000).ToString("F0"));
                     case AscentPhase.ORBIT:
                         return CircularizationDetail();
@@ -239,7 +239,59 @@ namespace MuMech
             }
         }
 
-        // "Apoapsis in 22s, circularization: 412 m/s" (the node is at the apoapsis; the burn starts before it), then "Circularizing:
+        public void FillLines(string[] lines)
+        {
+            AscentLines.Clear(lines);
+            if (!Enabled) return;
+
+            switch (Phase)
+            {
+                case AscentPhase.LAUNCH:
+                    lines[0] = Status.Text;
+                    lines[1] = AscentLines.Target(AscentSettings.DesiredOrbitAltitude, AscentSettings.DesiredOrbitAltitude,
+                        AscentSettings.DesiredInclination);
+                    lines[2] = AscentLines.LiftoffIn(Countdown);
+                    break;
+                case AscentPhase.RISE:
+                    lines[0] = Detail;
+                    lines[1] = AscentLines.SpeedTwr(VesselState);
+                    lines[2] = Localizer.Format("#MechJeb_NewUI_AscentLineNextGravityTurn"); //Next: the gravity turn
+                    break;
+                case AscentPhase.TURN:
+                    lines[0] = Detail;
+                    lines[1] = Localizer.Format("#MechJeb_NewUI_AscentLinePitchQ", //Pitch <<1>>°, Q <<2>> kPa
+                        (_desiredPitch * UtilMath.Rad2Deg).ToString("F0"), (VesselState.DynamicPressure / 1000).ToString("F1"));
+                    lines[2] = StageBurnLeft();
+                    break;
+                case AscentPhase.COAST:
+                    lines[0] = Detail;
+                    lines[1] = Localizer.Format("#MechJeb_NewUI_AscentLineApoapsis", //Apoapsis <<1>> of <<2>> km
+                        (Orbit.ApA / 1000).ToString("F1"), (AscentSettings.DesiredOrbitAltitude / 1000).ToString("F0"));
+                    if (!Skips(AscentPhase.ORBIT))
+                        lines[2] = Localizer.Format("#MechJeb_NewUI_AscentLineNextCircularize", //Next: circularize, <<1>> m/s
+                            OrbitalManeuverCalculator.DeltaVToCircularize(Orbit, Orbit.NextApoapsisTime(VesselState.Time)).magnitude.ToString("F0"));
+                    break;
+                case AscentPhase.ORBIT:
+                    lines[0] = Detail ?? Status.Text;
+                    lines[1] = AscentLines.OrbitNow(Orbit);
+                    if (_placedCircularizeNode && Vessel.patchedConicSolver != null && Vessel.patchedConicSolver.maneuverNodes.Count > 0)
+                        lines[2] = Localizer.Format("#MechJeb_NewUI_AscentLineBurnTime", Core.Node.NextNodeBurnTime()); //Burn time <<1>>
+                    break;
+            }
+        }
+
+        // "Stage burn: 1m 05s left" at full throttle, from the stage stats in the vessel's conditions; null with no stats
+        private string StageBurnLeft()
+        {
+            MechJebModuleStageStats stats = Core.StageStats;
+            stats.RequestUpdate();
+            if (stats.AtmoStats.Count == 0) return null;
+
+            return Localizer.Format("#MechJeb_NewUI_AscentLineStageLeft", //Stage burn: <<1>> left
+                GuiUtils.TimeToDHMS(Math.Max(stats.AtmoStats[stats.AtmoStats.Count - 1].DeltaTime, 0)));
+        }
+
+        // "Circularization in 22s: 412 m/s" (the node is at the apoapsis; the burn starts before it), then "Circularizing:
         // 85 m/s to go"; null before the node is placed
         private string CircularizationDetail()
         {
@@ -250,7 +302,7 @@ namespace MuMech
             string dv = node.GetBurnVector(Orbit).magnitude.ToString("F0");
             return Core.Node.State == MechJebModuleNodeExecutor.States.BURN
                 ? Localizer.Format("#MechJeb_NewUI_AscentDetailCircularizing", dv) //Circularizing: <<1>> m/s to go
-                : Localizer.Format("#MechJeb_NewUI_AscentDetailCircularizeIn", //Apoapsis in <<1>>, circularization: <<2>> m/s
+                : Localizer.Format("#MechJeb_NewUI_AscentDetailCircularizeIn", //Circularization in <<1>>: <<2>> m/s
                     GuiUtils.TimeToDHMS(Math.Max(node.UT - VesselState.Time, 0)), dv);
         }
 

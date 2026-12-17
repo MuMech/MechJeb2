@@ -178,10 +178,13 @@ namespace MuMech
         // the severity that goes with autopilotStatus, which MechJeb2.UI turns into a colour
         internal AscentStatusLevel autopilotStatusLevel;
 
-        // the Ascent window's status line, under the phase strip: what the ascent does now with its numbers (IAscentAutopilot.Detail),
-        // or the status where it has none, and always while the status is a warning or an error. No "Autopilot status:" before it:
-        // the line reads the same with a detail or a status
-        internal string autopilotLine;
+        // the Ascent window's lines under the phase strip (IAscentAutopilot.FillLines): what the phase does, the number to watch, what
+        // comes next. The status takes the first line where the autopilot has nothing for it, and the last one while it is a warning or
+        // an error, so a warning never pushes a line out. No "Autopilot status:" before it: the lines read the same either way
+        internal readonly string[] AscentLines = new string[MuMech.AscentLines.COUNT];
+
+        // which of AscentLines is the autopilot's status, which takes the status's colour, or -1
+        internal int AscentStatusLine = -1;
 
         [UsedImplicitly]
         [Persistent(pass = (int)Pass.GLOBAL)]
@@ -239,7 +242,23 @@ namespace MuMech
 
             autopilotStatus      = CachedLocalizer.Instance.MechJebAscentLabel35 + _autopilot.Status.Text;
             autopilotStatusLevel = _autopilot.Status.Severity;
-            autopilotLine = (autopilotStatusLevel == AscentStatusLevel.NORMAL && _autopilot.Enabled ? _autopilot.Detail : null) ?? _autopilot.Status.Text;
+            _autopilot.FillLines(AscentLines);
+            AscentStatusLine = -1;
+            if (AscentLines[0] == null)
+            {
+                AscentLines[0]   = _autopilot.Status.Text;
+                AscentStatusLine = 0;
+            }
+
+            if (autopilotStatusLevel != AscentStatusLevel.NORMAL && AscentLines[0] != _autopilot.Status.Text)
+            {
+                AscentStatusLine              = AscentLines.Length - 1;
+                AscentLines[AscentStatusLine] = _autopilot.Status.Text;
+            }
+            else if (AscentLines[0] == _autopilot.Status.Text)
+            {
+                AscentStatusLine = 0;
+            }
             UpdatePhaseLines();
             Profiler.EndSample();
         }

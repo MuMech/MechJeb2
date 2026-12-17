@@ -129,6 +129,94 @@ namespace MuMech
             }
         }
 
+        public void FillLines(string?[] lines)
+        {
+            AscentLines.Clear(lines);
+            if (!Enabled) return;
+
+            Solution? solution = Solution;
+            MechJebModulePSGSimulation sim = Core.PSGSimulation;
+            switch (State)
+            {
+                case PSGState.PRELAUNCH:
+                    if (solution == null && sim.Enabled && sim.Progress.Pass > 0)
+                    {
+                        lines[0] = Localizer.Format(_countdown.Active && _countdown.TMinus <= 0
+                            ? "#MechJeb_NewUI_AscentLineHoldingForPlan" //Liftoff waits for the plan
+                            : "#MechJeb_NewUI_AscentLineComputing"); //Computing the ascent
+                        lines[1] = AscentLines.SolveStep(sim.Progress);
+                    }
+                    else
+                    {
+                        lines[0] = solution != null && _prelaunchDone
+                            ? Localizer.Format("#MechJeb_NewUI_AscentLinePlanReady", //Plan ready, orbit at T+<<1>>
+                                GuiUtils.TimeToDHMS(Math.Max(solution.Tgo(VesselState.MET), 0)))
+                            : Status.Text;
+                        lines[1] = AscentLines.Target(sim.PeriapsisAltitude, Math.Max(sim.ApoapsisAltitude, sim.PeriapsisAltitude),
+                            _ascentSettings.DesiredInclination);
+                    }
+
+                    lines[2] = AscentLines.LiftoffIn(_countdown);
+                    break;
+                case PSGState.VERTICAL_ASCENT:
+                    lines[0] = Localizer.Format("#MechJeb_NewUI_AscentDetailRise", //Vertical ascent: <<1>> m to the turn
+                        Math.Max(_ascentSettings.PitchStartHeight - VesselState.AltitudeBottom, 0).ToString("F0"));
+                    lines[1] = AscentLines.SpeedTwr(VesselState);
+                    lines[2] = Localizer.Format("#MechJeb_NewUI_AscentLineNextPitchProgram"); //Next: the pitch program
+                    break;
+                case PSGState.PITCH_PROGRAM:
+                    lines[0] = Status.Text;
+                    lines[1] = AscentLines.SpeedTwr(VesselState);
+                    lines[2] = Localizer.Format("#MechJeb_NewUI_AscentLineNextGuidance"); //Next: the guided burns
+                    break;
+                case PSGState.BURNING:
+                case PSGState.JETTISON:
+                    lines[0] = Detail ?? Status.Text;
+                    lines[1] = Phase == AscentPhase.ORBIT
+                        ? AscentLines.OrbitNow(Orbit)
+                        : Localizer.Format("#MechJeb_NewUI_AscentLineToGo", //Orbit in <<1>>, <<2>> m/s to go
+                            GuiUtils.TimeToDHMS(Math.Max(Tgo, 0)), Math.Max(Vgo, 0).ToString("F0"));
+                    lines[2] = PlanAge(sim);
+                    break;
+                case PSGState.COASTING:
+                    lines[0] = Detail ?? Status.Text;
+                    lines[1] = Localizer.Format("#MechJeb_NewUI_AscentLineOffBurn", //Attitude <<1>>° off the burn
+                        Core.Attitude.AttitudeAngleFromTarget().ToString("F1"));
+                    lines[2] = solution != null ? NextBurn(solution) : null;
+                    break;
+                default:
+                    lines[0] = Status.Text;
+                    lines[1] = AscentLines.OrbitNow(Orbit);
+                    break;
+            }
+        }
+
+        // "Plan updated 2s ago": how old the plan flown is, which grows while re-solves fail
+        private static string PlanAge(MechJebModulePSGSimulation sim) =>
+            Localizer.Format("#MechJeb_NewUI_AscentLinePlanAge", GuiUtils.TimeToDHMS(Math.Max((int)sim.Staleness, 0))); //Plan updated <<1>> ago
+
+        // "Next: stage 4, a 1m 30s burn": the burn after the coast, all the Solution's phases in its KSP stage
+        private static string? NextBurn(Solution solution)
+        {
+            int coast = solution.CoastIndex();
+            if (coast < 0) return null;
+
+            int first = -1;
+            double end = 0;
+            for (int p = coast + 1; p < solution.Segments; p++)
+            {
+                if (solution.Skip(p)) continue;
+                if (solution.CoastPhase(p) || (first >= 0 && solution.KSPStage(p) != solution.KSPStage(first))) break;
+                if (first < 0) first = p;
+                end = solution.EndTime(p);
+            }
+
+            return first < 0
+                ? null
+                : Localizer.Format("#MechJeb_NewUI_AscentLineNextBurn", solution.KSPStage(first), //Next: stage <<1>>, a <<2>> burn
+                    GuiUtils.TimeToDHMS(Math.Max(end - solution.StartTime(first), 0)));
+        }
+
         // "Stage 2 of 3, burn ends in 2m 05s", or "Final burn, cutoff in 34s" on the Solution's last burn. The stages counted are
         // the KSP stages the Solution burns in (one stage may be several of its phases), the skipped ones left out; the burn ends
         // with the stage's last phase

@@ -170,9 +170,15 @@ namespace MuMech.UI
             Layout statusBar = w.StatusBar(r, StatusTone);
             w.Visible(statusBar.gameObject, () => menu._autopilot.Enabled);
             BuildPhaseStrip(w, statusBar);
-            // what the ascent does now with its numbers, or the autopilot's status where it has none
-            UIText apStatus = w.Wrap(w.BoundLabel(statusBar, () => menu.autopilotLine ?? " ", true));
-            w.ToneText(apStatus, StatusTone);
+            // what the phase does, the number to watch, what comes next; the status where the autopilot has none, or as the last line
+            // while it is a warning or an error. Each line is short enough for one line: the wrap only keeps a long translation whole
+            for (int i = 0; i < menu.AscentLines.Length; i++)
+            {
+                int k = i;
+                UIText line = w.Wrap(w.BoundLabel(statusBar, () => menu.AscentLines[k] ?? " ", true));
+                w.ToneText(line, () => k == menu.AscentStatusLine ? StatusTone() : Tone.Normal);
+                if (k > 0) w.Visible(line, () => menu.AscentLines[k] != null);
+            }
             BuildSolveSteps(w, statusBar);
 
             Layout disabledBar = w.StatusBar(r, () => KodeWindow.Tone.Bad);

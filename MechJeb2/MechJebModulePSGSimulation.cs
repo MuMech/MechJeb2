@@ -277,6 +277,9 @@ namespace MuMech
         /// <summary>What the step running does, capitalized ("Adding the unguided stages"), or null while no first solve runs.</summary>
         public string? ProgressStepName;
 
+        /// <summary>The first solve's last progress report, Pass 0 while no first solve runs.</summary>
+        public SolveProgress Progress;
+
         private int _progressPass, _progressSeconds, _progressIterations;
 
         // rebuilt when the step, the whole second or the iteration count changes, so about once a second or per iteration
@@ -287,6 +290,8 @@ namespace MuMech
                 ClearProgress();
                 return;
             }
+
+            Progress = p;
 
             ProgressSteps     = Math.Max(p.Pass, p.PassCount);
             ProgressStepsDone = p.Pass - 0.5;
@@ -307,6 +312,7 @@ namespace MuMech
 
         private void ClearProgress()
         {
+            Progress          = default;
             ProgressDetail    = ProgressShort = ProgressStepName = null;
             ProgressSteps     = 0;
             ProgressStepsDone = 0;

@@ -48,5 +48,12 @@ namespace MuMech
         ///     where the status says it all. Made at each call: read it at the window's refresh rate.
         /// </summary>
         string Detail { get; }
+
+        /// <summary>
+        ///     The Ascent window's lines under the phase strip, each a whole statement short enough for one line: what the phase does
+        ///     and when it ends, the number to watch in it, then what comes next. Fills <paramref name="lines" /> (AscentLines.COUNT
+        ///     long) and leaves null the ones it has nothing for. Made at each call: read it at the window's refresh rate.
+        /// </summary>
+        void FillLines(string[] lines);
     }
 }
