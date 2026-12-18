@@ -9,6 +9,7 @@ using System.Linq;
 using MechJebLib.FuelFlowSimulation;
 using MechJebLib.Primitives;
 using MechJebLib.PSG;
+using MechJebLib.Staging;
 using Xunit;
 using static MechJebLibTest.PSGTests.SolutionTests;
 
@@ -16,16 +17,16 @@ namespace MechJebLibTest.PSGTests
 {
     /// <summary>
     ///     A stand-in rocket for the AscentStateMachine to fly, one physics tick at a time: it gathers the inputs, steps the
-    ///     machine, applies the command as MechJebModulePSGAutopilot does, runs a model of MechJeb's autostaging, and burns the
-    ///     propellant.
+    ///     machine, applies the command as MechJebModulePSGAutopilot does, runs MechJeb's autostaging (MechJebLib's
+    ///     StagingController over the stand-in's parts, AscentFlightPredicates), and burns the propellant.
     ///     The rocket is a list of engines, each lit by one KSP stage and dropped by another, with its propellant in seconds of
     ///     burn at full throttle, and of other parts (fairings) dropped by a stage.  Every engine gives a unit of thrust on a
     ///     vessel of unit mass.
     ///     The stage stats are a model of the FuelFlowSimulation run on the vessel as it is, one row per KSP stage from the top
     ///     (KSP stage 0) down to the current stage, refreshed every StatsPeriod, so they are stale right after staging.
     ///     The autostaging won't drop an engine with propellant left (InverseStageDecouplesActiveOrIdleEngineOrTank), which is
-    ///     what makes a booster cut with propellant left a relight hazard, and stops at the autopilot's autostage limit but for
-    ///     fairings.
+    ///     what makes a booster cut with propellant left a relight hazard, and at the autopilot's autostage limit stages only a
+    ///     stage of fairings alone.
     ///     The vessel rides the synthetic trajectory of SolutionTests (r x v grows strictly with time) while it thrusts or
     ///     coasts, so terminal guidance meets the target's angular momentum at the end of the Solution.  The flight starts at
     ///     MET 4096 s, where those Solutions start, in a vacuum and high above the pad, so the first tick takes PRELAUNCH to
@@ -150,12 +151,14 @@ namespace MechJebLibTest.PSGTests
         public double RcsTrajectoryRate = 1;
 
         // the autostaging: the user's limit, the autopilot's last request, hot staging (a stage that only lights engines waits
-        // for the current ones to burn out), fairings held by their conditions (the atmosphere), the pre-delay (Staging.Stage()
-        // asked for that long first), and KSP's staging cooldown (the post delay too)
+        // until the last stage's burn time is down to the lead time: 0 waits for the current engines to burn out), fairings
+        // held by their conditions (the atmosphere), the pre-delay (Staging.Stage() asked for that long first), and KSP's
+        // staging cooldown (the post delay too)
         public bool   Autostage = true;
         public int    UserAutostageLimit;
         public int    AutostageLimit = -1;
         public bool   HotStaging;
+        public double HotStagingLeadTime;
         public bool   HoldFairings;
         public double AutostagePreDelay;
         public double StagingCooldown    = 0.5;
@@ -193,10 +196,10 @@ namespace MechJebLibTest.PSGTests
         private List<FuelStats> _stats = new List<FuelStats>();
         private double          _statsTime = double.NaN;
         private double          _lastStageTime = double.NegativeInfinity;
-        private bool            _countingDown;
-        private double          _countdownStart;
-        private double          _lastStageRequest;
         private bool            _rcsForward;
+
+        // the staging controller: the rules, and its timer (the user's limit, the post delay and the pre-delay)
+        private readonly StagingController _staging = new StagingController();
 
         public AscentFlight(int stage) => Stage = stage;
 
@@ -222,17 +225,24 @@ namespace MechJebLibTest.PSGTests
         // gives thrust when throttled up
         private bool Available(Engine e) => Attached(e.Drop) && Ignited(e) && e.Fuel > 0 && Met < e.FailAt && Met >= e.LightAt;
 
-        private bool Decouples(int stage) => Engines.Any(e => e.Drop == stage) || _parts.Any(p => p.Drop == stage);
+        internal bool Decouples(int stage) => Engines.Any(e => e.Drop == stage) || _parts.Any(p => p.Drop == stage);
 
-        private bool HasFairing(int stage) => _parts.Any(p => p.Drop == stage && p.Fairing && Attached(p.Drop));
+        internal bool HasFairing(int stage) => _parts.Any(p => p.Drop == stage && p.Fairing && Attached(p.Drop));
+
+        // the stage drops fairings and nothing else, and lights no engine
+        internal bool IsFairingOnlyStage(int stage) =>
+            HasFairing(stage) && _parts.All(p => p.Drop != stage || p.Fairing) && !Engines.Any(e => e.Drop == stage || e.Ignite == stage);
 
         // autostaging never drops an engine with propellant (a failed one is dead)
-        private bool DropsFueledEngine(int stage) => Engines.Any(e => e.Drop == stage && Attached(e.Drop) && e.Fuel > 0 && Met < e.FailAt);
+        internal bool DropsFueledEngine(int stage) => Engines.Any(e => e.Drop == stage && Attached(e.Drop) && e.Fuel > 0 && Met < e.FailAt);
 
-        private bool LightsEngines(int stage) => Engines.Any(e => e.Ignite == stage);
+        internal bool LightsEngines(int stage) => Engines.Any(e => e.Ignite == stage);
 
         // InverseStageHasActiveEngines: lit, with propellant
-        private bool HasActiveEngines() => Engines.Any(e => Attached(e.Drop) && Ignited(e) && e.Fuel > 0);
+        internal bool HasActiveEngines() => Engines.Any(e => Attached(e.Drop) && Ignited(e) && e.Fuel > 0);
+
+        // the burn time hot staging reads, over the stage stats as they are (stale for a StatsPeriod)
+        internal double LastNonZeroDVStageBurnTime() => StagingBurnTime.LastNonZeroDV(_stats);
 
         private HashSet<uint> PartIds()
         {
@@ -543,55 +553,49 @@ namespace MechJebLibTest.PSGTests
             }
         }
 
-        // MechJebModuleStagingController.OnFixedUpdate, with no clamps, chutes or ullage
+        // MechJebModuleStagingController.OnFixedUpdate: the staging controller's tick while autostage is on (no clamps, chutes
+        // or ullage on the stand-in)
         private void Autostaging()
         {
-            if (!Autostage || Stage <= 0 || Stage <= UserAutostageLimit)
+            if (!Autostage)
                 return;
 
-            int next = Stage - 1;
-
-            // at the autopilot's limit, only a fairing
-            if (Stage <= AutostageLimit)
-            {
-                if (HasFairing(next) && !HoldFairings)
-                    StageWithDelays(StagedBy.AUTOSTAGING);
-                return;
-            }
-
-            if (DropsFueledEngine(next))
-                return;
-
-            if (!HasActiveEngines())
-            {
-                StageWithDelays(StagedBy.AUTOSTAGING);
-                return;
-            }
-
-            if (HotStaging && LightsEngines(next) && !Decouples(next))
-                return;
-
-            if (HoldFairings && HasFairing(next))
-                return;
-
-            StageWithDelays(StagedBy.AUTOSTAGING);
+            var predicates = new AscentFlightPredicates(this);
+            StagingCommand command = _staging.Step(ref predicates, ReadStagingInputs(), Rules(), Time, DT);
+            if (command.StageNow)
+                TryStage(StagedBy.AUTOSTAGING);
         }
+
+        // the staging rules: the fairing conditions are one, the dynamic pressure, which HoldFairings sets above its limit
+        private StagingRuleSettings Rules() =>
+            new StagingRuleSettings
+            {
+                AutostageLimit                   = UserAutostageLimit,
+                AutostagePreDelay                = AutostagePreDelay,
+                AutostagePostDelay               = StagingCooldown,
+                FairingMaxDynamicPressureEnabled = true,
+                FairingMaxDynamicPressure        = 0,
+                HotStaging                       = HotStaging,
+                HotStagingLeadTime               = HotStagingLeadTime
+            };
+
+        // the vessel's state for the rules; full thrust, so the thrust inputs hold nothing (the stand-in has no clamps)
+        private StagingInputs ReadStagingInputs() =>
+            new StagingInputs
+            {
+                CurrentStage      = Stage,
+                ActiveModuleLimit = AutostageLimit,
+                HasAtmosphere     = true,
+                DynamicPressure   = HoldFairings ? 1 : 0,
+                ThrustLastFrame   = 1,
+                ThrustMaxThrottle = 1,
+                LastThrottle      = Throttle
+            };
 
         // Staging.Stage(): the user's limit and the post delay, then the pre-delay, which counts down while it is asked every tick
         private void StageWithDelays(StagedBy by)
         {
-            if (Stage <= 0 || Stage <= UserAutostageLimit || Time - _lastStageTime < StagingCooldown)
-                return;
-
-            if (!_countingDown || Time - _lastStageRequest > 1.5 * DT)
-            {
-                _countingDown = true;
-                _countdownStart = Time;
-            }
-
-            _lastStageRequest = Time;
-
-            if (Time - _countdownStart >= AutostagePreDelay - 1e-9)
+            if (_staging.Timer.Request(Time, DT, Stage, Rules()))
                 TryStage(by);
         }
 
@@ -608,7 +612,9 @@ namespace MechJebLibTest.PSGTests
             Stagings.Add(new Staging(Met, Stage, by));
             Stage--;
             _lastStageTime = Time;
-            _countingDown = false;
+            // every stage of the stand-in rocket decouples something: the post delay starts
+            _staging.Timer.DecouplerStaged(Time);
+            _staging.Timer.Fired();
         }
 
         // staged by the pilot

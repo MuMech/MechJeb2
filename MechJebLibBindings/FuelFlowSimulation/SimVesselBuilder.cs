@@ -8,6 +8,7 @@ using System.Diagnostics.CodeAnalysis;
 using KSP.UI;
 using MechJebLib.FuelFlowSimulation;
 using MechJebLib.FuelFlowSimulation.PartModules;
+using MechJebLib.Staging;
 using UnityEngine;
 using static MechJebLibBindings.ReflectionUtils;
 
@@ -84,11 +85,19 @@ namespace MechJebLibBindings.FuelFlowSimulation
                     // a part that isn't one of the ship's parts (in the editor, one being dragged) is left out, rather than
                     // throwing a KeyNotFoundException out of Build()
                     if (!(kspPart.parent is null) && _partMapping.TryGetValue(kspPart.parent, out SimPart parent))
+                    {
                         p.Links.Add(parent);
+                        if (_manager.FillStagingFacts)
+                            p.Parent = parent;
+                    }
 
                     foreach (Part child in kspPart.children)
                         if (_partMapping.TryGetValue(child, out SimPart simChild))
+                        {
                             p.Links.Add(simChild);
+                            if (_manager.FillStagingFacts)
+                                p.Children.Add(simChild);
+                        }
                 }
             }
 
@@ -101,7 +110,11 @@ namespace MechJebLibBindings.FuelFlowSimulation
                     foreach (Part pSet in kspPart.crossfeedPartSet.GetParts())
                     {
                         if (_partMapping.TryGetValue(pSet, out SimPart simSet))
+                        {
                             p.CrossFeedPartSet.Add(simSet);
+                            if (_manager.FillStagingFacts)
+                                p.CrossFeedPartLookup.Add(simSet);
+                        }
                     }
                 }
             }
@@ -138,7 +151,39 @@ namespace MechJebLibBindings.FuelFlowSimulation
                     _vessel.Parts.Add(part);
                     _partMapping.Add(kspPart, part);
                     _inversePartMapping.Add(part, kspPart);
+
+                    // every part is updated in full once, by the Build(), before SplitInertParts()
+                    if (_manager.FillStagingFacts)
+                    {
+                        _manager._updatedParts.Add(part);
+                        _manager._updatedKspParts.Add(kspPart);
+                    }
                 }
+            }
+
+            // a staging manager's parts the staging rules read only the mass and the stage of, as the first Update() left them
+            internal void SplitInertParts()
+            {
+                List<SimPart> updated = _manager._updatedParts;
+                List<Part> updatedKsp = _manager._updatedKspParts;
+                int kept = 0;
+
+                for (int i = 0; i < updated.Count; i++)
+                {
+                    if (SimVesselPredicates.IsInert(updated[i]))
+                    {
+                        _manager._inertParts.Add(updated[i]);
+                        _manager._inertKspParts.Add(updatedKsp[i]);
+                        continue;
+                    }
+
+                    updated[kept]    = updated[i];
+                    updatedKsp[kept] = updatedKsp[i];
+                    kept++;
+                }
+
+                updated.RemoveRange(kept, updated.Count - kept);
+                updatedKsp.RemoveRange(kept, updatedKsp.Count - kept);
             }
 
             private SimPart BuildPart(Part kspPart)
@@ -157,6 +202,14 @@ namespace MechJebLibBindings.FuelFlowSimulation
                 part.IsRoot = kspPart.parent is null;
                 part.ModulesStagedMass = GetModuleMass(kspPart, kspPart.prefabMass, ModifierStagingSituation.STAGED);
                 part.ModulesUnstagedMass = GetModuleMass(kspPart, kspPart.prefabMass, ModifierStagingSituation.UNSTAGED);
+
+                // the staging rules' part facts that change only with the vessel (a rebuild)
+                if (_manager.FillStagingFacts)
+                {
+                    part.HasStagingIcon = kspPart.hasStagingIcon;
+                    part.IsParachute = KspPartFacts.IsParachute(kspPart);
+                    part.IsSepratronKsp = KspPartFacts.IsSepratron(kspPart);
+                }
 
                 HandleCrewMass(part, kspPart);
 
@@ -379,6 +432,7 @@ namespace MechJebLibBindings.FuelFlowSimulation
                 rcs.ISPMult = kspModuleRCS.ispMult;
                 rcs.ThrustPercentage = kspModuleRCS.thrustPercentage;
                 rcs.MaxFuelFlow = kspModuleRCS.maxFuelFlow;
+                rcs.IsJustForShow = _manager.FillStagingFacts && kspModuleRCS.isJustForShow;
 
                 rcs.AtmosphereCurve.LoadFromFloatCurve(kspModuleRCS.atmosphereCurve);
 
