@@ -64,6 +64,22 @@ namespace MuMech
         [UsedImplicitly, Persistent(pass = (int)Pass.GLOBAL)]
         public Vector4 WindowVectorEditor = new Vector4(10, 40, 0, 0);
 
+        /// <summary>The screen the window is on in flight: 1 is the main screen, 2 is SideView's second screen.</summary>
+        [UsedImplicitly, Persistent(pass = (int)Pass.GLOBAL)]
+        public int WindowScreen = 1;
+
+        /// <summary>The screen the window is on in the editor: 1 is the main screen, 2 is SideView's second screen.</summary>
+        [UsedImplicitly, Persistent(pass = (int)Pass.GLOBAL)]
+        public int WindowScreenEditor = 1;
+
+        /// <summary>The window's position and size on SideView's screen in flight (a Vector4 like <see cref="WindowVector"/>).</summary>
+        [UsedImplicitly, Persistent(pass = (int)Pass.GLOBAL)]
+        public Vector4 WindowVector2 = new Vector4(10, 40, 0, 0);
+
+        /// <summary>The window's position and size on SideView's screen in the editor (a Vector4 like <see cref="WindowVector"/>).</summary>
+        [UsedImplicitly, Persistent(pass = (int)Pass.GLOBAL)]
+        public Vector4 WindowVector2Editor = new Vector4(10, 40, 0, 0);
+
         [UsedImplicitly, Persistent(pass = (int)Pass.GLOBAL)]
         // ReSharper disable once InconsistentNaming
         public bool showInFlight = true;

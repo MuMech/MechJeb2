@@ -300,6 +300,9 @@ namespace MuMech.UI
                 m.WindowVector = new Vector4(m.WindowVector.x * k, m.WindowVector.y * k, m.WindowVector.z, m.WindowVector.w);
                 m.WindowVectorEditor = new Vector4(m.WindowVectorEditor.x * k, m.WindowVectorEditor.y * k, m.WindowVectorEditor.z,
                     m.WindowVectorEditor.w);
+                m.WindowVector2 = new Vector4(m.WindowVector2.x * k, m.WindowVector2.y * k, m.WindowVector2.z, m.WindowVector2.w);
+                m.WindowVector2Editor = new Vector4(m.WindowVector2Editor.x * k, m.WindowVector2Editor.y * k, m.WindowVector2Editor.z,
+                    m.WindowVector2Editor.w);
                 m.Dirty = true;
             }
         }
