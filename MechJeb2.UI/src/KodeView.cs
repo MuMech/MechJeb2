@@ -19,8 +19,9 @@ namespace MuMech.UI
 
     /// <summary>
     /// A KodeKit window for one DisplayModule. The module stays the source of truth for open/closed (Enabled),
-    /// position (WindowVector in flight, WindowVectorEditor in the editor, in IMGUI units / GuiUtils.Scale),
-    /// window lock and persistence; the view only draws it.
+    /// position (WindowVector in flight, WindowVectorEditor in the editor, in IMGUI units / GuiUtils.Scale), screen
+    /// (WindowScreen, WindowScreenEditor: 1 is the main screen, 2 SideView's) and position on screen 2 (WindowVector2,
+    /// WindowVector2Editor), window lock and persistence; the view only draws it.
     /// </summary>
     public abstract class KodeView
     {
@@ -98,41 +99,24 @@ namespace MuMech.UI
             if (Window.Root.gameObject.activeSelf) StorePosition();
         }
 
-        // DisplayModule.WindowPos keeps one position per scene and per screen
+        // the module keeps one position per scene and per screen
         Vector4 StoredPosition
         {
-            get
-            {
-                if (Screen == 2) return HighLogic.LoadedSceneIsEditor ? Module.WindowVector2Editor : Module.WindowVector2;
-                return HighLogic.LoadedSceneIsEditor ? Module.WindowVectorEditor : Module.WindowVector;
-            }
-            set
-            {
-                if (Screen == 2)
-                {
-                    if (HighLogic.LoadedSceneIsEditor) Module.WindowVector2Editor = value;
-                    else Module.WindowVector2 = value;
-                }
-                else if (HighLogic.LoadedSceneIsEditor) Module.WindowVectorEditor = value;
-                else Module.WindowVector = value;
-            }
+            get => Module.WindowVectorOn(Screen);
+            set => Module.SetWindowVectorOn(Screen, value);
         }
 
         /// <summary>The screen the window is on now: 1, KSP's, or 2, SideView's.</summary>
         public int Screen { get; private set; } = 1;
 
         /// <summary>
-        /// The screen the window was last put on, one per scene (DisplayModule.WindowScreen, WindowScreenEditor): the window is built
-        /// there, or on screen 1 while SideView has no canvas.
+        /// The screen the window was last put on, one per scene (DisplayModule.WindowScreenHere): the window is built there, or on
+        /// screen 1 while SideView has no canvas.
         /// </summary>
         public int SavedScreen
         {
-            get => HighLogic.LoadedSceneIsEditor ? Module.WindowScreenEditor : Module.WindowScreen;
-            private set
-            {
-                if (HighLogic.LoadedSceneIsEditor) Module.WindowScreenEditor = value;
-                else Module.WindowScreen = value;
-            }
+            get => Module.WindowScreenHere;
+            private set => Module.WindowScreenHere = value;
         }
 
         UIButton screenButton;
@@ -151,7 +135,7 @@ namespace MuMech.UI
             // as tall as the other title-bar buttons (their size is set first, by the theme), 16:9 wide
             var size = screenButton.GetComponent<UnityEngine.UI.LayoutElement>();
             KodeWindow.Styled(screenButton.gameObject, _ => size.minWidth = size.preferredWidth = Mathf.Round(size.preferredHeight * 16f / 9f));
-            KodeWindow.NameButton(screenButton, "#MechJeb_NewUI_ScreenButton");
+            KodeWindow.NameButton(screenButton, "#MechJeb_NewUI_Label_Screen");
             screenText = screenButton.GetComponentInChildren<TMP_Text>();
             screenTooltip = Localizer.Format("#MechJeb_NewUI_ScreenMove", 3 - Screen);
             Tooltips.Add(screenButton.gameObject, () => screenTooltip);
