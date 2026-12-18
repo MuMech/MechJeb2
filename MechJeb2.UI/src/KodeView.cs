@@ -140,13 +140,17 @@ namespace MuMech.UI
         string screenTooltip;
 
         /// <summary>
-        /// The title bar's screen button: the screen's number in a chip, a press moves the window to the other screen. Shown only
-        /// while SideView can hold a canvas. A window saved on screen 2 but built on 1 (SideView's canvas came later) moves there.
+        /// The title bar's screen button: the screen's number in a 16:9 framed box, like a small monitor; a press moves the window to
+        /// the other screen. Shown only while SideView can hold a canvas. A window saved on screen 2 but built on 1 (SideView's canvas
+        /// came later) moves there.
         /// </summary>
         void AddScreenButton(KodeWindow w)
         {
             screenButton = w.TitleButton(Screen.ToString(), () => MoveToScreen(3 - Screen));
-            screenButton.GetComponent<StyledPart>().Part = KodeKit.Headless.StyleParts.Chip;
+            screenButton.GetComponent<StyledPart>().Part = KodeKit.Headless.StyleParts.TitleBox;
+            // as tall as the other title-bar buttons (their size is set first, by the theme), 16:9 wide
+            var size = screenButton.GetComponent<UnityEngine.UI.LayoutElement>();
+            KodeWindow.Styled(screenButton.gameObject, _ => size.minWidth = size.preferredWidth = Mathf.Round(size.preferredHeight * 16f / 9f));
             KodeWindow.NameButton(screenButton, "#MechJeb_NewUI_ScreenButton");
             screenText = screenButton.GetComponentInChildren<TMP_Text>();
             screenTooltip = Localizer.Format("#MechJeb_NewUI_ScreenMove", 3 - Screen);

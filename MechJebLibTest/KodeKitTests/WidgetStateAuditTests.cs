@@ -133,6 +133,7 @@ namespace MechJebLibTest.KodeKitTests
             // title-bar buttons
             S("Title icon", StyleParts.TitleIcon, IT, Selectable, N, N, "KodeWindow.Layouts.cs TitleButton"),
             S("Title close", StyleParts.TitleClose, IT, Selectable, N, N, "KodeWindow.Layouts.cs TitleButton (close)"),
+            S("Title box", StyleParts.TitleBox, IT, Selectable, N, N, "KodeWindow.Layouts.cs TitleButton (its part set to title-box)"),
             S("Canvas node remove", StyleParts.TitleClose, IT, Selectable, N, N, "NodeCanvas.cs MakeRemove"),
 
             // list rows: On from the row's own model (mask On); Disabled from the button's interactable (#2874)
@@ -493,6 +494,7 @@ namespace MechJebLibTest.KodeKitTests
             "invisible: Switch3: Focus over rest",
             "invisible: Switch: Focus over On",
             "invisible: Switch: Focus over rest",
+            "invisible: Title box: Focus over rest",
             "invisible: Title close: Focus over rest",
             "invisible: Title icon: Focus over rest",
             "invisible: Toggle group (Chips): Focus over Highlighted",

@@ -109,7 +109,8 @@ combinations per part.
 
 - **Parts:** `button.normal|primary|danger|selected` (role buttons and `BindRole`), `switch` and `switch-knob` (Switch,
   Switch3), `segmented`, `segmented-tab` and `segmented-tab-line`, `segmented-pill`, `stepper-field`, `stepper-button`, `chip`,
-  `title-icon` and `title-icon.close`, `list-row`, `list-row.header` and `list-row.branch` (ListRow, HeaderButton, the virtual list's and tree's
+  `title-icon` and `title-icon.close`, `title-box` (a title-bar button framed as a small box around its text: a thin frame,
+  dimmed at rest and full under the pointer; a view sets it on a `TitleButton`'s part and gives the button its width), `list-row`, `list-row.header` and `list-row.branch` (ListRow, HeaderButton, the virtual list's and tree's
   rows; a tree's branch row in the header colour), `focus-frame` (a field's and a dialog button's keyboard focus), `combo-row` (a drop-down's entry: its fill mixed
   toward the accent: 30 % on the entry that is the value now (On), 60 % while Highlighted, 85 % while both; On also has the selected row's text, and Highlighted the plain button's hover sprite; the skin's button keeps its pointer states), `list-row.palette` and
   `palette-bar` (a palette's result: Highlighted as a selected row with its bar, at 45 % with all it holds while Disabled),
@@ -948,6 +949,10 @@ The title sits on the left and the close button is an X icon. `w.TitleIcon(sprit
 adds a flat icon before it. The custom info windows use `Sprites.Edit` and `Sprites.Copy` instead of their "E" and "C"
 letters. Each icon with a tooltip is also an entry of the title's context menu (a right-click on the title), named by
 its tooltip, with Close last (Context menus, below).
+
+`w.TitleButton(text, onClick)` is the same flat button with a short text ("?"). Setting its `StyledPart.Part` to
+`StyleParts.TitleBox` frames the text in a thin box (MechJeb's screen button: the screen's number in a 16:9 box, as tall as the
+close button, its width set by the view in a `KodeWindow.Styled` restyle after the button's own).
 
 ### Graphs: pan and zoom (`LineGraph.View`)
 
