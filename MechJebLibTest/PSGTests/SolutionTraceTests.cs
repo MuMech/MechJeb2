@@ -61,10 +61,6 @@ namespace MechJebLibTest.PSGTests
             trace[Column.DELTA_V_LEFT, trace.Count - 1].ShouldEqual(0, 1e-9);
             for (int row = 0; row < trace.Count; row++)
                 (trace[Column.DELTA_V, row] + trace[Column.DELTA_V_LEFT, row]).ShouldEqual(solution.DV(solution.Tf), 1e-9);
-
-            // no atmosphere, no limits
-            Assert.Equal((0.0, 0.0), trace.Range(Column.Q_ALPHA_FRACTION));
-            Assert.Equal((0.0, 0.0), trace.Range(Column.Q_FRACTION));
         }
 
         [Fact]
@@ -107,10 +103,10 @@ namespace MechJebLibTest.PSGTests
         }
 
         [Fact]
-        public void AeroModelFractions()
+        public void AeroModelDensityAndAngleOfAttack()
         {
-            const double R_BODY = 600000, H0 = 5000, RHO0 = 1.2, Q_ALPHA_MAX = 2000, Q_MAX = 40000;
-            var aero = new AeroModel(R_BODY, H0, RHO0 / Q_ALPHA_MAX, RHO0 / Q_MAX, V3.zero);
+            const double R_BODY = 600000, H0 = 5000;
+            var aero = new AeroModel(R_BODY, H0, V3.zero);
 
             // one scale height up, 300 m/s, the thrust 0.1 rad off the velocity
             var r = new V3(R_BODY + H0, 0, 0);
@@ -121,16 +117,9 @@ namespace MechJebLibTest.PSGTests
             aero.RelativeDensity(r).ShouldEqual(Exp(-1), 1e-12);
             aero.AngleOfAttack(r, v, u).ShouldEqual(ALPHA, 1e-12);
 
-            double q = 0.5 * RHO0 * Exp(-1) * 300 * 300;
-            aero.QFraction(r, v).ShouldEqual(q / Q_MAX, 1e-12);
-            aero.QAlphaFraction(r, v, u).ShouldEqual(q * ALPHA / Q_ALPHA_MAX, 1e-12);
-
-            // without the limits, or without an atmosphere, the fractions are zero
-            var noLimits = new AeroModel(R_BODY, H0, 0, 0, V3.zero);
-            noLimits.QFraction(r, v).ShouldEqual(0, 0);
-            noLimits.QAlphaFraction(r, v, u).ShouldEqual(0, 0);
-            var vacuum = new AeroModel(R_BODY, 0, RHO0 / Q_ALPHA_MAX, RHO0 / Q_MAX, V3.zero);
-            vacuum.QFraction(r, v).ShouldEqual(0, 0);
+            // without an atmosphere there is no density
+            var vacuum = new AeroModel(R_BODY, 0, V3.zero);
+            Assert.False(vacuum.Atmosphere);
             vacuum.RelativeDensity(r).ShouldEqual(0, 0);
         }
 
@@ -139,26 +128,25 @@ namespace MechJebLibTest.PSGTests
         public void AeroModelTurnsWithThePlanet()
         {
             const double R_BODY = 600000, OMEGA = 2 * PI / 21600;
-            var aero = new AeroModel(R_BODY, 5000, 1.0 / 2000, 0, new V3(0, 0, OMEGA));
+            var aero = new AeroModel(R_BODY, 5000, new V3(0, 0, OMEGA));
             var r = new V3(R_BODY, 0, 0);
             var v = new V3(0, OMEGA * R_BODY, 0);
 
             aero.SurfaceVelocity(r, v).magnitude.ShouldEqual(0, 1e-9);
             aero.AngleOfAttack(r, v, new V3(1, 0, 0)).ShouldEqual(0, 0);
-            aero.QAlphaFraction(r, v, new V3(1, 0, 0)).ShouldEqual(0, 0);
         }
 
-        // the normalized model the optimizer constrains and the SI one guidance's solution carries give the same fractions
+        // the normalized model the optimizer flies and the SI one guidance's solution carries give the same density and angle of
+        // attack
         [Fact]
-        public void AeroModelKeepsItsFractionsInSIUnits()
+        public void AeroModelKeepsItsUnitsInSI()
         {
-            const double R_BODY = 600000, H0 = 5600, RHO0 = 1.225, Q_ALPHA_MAX = 2000, Q_MAX = 30000;
+            const double R_BODY = 600000, H0 = 5600, RHO0 = 1.225;
             var w = new V3(0, 0, 2 * PI / 21549.425);
             var r0 = new V3(R_BODY + 70, 0, 0);
             var v0 = new V3(0, 174.9, 0);
 
-            var problem = new Problem(r0, v0, new V3(1, 0, 0), 30000, 0, 3.5316e12, R_BODY, H0, 0.3 * 10 * RHO0, RHO0 / Q_ALPHA_MAX,
-                RHO0 / Q_MAX, w, new Kepler3(700000, 0, 0));
+            var problem = new Problem(r0, v0, new V3(1, 0, 0), 30000, 0, 3.5316e12, R_BODY, H0, 0.3 * 10 * RHO0, w, new Kepler3(700000, 0, 0));
             Scale scale = problem.Scale;
 
             using var normalized = new Solution(problem, null);
@@ -166,18 +154,17 @@ namespace MechJebLibTest.PSGTests
 
             si.Aero.RBody.ShouldEqual(R_BODY, 1e-12);
             si.Aero.H0.ShouldEqual(H0, 1e-12);
-            si.Aero.Rho0InvQAlphaMax.ShouldEqual(RHO0 / Q_ALPHA_MAX, 1e-12);
-            si.Aero.Rho0InvQMax.ShouldEqual(RHO0 / Q_MAX, 1e-12);
             (si.Aero.W - w).magnitude.ShouldEqual(0, 1e-15);
 
             var r = new V3(R_BODY + 9000, 2000, 300);
             var v = new V3(200, 900, 50);
             var u = new V3(0.3, 0.9, 0.1).normalized;
 
-            normalized.Aero.QAlphaFraction(r / scale.LengthScale, v / scale.VelocityScale, u)
-               .ShouldEqual(si.Aero.QAlphaFraction(r, v, u), 1e-12);
-            normalized.Aero.QFraction(r / scale.LengthScale, v / scale.VelocityScale).ShouldEqual(si.Aero.QFraction(r, v), 1e-12);
-            Assert.True(si.Aero.QAlphaFraction(r, v, u) > 0);
+            normalized.Aero.RelativeDensity(r / scale.LengthScale).ShouldEqual(si.Aero.RelativeDensity(r), 1e-12);
+            normalized.Aero.AngleOfAttack(r / scale.LengthScale, v / scale.VelocityScale, u).ShouldEqual(si.Aero.AngleOfAttack(r, v, u), 1e-12);
+            (normalized.Aero.SurfaceVelocity(r / scale.LengthScale, v / scale.VelocityScale) * scale.VelocityScale - si.Aero.SurfaceVelocity(r, v))
+               .magnitude.ShouldEqual(0, 1e-9);
+            Assert.True(si.Aero.RelativeDensity(r) > 0 && si.Aero.AngleOfAttack(r, v, u) > 0);
         }
 
         private static bool Finite(double x) => !double.IsNaN(x) && !double.IsInfinity(x);

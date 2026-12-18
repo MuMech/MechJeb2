@@ -71,11 +71,13 @@ namespace MuMech.MechJebKos
             AddSuffix("FORCEROLL", new SetSuffix<BooleanValue>(() => AscentSettings.ForceRoll,
                 value => AscentSettings.ForceRoll = value, "Control roll during ascent."));
             AddSuffix("VERTICALROLL", new SetSuffix<ScalarValue>(() => AscentSettings.VerticalRoll.Val,
-                value => AscentSettings.VerticalRoll.Val = value, "Roll angle during the vertical climb in degrees."));
+                value => AscentSettings.VerticalRoll.Val = value,
+                "Roll angle during the vertical climb in degrees (Classic only: PSG leaves the roll free up its vertical rise)."));
             AddSuffix("TURNROLL", new SetSuffix<ScalarValue>(() => AscentSettings.TurnRoll.Val,
                 value => AscentSettings.TurnRoll.Val = value, "Roll angle during the gravity turn in degrees."));
             AddSuffix("ROLLALTITUDE", new SetSuffix<ScalarValue>(() => AscentSettings.RollAltitude.Val,
-                value => AscentSettings.RollAltitude.Val = value, "Altitude (m) at which the roll program begins."));
+                value => AscentSettings.RollAltitude.Val = value,
+                "Altitude (m) at which the roll program begins (Classic only: PSG leaves the roll free up its vertical rise)."));
 
             // --- timed launch ---
             AddSuffix("WARPCOUNTDOWN", new SetSuffix<ScalarValue>(() => AscentSettings.WarpCountDown.Val,

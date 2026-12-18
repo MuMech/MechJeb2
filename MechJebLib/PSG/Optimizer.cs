@@ -4,7 +4,9 @@
  */
 
 using System;
+using System.Collections.Generic;
 using System.Threading;
+using MechJebLib.ODE;
 using MechJebLib.Primitives;
 using MechJebLib.PSG.Terminal;
 using MechJebLib.Utils;
@@ -73,7 +75,7 @@ namespace MechJebLib.PSG
             FlightPlan = flightPlan;
             Terminal = terminal;
             Objective = objective;
-            _vars = new VariableProxy(problem, Phases, Terminal, N);
+            _vars = new VariableProxy(Phases, Terminal, N);
             Problem = problem;
             _ascentProblem = new AscentProblem(this);
             _constraintHandle = (x, f, j, o) => _ascentProblem.ConstraintFunction(f, j, x, o);
@@ -172,7 +174,7 @@ namespace MechJebLib.PSG
                 if (phase.Coast)
                     thisPhase.M.First = m0;
 
-                if (phase.Unguided)
+                if (phase.FixedControl)
                     thisPhase.U.First = thisPhase.U.First.normalized;
 
                 thisPhase.Bt() = bt;
@@ -196,8 +198,9 @@ namespace MechJebLib.PSG
             _vars.WrapVars(_xGuess);
 
             Scale oldToNewScale = oldSolution.Scale.ConvertTo(Problem.Scale);
-            // both clocks are MET, so this problem's start is the same instant on the old solution's normalized clock
-            double oldtBar = Clamp(Problem.T0 * oldToNewScale.TimeScale, oldSolution.T0, oldSolution.Tf);
+            // both clocks are MET, so this problem's start is the same instant on the old solution's normalized clock, no earlier
+            // than the old solution's own phases (after its vertical rise, which the optimizer never solves)
+            double oldtBar = Clamp(Problem.T0 * oldToNewScale.TimeScale, oldSolution.StartTime(oldSolution.FirstSolved), oldSolution.Tf);
             (double oldburn1, double oldcoast, double oldburn2) = oldSolution.TgoSplit(oldtBar);
 
             double oldt0 = oldtBar / oldToNewScale.TimeScale;
@@ -258,14 +261,15 @@ namespace MechJebLib.PSG
             if (!phase.Coast)
                 thisPhase.M[k] = m0 - phase.Mdot * dt;
 
-            if (phase.GuidedCoast)
+            if (phase.NoControl)
             {
                 // no points to set
             }
-            else if (phase.Unguided)
+            else if (phase.FixedControl)
             {
-                // pick roughly the midpoint
-                if (k < K / 2)
+                // pick roughly the midpoint, or for the pitchover its last collocation point, near the kick its ramp ends at
+                // (at the end itself the old solution is already the next phase's)
+                if (phase.Pitchover ? k <= K - 2 : k < K / 2)
                     thisPhase.U.First = u.normalized;
                 thisPhase.T.First = phase.Coast ? 0.0 : 1.0;
             }
@@ -281,26 +285,102 @@ namespace MechJebLib.PSG
 
         private readonly double[] _tau = { 0, 0.5 - Sqrt(3) / 6, 0.5 + Sqrt(3) / 6 };
 
-        // the phases in the old solution must match the phases in this optimizer.
-        // variables on the phases may change, but the number and order of phases must not.
+        /// <summary>
+        ///     The old phase each of these phases is transcribed from, and whether it takes only the start of what is left of it.
+        ///     A phase that carries its stage on into the next phase here (PhaseCollection.ContinuesStage) where the old phase
+        ///     ends its stage is split from the old phase: it takes the start of it, and the phases after it the rest, up to the
+        ///     one that ends the stage as the old phase did.  That is the first stage split into the pitchover and the rest of
+        ///     it (Ascent.SplitForPitchover), a gravity turn or a steered stage split into the gravity turn and guidance after it
+        ///     (Ascent.SplitForGuidance), or both at once out of a single stage.  Otherwise the phases are the old ones, one for
+        ///     one, whatever their steering.  Null when the phases don't line up so.
+        /// </summary>
+        internal static (int Old, bool Start)[]? AlignPhases(PhaseCollection phases, IList<Phase> oldPhases)
+        {
+            var alignment = new (int Old, bool Start)[phases.Count];
+            int q = 0;
+
+            for (int p = 0; p < phases.Count; p++)
+            {
+                if (q >= oldPhases.Count)
+                    return null;
+
+                bool start = phases.ContinuesStage(p) && !PhaseCollection.ContinuesStage(oldPhases, q);
+                alignment[p] = (q, start);
+
+                if (!start)
+                    q++;
+            }
+
+            return q == oldPhases.Count ? alignment : null;
+        }
+
+        /// <summary>
+        ///     The old solution's phases line up with this optimizer's for TranscribePreviousBootSolution (AlignPhases): coasts
+        ///     where the coasts are, and the same kinds of phase except for the parts of a phase split here.
+        /// </summary>
+        public bool BootCompatible(Solution oldSolution)
+        {
+            (int Old, bool Start)[]? alignment = AlignPhases(Phases, SolvedPhases(oldSolution));
+
+            if (alignment == null)
+                return false;
+
+            for (int p = 0; p < Phases.Count; p++)
+            {
+                int oldp = alignment[p].Old + oldSolution.FirstSolved;
+
+                if (Phases[p].Coast != oldSolution.CoastPhase(oldp))
+                    return false;
+
+                // the parts of a split phase are new kinds of phase, the others are as they were
+                if (alignment[p].Start || (p > 0 && alignment[p - 1].Start))
+                    continue;
+
+                if (Phases[p].Pitchover != oldSolution.Phases[oldp].Pitchover || Phases[p].ZeroLift != oldSolution.Phases[oldp].ZeroLift)
+                    return false;
+            }
+
+            return true;
+        }
+
+        // the old solution's phases that line up with an optimizer's: its own, after its vertical rise (Solution.FirstSolved)
+        private static List<Phase> SolvedPhases(Solution oldSolution) =>
+            oldSolution.Phases.GetRange(oldSolution.FirstSolved, oldSolution.Segments - oldSolution.FirstSolved);
+
+        // The phases in the old solution must line up with the phases in this optimizer (AlignPhases).  Variables on the phases
+        // may change, and so may their steering (a stage turned into a gravity turn takes the old steered stage's states), but
+        // the order of the phases must not, except for phases split here but not in the old solution: each part but the last
+        // takes the start of what is left of the old phase, and the last the rest.  The pitchover split from a phase takes its
+        // Bt, at most half of it, and is integrated (IntegratePitchoverGuess); the gravity turn guidance takes over from takes
+        // its Bt, up to the handover, and guidance the rest of it, steering along it.
         public void TranscribePreviousBootSolution(Solution oldSolution)
         {
             Check.True(oldSolution.Normalized, "warm start needs the normalized Solution");
+
+            (int Old, bool Start)[] alignment = AlignPhases(Phases, SolvedPhases(oldSolution)) ??
+                throw new ArgumentException("the old solution's phases must line up with the optimizer's");
 
             _xGuess = new double[_vars.TotalVariables];
             _vars.WrapVars(_xGuess);
 
             Scale oldToNewScale = oldSolution.Scale.ConvertTo(Problem.Scale);
 
+            int first = oldSolution.FirstSolved;
             double t0 = Problem.T0;
-            double oldt0 = oldSolution.T0 / oldToNewScale.TimeScale;
+            double oldt0 = oldSolution.StartTime(first) / oldToNewScale.TimeScale;
             for (int p = 0; p < Phases.Count; p++)
             {
                 Phase phase = Phases[p];
                 PhaseProxy thisPhase = _vars[p];
+                int oldp = alignment[p].Old + first;
+                bool start = alignment[p].Start;
 
-                // the whole of the old phase
-                double oldbt = (oldSolution.EndTime(p) - oldSolution.StartTime(p)) / oldToNewScale.TimeScale;
+                // the rest of the old phase, or the start of it for a phase split from it: the pitchover's Bt, at most half of
+                // what is left, or the gravity turn's, up to the handover
+                double oldEnd = oldSolution.EndTime(oldp) / oldToNewScale.TimeScale;
+                if (start)
+                    oldEnd = oldt0 + Min(phase.Bt, (phase.Pitchover ? 0.5 : 1.0) * (oldEnd - oldt0));
+                double oldbt = oldEnd - oldt0;
                 double m0 = phase.MassContinuity ? oldSolution.M(oldt0 * oldToNewScale.TimeScale) / oldToNewScale.MassScale : phase.M0;
 
                 double bt = oldbt;
@@ -322,13 +402,103 @@ namespace MechJebLib.PSG
                 if (phase.Coast)
                     thisPhase.M.First = m0;
 
-                if (phase.Unguided)
+                if (start && phase.Pitchover)
+                    IntegratePitchoverGuess(thisPhase, phase, bt);
+                else if (phase.Pitchover)
+                    thisPhase.U.First = OldKick(oldSolution, oldToNewScale, oldt0, oldh);
+
+                if (phase.FixedControl)
                     thisPhase.U.First = thisPhase.U.First.normalized;
 
                 thisPhase.Bt() = bt;
 
                 t0 += bt;
                 oldt0 += oldbt;
+            }
+        }
+
+        // The kick of the old solution's pitchover, starting at oldt0 with segments oldh long (in this problem's time units).
+        // Its ramp points at the kick only at its end, where the old solution extrapolates the ramp from the last collocation
+        // point (and at the end itself is already the next phase's), so the kick is recovered from that collocation point,
+        // which the old solution passes through, and the old ramp's own straight up.
+        private V3 OldKick(Solution oldSolution, Scale oldToNewScale, double oldt0, double oldh)
+        {
+            double fraction = (N - 1 + _tau[2]) / N;
+            V3 up = oldSolution.R(oldt0 * oldToNewScale.TimeScale).normalized;
+            V3 u = oldSolution.U((oldt0 + fraction * N * oldh) * oldToNewScale.TimeScale).normalized;
+            return AscentProblem.PitchoverKick(up, u, fraction);
+        }
+
+        // The kick, from straight up, that the guess of a pitchover split from a guided first phase ramps to.  The guided phase
+        // is no guide to it: steered without an aerodynamic limit, it tilts the thrust tens of degrees at the top of the rise,
+        // and a kick guessed from it (up to 33°) crawls or never converges before a zero-lift gravity turn.  The converged
+        // kicks of the atmospheric test rockets are 3-16°, and the solve converges in a few dozen iterations from a kick under
+        // them.  Steered after it in vacuum the kick converges to about 40°, as fast.
+        private const double PITCHOVER_KICK_GUESS = 5 * DEG2RAD;
+
+        /// <summary>
+        ///     The guess of a pitchover split from a guided first phase, whose R.Last and V.Last hold the old phase's state at
+        ///     the pitchover's end.  The kick is PITCHOVER_KICK_GUESS from straight up, towards the heading of the velocity
+        ///     relative to the surface there, and the states are integrated through the ramp to it from the problem's initial
+        ///     state at full throttle, so that the pitchover's dynamics already hold.  The rest of the stage after it is still
+        ///     transcribed from the old phase, so the continuity between the two does not.
+        /// </summary>
+        private void IntegratePitchoverGuess(PhaseProxy thisPhase, Phase phase, double bt)
+        {
+            V3 up = Problem.R0.normalized;
+
+            static V3 Horizontal(V3 x, V3 up) => x - V3.Dot(x, up) * up;
+
+            // the heading of the old phase's surface velocity, or failing that its thrust, or east
+            V3 heading = Horizontal(AscentProblem.ZeroLiftDirection(Problem.W, thisPhase.R.Last, thisPhase.V.Last), up);
+            if (heading.magnitude < 1e-6)
+                heading = Horizontal(thisPhase.U.First, up);
+            if (heading.magnitude < 1e-6)
+                heading = V3.Cross(V3.northpole, up);
+
+            V3 kick = Cos(PITCHOVER_KICK_GUESS) * up + Sin(PITCHOVER_KICK_GUESS) * heading.normalized;
+            thisPhase.U.First = kick;
+            thisPhase.T.First = 1.0;
+
+            double invDensityR0 = AscentProblem.InvDensityR0(Problem);
+
+            void Rhs(Vec yin, double t, Vec dyout)
+            {
+                var y = InterpolantLayout.CreateFrom(yin);
+                V3 u = AscentProblem.PitchoverDirection(up, kick, t / bt);
+
+                var dy = new InterpolantLayout
+                {
+                    R = y.V,
+                    V = AscentProblem.FullThrottleAcceleration(Problem, phase, invDensityR0, y.R, y.V, y.M, u),
+                    M = -phase.Mdot
+                };
+
+                dy.CopyTo(dyout);
+            }
+
+            using var y0 = Vec.Rent(InterpolantLayout.INTERPOLANT_LAYOUT_LEN);
+            using var yf = Vec.Rent(InterpolantLayout.INTERPOLANT_LAYOUT_LEN);
+            new InterpolantLayout { R = Problem.R0, V = Problem.V0, M = phase.M0, U = up, T = 1 }.CopyTo(y0);
+
+            var solver = new Tsit5 { Rtol = 1e-10, Atol = 1e-10 };
+            double h = bt / N;
+            double tPrev = 0;
+
+            for (int k = 0; k < K; k++)
+            {
+                double tk = (k / 3 + _tau[k % 3]) * h;
+                if (tk > tPrev)
+                {
+                    solver.Solve(Rhs, y0, yf, tPrev, tk);
+                    yf.CopyTo(y0);
+                    tPrev = tk;
+                }
+
+                var y = InterpolantLayout.CreateFrom(y0);
+                thisPhase.R[k] = y.R;
+                thisPhase.V[k] = y.V;
+                thisPhase.M[k] = y.M;
             }
         }
 
@@ -392,10 +562,10 @@ namespace MechJebLib.PSG
 
                 Phase phase = Phases[p];
 
-                if (phase.GuidedCoast)
+                if (phase.NoControl)
                     continue;
 
-                if (phase.Unguided)
+                if (phase.FixedControl)
                 {
                     (int idxX, int idxY, int idxZ) = thisPhase.U.Idx(0);
                     bndl[idxX] = bndl[idxY] = bndl[idxZ] = -1.2;
@@ -432,9 +602,10 @@ namespace MechJebLib.PSG
                         bndu[idx] = bndl[idx] = Phases[p].M0;
                         boxConstrained[idx] = true;
                     }
-                    else if (k == thisPhase.M.Length - 1 && !Phases[p].AllowShutdown)
+                    else if (k == thisPhase.M.Length - 1 && !Phases[p].AllowShutdown && !Phases.ContinuesStage(p))
                     {
-                        // pin the terminal mass if we aren't allowed to shut it down early
+                        // pin the terminal mass if we aren't allowed to shut it down early (the pitchover, and the gravity
+                        // turn guidance takes over from, never burn their stage out: its last part does)
                         bndu[idx] = bndl[idx] = Phases[p].MinM;
                         boxConstrained[idx] = true;
                     }
@@ -452,40 +623,13 @@ namespace MechJebLib.PSG
 
             int ci = 0;
 
-            // Dynamic Pressure inequality constraints
-            if (Problem.Rho0InvQAlphaMax > 0 && Problem.H0 > 0)
-            {
-                foreach (Phase p in Phases)
-                {
-                    if (p.GuidedCoast)
-                        continue;
-
-                    for (int i = 0; i < K; i++)
-                    {
-                        // only at collocation points
-                        if (i % 3 == 0)
-                            continue;
-                        _nu[ci++] = 1.0 / AscentProblem.FUDGE_FACTOR;
-                    }
-                }
-            }
-
-            if (Problem.Rho0InvQMax > 0 && Problem.H0 > 0)
-            {
-                for (int p = 0; p < Phases.Count; p++)
-                {
-                    for (int i = 0; i < K; i++)
-                        _nu[ci++] = 1.0 / AscentProblem.FUDGE_FACTOR;
-                }
-            }
-
             // thrust magnitude inequality constraints
             foreach (Phase phase in Phases)
             {
-                if (phase.GuidedCoast)
+                if (phase.NoControl)
                     continue;
 
-                if (phase.Unguided)
+                if (phase.FixedControl)
                 {
                     _nl[ci] = phase.MinThrottle;
                     _nu[ci++] = 1.0;
@@ -511,6 +655,18 @@ namespace MechJebLib.PSG
 
                 _nl[ci] = 0;
                 _nu[ci++] = double.PositiveInfinity;
+            }
+
+            // the handover to guidance after the gravity turn: the dynamic pressure over QGuidance, and its rate over itself
+            for (int p = 0; p < Phases.Count; p++)
+            {
+                if (!Phases.HandsOverToGuidance(p))
+                    continue;
+
+                _nl[ci] = double.NegativeInfinity;
+                _nu[ci++] = 1;
+                _nl[ci] = double.NegativeInfinity;
+                _nu[ci++] = 0;
             }
 
             alglib.sparsecreatecrsempty(_vars.TotalVariables, out alglib.sparsematrix j2);

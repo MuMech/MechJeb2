@@ -156,6 +156,27 @@ namespace MechJebLibTest.PSGTests
             Assert.Equal("--- -TP", Flags(phases));
         }
 
+        // The pitchover ends with its stage's propellant left by design, for the zero-lift gravity turn after it to burn: it is no
+        // shutdown, so it isn't cut with propellant left, and it doesn't start pruning the stages after it.  The gravity turn
+        // burns the stage out, and the upper stage, given hardly any time, is the end of the ascent all the same.
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void ThePitchoverIsNoShutdown(bool allowShutdown)
+        {
+            PhaseCollection split = Ascent.SplitForPitchover(new PhaseCollection
+            {
+                NewBurn(1, 1, 4096, 1024, 300, 64, allowShutdown),
+                NewBurn(0, 0, 768, 256, 300, 64)
+            }, 5 / TIME_SCALE, true);
+
+            PhaseCollection phases = Analyze(split.ToArray(), S(5, 3856), S(59, 1024), S(0.05, 767.6));
+
+            Assert.Equal("--- --- -TP", Flags(phases));
+            Assert.False(phases[0].PropellantLeft);
+            Assert.False(phases[1].PropellantLeft);
+        }
+
         // a fixed stage too short to fly is skipped too
         [Fact]
         public void ShortFixedStageIsSkipped()

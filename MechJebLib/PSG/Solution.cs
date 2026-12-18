@@ -33,10 +33,9 @@ namespace MechJebLib.PSG
     // the launch site turns with the planet, which RotateToLaunchSite turns the solution to follow.
     //
     // A solution computed on the ground may start with the vertical rise guidance flies before it pitches over, which was
-    // presolved ahead of the optimizer (VerticalRise): the trajectory then starts at TStart on the ground, and its phases at T0
-    // at the top of the rise.  The rise is not a phase, so the phases, their times and indices, and the state on a phase's own
-    // interpolant are the optimizer's.  Only the queries by time see it: the state before T0 (R, V, U, M, StateVectors), the
-    // delta-v used and left (DV, Vgo), and the time and delta-v left in the first phase, which burns the rise.
+    // presolved ahead of the optimizer (VerticalRise): its first phase is then the rise (Phase.Rise), from T0 on the ground to
+    // the top, a phase like any other to every query here.  The rise is not one of the optimizer's phases, which come after
+    // it: the optimizer's phase p is this solution's phase p + FirstSolved, which is what the warm start reads.
     //
     // A phase SolutionBuilder.AnalyzeStages marks Skip (one the optimizer left too short to fly, or a pruned stage) is never
     // flown, but it stays in the Solution: its phases line up with the optimizer's for the warm start of the next solve, which
@@ -62,9 +61,6 @@ namespace MechJebLib.PSG
         private readonly List<double>         _dvend        = new List<double>();
         private readonly List<VecInterpolant> _interpolants = new List<VecInterpolant>();
 
-        // the vertical rise from TStart to T0, or null (see Problem.Rise)
-        private VecInterpolant? _rise;
-
         // in SI units, for TerminalLines
         private readonly double _mu;
         private readonly double _rbody;
@@ -77,51 +73,85 @@ namespace MechJebLib.PSG
 
         public int Segments => Phases.Count;
 
-        // the MET of the start of the phases and the end of the trajectory
+        // the MET of the start and the end of the trajectory
         public double T0 => _tmin[0];
         public double Tf => _tmax[Segments - 1];
 
-        // the trajectory starts with the vertical rise to T0
-        public bool HasRise => _rise != null;
+        // the trajectory starts with the vertical rise, as its first phase
+        public bool HasRise => Segments > 0 && Phases[0].Rise;
 
-        // the MET of the start of the trajectory: of the rise, or of the phases
-        public double TStart => _rise?.MinT ?? T0;
+        // the first of the optimizer's phases: after the vertical rise, which the optimizer never solves
+        public int FirstSolved => HasRise ? 1 : 0;
 
         // computed on the ground at liftoff, so RotateToLaunchSite turns it to follow the launch site
-        public bool FromPad => TStart <= 0;
+        public bool FromPad => T0 <= 0;
 
-        // a normalized solution for the problem
-        public Solution(Problem problem, FlightPlan? flightPlan)
-            : this(problem.Scale, true, problem.Mu, problem.RBody * problem.Scale.LengthScale, problem.R0, AeroModel.From(problem), flightPlan,
-                problem.Rise?.DeepCopy())
+        /// <summary>
+        ///     The heading (radians) of the pitchover's kick at its start, the top of the vertical rise: the plane its ramp turns
+        ///     over in, from straight up (AscentProblem.PitchoverDirection), which the rise and the pitchover are flown at
+        ///     (PadPath), as their first instants straight up have no heading of their own.  SolutionBuilder sets it from the
+        ///     optimizer's kick.  NaN in a solution with no pitchover (one computed in flight, or a guess), which no pad path
+        ///     flies (PadPath.From checks).  A heading is local, so RotateToLaunchSite leaves it as it is.
+        /// </summary>
+        public double PitchoverHeading { get; internal set; } = double.NaN;
+
+        // the pitchover's ramp (SetPitchover), unturned: straight up where it starts, and the kick it ends at
+        private V3 _pitchoverUp   = V3.nan;
+        private V3 _pitchoverKick = V3.nan;
+
+        /// <summary>
+        ///     The pitchover's ramp as the optimizer has it (AscentProblem.PitchoverDirection), from up, the unit vector straight
+        ///     up where it starts, to its kick: the thrust direction in the pitchover, and PitchoverHeading the kick's heading.
+        ///     SolutionBuilder sets it from the optimizer's kick.
+        /// </summary>
+        internal void SetPitchover(V3 up, V3 kick)
         {
+            _pitchoverUp = up;
+            _pitchoverKick = kick;
+            PitchoverHeading = Astro.ECIToPitchHeading(up, kick).heading;
         }
 
-        // takes ownership of rise
-        private Solution(Scale scale, bool normalized, double mu, double rbody, V3 r0, AeroModel aero, FlightPlan? flightPlan,
-            VecInterpolant? rise)
+        // a normalized solution for the problem, starting with its vertical rise when it has one (Problem.Rise)
+        public Solution(Problem problem, FlightPlan? flightPlan)
+            : this(problem.Scale, true, problem.Mu, problem.RBody * problem.Scale.LengthScale, LaunchSite(problem), AeroModel.From(problem),
+                flightPlan)
+        {
+            if (problem.Rise != null)
+                AddSegment(problem.Rise.DeepCopy(), problem.RisePhase!);
+        }
+
+        private Solution(Scale scale, bool normalized, double mu, double rbody, V3 r0, AeroModel aero, FlightPlan? flightPlan)
         {
             Aero = aero;
             Scale = scale;
             Normalized = normalized;
             _mu = mu;
             _rbody = rbody;
-            _rise = rise;
-            _r0 = rise != null ? RiseRaw(rise.MinT).R : r0;
+            _r0 = r0;
             FlightPlan = flightPlan;
+        }
+
+        // the start of the problem's vertical rise, or its initial position
+        private static V3 LaunchSite(Problem problem)
+        {
+            if (problem.Rise == null)
+                return problem.R0;
+
+            using Vec xRaw = problem.Rise.Evaluate(problem.Rise.MinT);
+            return InterpolantLayout.CreateFrom(xRaw).R;
         }
 
         public void AddSegment(VecInterpolant interpolant, Phase phase)
         {
             CheckDebug.True(phase.Normalized == Normalized);
+            Check.True(!phase.Rise || Segments == 0, "only the first phase is the vertical rise");
 
             _tmin.Add(interpolant.MinT);
             _tmax.Add(interpolant.MaxT);
             Phases.Add(phase.DeepCopy());
             _interpolants.Add(interpolant);
             int idx = _interpolants.Count - 1;
-            // the first phase burns the rise
-            double dvstart = _dvend.Count > 0 ? _dvend[_dvend.Count - 1] : RiseDV(phase, T0);
+            double dvstart = _dvend.Count > 0 ? _dvend[_dvend.Count - 1] : 0;
             double dvend = dvstart + phase.DeltaVFromMass(M(idx, interpolant.MinT), M(idx, interpolant.MaxT));
             _dvstart.Add(dvstart);
             _dvend.Add(dvend);
@@ -129,7 +159,10 @@ namespace MechJebLib.PSG
 
         public Solution DeepCopy()
         {
-            var dup = new Solution(Scale, Normalized, _mu, _rbody, _r0, Aero, FlightPlan?.DeepCopy(), _rise?.DeepCopy()) { _rotation = _rotation };
+            var dup = new Solution(Scale, Normalized, _mu, _rbody, _r0, Aero, FlightPlan?.DeepCopy())
+            {
+                _rotation = _rotation, PitchoverHeading = PitchoverHeading, _pitchoverUp = _pitchoverUp, _pitchoverKick = _pitchoverKick
+            };
             for (int i = 0; i < _interpolants.Count; i++)
                 dup.AddSegment(_interpolants[i].DeepCopy(), Phases[i]);
             return dup;
@@ -153,11 +186,10 @@ namespace MechJebLib.PSG
                 T = 1
             }.CopyTo(yScale);
 
-            VecInterpolant? rise = _rise?.DeepCopy();
-            rise?.Rescale(Scale.TimeScale, yScale);
-
-            var dup = new Solution(Scale, false, _mu, _rbody, _r0 * Scale.LengthScale, Aero.DeNormalize(Scale),
-                FlightPlan?.DeepCopy(), rise) { _rotation = _rotation };
+            var dup = new Solution(Scale, false, _mu, _rbody, _r0 * Scale.LengthScale, Aero.DeNormalize(Scale), FlightPlan?.DeepCopy())
+            {
+                _rotation = _rotation, PitchoverHeading = PitchoverHeading, _pitchoverUp = _pitchoverUp, _pitchoverKick = _pitchoverKick
+            };
 
             for (int i = 0; i < _interpolants.Count; i++)
             {
@@ -173,10 +205,9 @@ namespace MechJebLib.PSG
         ///     The launch site turns with the planet while the vessel waits on the ground, so this turns a solution computed on
         ///     the ground about the planet's pole (V3.northpole), from the launch site it was solved at to r0, the launch site
         ///     now.  Every vector the solution returns is turned, which carries its initial position and velocity exactly onto the
-        ///     moved launch site and keeps its inclination, and the vertical rise along with the rest.  A solution which doesn't
-        ///     start at liftoff (FromPad) is never turned.  Once the vessel has lifted off a solution computed on the ground
-        ///     keeps following the vessel, which is close enough while it climbs over the launch site, until the first solution
-        ///     computed in flight replaces it.  Only the direction of r0 matters, so it can be in meters or normalized units.
+        ///     moved launch site and keeps its inclination.  A solution which doesn't start at liftoff (FromPad) is never turned.
+        ///     Guidance stops turning it at liftoff, so the plan it flies stays over the launch site the vessel left
+        ///     (AscentStateMachine.LaunchSite).  Only the direction of r0 matters, so it can be in meters or normalized units.
         ///     Each call replaces the last rotation, so it can be called every tick.
         /// </summary>
         public void RotateToLaunchSite(V3 r0)
@@ -199,30 +230,29 @@ namespace MechJebLib.PSG
         {
             using Vec xRaw = Interpolate(p, t);
             var x = InterpolantLayout.CreateFrom(xRaw);
+            x.U = _rotation * Thrust(p, t, x);
             x.R = _rotation * x.R;
             x.V = _rotation * x.V;
-            x.U = _rotation * x.U;
             return x;
         }
 
-        /// <summary>The state on the vertical rise at t, turned like every other accessor.  It extrapolates outside the rise.</summary>
-        public InterpolantLayout RiseState(double t)
+        /// <summary>
+        ///     The thrust direction in phase p at t, unturned, from x, the interpolant's state there: in the pitchover its ramp
+        ///     (SetPitchover), and in the zero-lift gravity turn along the velocity relative to the surface, exactly, where the
+        ///     interpolant passes through them only at its collocation points, and is extrapolated from them to the ends of its
+        ///     nodes.  Otherwise the interpolant's.
+        /// </summary>
+        private V3 Thrust(int p, double t, InterpolantLayout x)
         {
-            Check.True(HasRise, "the Solution has no vertical rise");
+            Phase phase = Phases[p];
 
-            InterpolantLayout x = RiseRaw(t);
-            x.R = _rotation * x.R;
-            x.V = _rotation * x.V;
-            x.U = _rotation * x.U;
-            return x;
-        }
+            if (phase.Pitchover && _pitchoverKick.IsFinite())
+            {
+                double span = _tmax[p] - _tmin[p];
+                return AscentProblem.PitchoverDirection(_pitchoverUp, _pitchoverKick, span > 0 ? (t - _tmin[p]) / span : 1);
+            }
 
-        // adds the bounds between the rise's interpolant nodes, its start and end included
-        public void RiseNodeBoundaries(List<double> into)
-        {
-            Check.True(HasRise, "the Solution has no vertical rise");
-
-            AddNodeBoundaries(_rise!, into);
+            return phase.ZeroLift ? Aero.SurfaceVelocity(x.R, x.V).normalized : x.U;
         }
 
         // adds the bounds between phase p's interpolant nodes, its start and end included
@@ -255,8 +285,9 @@ namespace MechJebLib.PSG
 
         public V3 U(double t)
         {
-            using Vec xRaw = Interpolate(t);
-            return _rotation * InterpolantLayout.CreateFrom(xRaw).U;
+            int p = IndexFor(t);
+            using Vec xRaw = Interpolate(p, t);
+            return _rotation * Thrust(p, t, InterpolantLayout.CreateFrom(xRaw));
         }
 
         public double M(double t)
@@ -274,47 +305,20 @@ namespace MechJebLib.PSG
             return InterpolantLayout.CreateFrom(xRaw).M;
         }
 
-        // the delta-v used since the start of the trajectory, the rise included
+        // the delta-v used since the start of the trajectory
         public double DV(double t)
         {
-            if (InRise(t))
-                return RiseDV(Phases[0], t);
-
             int idx = IndexFor(t);
             double dv = Phases[idx].DeltaVFromMass(M(idx, _tmin[idx]), M(idx, t));
             return _dvstart[idx] + dv;
         }
 
-        // the delta-v left in phase n, the rest of the rise included in the first phase
+        // the delta-v left in phase n
         public double DV(double t, int n)
         {
             double mf = M(n, _tmax[n]);
-
-            if (n == 0 && InRise(t))
-                return Phases[0].DeltaVFromMass(RiseRaw(Max(t, TStart)).M, mf);
-
             t = Clamp(t, _tmin[n], _tmax[n]);
             return Phases[n].DeltaVFromMass(M(n, t), mf);
-        }
-
-        // the time is before T0 on a solution with a rise
-        private bool InRise(double t) => _rise != null && t < T0;
-
-        // the state on the rise, unturned
-        private InterpolantLayout RiseRaw(double t)
-        {
-            using Vec xRaw = _rise!.Evaluate(t);
-            return InterpolantLayout.CreateFrom(xRaw);
-        }
-
-        // the delta-v the first phase burns on the rise from its start to t (none without a rise)
-        private double RiseDV(Phase first, double t)
-        {
-            if (_rise == null)
-                return 0;
-
-            t = Clamp(t, TStart, _rise.MaxT);
-            return first.DeltaVFromMass(RiseRaw(TStart).M, RiseRaw(t).M);
         }
 
         /// <summary>
@@ -380,11 +384,10 @@ namespace MechJebLib.PSG
         // runs negative past Tf
         public double Tgo(double t) => Tf - t;
 
-        // the time left in phase n: all of it before the phase starts, and none of it once it is over.  The first phase
-        // starts with the rise.
+        // the time left in phase n: all of it before the phase starts, and none of it once it is over
         public double Tgo(double t, int n)
         {
-            double start = n == 0 ? TStart : _tmin[n];
+            double start = _tmin[n];
             if (t > start)
                 return Max(_tmax[n] - t, 0);
             return _tmax[n] - start;
@@ -433,6 +436,10 @@ namespace MechJebLib.PSG
         // the phase's kind: a skipped coast is still a coast
         public bool CoastPhase(int phase) => Phases[phase].Coast;
 
+        // the pitchover or the zero-lift gravity turn of a Solution computed on the ground, which guidance follows by speed
+        // (PadPath) and never steers
+        public bool PathPhase(int phase) => Phases[phase].Pitchover || Phases[phase].ZeroLift;
+
         // guidance never flies the phase (Phase.Skip)
         public bool Skip(int phase) => Phases[phase].Skip;
 
@@ -473,7 +480,7 @@ namespace MechJebLib.PSG
 
             using Vec xRaw = Interpolate(phase, t);
             var x = InterpolantLayout.CreateFrom(xRaw);
-            V3 u0 = (_rotation * x.U).normalized;
+            V3 u0 = (_rotation * Thrust(phase, t, x)).normalized;
 
             // don't command less than the optimizer's throttle floor if the interpolant dips between collocation points
             double thrustPct = Clamp(x.T, Phases[phase].MinThrottle, 1.0);
@@ -548,8 +555,7 @@ namespace MechJebLib.PSG
             return idx;
         }
 
-        // the rise before T0
-        private Vec Interpolate(double t) => InRise(t) ? _rise!.Evaluate(t) : _interpolants[IndexFor(t)].Evaluate(t);
+        private Vec Interpolate(double t) => _interpolants[IndexFor(t)].Evaluate(t);
 
         private Vec Interpolate(int segment, double t) => _interpolants[segment].Evaluate(t);
 
@@ -558,8 +564,6 @@ namespace MechJebLib.PSG
             foreach (VecInterpolant i in _interpolants)
                 i.Dispose();
             _interpolants.Clear();
-            _rise?.Dispose();
-            _rise = null;
         }
     }
 }

@@ -315,7 +315,7 @@ namespace MechJebLib.PSG
         private double[] _vars = null!;
         private readonly int _btOffset;
 
-        public PhaseProxy(Problem problem, int n, int idx, int p, Phase phase)
+        public PhaseProxy(int n, int idx, int p, Phase phase)
         {
             int k = 3 * n + 1;
             int k2 = 2 * n;
@@ -348,9 +348,9 @@ namespace MechJebLib.PSG
                 idx += k;
             }
 
-            if (phase.Unguided)
+            if (phase.FixedControl)
             {
-                // unguided phases (including coasts) only have one set of control decision variables
+                // unguided phases (including coasts) and the pitchover only have one set of control decision variables
                 Ux = new DoubleArrayProxy(1, idx);
                 Uy = new DoubleArrayProxy(1, idx + 1);
                 Uz = new DoubleArrayProxy(1, idx + 2);
@@ -358,9 +358,10 @@ namespace MechJebLib.PSG
                 T = new DoubleArrayProxy(1, idx + 3);
                 idx += 4;
             }
-            else if (phase.GuidedCoast)
+            else if (phase.NoControl)
             {
-                // guided coasts have no controls (freely interpolates between the two endpoints
+                // guided coasts have no controls (freely interpolates between the two endpoints), and the zero-lift gravity
+                // turn steers along the velocity
                 Ux = new DoubleArrayProxy(0, -1);
                 Uy = new DoubleArrayProxy(0, -1);
                 Uz = new DoubleArrayProxy(0, -1);
@@ -384,11 +385,11 @@ namespace MechJebLib.PSG
 
             NumConstraints += (k - 1) * 6; // dynamical constraints for r, v
             NumConstraints += 1; // staging constraint
-            if (!phase.GuidedCoast)
+            if (!phase.NoControl)
             {
                 // unit vector constraint, except on the first control when it is tied to the previous phase's last control
-                NumConstraints += (phase.Unguided ? 1 : k2) - (phase.ControlContinuity ? 1 : 0);
-                NumConstraints += phase.Unguided ? 1 : k2; // thrust magnitude constraint
+                NumConstraints += (phase.FixedControl ? 1 : k2) - (phase.ControlContinuity ? 1 : 0);
+                NumConstraints += phase.FixedControl ? 1 : k2; // thrust magnitude constraint
             }
 
             if (!phase.Coast)
@@ -402,10 +403,6 @@ namespace MechJebLib.PSG
 
             if (p > 0 && phase.MassContinuity)
                 NumConstraints += 1; // mass continuity with previous stage
-            if (problem.H0 > 0 && problem.Rho0InvQAlphaMax > 0 && !phase.GuidedCoast)
-                NumConstraints += k2;
-            if (problem.H0 > 0 && problem.Rho0InvQMax > 0)
-                NumConstraints += k;
         }
 
         public     IDoubleArrayProxy Rx             { get; }

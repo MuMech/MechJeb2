@@ -35,8 +35,9 @@ namespace MechJebLibTest.PSGTests
         // the booster and the upper stage, and with a plan the phases are built from its stages 2, 1 and 0 (see
         // Titan2FlightPlan).  met0 is the MET of the initial state, and turn turns the initial state (the launch site turning
         // with the planet when it turns about the pole).  The initial state is on the pad, so the solve starts at the top of
-        // a vertical rise of rise meters, as the PSG simulation's does on the ground, and with no rise it is a solve in flight.
-        private static Ascent.AscentBuilder Titan2Builder(FlightPlan? plan = null, double met0 = 0, Q3? turn = null, double rise = RISE,
+        // a vertical rise of rise meters, as the PSG simulation's does on the ground, and with a null rise it is a solve in
+        // flight.
+        private static Ascent.AscentBuilder Titan2Builder(FlightPlan? plan = null, double met0 = 0, Q3? turn = null, double? rise = RISE,
             bool coast = false)
         {
             bool hasPlan = plan != null;
@@ -51,8 +52,10 @@ namespace MechJebLibTest.PSGTests
 
             builder.AddStage(32758.6353093992, 6384.144733613521, 456100.006103516, 315.000112652779, 3, 3, flightPlanIndex: hasPlan ? 0 : -1)
                .Initial(r0, q * _titan2V0, r0.normalized, met0, EARTH_MU, EARTH_RBODY)
-               .VerticalRise(rise)
                .SetTarget(TITAN2_PE_R, TITAN2_PE_R, TITAN2_PE_R, _titan2Inc, Deg2Rad(270), 0, 0, false, false, false);
+
+            if (rise != null)
+                builder.PadStart(rise.Value);
 
             if (plan != null)
                 builder.FlightPlan(plan);
@@ -259,7 +262,7 @@ namespace MechJebLibTest.PSGTests
                .AddStage(153180, 35248.993172173155, 2194400, 296, 4, 4, allowShutdown: false)
                .AddStage(31980, 6125.823788668185, 443700, 315, 2, 2)
                .Initial(_titan2R0, _titan2V0, _titan2R0.normalized, 0, EARTH_MU, EARTH_RBODY)
-               .VerticalRise(RISE)
+               .PadStart(RISE)
                .SetTarget(TITAN2_PE_R, TITAN2_PE_R, TITAN2_PE_R, _titan2Inc, Deg2Rad(270), 0, 0, false, false, false)
                .Build();
 
@@ -315,9 +318,9 @@ namespace MechJebLibTest.PSGTests
             using Solution s1 = (shifted.GetOptimizer()?.Solution ?? throw new Exception("null solution")).DeNormalized();
 
             // the shifted trajectory starts at its initial state at MET0, and rises from there
-            s0.TStart.ShouldBeZero();
-            s1.TStart.ShouldEqual(MET0, 1e-12);
-            s1.T0.ShouldEqual(s0.T0 + MET0, 1e-12);
+            s0.T0.ShouldBeZero();
+            s1.T0.ShouldEqual(MET0, 1e-12);
+            s1.StartTime(1).ShouldEqual(s0.StartTime(1) + MET0, 1e-12);
             s1.R(MET0).ShouldEqual(_titan2R0, 1e-6);
             s1.V(MET0).ShouldEqual(_titan2V0, 1e-6);
 
@@ -375,7 +378,7 @@ namespace MechJebLibTest.PSGTests
             normalized.RotateToLaunchSite(r0);
             using Solution turnedSI = normalized.DeNormalized();
 
-            turned.TStart.ShouldBeZero();
+            turned.T0.ShouldBeZero();
             turned.R(0).ShouldEqual(r0, 1e-6);
             turned.V(0).ShouldEqual(turn * _titan2V0, 1e-6);
 
@@ -452,7 +455,7 @@ namespace MechJebLibTest.PSGTests
         {
             const double MET0 = 100;
 
-            Ascent ascent = Titan2Builder(met0: MET0, rise: 0).Build();
+            Ascent ascent = Titan2Builder(met0: MET0, rise: null).Build();
             ascent.Run();
 
             using Solution solution = (ascent.GetOptimizer()?.Solution ?? throw new Exception("null solution")).DeNormalized();
@@ -502,8 +505,8 @@ namespace MechJebLibTest.PSGTests
             using Solution s1 = (psg.Solution ?? throw new Exception("null solution")).DeNormalized();
 
             // the rise from the turned launch site is the same, to the integrator's round-off
-            s1.TStart.ShouldBeZero();
-            s1.T0.ShouldEqual(s0.T0, 1e-9);
+            s1.T0.ShouldBeZero();
+            s1.StartTime(1).ShouldEqual(s0.StartTime(1), 1e-9);
             s1.Segments.ShouldEqual(s0.Segments);
             s1.Tf.ShouldEqual(s0.Tf, SOLVE_TOL);
 
@@ -626,8 +629,9 @@ namespace MechJebLibTest.PSGTests
 
         /// <summary>
         ///     The SI copy of the normalized solution with a vertical rise in front of its phases (Solution.HasRise), as a
-        ///     solution computed on the ground has: on the shared R and V from riseTbar0 to the first segment's start, burning
-        ///     the first segment's stage from riseM0 (kg) down to its mass there, at full throttle straight out along R.
+        ///     solution computed on the ground has: its first phase, on the shared R and V from riseTbar0 to the first segment's
+        ///     start, burning the first segment's stage from riseM0 (kg) down to its mass there, at full throttle straight out
+        ///     along R.
         /// </summary>
         internal static Solution BuildWithRise(FlightPlan? plan, double riseTbar0, double riseM0, params Seg[] segs)
         {
@@ -639,20 +643,41 @@ namespace MechJebLibTest.PSGTests
         }
 
         // each segment is a single cubic Hermite node whose end slopes are both the chord's, so it interpolates linearly; the
-        // rise's Phase is not used
+        // rise is in the first segment's stage
         private static Solution BuildNormalized(FlightPlan? plan, Seg? rise, Seg[] segs)
         {
             InterpolantLayout x0 = segs[0].Y0;
-            var problem = new Problem(_scale, x0.R, x0.V, x0.U, x0.M, TBAR0, MU, RBODY / LENGTH_SCALE, 0, 0, 0, 0, V3.zero,
-                new Kepler3(1, 0, 0), rise.HasValue ? LinearInterpolant(rise.Value) : null);
+            var problem = new Problem(_scale, x0.R, x0.V, x0.U, x0.M, TBAR0, MU, RBODY / LENGTH_SCALE, 0, 0, V3.zero,
+                new Kepler3(1, 0, 0), rise.HasValue ? LinearInterpolant(rise.Value) : null, rise.HasValue ? RisePhase(rise.Value.Phase) : null);
             var solution = new Solution(problem, plan);
             // the solution keeps its own copy
             problem.Rise?.Dispose();
 
             foreach (Seg seg in segs)
+            {
                 solution.AddSegment(LinearInterpolant(seg), seg.Phase);
 
+                // as SolutionBuilder does: the pitchover ramps from straight up where it starts to its kick, the thrust it ends at
+                if (seg.Phase.Pitchover)
+                    solution.SetPitchover(seg.Y0.R.normalized, seg.Y1.U);
+            }
+
             return solution;
+        }
+
+        // the first segment's stage flown up from the ground, as VerticalRise makes it
+        private static Phase RisePhase(Phase first)
+        {
+            Phase phase = first.DeepCopy();
+            phase.Rise = true;
+            phase.Pitchover = false;
+            phase.ZeroLift = false;
+            phase.Unguided = false;
+            phase.MassContinuity = false;
+            phase.PreciseShutdown = false;
+            phase.TerminalStage = false;
+            phase.Skip = false;
+            return phase;
         }
 
         private static VecInterpolant LinearInterpolant(Seg seg)

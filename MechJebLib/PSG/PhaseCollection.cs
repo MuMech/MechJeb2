@@ -30,17 +30,34 @@ namespace MechJebLib.PSG
         public bool IsDuringCoast(int p) =>
             p > 0 && this[p].Coast && this[p].MassContinuity && !this[p - 1].Coast && this[p - 1].AllowShutdown;
 
+        /// <summary>
+        ///     Burn p is a part of a stage that the next phase burns on from, with mass continuity, rather than the end of it:
+        ///     the pitchover (Ascent.SplitForPitchover), and the zero-lift gravity turn that hands over to guidance
+        ///     (Ascent.SplitForGuidance).  The stage's end, its staging and its end mass are the last part's.  The burn before a
+        ///     coast-during is not one: a coast follows it.
+        /// </summary>
+        public static bool ContinuesStage(IList<Phase> phases, int p) =>
+            p + 1 < phases.Count && !phases[p].Coast && !phases[p + 1].Coast && phases[p + 1].MassContinuity;
+
+        public bool ContinuesStage(int p) => ContinuesStage(this, p);
+
+        // the zero-lift gravity turn ends where guidance takes over the rest of its stage, at the handover's dynamic pressure
+        public bool HandsOverToGuidance(int p) => this[p].ZeroLift && ContinuesStage(p);
+
+        // A burn next to a burn with a fixed control has its control tied to that one at the boundary.  A zero-lift gravity turn
+        // has no control variables to tie (it steers along the velocity), so neither does a burn next to it.
         public void SetControlContinuity()
         {
             this[0].ControlContinuity = false;
 
             for (int p = 1; p < Count; p++)
             {
-                bool thisUnCollocatedControl = this[p].Unguided || this[p].Coast;
-                bool prevUnCollocatedControl = this[p - 1].Unguided || this[p - 1].Coast;
+                bool thisUnCollocatedControl = this[p].FixedControl || this[p].Coast;
+                bool prevUnCollocatedControl = this[p - 1].FixedControl || this[p - 1].Coast;
                 bool eitherIsCoast = this[p].Coast || this[p - 1].Coast;
+                bool eitherIsZeroLift = this[p].ZeroLift || this[p - 1].ZeroLift;
 
-                if ((thisUnCollocatedControl || prevUnCollocatedControl) && !eitherIsCoast)
+                if ((thisUnCollocatedControl || prevUnCollocatedControl) && !eitherIsCoast && !eitherIsZeroLift)
                     this[p].ControlContinuity = true;
                 else
                     this[p].ControlContinuity = false;

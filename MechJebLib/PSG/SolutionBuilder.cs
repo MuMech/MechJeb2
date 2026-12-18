@@ -4,6 +4,7 @@
  */
 
 using System.Collections.Generic;
+using MechJebLib.Functions;
 using MechJebLib.Interpolants;
 using MechJebLib.Primitives;
 using MechJebLib.Utils;
@@ -39,9 +40,77 @@ namespace MechJebLib.PSG
             }
 
             AnalyzeStages(_phases, bt, mf);
+
+            _marches = new ControlMarch?[_phases.Count];
+            for (int p = 0; p < _phases.Count; p++)
+                if (Steered(_phases[p]))
+                    _marches[p] = MarchControl(p);
         }
 
         private readonly double[] _tau = { 0, 0.5 - Sqrt(3) / 6, 0.5 + Sqrt(3) / 6 };
+
+        // GL-2's Butcher matrix, for the collocation points at _tau[1] and _tau[2]
+        private static readonly double _a11 = 0.25;
+        private static readonly double _a12 = 0.25 - Sqrt(3) / 6;
+        private static readonly double _a21 = 0.25 + Sqrt(3) / 6;
+        private static readonly double _a22 = 0.25;
+
+        // each steered burn's thrust direction at the ends of its nodes and its rates in them (MarchControl), null for the other
+        // phases
+        private readonly ControlMarch?[] _marches;
+
+        private sealed class ControlMarch
+        {
+            // the direction at the start of each node, and at the end of the last
+            public readonly V3[] Ends;
+
+            // the rates over the phase's fraction at each node's collocation points
+            public readonly V3[] W1;
+            public readonly V3[] W2;
+
+            public ControlMarch(int n)
+            {
+                Ends = new V3[n + 1];
+                W1 = new V3[n];
+                W2 = new V3[n];
+            }
+        }
+
+        // a burn with a thrust direction of its own at each collocation point
+        private static bool Steered(Phase phase) => !phase.FixedControl && !phase.NoControl;
+
+        /// <summary>
+        ///     The thrust direction of steered phase p at the ends of its nodes, and its rates over the phase's fraction at their
+        ///     collocation points.  The optimizer has the direction only at the collocation points, the only ones its dynamics
+        ///     see, so the rest is the quadratic GL-2 collocation would integrate through them, as it does R and V: each node's
+        ///     rates solve its stage equations, U1 = U0 + h (a11 W1 + a12 W2) and U2 = U0 + h (a21 W1 + a22 W2) with h = 1 / N,
+        ///     and its end is their Gauss quadrature, U3 = U0 + h (W1 + W2) / 2 = U0 - √3 U1 + √3 U2, which starts the next
+        ///     node.  The first node turns at a constant rate, along the line through its collocation points.  The direction is
+        ///     then continuous through the phase, and jumps only between phases.  The march is a running sum, so a wiggle in the
+        ///     collocation points carries on to the phase's end undamped.
+        /// </summary>
+        private ControlMarch MarchControl(int p)
+        {
+            PhaseProxy thisPhase = _vars[p];
+            var march = new ControlMarch(_n);
+
+            double h = 1.0 / _n;
+            double det = _a11 * _a22 - _a12 * _a21;
+
+            march.Ends[0] = thisPhase.U[1] - (thisPhase.U[2] - thisPhase.U[1]) * (_tau[1] / (_tau[2] - _tau[1]));
+
+            for (int n = 0; n < _n; n++)
+            {
+                int k = 3 * n;
+                V3 d1 = (thisPhase.U[k + 1] - march.Ends[n]) / h;
+                V3 d2 = (thisPhase.U[k + 2] - march.Ends[n]) / h;
+                march.W1[n] = (_a22 * d1 - _a12 * d2) / det;
+                march.W2[n] = (_a11 * d2 - _a21 * d1) / det;
+                march.Ends[n + 1] = march.Ends[n] + 0.5 * h * (march.W1[n] + march.W2[n]);
+            }
+
+            return march;
+        }
 
         // A phase shorter than this, in normalized time, is too short to fly (Phase.Skip).  Guidance pauses the optimizer before
         // the end of a phase (PSGSimulation's PreStageTime), so the burn guidance is flying is never this short in a new
@@ -77,11 +146,14 @@ namespace MechJebLib.PSG
 
                 phase.TerminalStage = false;
 
-                // a burn the optimizer shut down with propellant left, which guidance cuts at its planned end
-                phase.PropellantLeft = phase.AllowShutdown && !phase.Coast && freeBurntimeLeft;
+                // a burn the optimizer shut down with propellant left, which guidance cuts at its planned end.  The pitchover,
+                // and the gravity turn guidance takes over from, always end with their stage's propellant left, for the part
+                // of the stage after them to burn: neither is a shutdown.
+                bool continuesStage = phases.ContinuesStage(p);
+                phase.PropellantLeft = phase.AllowShutdown && !phase.Coast && !continuesStage && freeBurntimeLeft;
 
                 // hit a stage with some free propellant left
-                if (phase.AllowShutdown && freeBurntimeLeft)
+                if (phase.AllowShutdown && !continuesStage && freeBurntimeLeft)
                     pruningStages = true;
             }
 
@@ -139,6 +211,10 @@ namespace MechJebLib.PSG
                 double tf = ti + bt;
                 solution.AddSegment(interpolant, _phases[p]);
                 ti = tf;
+
+                // the pitchover ramps from straight up at the problem's start to its kick, which the solution evaluates exactly
+                if (_phases[p].Pitchover)
+                    solution.SetPitchover(_problem.R0.normalized, thisPhase.U.First);
             }
 
             return solution;
@@ -162,20 +238,8 @@ namespace MechJebLib.PSG
 
             if (phase.GuidedCoast)
             {
-                V3 u0;
-
-                if (p - 1 >= 0)
-                {
-                    PhaseProxy prevPhase = _vars[p - 1];
-                    u0 = prevPhase.U.Last;
-                }
-                else
-                {
-                    u0 = _problem.U0;
-                }
-
-                PhaseProxy nextPhase = _vars[p + 1];
-                V3 uf = nextPhase.U.First;
+                V3 u0 = p - 1 >= 0 ? LastU(p - 1) : _problem.U0;
+                V3 uf = FirstU(p + 1);
 
                 // the slerp fraction has to be the node's own fraction of the coast, since the hermite is anchored at
                 // t1 = (n + tau1) * h and t2 = (n + tau2) * h and gets extrapolated out to the ends of the segment.
@@ -187,16 +251,39 @@ namespace MechJebLib.PSG
                 y0Layout.T = y1Layout.T = 0;
                 dyT = 0;
             }
-            else if (phase.Unguided)
+            else if (phase.Pitchover)
+            {
+                V3 up = _problem.R0.normalized;
+                y0Layout.U = AscentProblem.PitchoverDirection(up, thisPhase.U.First, (n + _tau[1]) / _n);
+                y1Layout.U = AscentProblem.PitchoverDirection(up, thisPhase.U.First, (n + _tau[2]) / _n);
+                dy0U = dy1U = (y1Layout.U - y0Layout.U) / htau;
+                y0Layout.T = y1Layout.T = thisPhase.T.First;
+                dyT = 0;
+            }
+            else if (phase.FixedControl)
             {
                 y0Layout.U = y1Layout.U = thisPhase.U.First;
                 dy0U = dy1U = V3.zero;
                 y0Layout.T = y1Layout.T = thisPhase.T.First;
                 dyT = 0;
             }
+            else if (phase.ZeroLift)
+            {
+                y0Layout.U = AscentProblem.ZeroLiftDirection(_problem.W, thisPhase.R[k + 1], thisPhase.V[k + 1]);
+                y1Layout.U = AscentProblem.ZeroLiftDirection(_problem.W, thisPhase.R[k + 2], thisPhase.V[k + 2]);
+                dy0U = dy1U = (y1Layout.U - y0Layout.U) / htau;
+                y0Layout.T = y1Layout.T = 1;
+                dyT = 0;
+            }
             else
             {
-                dy0U = dy1U = (thisPhase.U[k + 2] - thisPhase.U[k + 1]) / htau;
+                // the quadratic MarchControl integrates through the node's collocation points, which the hermite with its rates
+                // there is, so it passes through the node's ends and is continuous between nodes: the rate over time is that over
+                // the phase's fraction divided by the burn time (a phase of no length turns nowhere)
+                ControlMarch march = _marches[p]!;
+                double bt = h * _n;
+                dy0U = bt > 0 ? march.W1[n] / bt : V3.zero;
+                dy1U = bt > 0 ? march.W2[n] / bt : V3.zero;
                 y0Layout.U = thisPhase.U[k + 1];
                 y1Layout.U = thisPhase.U[k + 2];
                 y0Layout.T = thisPhase.T[k + 1];
@@ -226,6 +313,17 @@ namespace MechJebLib.PSG
             y1Layout.CopyTo(y1);
             dy1Layout.CopyTo(dy1);
         }
+
+        // The thrust direction at the start and the end of phase p: a zero-lift gravity turn has no control variables, and
+        // steers along the velocity relative to the surface, and a steered burn's is at its first and last nodes' ends
+        // (MarchControl), so a guided coast's slerp meets the burns next to it.
+        private V3 FirstU(int p) => _phases[p].ZeroLift
+            ? AscentProblem.ZeroLiftDirection(_problem.W, _vars[p].R.First, _vars[p].V.First)
+            : _marches[p]?.Ends[0] ?? _vars[p].U.First;
+
+        private V3 LastU(int p) => _phases[p].ZeroLift
+            ? AscentProblem.ZeroLiftDirection(_problem.W, _vars[p].R.Last, _vars[p].V.Last)
+            : _marches[p]?.Ends[_n] ?? _vars[p].U.Last;
 
         // The NLP's dynamics evaluated with constant duals (the discarded derivative work is negligible here).
         private V3 VDot(Phase phase, InterpolantLayout d) => _ascentProblem.VDot(phase, d.R, d.V, d.M, d.U, d.T).M;

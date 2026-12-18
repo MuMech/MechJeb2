@@ -410,15 +410,9 @@ namespace MuMech.UI
         static string Peaks(SolutionTrace t)
         {
             if (!t.Aero.Atmosphere) return Localizer.Format("#MechJeb_NewUI_PsgGraphNoAtmosphere"); //no atmosphere in the plan
-            int qa = ArgMax(t, Column.Q_ALPHA_FRACTION), q = ArgMax(t, Column.Q_FRACTION), aoa = ArgMax(t, Column.AOA);
-            var parts = new List<string>();
-            if (t.Aero.HasQAlphaLimit) //max Qα <<1>> % of limit at MET <<2>> s
-                parts.Add(Localizer.Format("#MechJeb_NewUI_PsgGraphMaxQAlpha", (t[Column.Q_ALPHA_FRACTION, qa] * 100).ToString("F1"), t[Column.MET, qa].ToString("F0")));
-            if (t.Aero.HasQLimit) //max Q <<1>> % at MET <<2>> s
-                parts.Add(Localizer.Format("#MechJeb_NewUI_PsgGraphMaxQ", (t[Column.Q_FRACTION, q] * 100).ToString("F1"), t[Column.MET, q].ToString("F0")));
+            int aoa = ArgMax(t, Column.AOA);
             //max AoA <<1>>° at MET <<2>> s
-            parts.Add(Localizer.Format("#MechJeb_NewUI_PsgGraphMaxAoA", t[Column.AOA, aoa].ToString("F1"), t[Column.MET, aoa].ToString("F0")));
-            return string.Join(", ", parts);
+            return Localizer.Format("#MechJeb_NewUI_PsgGraphMaxAoA", t[Column.AOA, aoa].ToString("F1"), t[Column.MET, aoa].ToString("F0"));
         }
 
         static int ArgMax(SolutionTrace t, Column c)
@@ -570,7 +564,7 @@ namespace MuMech.UI
             }
         }
 
-        // "Altitude m" → "Altitude", "m"; "Qα % of limit" → "Qα", "% of limit"
+        // "Altitude m" → "Altitude", "m"; "Throttle %" → "Throttle", "%"
         internal static void SplitLabel(string label, out string name, out string unit)
         {
             int at = label.IndexOf(" %", StringComparison.Ordinal);
