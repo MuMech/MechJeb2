@@ -93,6 +93,8 @@ namespace MuMech.UI
             MechJebModuleSettings.Changed -= OnSettingsChanged;
             KodeWindow.InputHistory.Changed -= OnInputHistoryChanged;
             DestroyViews();
+            // SideView's canvas outlives the scene and Object.Destroy is deferred: releasing it destroys any window still under it
+            SideViewScreen.Release();
             KodeWindow.Focus.Forget();
             WindowShortcuts.Stop();
             MechJebCommands.Stop();
@@ -244,7 +246,8 @@ namespace MuMech.UI
             try
             {
                 v = factory(m);
-                v.Build((RectTransform)Overlay.Root.transform);
+                // on the screen it was saved on: SideView's while SideView has its canvas, else the main one
+                v.Build(SideViewScreen.For(v.SavedScreen));
                 views[m] = v;
                 return v;
             }

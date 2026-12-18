@@ -14,6 +14,9 @@ namespace MuMech.UI
 
         static RectTransform canvas;
 
+        // a canvas was taken from SideView since the last Release, even one destroyed since: its id is still registered there
+        static bool taken;
+
         /// <summary>True while SideView's extra window is open and can hold a canvas.</summary>
         public static bool Available => SideViewClient.IsAvailable;
 
@@ -25,17 +28,25 @@ namespace MuMech.UI
         {
             get
             {
-                if (canvas == null) canvas = SideViewClient.GetCanvas(CanvasId);
+                if (canvas == null)
+                {
+                    canvas = SideViewClient.GetCanvas(CanvasId);
+                    if (canvas != null) taken = true;
+                }
                 return canvas;
             }
         }
 
-        /// <summary>Destroys MechJeb's canvas on SideView's screen with everything under it. Does nothing when there is none.</summary>
+        /// <summary>
+        /// Destroys MechJeb's canvas on SideView's screen with everything under it, and lets go of its id there, also when the
+        /// canvas was already destroyed. Does nothing when no canvas was taken since the last call.
+        /// </summary>
         public static void Release()
         {
-            if (canvas == null) return;
+            if (!taken) return;
             SideViewClient.ReleaseCanvas(CanvasId);
             canvas = null;
+            taken = false;
         }
 
         /// <summary>The parent for a window on the given screen: SideView's canvas for screen 2 when there is one, else the main overlay.</summary>
