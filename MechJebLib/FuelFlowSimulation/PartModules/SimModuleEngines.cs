@@ -90,6 +90,19 @@ namespace MechJebLib.FuelFlowSimulation.PartModules
         public bool EngineIgnited;
         public bool Flameout;
 
+        // what the staging rules read, as KSP has it (finalThrust, engineShutdown, allowShutdown); the fuel flow simulation reads
+        // none of these. Only a staging manager (SimVesselManager(fillStagingFacts: true)) fills them: elsewhere they stay at
+        // their defaults
+        public double FinalThrust;
+        public bool EngineShutdown;
+        public bool AllowShutdown = true;
+
+        // KSP's IsUnrestartableDeadEngine() as is, where IsUnrestartableDeadEngine above, the fuel flow simulation's, is false
+        // while the vessel has a launch clamp. Read through MechJebLib.Staging.StagingFacts.IsUnrestartableDeadEngineKsp, which
+        // asks the vessel's staging fact reader when there is one; with none, the fact as set
+        public bool IsUnrestartableDeadEngineKspFact;
+        public int  DeadEngineGeneration = -1;
+
         // ModuleEnginesRF throttle response and ignition state, left at RealFuels' declared defaults on other engines
         public bool PressureFed;
         public float ThrottlePressureFedStartupMult;
@@ -260,6 +273,11 @@ namespace MechJebLib.FuelFlowSimulation.PartModules
             CurrentThrottle = 0;
             EngineIgnited = false;
             Flameout = false;
+            FinalThrust = 0;
+            EngineShutdown = false;
+            AllowShutdown = true;
+            IsUnrestartableDeadEngineKspFact = false;
+            DeadEngineGeneration = -1;
             PressureFed = false;
             ThrottlePressureFedStartupMult = 0;
             ThrottleDownMult = 0;
