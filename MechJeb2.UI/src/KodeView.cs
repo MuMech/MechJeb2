@@ -163,13 +163,15 @@ namespace MuMech.UI
 
         /// <summary>
         /// Moves the window to <paramref name="screen"/> (1, KSP's, or 2, SideView's) at its stored position there, above the other
-        /// windows, and saves that screen. Nothing happens when it is on that screen already, or SideView has no canvas for it.
+        /// windows, and saves that screen. Nothing happens when it is on that screen already, or SideView has no canvas for it, or
+        /// only one not sized yet (<see cref="SideViewScreen.Settling" />).
         /// </summary>
         public void MoveToScreen(int screen)
         {
             if (Window == null || screen == Screen) return;
             RectTransform target = screen == 2 ? SideViewScreen.Canvas : screen == 1 ? SideViewScreen.For(1) : null;
-            if (target == null) return;
+            // SideView's canvas, newly made, doesn't have its display's size yet: the window would land, and be saved, in the wrong place
+            if (target == null || screen == 2 && SideViewScreen.Settling) return;
             if (Visible) StorePosition();
             Window.Root.transform.SetParent(target, false);
             Screen = screen;

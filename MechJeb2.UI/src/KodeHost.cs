@@ -134,6 +134,9 @@ namespace MuMech.UI
         {
             // a source scope (KodeKit's CommitPath.As) left open by a handler that threw would give its source to every later edit
             if (KodeKit.Headless.CommitPath.ResetScopes()) Debug.LogWarning("[MechJeb] a KodeKit source scope was left open; closed");
+            // MechJeb's canvas on SideView's screen is made here, before the agent bridge's presses and the windows: no window is
+            // built, moved or updated while it is new and not yet sized for its display (below)
+            if (SideViewScreen.Available) _ = SideViewScreen.Canvas;
             // the agent bridge's requests, answered on the main thread (nothing to do while it is off)
             if (KodeKit.Agent.AgentServer.Running) KodeKit.Agent.AgentServer.Pump();
             // an edit remembered for a window that wasn't built again (closed, or its vessel switched) lets go of the old window
@@ -177,6 +180,10 @@ namespace MuMech.UI
                 Tooltips.FollowPointer(null);
                 return;
             }
+
+            // SideView's canvas still has the main display's size: a window placed on it would land, and be saved, in the wrong
+            // place. The windows wait (a frame, a few at most) for it
+            if (SideViewScreen.Settling) return;
 
             // the conditions MechJebCore.Update shows the windows under
             bool show = core.ShowGui &&
