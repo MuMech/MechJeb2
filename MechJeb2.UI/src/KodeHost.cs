@@ -93,6 +93,8 @@ namespace MuMech.UI
             MechJebModuleSettings.Changed -= OnSettingsChanged;
             KodeWindow.InputHistory.Changed -= OnInputHistoryChanged;
             DestroyViews();
+            // SideView's canvas outlives the scene and Object.Destroy is deferred: releasing it destroys any window still under it
+            SideViewScreen.Release();
             KodeWindow.Focus.Forget();
             WindowShortcuts.Stop();
             MechJebCommands.Stop();
@@ -132,6 +134,9 @@ namespace MuMech.UI
         {
             // a source scope (KodeKit's CommitPath.As) left open by a handler that threw would give its source to every later edit
             if (KodeKit.Headless.CommitPath.ResetScopes()) Debug.LogWarning("[MechJeb] a KodeKit source scope was left open; closed");
+            // MechJeb's canvas on SideView's screen is made here, before the agent bridge's presses and the windows: no window is
+            // built, moved or updated while it is new and not yet sized for its display (below)
+            if (SideViewScreen.Available) _ = SideViewScreen.Canvas;
             // the agent bridge's requests, answered on the main thread (nothing to do while it is off)
             if (KodeKit.Agent.AgentServer.Running) KodeKit.Agent.AgentServer.Pump();
             // an edit remembered for a window that wasn't built again (closed, or its vessel switched) lets go of the old window
@@ -175,6 +180,10 @@ namespace MuMech.UI
                 Tooltips.FollowPointer(null);
                 return;
             }
+
+            // SideView's canvas still has the main display's size: a window placed on it would land, and be saved, in the wrong
+            // place. The windows wait (a frame, a few at most) for it
+            if (SideViewScreen.Settling) return;
 
             // the conditions MechJebCore.Update shows the windows under
             bool show = core.ShowGui &&
@@ -244,7 +253,8 @@ namespace MuMech.UI
             try
             {
                 v = factory(m);
-                v.Build((RectTransform)Overlay.Root.transform);
+                // on the screen it was saved on: SideView's while SideView has its canvas, else the main one
+                v.Build(SideViewScreen.For(v.SavedScreen));
                 views[m] = v;
                 return v;
             }
@@ -300,6 +310,9 @@ namespace MuMech.UI
                 m.WindowVector = new Vector4(m.WindowVector.x * k, m.WindowVector.y * k, m.WindowVector.z, m.WindowVector.w);
                 m.WindowVectorEditor = new Vector4(m.WindowVectorEditor.x * k, m.WindowVectorEditor.y * k, m.WindowVectorEditor.z,
                     m.WindowVectorEditor.w);
+                m.WindowVector2 = new Vector4(m.WindowVector2.x * k, m.WindowVector2.y * k, m.WindowVector2.z, m.WindowVector2.w);
+                m.WindowVector2Editor = new Vector4(m.WindowVector2Editor.x * k, m.WindowVector2Editor.y * k, m.WindowVector2Editor.z,
+                    m.WindowVector2Editor.w);
                 m.Dirty = true;
             }
         }

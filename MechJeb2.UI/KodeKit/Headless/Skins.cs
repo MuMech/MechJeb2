@@ -65,6 +65,9 @@ namespace KodeKit.Headless
         /// <summary>The title bar's close button (red under the pointer).</summary>
         public const string TitleClose = "title-icon.close";
 
+        /// <summary>A title-bar button drawn as a small framed box around its text (a number): the frame always shown, brighter under the pointer.</summary>
+        public const string TitleBox = "title-box";
+
         /// <summary>A row of a plain list (On: selected).</summary>
         public const string ListRow = "list-row";
 
@@ -178,7 +181,7 @@ namespace KodeKit.Headless
         public static readonly string[] All =
         {
             Button, ButtonNormal, ButtonPrimary, ButtonDanger, ButtonSelected, Switch, SwitchKnob, Segment, Tab, TabAttention, TabLine, Pill, StepperField,
-            StepperButton, Chip, TitleIcon, TitleClose, ListRow, HeaderButton, TreeBranch, FocusFrame, ComboRow, PaletteRow, PaletteBar,
+            StepperButton, Chip, TitleIcon, TitleClose, TitleBox, ListRow, HeaderButton, TreeBranch, FocusFrame, ComboRow, PaletteRow, PaletteBar,
             RangeThumb, RangeSlider, Slider, ComboChip, ComboCheck, Kbd, HoldFill, ListStatus, MenuEntry, MenuBar, BusyBar, Spinner, Pip, PipFill, Swatch, SplitHandle,
             TreeCheck, TreeCheckTick, TreeCheckDash, Crumb, CheckBox, Field, ComboCaret, CanvasArea, CanvasNode, CanvasPort, CanvasLink
         };
@@ -510,6 +513,10 @@ namespace KodeKit.Headless
             Tints(s, StyleParts.TitleIcon, StyleFlags.None, clear, iconHover, iconHover);
             Tints(s, StyleParts.TitleClose, StyleFlags.None, clear, CloseRed, CloseRed);
             Fades(s, StyleParts.TitleIcon);
+            // a framed title-bar button: a thin frame and the title icons' text, the frame dimmed at rest, full under the pointer
+            s.Rule(StyleParts.TitleBox).Sprite(SpriteIds.Frame).Fill(p.Text.WithAlpha(0.6f)).Text(p.Text.WithAlpha(0.85f)).Bold(true);
+            Tints(s, StyleParts.TitleBox, StyleFlags.None, Dimmed, white, Pressed);
+            Fades(s, StyleParts.TitleBox);
 
             // list rows: a wash under the pointer, the selected row's text in its bar's colour, dimmed while they can't be picked (selected
             // or not); column headers dim

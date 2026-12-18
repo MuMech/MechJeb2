@@ -64,6 +64,55 @@ namespace MuMech
         [UsedImplicitly, Persistent(pass = (int)Pass.GLOBAL)]
         public Vector4 WindowVectorEditor = new Vector4(10, 40, 0, 0);
 
+        /// <summary>The screen the window is on in flight: 1 is the main screen, 2 is SideView's second screen.</summary>
+        [UsedImplicitly, Persistent(pass = (int)Pass.GLOBAL)]
+        public int WindowScreen = 1;
+
+        /// <summary>The screen the window is on in the editor: 1 is the main screen, 2 is SideView's second screen.</summary>
+        [UsedImplicitly, Persistent(pass = (int)Pass.GLOBAL)]
+        public int WindowScreenEditor = 1;
+
+        /// <summary>The window's position and size on SideView's screen in flight (a Vector4 like <see cref="WindowVector"/>).</summary>
+        [UsedImplicitly, Persistent(pass = (int)Pass.GLOBAL)]
+        public Vector4 WindowVector2 = new Vector4(10, 40, 0, 0);
+
+        /// <summary>The window's position and size on SideView's screen in the editor (a Vector4 like <see cref="WindowVector"/>).</summary>
+        [UsedImplicitly, Persistent(pass = (int)Pass.GLOBAL)]
+        public Vector4 WindowVector2Editor = new Vector4(10, 40, 0, 0);
+
+        /// <summary>The screen the window is on in this scene: <see cref="WindowScreen"/> in flight, <see cref="WindowScreenEditor"/> in the editor.</summary>
+        internal int WindowScreenHere
+        {
+            get => HighLogic.LoadedSceneIsEditor ? WindowScreenEditor : WindowScreen;
+            set
+            {
+                if (HighLogic.LoadedSceneIsEditor) WindowScreenEditor = value;
+                else WindowScreen = value;
+            }
+        }
+
+        /// <summary>
+        /// The window's stored position and size on <paramref name="screen"/> in this scene: <see cref="WindowVector2"/> or
+        /// <see cref="WindowVector2Editor"/> for screen 2, <see cref="WindowVector"/> or <see cref="WindowVectorEditor"/> otherwise.
+        /// </summary>
+        internal Vector4 WindowVectorOn(int screen)
+        {
+            if (screen == 2) return HighLogic.LoadedSceneIsEditor ? WindowVector2Editor : WindowVector2;
+            return HighLogic.LoadedSceneIsEditor ? WindowVectorEditor : WindowVector;
+        }
+
+        /// <summary>Stores the window's position and size on <paramref name="screen"/> in this scene (see <see cref="WindowVectorOn"/>).</summary>
+        internal void SetWindowVectorOn(int screen, Vector4 value)
+        {
+            if (screen == 2)
+            {
+                if (HighLogic.LoadedSceneIsEditor) WindowVector2Editor = value;
+                else WindowVector2 = value;
+            }
+            else if (HighLogic.LoadedSceneIsEditor) WindowVectorEditor = value;
+            else WindowVector = value;
+        }
+
         [UsedImplicitly, Persistent(pass = (int)Pass.GLOBAL)]
         // ReSharper disable once InconsistentNaming
         public bool showInFlight = true;
