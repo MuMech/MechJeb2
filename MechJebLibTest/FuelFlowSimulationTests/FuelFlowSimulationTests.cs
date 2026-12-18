@@ -5,6 +5,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using MechJebLib.FuelFlowSimulation;
 using MechJebLib.FuelFlowSimulation.PartModules;
 using MechJebLib.Primitives;
@@ -792,6 +793,188 @@ namespace MechJebLibTest.FuelFlowSimulationTests
             AssertBurn(segments[0], 0, SEPRATRON_TIN_CAN_MASS, SEPRATRON_SOLID_FUEL, maxFuelFlow, SEPRATRON_ISP, 1);
             segments[0].MaxThrust.ShouldEqual(maxFuelFlow * SEPRATRON_ISP * G0, 1e-6);
             segments[0].MinThrust.ShouldEqual(maxFuelFlow * SEPRATRON_ISP * G0, 1e-6);
+        }
+
+        // a thrust curve scales the flow and the thrust by the fill of the emptiest propellant, as KSP's ModuleEngines.ModifyFlow
+        // does (no stock engine has one, RO's solid motors do).  with the flow falling in a straight line from full to half,
+        // the burn takes 2 ln 2 times as long at the same Δv.  the stage's thrust is its mean over the burn, so the burn time the
+        // node executor works out from it is the burn's own; StartThrust is the one at ignition, and MaxAccel the highest F/m.  a
+        // propellant with ignoreForThrustCurve leaves the curve at its full reading, so the burn is the nominal one.
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void SolidMotorThrustCurveShapesTheBurn(bool ignoreForThrustCurve)
+        {
+            SimVessel v = SimVesselFixtures.SepratronTinCan(100, true, ignoreForThrustCurve);
+            double nominalBurn = SEPRATRON_SOLID_FUEL / SEPRATRON_MAX_FUEL_FLOW;
+            double endMass = SEPRATRON_TIN_CAN_MASS - SEPRATRON_SOLID_FUEL;
+
+            List<FuelStats> segments = Run(v);
+
+            Assert.Single(segments);
+            FuelStats s = segments[0];
+            s.StartMass.ShouldEqual(SEPRATRON_TIN_CAN_MASS, 1e-6);
+            s.EndMass.ShouldEqual(endMass, 1e-6);
+            double ignitionThrust = SEPRATRON_MAX_FUEL_FLOW * SEPRATRON_ISP * G0;
+            s.StartThrust.ShouldEqual(ignitionThrust, 1e-6);
+            s.Isp.ShouldEqual(SEPRATRON_ISP, 1e-6);
+            s.DeltaV.ShouldEqual(SEPRATRON_ISP * G0 * Math.Log(SEPRATRON_TIN_CAN_MASS / endMass), 1e-6);
+            if (ignoreForThrustCurve)
+            {
+                s.DeltaTime.ShouldEqual(nominalBurn, 1e-6);
+                s.Thrust.ShouldEqual(ignitionThrust, 1e-6);
+                s.MaxThrust.ShouldEqual(ignitionThrust, 1e-6);
+                s.MaxAccel.ShouldEqual(ignitionThrust / endMass, 1e-6);
+            }
+            else
+            {
+                // each step holds the flow read at its middle, a hundredth of the fill wide, a touch over the mean flow of the step
+                Assert.InRange(s.DeltaTime, 0.995 * 2 * Math.Log(2) * nominalBurn, 2 * Math.Log(2) * nominalBurn);
+
+                // the mean thrust: the impulse over the burn time
+                s.Thrust.ShouldEqual(SEPRATRON_SOLID_FUEL * SEPRATRON_ISP * G0 / s.DeltaTime, 1e-6);
+                s.MaxThrust.ShouldEqual(s.Thrust, 1e-6);
+
+                // the node executor's burn time, from the Δv at the thrust over the mean mass, is the burn's own
+                double executorBurn = s.DeltaV / (s.Thrust / ((s.StartMass + s.EndMass) / 2));
+                Assert.InRange(executorBurn, 0.99 * s.DeltaTime, 1.01 * s.DeltaTime);
+
+                // F/m peaks at one end of the burn: full thrust on the full motor, or half thrust on the empty one
+                double peak = Math.Max(ignitionThrust / SEPRATRON_TIN_CAN_MASS, 0.5 * ignitionThrust / endMass);
+                Assert.InRange(s.MaxAccel, 0.99 * peak, 1.01 * peak);
+            }
+        }
+
+        private static SimModuleEngines Engine(SimVessel v) => v.Parts.SelectMany(p => p.Modules).OfType<SimModuleEngines>().First();
+
+        // KSP flames an engine out once its flow multiplier is under flameoutBar.  a thrust curve that falls to 0 on an empty
+        // motor crosses the bar at 7 % fill, and the motor stops there with that fuel left, instead of creeping on for ever
+        [Fact]
+        public void ThrustCurveUnderTheFlameoutBarFlamesOut()
+        {
+            SimVessel v = SimVesselFixtures.SepratronTinCan(100, true);
+            SimModuleEngines e = Engine(v);
+            e.ThrustCurve.Clear();
+            PartFixtures.AppendCubicHermite(e.ThrustCurve, 0, 1, 0, 1, 0, 1, 1, 1);
+            e.FlameoutBar = 0.07;
+
+            List<FuelStats> segments = Run(v);
+
+            FuelStats s = segments[0];
+            double burnt = s.StartMass - s.EndMass;
+            Assert.InRange(burnt, 0.92 * SEPRATRON_SOLID_FUEL, 0.94 * SEPRATRON_SOLID_FUEL);
+        }
+
+        // a solid motor's tail-off (RO's Tiny Tim: 31 % of its thrust at 10 % fill, 3 % on the empty motor) falls steeply over
+        // the last steps.  each step holds its flow, so the curve is read at the middle of the step: read at its start, every
+        // step of the tail burns too fast, and the Tiny Tim's burn came out 6 % short in game (Spike 243).  the burn time is
+        // the integral of 1 / flow over the fill, and the flameout bar is 0, as on a SolverEngines engine
+        [Fact]
+        public void ThrustCurveTailOffKeepsTheBurnTime()
+        {
+            SimVessel v = SimVesselFixtures.SepratronTinCan(100, true);
+            SimModuleEngines e = Engine(v);
+            e.ThrustCurve.Clear();
+            const double tailFill = 0.1, tailStart = 0.314, empty = 0.03;
+            double tailSlope = (tailStart - empty) / tailFill;
+            double bodySlope = (1 - tailStart) / (1 - tailFill);
+            PartFixtures.AppendCubicHermite(e.ThrustCurve, 0, tailFill, 0, tailFill, empty, tailSlope, tailStart, tailSlope);
+            PartFixtures.AppendCubicHermite(e.ThrustCurve, tailFill, 1, tailFill, 1 - tailFill, tailStart, bodySlope, 1, bodySlope);
+            e.FlameoutBar = 0;
+            double nominalBurn = SEPRATRON_SOLID_FUEL / SEPRATRON_MAX_FUEL_FLOW;
+            double burn = nominalBurn * (Math.Log(tailStart / empty) / tailSlope + Math.Log(1 / tailStart) / bodySlope);
+
+            List<FuelStats> segments = Run(v);
+
+            FuelStats s = segments[0];
+            s.EndMass.ShouldEqual(SEPRATRON_TIN_CAN_MASS - SEPRATRON_SOLID_FUEL, 1e-6);
+            Assert.InRange(s.DeltaTime, 0.995 * burn, 1.005 * burn);
+        }
+
+        // a curve that tails off to next to nothing on the empty motor (RO's Castor 30XL: 0.001) leaves its last propellant
+        // burning at next to no thrust: wherever the 1 % fill steps fell, the last one could read the curve that close to
+        // empty and take hours over it (Spike 243: 27,000 s for a 160 s burn).  the engine counts as burned out once the curve
+        // reads under its cutoff, 1 % of its peak, so the burn is the one to the cutoff, whatever the fill it starts from.  the
+        // curve is a straight line from 0.001 on the empty motor to tailEnd at tailFill, and on to 1 on the full motor: a
+        // tail-off over the last 2 %, or the Castor's cliff, from 0.23 to 0.001 over the last 0.23 %, which a step of the
+        // fill step the reading at its start allows would span in one
+        public static IEnumerable<object[]> TailOffs() =>
+            from tail in new[] { (fill: 0.02, end: 0.2), (fill: 0.0023, end: 0.23) }
+            from k in Enumerable.Range(0, 15)
+            select new object[] { 1 - 0.0007 * k, tail.fill, tail.end };
+
+        [Theory]
+        [MemberData(nameof(TailOffs))]
+        public void ThrustCurveCutoffEndsTheTail(double startFill, double tailFill, double tailEnd)
+        {
+            SimVessel v = SimVesselFixtures.SepratronTinCan(100, true);
+            SimModuleEngines e = Engine(v);
+            e.ThrustCurve.Clear();
+            const double empty = 0.001, cutoff = 0.01;
+            double tailSlope = (tailEnd - empty) / tailFill;
+            double bodySlope = (1 - tailEnd) / (1 - tailFill);
+            PartFixtures.AppendCubicHermite(e.ThrustCurve, 0, tailFill, 0, tailFill, empty, tailSlope, tailEnd, tailSlope);
+            PartFixtures.AppendCubicHermite(e.ThrustCurve, tailFill, 1, tailFill, 1 - tailFill, tailEnd, bodySlope, 1, bodySlope);
+            e.FlameoutBar = 0;
+            e.ThrustCurvePeak = 1;
+            SimResource fuel = e.Part.Resources[ResourceFixtures.SOLID_FUEL];
+            fuel.Amount = startFill * fuel.MaxAmount;
+            e.Part.Resources[ResourceFixtures.SOLID_FUEL] = fuel;
+
+            double nominalBurn = SEPRATRON_SOLID_FUEL / SEPRATRON_MAX_FUEL_FLOW;
+            double startCurve = tailEnd + bodySlope * (startFill - tailFill);
+            double burn = nominalBurn * (Math.Log(tailEnd / cutoff) / tailSlope + Math.Log(startCurve / tailEnd) / bodySlope);
+            double cutoffFill = (cutoff - empty) / tailSlope;
+
+            List<FuelStats> segments = Run(v);
+
+            FuelStats s = segments[0];
+            Assert.InRange(s.DeltaTime, 0.995 * burn, 1.005 * burn);
+            // the propellant under the cutoff stays in the motor, give or take the last fill step
+            double left = s.EndMass - (SEPRATRON_TIN_CAN_MASS - SEPRATRON_SOLID_FUEL);
+            Assert.InRange(left, 0, (cutoffFill + 0.01) * SEPRATRON_SOLID_FUEL);
+        }
+
+        // RealFuels reads the curve at its curveResource's fill above the residuals, as a fraction of the capacity above them: a
+        // full motor reads 1, where KSP's reading of the emptiest propellant, net of the residuals over the whole capacity, is 0.9
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void RealFuelsCurveResourceReadsFromTheResiduals(bool curveResource)
+        {
+            SimVessel v = SimVesselFixtures.SepratronTinCan(100, true);
+            SimModuleEngines e = Engine(v);
+            e.ModuleResiduals = 0.1;
+            if (curveResource)
+                e.ThrustCurveResourceId = ResourceFixtures.SOLID_FUEL;
+
+            List<FuelStats> segments = Run(v);
+
+            double full = SEPRATRON_MAX_FUEL_FLOW * SEPRATRON_ISP * G0;
+            // the fixture's curve is 0.5 + 0.5 fill
+            segments[0].StartThrust.ShouldEqual(curveResource ? full : 0.95 * full, 1e-6);
+        }
+
+        // with thrustCurveUseTime RealFuels reads the curve at the seconds since ignition: full thrust for 2 s, then half, so the
+        // rest of the fuel takes twice as long
+        [Fact]
+        public void RealFuelsThrustCurveByTime()
+        {
+            SimVessel v = SimVesselFixtures.SepratronTinCan(100, true);
+            SimModuleEngines e = Engine(v);
+            e.ThrustCurve.Clear();
+            PartFixtures.AppendConstant(e.ThrustCurve, 0, 2, 1);
+            PartFixtures.AppendConstant(e.ThrustCurve, 2, 10, 0.5);
+            e.ThrustCurveUseTime = true;
+            e.ThrustCurveTime = 0;
+            double nominalBurn = SEPRATRON_SOLID_FUEL / SEPRATRON_MAX_FUEL_FLOW;
+
+            List<FuelStats> segments = Run(v);
+
+            FuelStats s = segments[0];
+            s.StartThrust.ShouldEqual(SEPRATRON_MAX_FUEL_FLOW * SEPRATRON_ISP * G0, 1e-6);
+            Assert.InRange(s.DeltaTime, 2 + 2 * (nominalBurn - 2) - 0.15, 2 + 2 * (nominalBurn - 2) + 0.15);
+            s.DeltaV.ShouldEqual(SEPRATRON_ISP * G0 * Math.Log(s.StartMass / s.EndMass), 1e-6);
         }
 
         // higher up, the Whiplash's ATMCurve gives it a flowMultiplier below 1, and it burns its fuel more slowly, at less

@@ -468,12 +468,12 @@ namespace MechJebLibTest.FuelFlowSimulationTests
         ///     A probe core with a Sepratron I set to throttleLimiter, in stage 0.  This has not been captured in KSP, so the
         ///     persistentIds are made up.
         /// </summary>
-        public static SimVessel SepratronTinCan(float throttleLimiter)
+        public static SimVessel SepratronTinCan(float throttleLimiter, bool thrustCurve = false, bool ignoreForThrustCurve = false)
         {
             SimVessel v = NewVessel(0);
 
             SimPart probe = ProbeStackLarge(v, 1);
-            SimPart sepratron = SepMotor1(v, 2, 0, new V3(1, 0, 0), throttleLimiter);
+            SimPart sepratron = SepMotor1(v, 2, 0, new V3(1, 0, 0), throttleLimiter, thrustCurve, ignoreForThrustCurve);
 
             MakeRoot(probe);
 
@@ -1208,13 +1208,15 @@ namespace MechJebLibTest.FuelFlowSimulationTests
         public static void CrossFeed(params SimPart[] parts) => CrossFeedSet(parts, parts);
 
         // gives each of the members the crossfeed set, in the order KSP lists it, which may include parts that have sets of
-        // their own
+        // their own. The lookup the staging rules read is filled with it, as a staging manager fills it
         public static void CrossFeedSet(SimPart[] set, params SimPart[] members)
         {
             foreach (SimPart p in members)
             {
                 p.CrossFeedPartSet.Clear();
                 p.CrossFeedPartSet.AddRange(set);
+                p.CrossFeedPartLookup.Clear();
+                p.CrossFeedPartLookup.UnionWith(set);
             }
         }
 

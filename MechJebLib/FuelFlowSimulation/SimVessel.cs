@@ -51,6 +51,12 @@ namespace MechJebLib.FuelFlowSimulation
         public double T;
         public V3 R, V, U;
 
+        // the staging rules' reflection facts, read when a rule asks (MechJebLib.Staging.StagingFacts): the host's reader, set
+        // by a staging manager only, and the generation the read facts belong to, which each SimVesselPredicates moves on.
+        // The generation is never reset, so a part's or module's own generation (-1 when cleared) never matches by chance
+        public Staging.IStagingFactReader? StagingFactReader;
+        public int StagingFactGeneration;
+
         // CurrentStage gets scribbled over by the FuelFlowSimulation, SetCurrentStage() is intended to be used in
         // the VesselBuilder and DecouplingAnalyzer to figure out the right value, ResetCurrentStage() is called by
         // the VesselUpdater to reset it back.
@@ -109,17 +115,60 @@ namespace MechJebLib.FuelFlowSimulation
             }
         }
 
+        // the stage whose parts all had their SimPart.Mass computed by UpdateMass(), int.MinValue when none has
+        private int _massStage = int.MinValue;
+
+        // test only: every UpdateMass() recomputes the mass of every part, for comparing the results and timing both ways
+        internal static bool RecomputeEveryPartMass;
+
+        // the mass of a part without resources only changes with CurrentStage (its staged or unstaged module mass), so it is
+        // computed on the first UpdateMass() of a stage, and later ones recompute only the parts with resources.  the sum
+        // adds every part's Mass in the same order either way, so Mass is the same to the last bit.  a caller that changed
+        // a part outside a FuelFlowSimulation run calls InvalidateMass() first (Run() does it).
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void UpdateMass()
         {
             Mass = 0;
 
-            foreach (SimPart part in PartsRemainingInStage[CurrentStage])
+            if (RecomputeEveryPartMass)
             {
-                part.UpdateMass();
+                foreach (SimPart part in PartsRemainingInStage[CurrentStage])
+                {
+                    part.UpdateMass();
+                    Mass += part.Mass;
+                }
+
+                return;
+            }
+
+            List<SimPart> parts = PartsRemainingInStage[CurrentStage];
+
+            if (_massStage != CurrentStage)
+            {
+                for (int i = 0; i < parts.Count; i++)
+                {
+                    SimPart part = parts[i];
+                    part.UpdateMass();
+                    Mass += part.Mass;
+                }
+
+                _massStage = CurrentStage;
+                return;
+            }
+
+            for (int i = 0; i < parts.Count; i++)
+            {
+                SimPart part = parts[i];
+                if (part.Resources.Count > 0)
+                    part.UpdateMass();
                 Mass += part.Mass;
             }
         }
+
+        // the parts' masses are recomputed in full on the next UpdateMass(): a part may have changed since the last one (the
+        // VesselUpdater refreshes the resources and the disabled resources' mass between runs)
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public void InvalidateMass() => _massStage = int.MinValue;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void Stage()
@@ -284,6 +333,8 @@ namespace MechJebLib.FuelFlowSimulation
         private static void Clear(SimVessel v)
         {
             v.HasLaunchClamp = false;
+            v.StagingFactReader = null;
+            v._massStage = int.MinValue;
             v.Parts.Clear();
             v.PartsRemainingInStage.Clear();
             v.AvionicsRemainingInStage.Clear();

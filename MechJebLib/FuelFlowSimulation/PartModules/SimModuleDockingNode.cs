@@ -16,6 +16,11 @@ namespace MechJebLib.FuelFlowSimulation.PartModules
         public bool Staged = false;
         public SimPart? AttachedPart;
 
+        // the staging rules' unfired decoupler, as KSP has it: staged, staging enabled on the module and the part; and the part
+        // it releases (the node's own part when the part on its reference node is its parent), null when it releases nothing
+        public bool IsUnfired;
+        public SimPart? DecoupledPart;
+
         public override void Dispose() => _pool.Release(this);
 
         public static SimModuleDockingNode Borrow(SimPart part)
@@ -30,6 +35,8 @@ namespace MechJebLib.FuelFlowSimulation.PartModules
             base.Clear();
             Staged = false;
             AttachedPart = null;
+            IsUnfired = false;
+            DecoupledPart = null;
         }
 
         private static SimModuleDockingNode New() => new SimModuleDockingNode();

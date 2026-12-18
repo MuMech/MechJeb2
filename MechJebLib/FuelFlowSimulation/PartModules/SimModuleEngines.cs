@@ -52,6 +52,33 @@ namespace MechJebLib.FuelFlowSimulation.PartModules
         public float MinThrust;
         public float MultIsp;
         public float Clamp;
+
+        // a thrust curve changes an engine's flow as its tanks drain, which a step at a fixed flow can't follow: while one
+        // burns, a step moves the fill the curve is read at by at most this much, and the curve is read again for the next
+        public const double THRUST_CURVE_FILL_STEP = 0.01;
+
+        // but a step is never shorter than KSP's physics frame, which is how often KSP reads the curve itself
+        public const double THRUST_CURVE_MIN_STEP = 0.02;
+
+        // KSP flames an engine out when its flow multiplier drops below this (ModuleEngines.CalculateThrust).  0 on a
+        // SolverEngines engine, which uses the field as its own flameout switch
+        public double FlameoutBar;
+
+        // RealFuels reads the thrust curve at the fill of its curveResource alone, net of the residuals (-1: KSP's reading, the
+        // emptiest propellant), or with thrustCurveUseTime at the seconds since ignition, ThrustCurveTime, which the simulation
+        // advances as the engine burns
+        public int    ThrustCurveResourceId = -1;
+        public bool   ThrustCurveUseTime;
+        public double ThrustCurveTime;
+
+        // the highest key of the thrust curve (0: not known, no cutoff).  a curve read by fill counts the engine as burned out
+        // once it reads under THRUST_CURVE_CUTOFF of it: a solid motor's curve tails off towards 0 on the empty motor, and its
+        // last propellant would burn at next to no thrust for hours, where the game's thrust has long faded out.  and its fill
+        // step shrinks with the reading, so that a step is about the same time all through the burn: the tail-off, which
+        // burns slowly, is followed as closely as the rest, and the cutoff is found within a short step
+        public double ThrustCurvePeak;
+        public const double THRUST_CURVE_CUTOFF = 0.01;
+        private bool _thrustCurveBurnedOut;
         public float FlowMultCap;
         public float FlowMultCapSharpness;
         public bool ThrottleLocked;
@@ -89,6 +116,19 @@ namespace MechJebLib.FuelFlowSimulation.PartModules
         public float CurrentThrottle;
         public bool EngineIgnited;
         public bool Flameout;
+
+        // what the staging rules read, as KSP has it (finalThrust, engineShutdown, allowShutdown); the fuel flow simulation reads
+        // none of these. Only a staging manager (SimVesselManager(fillStagingFacts: true)) fills them: elsewhere they stay at
+        // their defaults
+        public double FinalThrust;
+        public bool EngineShutdown;
+        public bool AllowShutdown = true;
+
+        // KSP's IsUnrestartableDeadEngine() as is, where IsUnrestartableDeadEngine above, the fuel flow simulation's, is false
+        // while the vessel has a launch clamp. Read through MechJebLib.Staging.StagingFacts.IsUnrestartableDeadEngineKsp, which
+        // asks the vessel's staging fact reader when there is one; with none, the fact as set
+        public bool IsUnrestartableDeadEngineKspFact;
+        public int  DeadEngineGeneration = -1;
 
         // ModuleEnginesRF throttle response and ignition state, left at RealFuels' declared defaults on other engines
         public bool PressureFed;
@@ -144,6 +184,13 @@ namespace MechJebLib.FuelFlowSimulation.PartModules
         private bool CanDrawResources()
         {
             if (NoPropellants)
+                return false;
+
+            // a flow multiplier under the bar flames the engine out: an air-breather too high up, or a thrust curve near its end
+            if (FlowMultiplier < FlameoutBar)
+                return false;
+
+            if (UseThrustCurve && _thrustCurveBurnedOut)
                 return false;
 
             SimVessel vessel = Part.Vessel;
@@ -260,12 +307,23 @@ namespace MechJebLib.FuelFlowSimulation.PartModules
             CurrentThrottle = 0;
             EngineIgnited = false;
             Flameout = false;
+            FinalThrust = 0;
+            EngineShutdown = false;
+            AllowShutdown = true;
+            IsUnrestartableDeadEngineKspFact = false;
+            DeadEngineGeneration = -1;
             PressureFed = false;
             ThrottlePressureFedStartupMult = 0;
             ThrottleDownMult = 0;
             ThrottleClamp = 0;
             UseThrottleCurve = false;
             Ignited = false;
+            FlameoutBar = 0;
+            ThrustCurveResourceId = -1;
+            ThrustCurveUseTime = false;
+            ThrustCurveTime = 0;
+            ThrustCurvePeak = 0;
+            _thrustCurveBurnedOut = false;
             ThrustDirectionVectors.Clear();
             PropellantFlowModes.Clear();
             ResourceConsumptions.Clear();
@@ -458,10 +516,11 @@ namespace MechJebLib.FuelFlowSimulation.PartModules
             }
 
             if (UseThrustCurve)
-                // MJ doesn't support thrust curves.  And Engines where "1.0" values don't give reasonable numbers
-                // will not work with MJ.  I don't think this will be much of a problem, but I don't care if it is.
-                //flowMultiplier *= ThrustCurve.Evaluate(0.5);
-                flowMultiplier *= 1.0;
+            {
+                double reading = ThrustCurve.Evaluate(ThrustCurveMidStep());
+                _thrustCurveBurnedOut = !ThrustCurveUseTime && reading < THRUST_CURVE_CUTOFF * ThrustCurvePeak;
+                flowMultiplier *= reading;
+            }
 
             if (UseVelCurve)
                 flowMultiplier *= VelCurve.Evaluate(_machNumber);
@@ -477,6 +536,137 @@ namespace MechJebLib.FuelFlowSimulation.PartModules
                 flowMultiplier = Clamp;
 
             return flowMultiplier;
+        }
+
+        // where the thrust curve is read, and the time in which that point would cross the whole curve at the drains of the
+        // current step.  as in KSP's ModuleEngines.ModifyFlow, it is the fill of the emptiest of the propellants over the parts
+        // the engine draws each from, less the residuals, as a fraction of their capacity: a propellant with
+        // ignoreForThrustCurve, or one nothing on the vessel holds, is left out.  RealFuels reads it at its curve resource
+        // alone, as a fraction of the capacity above the residuals, or with thrustCurveUseTime at the seconds since ignition
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private (double at, double maxTime) ThrustCurveReading()
+        {
+            if (ThrustCurveUseTime)
+                return (ThrustCurveTime, ThrustCurve.MaxT > 0 && !double.IsInfinity(ThrustCurve.MaxT) ? ThrustCurve.MaxT : double.MaxValue);
+
+            bool   byResource = ThrustCurveResourceId >= 0;
+            double ratio      = 1;
+            double maxTime    = double.MaxValue;
+
+            for (int i = 0; i < Propellants.Count; i++)
+            {
+                SimPropellant p = Propellants[i];
+
+                if (byResource ? p.id != ThrustCurveResourceId : p.ignoreForThrustCurve)
+                    continue;
+
+                PropellantTotals(p, out double amount, out double capacity, out double drain);
+
+                double usable = byResource ? capacity * (1 - ModuleResiduals) : capacity;
+                if (usable <= 0)
+                    continue;
+
+                ratio = System.Math.Min(ratio, System.Math.Max(amount - capacity * ModuleResiduals, 0) / usable);
+                if (drain > 0)
+                    maxTime = System.Math.Min(maxTime, usable / drain);
+            }
+
+            return (ratio, maxTime);
+        }
+
+        // the step's flow is held for the whole step, so the curve is read at the middle of the step the simulation will take:
+        // read at its start, a curve that falls steeply (a solid motor's tail-off) gives each step too much flow and the burn
+        // ends early.  the step moves the reading by the fill step, or the minimum step's worth at the drains last applied, and
+        // the last one ends where the propellant runs out
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private double ThrustCurveMidStep()
+        {
+            (double at, double maxTime) = ThrustCurveReading();
+
+            if (maxTime >= double.MaxValue)
+                return at;
+
+            double stepTime = System.Math.Max(ThrustCurveFillStep(at) * maxTime, THRUST_CURVE_MIN_STEP);
+
+            if (ThrustCurveUseTime)
+                return at + 0.5 * stepTime;
+
+            return at - 0.5 * System.Math.Min(stepTime / maxTime, at);
+        }
+
+        // the time in which the point the thrust curve is read at moves by its fill step, at the drains of the current step
+        public double ThrustCurveMaxTime()
+        {
+            (double at, double maxTime) = ThrustCurveReading();
+            return maxTime < double.MaxValue ? ThrustCurveFillStep(at) * maxTime : maxTime;
+        }
+
+        // the fill step, shrunk by the curve's reading at the start of the step over its peak (see ThrustCurvePeak), down to
+        // the cutoff's share of it.  and halved until the curve at the step's end still reads at least half of its start: a
+        // tail-off can fall off a cliff within one step (RO's Castor 30XL: from 0.23 to 0.001 over the last 0.23 % of the fill),
+        // and a step that spans it holds the reading at its middle all the way down, or ends the burn over the cliff's edge
+        private const double THRUST_CURVE_MIN_FILL_STEP = 1e-6;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private double ThrustCurveFillStep(double at)
+        {
+            if (ThrustCurveUseTime || ThrustCurvePeak <= 0)
+                return THRUST_CURVE_FILL_STEP;
+
+            double reading = ThrustCurve.Evaluate(at);
+            double step    = THRUST_CURVE_FILL_STEP * System.Math.Min(System.Math.Max(reading / ThrustCurvePeak, THRUST_CURVE_CUTOFF), 1);
+
+            while (step > THRUST_CURVE_MIN_FILL_STEP && ThrustCurve.Evaluate(System.Math.Max(at - step, 0)) < 0.5 * reading)
+                step *= 0.5;
+
+            return step;
+        }
+
+        // the amount, capacity and current drain of a propellant over the parts the engine draws it from: the sets KSP's
+        // Part.GetConnectedResourceTotals sums for the propellant's flow mode
+        private void PropellantTotals(SimPropellant p, out double amount, out double capacity, out double drain)
+        {
+            amount   = 0;
+            capacity = 0;
+            drain    = 0;
+
+            switch (p.FlowMode)
+            {
+                case SimFlowMode.NO_FLOW:
+                    AddResourceTotals(Part, p.id, ref amount, ref capacity, ref drain);
+                    break;
+                case SimFlowMode.ALL_VESSEL:
+                case SimFlowMode.ALL_VESSEL_BALANCE:
+                case SimFlowMode.STAGE_PRIORITY_FLOW:
+                case SimFlowMode.STAGE_PRIORITY_FLOW_BALANCE:
+                    AddResourceTotals(Part.Vessel.PartsRemainingInStage[Part.Vessel.CurrentStage], p.id, ref amount, ref capacity, ref drain);
+                    break;
+                case SimFlowMode.STAGE_STACK_FLOW:
+                case SimFlowMode.STAGE_STACK_FLOW_BALANCE:
+                case SimFlowMode.STACK_PRIORITY_SEARCH:
+                    AddResourceTotals(Part.CrossFeedPartSet, p.id, ref amount, ref capacity, ref drain);
+                    break;
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static void AddResourceTotals(IReadOnlyList<SimPart> parts, int resourceId, ref double amount, ref double capacity,
+            ref double drain)
+        {
+            for (int i = 0; i < parts.Count; i++)
+                AddResourceTotals(parts[i], resourceId, ref amount, ref capacity, ref drain);
+        }
+
+        // a free resource (massless, or air from an intake) is never drained, so it has no fill to read
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static void AddResourceTotals(SimPart part, int resourceId, ref double amount, ref double capacity, ref double drain)
+        {
+            if (!part.TryGetResource(resourceId, out SimResource resource) || resource.Free)
+                return;
+
+            amount   += resource.Amount;
+            capacity += resource.MaxAmount;
+            drain    += part.ResourceDrain(resourceId);
         }
 
         // for a single EngineModule, evaluate its ISP, subject to all the different possible curves
@@ -624,7 +814,7 @@ namespace MechJebLib.FuelFlowSimulation.PartModules
             sb.Append("  Propellants:");
             foreach (SimPropellant p in Propellants)
                 sb.Append(Invariant(
-                    $" [id={p.id} ignoreForIsp={p.ignoreForIsp} ratio={p.ratio:G17} flowMode={p.FlowMode} density={p.density:G17}]"));
+                    $" [id={p.id} ignoreForIsp={p.ignoreForIsp} ratio={p.ratio:G17} flowMode={p.FlowMode} density={p.density:G17}{(p.ignoreForThrustCurve ? " ignoreForThrustCurve=True" : "")}]"));
             return sb.ToString();
         }
     }
