@@ -507,6 +507,50 @@ namespace KodeKit.Headless
             return sb.ToString();
         }
 
+        // ---- an orbiting camera (no commit target: view state) ----
+
+        /// <summary>The verbs <see cref="Orbit"/> takes.</summary>
+        public static readonly string[] OrbitActions = { "set", "drag", "wheel", "key", "reset" };
+
+        const string OrbitUsage = "a 3D view takes set <yaw> <pitch> <zoom>, drag <dx> <dy>, wheel <notches>, key left|right|up|down|pageup|pagedown|home or reset";
+
+        /// <summary>
+        /// A 3D view's verbs as the agent, through the model's own calls: <c>set yaw pitch zoom</c> (<see cref="OrbitModel.Set"/>, held to
+        /// its limits), <c>drag dx dy</c> in px, y up (<see cref="OrbitModel.Drag"/>), <c>wheel notches</c> (<see cref="OrbitModel.Wheel"/>),
+        /// <c>key name</c> (<see cref="OrbitModel.Key"/>) and <c>reset</c> (<see cref="OrbitModel.Reset"/>). A view that is already there
+        /// is not an error. Null on success.
+        /// </summary>
+        public static string Orbit(OrbitModel m, string action, string[] args)
+        {
+            if (m == null) return "no 3D view";
+            args = args ?? new string[0];
+            if (Array.IndexOf(OrbitActions, action) < 0) return OrbitUsage;
+            if (!m.Enabled) return "the 3D view is disabled";
+            switch (action)
+            {
+                case "set":
+                    if (args.Length < 3 || !Number(args[0], out double yaw) || !Number(args[1], out double pitch) || !Number(args[2], out double zoom))
+                        return "set takes yaw, pitch and zoom";
+                    m.Set(new OrbitView(yaw, pitch, zoom), Agent);
+                    return null;
+                case "drag":
+                    if (args.Length < 2 || !Number(args[0], out double dx) || !Number(args[1], out double dy)) return "drag takes dx and dy in px";
+                    m.Drag(dx, dy, Agent);
+                    return null;
+                case "wheel":
+                    if (args.Length < 1 || !Number(args[0], out double notches)) return "wheel takes a number of notches (positive: closer)";
+                    m.Wheel(notches, Agent);
+                    return null;
+                case "key":
+                    if (args.Length < 1 || !Enum.TryParse(args[0], true, out PartKey key)) return OrbitUsage;
+                    m.Key(key, Agent);
+                    return null;
+                default:
+                    m.Reset(Agent);
+                    return null;
+            }
+        }
+
         // ---- a node canvas (no commit target) ----
 
         /// <summary>The verbs <see cref="Canvas"/> takes.</summary>
@@ -687,6 +731,9 @@ namespace KodeKit.Headless
 
         static bool Number(string s, out float v) =>
             float.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out v) && !float.IsNaN(v) && !float.IsInfinity(v);
+
+        static bool Number(string s, out double v) =>
+            double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out v) && !double.IsNaN(v) && !double.IsInfinity(v);
 
         static string Written(bool ok) => ok ? null : "the value is not of the control's type";
 

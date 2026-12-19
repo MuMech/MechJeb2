@@ -62,6 +62,9 @@ namespace KodeKit.Agent
         /// <summary>The node canvas a "canvas" control is.</summary>
         public NodeCanvasView Canvas;
 
+        /// <summary>The 3D view's camera an "orbit" control is.</summary>
+        public OrbitModel Orbit;
+
         /// <summary>The open menu a "menu" control is (one level of it: the root, or the submenu it has open).</summary>
         public MenuModel Menu;
 
@@ -180,6 +183,9 @@ namespace KodeKit.Agent
                 // a node canvas (KodeWindow.NodeCanvas): its selection as the value, the verbs of ControlActions.Canvas
                 foreach (NodeCanvasView.CanvasAreaHandler h in root.GetComponentsInChildren<NodeCanvasView.CanvasAreaHandler>(false))
                     if (h.View != null) list.Add(FromCanvas(w, refs.Of(w.Serial, 'c', h.GetInstanceID()), h.View));
+                // a 3D view's camera (OrbitInput): "yaw pitch zoom" as the value, the verbs of ControlActions.Orbit
+                foreach (OrbitInput o in root.GetComponentsInChildren<OrbitInput>(false))
+                    if (o.Model != null) list.Add(FromOrbit(w, refs.Of(w.Serial, 'o', o.GetInstanceID()), o));
                 foreach (Transform cell in root.GetComponentsInChildren<Transform>(false))
                 {
                     if (cell.name != "LiveCell" || Owned(cell)) continue;
@@ -443,6 +449,17 @@ namespace KodeKit.Agent
                 Ref = r, Kind = "canvas", Label = Clean(m.Label ?? ""), Window = w, Canvas = v, Anchor = v.Area.gameObject, Enabled = m.Enabled && GroupsAllow(v.Area.transform),
                 Description = m.Nodes.Count + " nodes, " + m.Links.Count + " links", Value = ControlActions.CanvasValue(m),
                 Items = ControlActions.CanvasItems(m), Actions = ControlActions.CanvasActions
+            };
+        }
+
+        // a 3D view's camera: its view ("yaw pitch zoom") as the value
+        static Control FromOrbit(KodeWindow w, string r, OrbitInput o)
+        {
+            OrbitModel m = o.Model;
+            return new Control
+            {
+                Ref = r, Kind = "orbit", Label = Clean(KodeWindow.ShownLabel(m.Label ?? "")), Window = w, Orbit = m, Anchor = o.gameObject,
+                Enabled = m.Enabled && GroupsAllow(o.transform), Value = m.Value.ToString(), Actions = ControlActions.OrbitActions
             };
         }
 
@@ -979,6 +996,8 @@ namespace KodeKit.Agent
                         return Dialog(c.Dialog, action, args);
                     case "canvas":
                         return ControlActions.Canvas(c.Canvas.Model, action, args);
+                    case "orbit":
+                        return ControlActions.Orbit(c.Orbit, action, args);
                     case "palette":
                         return Palette(action, args);
                     case "menu":

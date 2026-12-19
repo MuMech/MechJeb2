@@ -978,6 +978,35 @@ of their series has its own Y range and unit.
 - `ToFraction`/`FromFraction` map data to the plot's 0..1, and `Show(from, to)` zooms to a range (a burn): the range picker
   and the timeline below use them.
 
+### 3D figures: turn, tilt and zoom (`OrbitModel`, `OrbitInput`)
+
+A figure drawn by a camera that orbits a target (the Topographic Map) keeps the camera's place in a
+`KodeKit.Headless.OrbitModel`: an `OrbitView` (yaw, pitch, zoom factor), with no Unity type, tested in MechJebLibTest
+(`OrbitModelTests`). Its rules are in its summary: the yaw wraps, the pitch and zoom are held to the limits given to its
+constructor, and the wheel and zoom keys also to the host's `ZoomLimits` at the view.
+
+- `OrbitInput.Add(figure, model)` puts the pointer on the figure's raycast target: a left drag turns and tilts (the ground
+  follows the pointer), the wheel zooms, a double-click goes back to `Home`. It takes the drag, so the window doesn't move.
+- View state, as a graph's pan and zoom: no commit. A host that keeps the view (a module's settings, as the window's size)
+  does so in `ValueChanged`, and sets a view read again with `Set(view, ChangeSource.Program)`.
+- Keys: `Key(PartKey)` turns (Left, Right), tilts (Up, Down), zooms (PageUp, PageDown) and goes home (Home) for the agent
+  bridge and tests; no key is routed from the game (Design notes).
+- The agent bridge lists each `OrbitInput` as an "orbit" control, its value "yaw pitch zoom", with the verbs `set`, `drag`,
+  `wheel`, `key` and `reset` (`ControlActions.Orbit`).
+
+### A figure's size in steps (`ZoomStepsModel`)
+
+A size chosen among steps, automatically by the host or by hand (the Topographic Map's 25 to 800 km maps): a
+`KodeKit.Headless.ZoomStepsModel`, no Unity type, tested in MechJebLibTest (`ZoomStepsModelTests`). Its value is a `ZoomSteps`
+(automatic or not, and the hand's step); the host tells it the step its automatic rule shows (`Shown`).
+
+- Drawn as three buttons in a row: "+" (`In`: one step smaller), a circle (`ToggleAuto`: filled while automatic, empty by hand)
+  and "−" (`Out`: one step larger). "+" and "−" start from the step shown and switch to by hand; the view sets their buttons'
+  interactable from `CanIn` and `CanOut`, so they grey out at the ends. Back to automatic takes the host's step at once.
+- The buttons are ordinary KodeKit buttons named by their '#key', so the agent bridge presses them; the circle's button keeps its
+  hidden text for its key and tooltip.
+- View state, as the camera: no commit; the host keeps the value in its settings through `ValueChanged`.
+
 ### Graphs: a range and points (`LineGraph.Ranges`)
 
 `graph.EnableRanges(model)` adds a range selection and marked points on the X axis: a `KodeKit.Headless.RangeModel` on the
@@ -1444,7 +1473,7 @@ pattern checks (`Patterns.Check`) and an accessibility tree read them from the c
   Move up/down), adds (a registry drop or click) and removals (Remove) are commits with the source of the gesture, so
   `AnyCommit`, the bridge's change feed and `Settled` see them. Its `State` (the item list and the selection, restored only
   while the same window is edited) is what an undo stack would take back; the editor doesn't opt into undo (`UndoButtons()`).
-- **Out: view state,** which no module stores and no undo should take back: a graph's pan and zoom (`ViewportModel`), the range
+- **Out: view state,** which no module stores and no undo should take back: a graph's pan and zoom (`ViewportModel`), a 3D figure's camera (`OrbitModel`), the range
   and points picked on it (`RangeModel`: a selection over recorded data, kept by the view across rebuilds), a timeline's
   selected item (`TimelineModel`), a drop-down's open list and highlight, a tree's folds, a list's scroll. These models keep a
   `Version` the view polls and a `LastSource` of their last change. An edit made from them (a timeline pick that selects a node,
@@ -2475,7 +2504,9 @@ optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, 
   `Go`, as the agent), its value the selected file and its description the folder in use, the path and the rows shown), node
   canvases (`NodeCanvasView.CanvasAreaHandler` on the area, `w3.c<n>`: kind `canvas`, the selection (`node <id>`, `link <id>`, or empty) as
   the value, `select node|link <id>|none`, `link <port id> <port id>`, `move <node id> <x> <y>` (world units, one `move` call),
-  `remove`, `zoom <factor> [x y]`, `pan <dx> <dy>`, `reset`: `ControlActions.Canvas`, protocol 2, additive) and the open command palette (`palette`: its query as the value, its results as the items; `type`,
+  `remove`, `zoom <factor> [x y]`, `pan <dx> <dy>`, `reset`: `ControlActions.Canvas`, protocol 2, additive), 3D figures' cameras
+  (`OrbitInput` on the figure, `w3.o<n>`: kind `orbit`, `yaw pitch zoom` as the value, `set <yaw> <pitch> <zoom>`, `drag <dx> <dy>`,
+  `wheel <notches>`, `key <part key>`, `reset`: `ControlActions.Orbit`, view state, no commit, protocol 2, additive) and the open command palette (`palette`: its query as the value, its results as the items; `type`,
   `enter`, `pick <n>`, `up`, `down`, `close`; a flight command runs on the second `enter`, as for a person; while it is open the
   windows' controls refuse, as behind a dialog), the open menus (`menu`, `menu.1` for its open submenu, in the snapshot's `menus`:
   the entries as items with their state; `pick <label|#n>` as a click on the entry, `close`; it blocks nothing, as a person's menu
@@ -2693,6 +2724,8 @@ bridge all read that declaration. `IPartProps` (`PartProps.cs`, beside `IDescrib
 | `SplitModel` | `split` (a group: Disabled); `panel.i` (regions); `handle.i` (a separator: Grabbed while dragged, Expanded while neither neighbour is collapsed, Disabled with the split) |
 | `BreadcrumbModel` | `breadcrumb` (a navigation: Disabled); `crumb.<path index>` (a link: the last On and Current); `more` (a button, Expanded while its menu is open; only while the path is folded) |
 | `FilePickerModel` | `tree`; `node.<key>` (tree items: Expanded while open, the selected file On); `path` (a navigation); `confirm` (a button, Disabled until a file is selected) |
+| `OrbitModel` | `view` (a figure: Disabled; Left, Right, Up, Down, PageUp, PageDown, Home) |
+| `ZoomStepsModel` | `in` (a button: Disabled at the smallest step), `auto` (a switch: On while automatic), `out` (a button: Disabled at the largest) |
 | `CanvasModel` | `canvas` (a region: Disabled); `node.<id>` (a button: On selected, Grabbed while dragged); `link.<id>` (On selected); `port.<id>` (On while it starts the pending link) |
 | `TextFieldModel`, `InlineEditModel` | the field (Focus while edited, Invalid, Disabled, ReadOnly); an inline edit's read-out while not edited |
 | `StepperModel` | −, the field (Invalid), + (each Disabled while the stepper is); the scrub area while `Scrub` is on (Grabbed while scrubbed) |
@@ -2736,7 +2769,7 @@ What is bound: the switch's track (and Switch3's, by the right position's part),
 tabs' cells, a list row's On state (its `ButtonModel`), the drop-down's rows (built and virtual), the palette's results, the
 dialog's focus frames and Confirm, and the context menu's disabled entries. The other `IPartProps` models are read by the
 pattern checks and the bridge, and their views draw their state directly. `TableModel`, `TimelineModel`, `ViewportModel`,
-`RangeModel`, `GaugeModel` and `ToastQueue` are `IDescribeParts` only: they describe their parts in a `Describe` of their
+`OrbitModel`, `RangeModel`, `GaugeModel` and `ToastQueue` are `IDescribeParts` only: they describe their parts in a `Describe` of their
 own.
 
 ### Describing the parts (IDescribeParts, [NotAWidget], Patterns.Check)
@@ -2843,6 +2876,8 @@ Tests: `MechJebLibTest/KodeKitTests/`.
 | `ToastQueue.cs` | `ToastQueue` | short notices, timed, queued, counted | `Toasts` |
 | `DialogModel.cs` | `DialogModel`, `DialogQueue` | modal confirmations and prompts | `Dialogs` |
 | `ViewportModel.cs` | `ViewportModel` | pan and zoom of a graph's axis | `LineGraph.View` |
+| `OrbitModel.cs` | `OrbitModel`, `OrbitView`, `OrbitZoomLimits` | turn, tilt and zoom of a 3D figure's camera | `OrbitInput` (the Topographic Map) |
+| `ZoomStepsModel.cs` | `ZoomStepsModel`, `ZoomSteps` | a figure's size in steps, automatic or by hand: "+", the automatic size's toggle, "−", greyed at the ends | the Topographic Map's size buttons (`TopoMapView`) |
 | `RangeModel.cs`, `SampleStats.cs` | `RangeModel`, `SampleStats` | a range and points on a graph, their values | `LineGraph.EnableRanges` |
 | `TimelineModel.cs` | `TimelineModel` | items on lanes along time | `Timeline` |
 | `GraphReadoutModel.cs` | `GraphReadoutModel` | a graph's values under the pointer | `LineGraph.EnableReadout` |

@@ -289,6 +289,8 @@ trigger.1|Button|Edit|Disabled|-|
 field|TextBox|Ullage lead|None|F|Enter,Escape,Up,Down
 [NumberModel 1]
 field|TextBox|Ullage lead|Focus, Invalid|F|Enter,Escape,Up,Down
+[OrbitModel 0]
+view|Figure|Topographic Map|None|F|Left,Right,Up,Down,PageUp,PageDown,Home
 [PaletteModel 0]
 palette|Dialog|Command palette|Expanded|-|
 query|TextBox|Search|None|F|Up,Down,PageUp,PageDown,Enter,Escape
@@ -530,6 +532,14 @@ scroll|Slider|scroll Altitude|None|-|
 window|Window|Ascent Guidance|None|-|
 [WindowFrameModel 1]
 window|Window|Ascent Guidance|Grabbed|-|
+[ZoomStepsModel 0]
+in|Button|+|Disabled|-|
+auto|Switch|Auto size|On|-|
+out|Button|-|None|-|
+[ZoomStepsModel 1]
+in|Button|+|None|-|
+auto|Switch|Auto size|None|-|
+out|Button|-|Disabled|-|
 [Extra 0]
 group|Group|Mode|Disabled|-|
 item.0|Radio|a|Disabled|F|Left,Right,Home,End,Enter,Space
