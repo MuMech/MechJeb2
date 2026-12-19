@@ -10,11 +10,13 @@ namespace MuMech
     /// The Maneuver Planner's preview of an operation hovered in its list (the new UI's <c>PreviewModel</c> says when): the orbits its
     /// burns would give, drawn dashed on the map, with the burns' total Δv and the first burn's time for the row's card. A display
     /// only: it computes through <see cref="Operation.PreviewNodes"/>, which places no node, changes no message and logs nothing, with
-    /// the operation's current settings, and it draws with <see cref="GLUtils"/> from MechJeb's post-draw queue.
+    /// the operation's current settings. It hands its orbits to the maps (the stock map, the Map window) as data (a
+    /// <see cref="IMapDrawingSource"/> registered with the core while it is shown); its upkeep runs when a shown map reads its revision.
     /// <list type="bullet">
     /// <item>Only an operation that opts in (<see cref="Operation.Previewable"/>) and only with the setting on
     /// (<see cref="MechJebModuleSettings.UiPlannerPreview"/>, off by default).</item>
-    /// <item>Drawn only in the map view, only while the planner's window is shown, for the vessel it was computed for.</item>
+    /// <item>Drawn only on a map that is shown (the stock map, the Map window), only while the planner's window is shown, for the vessel
+    /// it was computed for.</item>
     /// <item>Removed on <see cref="Clear"/> (the list's popup closes, its owner is disabled or destroyed), on a vessel change and
     /// on a scene change.</item>
     /// <item>Computed again when its inputs change: the orbit it starts from, the target, the planner's nodes or mode, and once a
@@ -22,7 +24,7 @@ namespace MuMech
     /// burn that is past by then is not drawn.</item>
     /// </list>
     /// </summary>
-    public sealed class ManeuverPreview
+    public sealed class ManeuverPreview : IMapDrawingSource
     {
         /// <summary>The ghost orbits' colour: a light blue, apart from KSP's own orbit lines and MechJeb's red and yellow paths.</summary>
         public static readonly Color GhostColor = new Color(0.45f, 0.85f, 1f, 0.95f);
@@ -83,11 +85,6 @@ namespace MuMech
 
         public double LastComputeMs { get; private set; }
 
-        /// <summary>How many frames drew the ghost, and the last draw's time (ms).</summary>
-        public int Draws { get; private set; }
-
-        public double LastDrawMs { get; private set; }
-
         private bool On => _planner.Core.Settings != null && _planner.Core.Settings.UiPlannerPreview;
 
         /// <summary>Previews <paramref name="op"/> now (nothing for an operation that did not opt in, or with the setting off).</summary>
@@ -101,11 +98,13 @@ namespace MuMech
 
             Operation = op;
             Compute();
+            _planner.Core.AddMapDrawing(this);
         }
 
         /// <summary>Removes the preview.</summary>
         public void Clear()
         {
+            if (Operation != null) _planner.Core?.RemoveMapDrawing(this);
             Operation = null;
             _orbits.Clear();
             Error     = null;
@@ -187,30 +186,71 @@ namespace MuMech
                    System.Math.Abs(o.inclination - _inc) > 0.01 || System.Math.Abs(o.LAN - _lan) > 0.01 || System.Math.Abs(o.argumentOfPeriapsis - _argPe) > 0.01;
         }
 
-        /// <summary>The post-draw queue's call (each frame of the camera shown): draws the ghost in the map view.</summary>
-        internal void Draw()
+        // the ghost as the maps draw it, and the revision that changes with it
+        private readonly MapShape _shown = new MapShape(16), _shape = new MapShape(16);
+        private          int      _revision;
+
+        // a burn timed from now that is past by now: not drawn (the next computation finds the next one)
+        private bool Drawn => Operation != null && _orbits.Count > 0 && BurnUT >= Planetarium.GetUniversalTime() - 1;
+
+        // the ghost goes when the owner closed, the vessel changed or the setting went off; false when there is none
+        private bool Kept()
         {
-            if (Operation == null) return;
-            // the owner closed, the vessel changed, the setting went off: the ghost goes
-            if (!_window.Enabled || !On || _vessel != _planner.Vessel || _vessel != FlightGlobals.ActiveVessel)
-            {
-                Clear();
-                return;
-            }
+            if (Operation == null) return false;
+            if (_window.Enabled && On && _vessel == _planner.Vessel && _vessel == FlightGlobals.ActiveVessel) return true;
+            Clear();
+            return false;
+        }
 
-            if (!MapView.MapIsEnabled) return;
+        /// <summary>
+        /// The upkeep a shown map runs before it draws (its read of the core's revision, each frame): the
+        /// ghost is computed again when its inputs changed, and <see cref="_revision"/> changes when what is drawn does (by more than the
+        /// Map window's tolerances for a patch).
+        /// </summary>
+        private void Refresh()
+        {
             if (Stale()) Compute();
-            if (_orbits.Count == 0) return;
-            // a burn timed from now that is past by now: dropped (the next computation finds the next one)
-            if (BurnUT < Planetarium.GetUniversalTime() - 1) return;
+            _shape.Clear();
+            if (Drawn)
+                for (int i = 0; i < _orbits.Count; i++)
+                {
+                    Orbit o = _orbits[i];
+                    Vector3d n = o.GetOrbitNormal().normalized, e = o.eccVec;
+                    _shape.Add(o.referenceBody != null ? o.referenceBody.flightGlobalsIndex : -1);
+                    _shape.Add(o.semiMajorAxis, System.Math.Abs(o.semiMajorAxis) * MapScene.SIZE_TOLERANCE);
+                    _shape.Add(n.x, MapScene.DIRECTION_TOLERANCE);
+                    _shape.Add(n.y, MapScene.DIRECTION_TOLERANCE);
+                    _shape.Add(n.z, MapScene.DIRECTION_TOLERANCE);
+                    _shape.Add(e.x, MapScene.DIRECTION_TOLERANCE);
+                    _shape.Add(e.y, MapScene.DIRECTION_TOLERANCE);
+                    _shape.Add(e.z, MapScene.DIRECTION_TOLERANCE);
+                }
 
-            _watch.Reset();
-            _watch.Start();
+            if (_shape.Same(_shown)) return;
+            _shown.CopyFrom(_shape);
+            _revision++;
+        }
+
+        int IMapDrawingSource.Revision
+        {
+            get
+            {
+                if (Kept()) Refresh();
+                return _revision;
+            }
+        }
+
+        void IMapDrawingSource.Collect(MapDrawings into)
+        {
+            if (!Drawn) return;
             for (int i = 0; i < _orbits.Count; i++)
-                GLUtils.DrawOrbit(_orbits[i], GhostColor, true);
-            _watch.Stop();
-            LastDrawMs = _watch.Elapsed.TotalMilliseconds;
-            Draws++;
+            {
+                MapDrawingOrbit d = into.NextOrbit();
+                d.Orbit  = _orbits[i];
+                d.Color  = GhostColor;
+                d.Dashed = true;
+                d.Source = this;
+            }
         }
     }
 }

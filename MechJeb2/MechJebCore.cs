@@ -435,6 +435,8 @@ namespace MuMech
             // OnStart re-adds these, and the new modules re-add their draw callbacks
             RemoveGameEvents();
             _postDrawQueue.Clear();
+            _mapDrawings.Clear();
+            _mapDrawingsChanges++;
 
             //Start fresh
             OnLoad(null);
@@ -1346,28 +1348,95 @@ namespace MuMech
         }
 
         /// <summary>
-        /// A GL drawing (map markers, trajectories, the docking boxes) run once per frame, after the camera the player sees
-        /// renders: the planetarium camera in the map view, the near flight camera otherwise. It draws over the scene and
-        /// under the UI.
+        /// A GL drawing in the flight view (the docking boxes, Landing Guidance's trajectory seen from the flight camera) run once per
+        /// frame after the near flight camera renders, while the stock map is closed. It draws over the scene and under the UI. The
+        /// maps draw MechJeb's map drawings from their data (<see cref="AddMapDrawing"/>).
         /// </summary>
         internal void AddToPostDrawQueue(Callback c) => _postDrawQueue.Add(c);
 
-        private void OnCameraPostRender(Camera cam)
-        {
-            if (_postDrawQueue.Count == 0 || !HighLogic.LoadedSceneIsFlight) return;
-            Camera shown = MapView.MapIsEnabled ? PlanetariumCamera.Camera : FlightCamera.fetch != null ? FlightCamera.fetch.mainCamera : null;
-            if (cam != shown) return;
-            // the windows' conditions (see Update): F2 hides the drawings with the windows
-            if (!ShowGui || !_ready || !FlightGlobals.ready || vessel != FlightGlobals.ActiveVessel || part.State == PartStates.DEAD ||
-                this != vessel.GetMasterMechJeb())
-                return;
+        private readonly List<IMapDrawingSource> _mapDrawings = new List<IMapDrawingSource>();
+        private          int                     _mapDrawingsChanges;
 
-            Profiler.BeginSample("MechJebCore.OnCameraPostRender");
-            for (int i = 0; i < _postDrawQueue.Count; i++)
+        /// <summary>Draws <paramref name="s"/>'s data on the maps until it is removed (adding it twice adds it once).</summary>
+        internal void AddMapDrawing(IMapDrawingSource s)
+        {
+            if (s == null || _mapDrawings.Contains(s)) return;
+            _mapDrawings.Add(s);
+            _mapDrawingsChanges++;
+        }
+
+        internal void RemoveMapDrawing(IMapDrawingSource s)
+        {
+            if (_mapDrawings.Remove(s)) _mapDrawingsChanges++;
+        }
+
+        // the windows' conditions for drawing (the post-draw queues' too): this core is the active vessel's master MechJeb
+        private bool DrawsMap => _ready && FlightGlobals.ready && vessel != null && vessel == FlightGlobals.ActiveVessel && part.State != PartStates.DEAD &&
+                                 this == vessel.GetMasterMechJeb();
+
+        /// <summary>
+        /// Changes when any drawing source's <see cref="IMapDrawingSource.Revision"/> changes, or a source is added or removed. Read each frame
+        /// by a map that is shown; the sources do their upkeep in it (see <see cref="IMapDrawingSource.Revision"/>). Only the active vessel's
+        /// master MechJeb's sources are drawn: another core gives 0. A source that throws is logged and counted as a revision of 0.
+        /// </summary>
+        internal int MapDrawingsRevision
+        {
+            get
+            {
+                if (!DrawsMap) return 0;
+                int r = _mapDrawingsChanges;
+                for (int i = 0; i < _mapDrawings.Count; i++)
+                {
+                    int s = 0;
+                    try
+                    {
+                        s = _mapDrawings[i].Revision;
+                    }
+                    catch (Exception e)
+                    {
+                        Debug.LogException(e);
+                    }
+
+                    r = MapDrawingMath.Combine(r, s);
+                }
+
+                return r;
+            }
+        }
+
+        /// <summary>Clears <paramref name="into"/> and fills it with what every drawing source shows now (nothing from a core that isn't drawn).</summary>
+        internal void CollectMapDrawings(MapDrawings into)
+        {
+            into.Clear();
+            if (!DrawsMap) return;
+            for (int i = 0; i < _mapDrawings.Count; i++)
             {
                 try
                 {
-                    _postDrawQueue[i]();
+                    _mapDrawings[i].Collect(into);
+                }
+                catch (Exception e)
+                {
+                    Debug.LogException(e);
+                }
+            }
+        }
+
+        private void OnCameraPostRender(Camera cam)
+        {
+            if (!HighLogic.LoadedSceneIsFlight || MapView.MapIsEnabled) return;
+            List<Callback> queue = _postDrawQueue;
+            if (queue.Count == 0) return;
+            if (FlightCamera.fetch == null || cam != FlightCamera.fetch.mainCamera) return;
+            // the windows' conditions (see Update): F2 hides the drawings with the windows
+            if (!ShowGui || !DrawsMap) return;
+
+            Profiler.BeginSample("MechJebCore.OnCameraPostRender");
+            for (int i = 0; i < queue.Count; i++)
+            {
+                try
+                {
+                    queue[i]();
                 }
                 catch (Exception e)
                 {

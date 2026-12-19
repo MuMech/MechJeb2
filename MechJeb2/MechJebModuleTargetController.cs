@@ -16,7 +16,7 @@ namespace MuMech
     //back to the original vessel, your old target will be restored.
     //
     //Todo: Make target persistence work even when the original vessel gets unloaded and reloaded.
-    public class MechJebModuleTargetController : ComputerModule
+    public class MechJebModuleTargetController : ComputerModule, IMapDrawingSource
     {
         public MechJebModuleTargetController(MechJebCore core) : base(core) { }
 
@@ -84,15 +84,50 @@ namespace MuMech
 
         public void SetDirectionTarget(string name) => Set(new DirectionTarget(name));
 
+        /// <summary>
+        /// Starts picking a position target on the main body: in the Map window when it is shown (the stock map stays as it is), else on
+        /// the stock map, which it opens. The pick ends with a click on the body, or when neither map is shown.
+        /// </summary>
         [ActionInfoItem("#MechJeb_Pickpositiontarget", InfoItem.Category.Target)] //Pick position target
         public void PickPositionTargetOnMap()
         {
             pickingPositionTarget = true;
-            MapView.EnterMapView();
-            string message =
-                Localizer.Format("#MechJeb_pickingPositionMsg",
-                    MainBody.displayName.LocalizeRemoveGender()); // "Click to select a target on " +  + "'s surface.\n(Leave map view to cancel.)"
+            string body = MainBody.displayName.LocalizeRemoveGender();
+            string message;
+            if (MapWindowShown)
+                message = Localizer.Format("#MechJeb_NewUI_PickingInMapWindowMsg", body); // "Click on the Map window to select a target on <<1>>'s surface.\n(Close the Map window to cancel.)"
+            else
+            {
+                MapView.EnterMapView();
+                message = Localizer.Format("#MechJeb_pickingPositionMsg", body); // "Click to select a target on " +  + "'s surface.\n(Leave map view to cancel.)"
+            }
+
             ScreenMessages.PostScreenMessage(message, 3.0f, ScreenMessageStyle.UPPER_CENTER);
+        }
+
+        private MechJebModuleMapWindow _mapWindow;
+
+        private MechJebModuleMapWindow MapWindow => _mapWindow ?? (_mapWindow = Core.GetComputerModule<MechJebModuleMapWindow>());
+
+        /// <summary>The Map window is shown (it picks in place of the stock map).</summary>
+        internal bool MapWindowShown => MapWindow != null && MapWindow.Shown;
+
+        /// <summary>A map a position can be picked on is shown: the stock map or the Map window.</summary>
+        internal bool PickMapShown => MapView.MapIsEnabled || MapWindowShown;
+
+        /// <summary>
+        /// A click on the Map window's picture along <paramref name="scaledRay"/> (scaled space): while picking, the point of the main body's
+        /// ground there becomes the position target and the pick ends; a click off the body changes nothing.
+        /// </summary>
+        internal void PickInMapWindow(Ray scaledRay)
+        {
+            if (!pickingPositionTarget || Vessel == null || !Vessel.isActiveVessel || Vessel.GetMasterMechJeb() != Core) return;
+            Coordinates c = GuiUtils.GetMouseCoordinates(MainBody, scaledRay);
+            if (c == null) return;
+            SetPositionTarget(MainBody, c.Latitude, c.Longitude);
+            StopPickPositionTargetOnMap();
+            _pickCoordinates = null;
+            PickLabel        = null;
         }
 
         public void StopPickPositionTargetOnMap()
@@ -209,7 +244,7 @@ namespace MuMech
 
         public override void OnStart(PartModule.StartState state)
         {
-            Core.AddToPostDrawQueue(DoMapView);
+            Core.AddMapDrawing(this);
 
             Users.Add(this); //TargetController should always be running
         }
@@ -309,20 +344,26 @@ namespace MuMech
             _pickCoordinates = null;
             PickLabel        = null;
 
-            // a pick ends when the map closes, or when another vessel becomes the active one
-            if (pickingPositionTarget && (!MapView.MapIsEnabled || (Vessel != null && !Vessel.isActiveVessel)))
+            // a pick ends when neither map is shown, or when another vessel becomes the active one
+            if (pickingPositionTarget && (!PickMapShown || (Vessel != null && !Vessel.isActiveVessel)))
                 StopPickPositionTargetOnMap();
 
             if (!pickingPositionTarget || Vessel == null || Vessel.GetMasterMechJeb() != Core)
                 return;
 
-            if (!GuiUtils.MouseIsOverWindow(Core))
+            // over the Map window's picture: the point along its camera's ray, picked by the window's click (PickInMapWindow), which a drag
+            // doesn't make; elsewhere over the stock map, the point under the pointer, picked when the button goes down
+            Ray windowRay = default;
+            bool inWindow = MapWindow != null && MapWindow.PickRay(out windowRay);
+            if (inWindow)
+                _pickCoordinates = GuiUtils.GetMouseCoordinates(MainBody, windowRay);
+            else if (MapView.MapIsEnabled && !GuiUtils.MouseIsOverWindow(Core))
                 _pickCoordinates = GuiUtils.GetMouseCoordinates(MainBody);
             Cursor.visible = _pickCoordinates == null;
             if (_pickCoordinates == null)
                 return;
 
-            if (Input.GetMouseButtonDown(0))
+            if (!inWindow && GuiUtils.PointerButtonDown(0))
             {
                 SetPositionTarget(MainBody, _pickCoordinates.Latitude, _pickCoordinates.Longitude);
                 StopPickPositionTargetOnMap();
@@ -336,28 +377,54 @@ namespace MuMech
                         Localizer.Format("#MechJeb_NewUI_Slope", slope.ToString("F1")); //Slope: <<1>>°
         }
 
-        private void DoMapView()
-        {
-            // the point under the pointer while picking
-            if (_pickCoordinates != null && MapView.MapIsEnabled)
-                GLUtils.DrawGroundMarker(MainBody, _pickCoordinates.Latitude, _pickCoordinates.Longitude, new Color(1.0f, 0.56f, 0.0f), true,
-                    60);
+        // ---- the map drawings: the position target (red) and the point under the pointer while picking (orange) ----
 
-            DrawMapViewTarget();
+        /// <summary>The colour of the point under the pointer while picking.</summary>
+        internal static readonly Color PickingColor = new Color(1.0f, 0.56f, 0.0f);
+
+        // a position target, or a landed vessel target on the vessel's body (its coordinates), is shown at targetLatitude, targetLongitude
+        private bool MapTargetShown =>
+            !HighLogic.LoadedSceneIsEditor && targetBody != null && Vessel != null && Target != null && !(Target is DirectionTarget) &&
+            (Target is PositionTarget || Target is Vessel v && v != null && v.LandedOrSplashed && v.mainBody == Vessel.mainBody);
+
+        // a hash of what is drawn: the target's point and the picking point, which moves with the pointer
+        int IMapDrawingSource.Revision
+        {
+            get
+            {
+                int r = MapTargetShown
+                    ? MapDrawingMath.Combine(MapDrawingMath.Combine(targetBody.flightGlobalsIndex, ((double)targetLatitude).GetHashCode()),
+                        ((double)targetLongitude).GetHashCode())
+                    : -1;
+                return _pickCoordinates == null
+                    ? MapDrawingMath.Combine(r, -1)
+                    : MapDrawingMath.Combine(MapDrawingMath.Combine(r, _pickCoordinates.Latitude.GetHashCode()), _pickCoordinates.Longitude.GetHashCode());
+            }
         }
 
-        private void DrawMapViewTarget()
+        void IMapDrawingSource.Collect(MapDrawings into)
         {
-            if (HighLogic.LoadedSceneIsEditor) return;
-            if (!MapView.MapIsEnabled) return;
-            if (!Vessel.isActiveVessel || Vessel.GetMasterMechJeb() != Core) return;
+            if (MapTargetShown)
+            {
+                MapDrawingPoint p = into.NextPoint();
+                p.Body      = targetBody;
+                p.Latitude  = targetLatitude;
+                p.Longitude = targetLongitude;
+                p.Kind      = MapPointKind.PositionTarget;
+                p.Color     = Color.red;
+                p.Source    = this;
+            }
 
-            if (Target == null) return;
-            if (!(Target is PositionTarget) && !(Target is Vessel)) return;
-            if (Target is Vessel && (!((Vessel)Target).LandedOrSplashed || ((Vessel)Target).mainBody != Vessel.mainBody)) return;
-            if (Target is DirectionTarget) return;
-
-            GLUtils.DrawGroundMarker(targetBody, targetLatitude, targetLongitude, Color.red, true);
+            if (_pickCoordinates != null && MainBody != null)
+            {
+                MapDrawingPoint p = into.NextPoint();
+                p.Body      = MainBody;
+                p.Latitude  = _pickCoordinates.Latitude;
+                p.Longitude = _pickCoordinates.Longitude;
+                p.Kind      = MapPointKind.Picking;
+                p.Color     = PickingColor;
+                p.Source    = this;
+            }
         }
     }
 }

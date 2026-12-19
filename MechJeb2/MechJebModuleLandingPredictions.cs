@@ -13,7 +13,7 @@ using Random = System.Random;
 
 namespace MuMech
 {
-    public class MechJebModuleLandingPredictions : ComputerModule
+    public class MechJebModuleLandingPredictions : ComputerModule, IMapDrawingSource
     {
         // TODO Move the endASL code to the CheckResult method
         // For Compatibility with RPM
@@ -232,7 +232,8 @@ namespace MuMech
             random = new Random();
             if (state != PartModule.StartState.None && state != PartModule.StartState.Editor)
             {
-                Core.AddToPostDrawQueue(DoMapView);
+                Core.AddToPostDrawQueue(DrawFlightView);
+                Core.AddMapDrawing(this);
             }
         }
 
@@ -746,16 +747,18 @@ namespace MuMech
             }
         }
 
-        private void DoMapView()
+        // the flight view's drawing (the post-draw queue's, map closed), with camTrajectory: the landing point and the path from the vessel;
+        // the maps draw them from the map drawings data (Collect)
+        private void DrawFlightView()
         {
-            if ((MapView.MapIsEnabled || camTrajectory) && !Vessel.LandedOrSplashed && Enabled)
+            if (camTrajectory && !Vessel.LandedOrSplashed && Enabled)
             {
                 ReentrySimulation.Result drawnResult = DisplayResult;
                 if (drawnResult != null)
                 {
                     if (drawnResult.Outcome == ReentrySimulation.Outcome.LANDED)
                         GLUtils.DrawGroundMarker(drawnResult.Body, drawnResult.EndPosition.Latitude, drawnResult.EndPosition.Longitude, Color.blue,
-                            MapView.MapIsEnabled, 60);
+                            false, 60);
 
                     if (showTrajectory && drawnResult.Outcome != ReentrySimulation.Outcome.ERROR &&
                         drawnResult.Outcome != ReentrySimulation.Outcome.NO_REENTRY)
@@ -766,10 +769,99 @@ namespace MuMech
                         double interval = Math.Max(Math.Min((drawnResult.EndUT - now) / 1000, 10), 0.1);
                         using (Disposable<List<Vector3d>> list = drawnResult.TrajectoryFromNow(Orbit, Vessel.CoMD, now, interval, worldTrajectory))
                         {
-                            GLUtils.DrawPath(drawnResult.Body, list.value, Color.red, MapView.MapIsEnabled);
+                            GLUtils.DrawPath(drawnResult.Body, list.value, Color.red, false);
                         }
                     }
                 }
+            }
+        }
+
+        // ---- the map drawings: the trajectory from the vessel (red, over the ground) and the landing point (blue) ----
+
+        /// <summary>
+        /// How far the predicted landing point moves (degrees of latitude or longitude), and its time (s), before the map's drawings are
+        /// made again: a new result comes about five times a second, and most move the point by much less than a pixel.
+        /// </summary>
+        internal const double MAP_LAT_LON_TOLERANCE = 0.01, MAP_TIME_TOLERANCE = 1;
+
+        // what the drawings were last made from
+        private ReentrySimulation.Result _mapResult;
+        private ReentrySimulation.Outcome _mapOutcome;
+        private CelestialBody _mapBody;
+        private double _mapLat, _mapLon, _mapEndUT;
+        private bool _mapTrajectory, _mapWorld;
+        private int _mapRevision;
+
+        // the prediction the maps show: none landed or off
+        private ReentrySimulation.Result MapResult => Enabled && Vessel != null && !Vessel.LandedOrSplashed ? DisplayResult : null;
+
+        private bool MapTrajectory(ReentrySimulation.Result r) =>
+            showTrajectory && r.Outcome != ReentrySimulation.Outcome.ERROR && r.Outcome != ReentrySimulation.Outcome.NO_REENTRY;
+
+        int IMapDrawingSource.Revision
+        {
+            get
+            {
+                ReentrySimulation.Result r = MapResult;
+                bool changed = (r == null) != (_mapResult == null) || (r != null && (
+                    r.Outcome != _mapOutcome || r.Body != _mapBody || MapTrajectory(r) != _mapTrajectory || worldTrajectory != _mapWorld ||
+                    // the hoverslam's prediction in place of the simulation's, or back
+                    (r == _hoverslamResult) != (_mapResult == _hoverslamResult) ||
+                    // the end only when something is drawn to it: in orbit (NO_REENTRY) the end's time moves with each result
+                    ((r.Outcome == ReentrySimulation.Outcome.LANDED || MapTrajectory(r)) && (
+                        Math.Abs(r.EndPosition.Latitude - _mapLat) > MAP_LAT_LON_TOLERANCE ||
+                        Math.Abs(MechJebLib.Utils.Statics.Clamp180(r.EndPosition.Longitude - _mapLon)) > MAP_LAT_LON_TOLERANCE ||
+                        Math.Abs(r.EndUT - _mapEndUT) > MAP_TIME_TOLERANCE))));
+                _mapResult = r;
+                if (!changed) return _mapRevision;
+                if (r != null)
+                {
+                    _mapOutcome    = r.Outcome;
+                    _mapBody       = r.Body;
+                    _mapTrajectory = MapTrajectory(r);
+                    _mapWorld      = worldTrajectory;
+                    _mapLat        = r.EndPosition.Latitude;
+                    _mapLon        = r.EndPosition.Longitude;
+                    _mapEndUT      = r.EndUT;
+                }
+
+                return ++_mapRevision;
+            }
+        }
+
+        // as the flight view's drawing (DrawFlightView): the landing point, and the path from the vessel now; over the ground it turns with the
+        // body, in space (worldTrajectory) it is drawn in fixed axes as of now
+        void IMapDrawingSource.Collect(MapDrawings into)
+        {
+            ReentrySimulation.Result r = MapResult;
+            if (r == null || r.Body == null) return;
+            if (r.Outcome == ReentrySimulation.Outcome.LANDED)
+            {
+                MapDrawingPoint p = into.NextPoint();
+                p.Body      = r.Body;
+                p.Latitude  = r.EndPosition.Latitude;
+                p.Longitude = r.EndPosition.Longitude;
+                p.Kind      = MapPointKind.Landing;
+                p.Color     = Color.blue;
+                p.UT        = r.EndUT;
+                p.Source    = this;
+            }
+
+            if (!MapTrajectory(r)) return;
+            double now = Planetarium.GetUniversalTime();
+            double interval = Math.Max(Math.Min((r.EndUT - now) / 1000, 10), 0.1);
+            MapDrawingLine line = into.NextLine();
+            line.Body       = r.Body;
+            line.AtUT       = now;
+            line.Frame      = worldTrajectory ? MapLineFrame.Inertial : MapLineFrame.Surface;
+            line.Color      = Color.red;
+            line.FromVessel = true;
+            line.Source     = this;
+            Vector3d center = r.Body.position;
+            using (Disposable<List<Vector3d>> list = r.TrajectoryFromNow(Orbit, Vessel.CoMD, now, interval, worldTrajectory))
+            {
+                List<Vector3d> points = list.value;
+                for (int i = 0; i < points.Count; i++) line.Points.Add(points[i] - center);
             }
         }
 

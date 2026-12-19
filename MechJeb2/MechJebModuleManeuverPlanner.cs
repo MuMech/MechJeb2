@@ -39,6 +39,19 @@ namespace MuMech
 
         // ---- shared with the new UI (MechJeb2.UI.ManeuverPlannerView) ----
 
+        private MechJebModuleMapWindow _mapWindow;
+
+        /// <summary>A map that draws the preview's orbit is shown: the stock map, or the Map window.</summary>
+        internal bool PreviewShown
+        {
+            get
+            {
+                if (MapView.MapIsEnabled) return true;
+                _mapWindow ??= Core.GetComputerModule<MechJebModuleMapWindow>();
+                return _mapWindow != null && _mapWindow.Shown;
+            }
+        }
+
         internal Operation[] Operations => _operation;
         internal string[] OperationNames => _operationNames;
 

@@ -510,15 +510,17 @@ namespace KodeKit.Headless
         // ---- an orbiting camera (no commit target: view state) ----
 
         /// <summary>The verbs <see cref="Orbit"/> takes.</summary>
-        public static readonly string[] OrbitActions = { "set", "drag", "wheel", "key", "reset" };
+        public static readonly string[] OrbitActions = { "set", "drag", "wheel", "key", "reset", "click" };
 
-        const string OrbitUsage = "a 3D view takes set <yaw> <pitch> <zoom>, drag <dx> <dy>, wheel <notches>, key left|right|up|down|pageup|pagedown|home or reset";
+        const string OrbitUsage =
+            "a 3D view takes set <yaw> <pitch> <zoom>, drag <dx> <dy>, wheel <notches>, key left|right|up|down|pageup|pagedown|home, reset or click <u> <v>";
 
         /// <summary>
         /// A 3D view's verbs as the agent, through the model's own calls: <c>set yaw pitch zoom</c> (<see cref="OrbitModel.Set"/>, held to
         /// its limits), <c>drag dx dy</c> in px, y up (<see cref="OrbitModel.Drag"/>), <c>wheel notches</c> (<see cref="OrbitModel.Wheel"/>),
-        /// <c>key name</c> (<see cref="OrbitModel.Key"/>) and <c>reset</c> (<see cref="OrbitModel.Reset"/>). A view that is already there
-        /// is not an error. Null on success.
+        /// <c>key name</c> (<see cref="OrbitModel.Key"/>), <c>reset</c> (<see cref="OrbitModel.Reset"/>) and <c>click u v</c>, fractions of
+        /// the figure from its bottom-left corner (<see cref="OrbitModel.Click"/>). A view that is already there is not an error. Null on
+        /// success.
         /// </summary>
         public static string Orbit(OrbitModel m, string action, string[] args)
         {
@@ -545,6 +547,9 @@ namespace KodeKit.Headless
                     if (args.Length < 1 || !Enum.TryParse(args[0], true, out PartKey key)) return OrbitUsage;
                     m.Key(key, Agent);
                     return null;
+                case "click":
+                    if (args.Length < 2 || !Number(args[0], out double u) || !Number(args[1], out double v)) return "click takes u and v, fractions of the view";
+                    return m.Click(u, v, Agent) ? null : "click takes u and v between 0 and 1";
                 default:
                     m.Reset(Agent);
                     return null;

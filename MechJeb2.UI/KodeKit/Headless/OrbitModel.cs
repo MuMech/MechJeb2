@@ -49,6 +49,7 @@ namespace KodeKit.Headless
     /// <item>A wheel notch toward the figure multiplies the zoom by <see cref="ZoomPerNotch"/> (closer); away divides by it.</item>
     /// <item>Keys: Left and Right turn by <see cref="KeyYaw"/>, Up and Down tilt by <see cref="KeyPitch"/> (Up: toward straight
     /// down), PageUp and PageDown zoom a notch in and out, Home goes back to <see cref="Home"/>.</item>
+    /// <item>A click (no drag) at a point of the figure is told through <see cref="Clicked"/>, as fractions of its size; it changes no view.</item>
     /// <item><see cref="Reset"/> goes back to <see cref="Home"/>. <see cref="ValueChanged"/> fires after each change, with its
     /// source and reason, and not when the view stays the same. A disabled model changes nothing.</item>
     /// </list>
@@ -114,6 +115,23 @@ namespace KodeKit.Headless
 
         /// <summary>Back to <see cref="Home"/>.</summary>
         public bool Reset(ChangeSource source) => Set(Home, source, ChangeReason.Programmatic);
+
+        /// <summary>
+        /// Raised by <see cref="Click"/>: a click on the figure (a press and release with no drag between them) at (u, v), fractions of its
+        /// width and height from its bottom-left corner. The view stays as it is; what a click does is the host's.
+        /// </summary>
+        public event Action<double, double, ChangeSource> Clicked;
+
+        /// <summary>
+        /// A click at (<paramref name="u"/>, <paramref name="v"/>), fractions of the figure from its bottom-left corner: raises
+        /// <see cref="Clicked"/>. False when disabled or when the point is not on the figure (each in [0, 1]).
+        /// </summary>
+        public bool Click(double u, double v, ChangeSource source)
+        {
+            if (!Enabled || !(u >= 0 && u <= 1 && v >= 0 && v <= 1)) return false;
+            Clicked?.Invoke(u, v, source);
+            return true;
+        }
 
         /// <summary>A key (see the class's rules). False for a key it doesn't read, or when nothing changed.</summary>
         public bool Key(PartKey key, ChangeSource source)

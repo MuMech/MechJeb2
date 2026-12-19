@@ -22,7 +22,7 @@ namespace MuMech
     ///     the state machine, and applies the AscentCommand it returns: the attitude, throttle, staging and the rest, and what
     ///     the PSGSimulation is told.  The status line, the countdown and the trajectory drawing are here too.
     /// </summary>
-    public class MechJebModulePSGAutopilot : ComputerModule, IAscentAutopilot
+    public class MechJebModulePSGAutopilot : ComputerModule, IAscentAutopilot, IMapDrawingSource
     {
         public MechJebModulePSGAutopilot(MechJebCore core) : base(core) { }
 
@@ -289,7 +289,9 @@ namespace MuMech
             _rcsOffMessage   = PSGFeedback.RcsOffMessage();
 
             if (state != PartModule.StartState.None && state != PartModule.StartState.Editor)
-                Core.AddToPostDrawQueue(DrawTrajectory);
+            {
+                Core.AddMapDrawing(this);
+            }
         }
 
         protected override void OnModuleEnabled()
@@ -753,45 +755,72 @@ namespace MuMech
             Status.Set(_lockStatus, AscentStatusLevel.ERROR);
         }
 
-        private readonly List<Vector3d> _trajectory = new List<Vector3d>();
         private readonly Orbit _finalOrbit = new Orbit();
 
-        private void DrawTrajectory()
+        /// <summary>Points on the drawn path: its segments, from the ground with the vertical rise to the end of guidance.</summary>
+        private const int TRAJECTORY_SEGMENTS = 50;
+
+        // the solution's path in world axes, now, round the body's centre
+        private static void AddTrajectory(Solution solution, List<Vector3d> into)
         {
-            if (Solution == null)
-                return;
+            double dt = (solution.Tf - solution.TStart) / TRAJECTORY_SEGMENTS;
+            for (int i = 0; i <= TRAJECTORY_SEGMENTS; i++)
+                into.Add(solution.R(solution.TStart + dt * i).V3ToWorldRotated());
+        }
 
-            if (!Enabled)
-                return;
-
-            if (!MapView.MapIsEnabled)
-                return;
-
-            if (!ShouldDrawTrajectory)
-                return;
-
-            const int SEGMENTS = 50;
-
-            _trajectory.Clear();
-            // from the ground, with the vertical rise
-            double dt = (Solution.Tf - Solution.TStart) / SEGMENTS;
-
-            for (int i = 0; i <= SEGMENTS; i++)
-            {
-                double t = Solution.TStart + dt * i;
-
-                _trajectory.Add(Solution.R(t).V3ToWorldRotated() + MainBody.position);
-            }
-
-            GLUtils.DrawPath(MainBody, _trajectory, Color.red, MapView.MapIsEnabled);
-
-            Vector3d rf = Planetarium.fetch.rotation * Solution.R(Solution.Tf).ToVector3d().xzy;
-            Vector3d vf = Planetarium.fetch.rotation * Solution.V(Solution.Tf).ToVector3d().xzy;
+        // the orbit at the end of guidance
+        private void UpdateFinalOrbit(Solution solution)
+        {
+            Vector3d rf = Planetarium.fetch.rotation * solution.R(solution.Tf).ToVector3d().xzy;
+            Vector3d vf = Planetarium.fetch.rotation * solution.V(solution.Tf).ToVector3d().xzy;
 
             // Tf is an MET, the orbit wants the UT of the end of the trajectory
-            _finalOrbit.UpdateFromStateVectors(rf.xzy, vf.xzy, MainBody, VesselState.Time + Solution.Tgo(VesselState.MET));
+            _finalOrbit.UpdateFromStateVectors(rf.xzy, vf.xzy, MainBody, VesselState.Time + solution.Tgo(VesselState.MET));
+        }
 
-            GLUtils.DrawOrbit(_finalOrbit, Color.yellow);
+        // the map drawings: the path and the final orbit while engaged with a solution, made again for each new solution
+        private Solution? _mapSolution;
+        private bool      _mapShown;
+        private int       _mapRevision;
+
+        private bool MapShown => Enabled && ShouldDrawTrajectory && Solution != null;
+
+        int IMapDrawingSource.Revision
+        {
+            get
+            {
+                bool shown = MapShown;
+                Solution? solution = shown ? Solution : null;
+                if (shown != _mapShown || !ReferenceEquals(solution, _mapSolution))
+                {
+                    _mapShown    = shown;
+                    _mapSolution = solution;
+                    _mapRevision++;
+                }
+
+                return _mapRevision;
+            }
+        }
+
+        // the path red and the final orbit yellow, as on the stock map; the path in fixed axes, as of now
+        void IMapDrawingSource.Collect(MapDrawings into)
+        {
+            Solution? solution = Solution;
+            if (!MapShown || solution == null) return;
+
+            MapDrawingLine line = into.NextLine();
+            line.Body   = MainBody;
+            line.AtUT   = Planetarium.GetUniversalTime();
+            line.Frame  = MapLineFrame.Inertial;
+            line.Color  = Color.red;
+            line.Source = this;
+            AddTrajectory(solution, line.Points);
+
+            UpdateFinalOrbit(solution);
+            MapDrawingOrbit orbit = into.NextOrbit();
+            orbit.Orbit  = _finalOrbit;
+            orbit.Color  = Color.yellow;
+            orbit.Source = this;
         }
     }
 }

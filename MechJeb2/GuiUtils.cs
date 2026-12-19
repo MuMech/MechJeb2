@@ -6,6 +6,7 @@ using System.Text.RegularExpressions;
 using JetBrainsAnnotations::JetBrains.Annotations;
 using MechJebLib.Utils;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.Profiling;
 using Object = UnityEngine.Object;
 using static MechJebLib.Utils.Statics;
@@ -457,9 +458,45 @@ namespace MuMech
         // MechJeb's windows are all drawn by the UI host, which reports its own hover
         public static bool MouseIsOverWindow(MechJebCore core) => MechJebUiHost.MouseOverHostWindow();
 
-        public static Coordinates GetMouseCoordinates(CelestialBody body)
+        // the input uGUI's event system reads (its module's BaseInput, which a test or another mod may override), else Unity's
+        private static BaseInput PointerSource
         {
-            Ray mouseRay = PlanetariumCamera.Camera.ScreenPointToRay(Input.mousePosition);
+            get
+            {
+                EventSystem es = EventSystem.current;
+                BaseInputModule module = es != null ? es.currentInputModule : null;
+                return module != null ? module.input : null;
+            }
+        }
+
+        /// <summary>The pointer's screen position, as uGUI reads it.</summary>
+        internal static Vector2 PointerPosition
+        {
+            get
+            {
+                BaseInput input = PointerSource;
+                return input != null ? input.mousePosition : (Vector2)Input.mousePosition;
+            }
+        }
+
+        /// <summary>Whether mouse button <paramref name="button"/> went down this frame, as uGUI reads it.</summary>
+        internal static bool PointerButtonDown(int button)
+        {
+            BaseInput input = PointerSource;
+            return input != null ? input.GetMouseButtonDown(button) : Input.GetMouseButtonDown(button);
+        }
+
+        /// <summary>The point of <paramref name="body"/>'s ground under the pointer on the stock map; null off the body.</summary>
+        public static Coordinates GetMouseCoordinates(CelestialBody body) =>
+            GetMouseCoordinates(body, PlanetariumCamera.Camera.ScreenPointToRay(PointerPosition));
+
+        /// <summary>
+        /// The first point of <paramref name="body"/>'s ground (its terrain, or its radius without one) along <paramref name="scaledRay"/>, a
+        /// ray in scaled space (a map camera's); null when the ray misses the body.
+        /// </summary>
+        public static Coordinates GetMouseCoordinates(CelestialBody body, Ray scaledRay)
+        {
+            Ray mouseRay = scaledRay;
             mouseRay.origin = ScaledSpace.ScaledToLocalSpace(mouseRay.origin);
             Vector3d relOrigin = mouseRay.origin - body.position;
 

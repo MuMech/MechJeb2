@@ -159,6 +159,42 @@ namespace MechJebLibTest.KodeKitTests
         }
 
         [Fact]
+        public void AClickOnTheFigureIsToldWithItsPlaceAndChangesNoView()
+        {
+            OrbitModel m = Map();
+            double cu = double.NaN, cv = double.NaN;
+            ChangeSource cs = ChangeSource.Program;
+            int clicks = 0, changes = 0;
+            m.Clicked += (u, v, s) =>
+            {
+                clicks++;
+                cu = u;
+                cv = v;
+                cs = s;
+            };
+            m.ValueChanged += e => changes++;
+            Assert.True(m.Click(0.25, 0.75, ChangeSource.Pointer));
+            Assert.Equal(1, clicks);
+            Assert.Equal(0.25, cu);
+            Assert.Equal(0.75, cv);
+            Assert.Equal(ChangeSource.Pointer, cs);
+            Assert.Equal(0, changes);
+            // off the figure, not a number, or disabled: no click
+            Assert.False(m.Click(1.5, 0.5, ChangeSource.Pointer));
+            Assert.False(m.Click(double.NaN, 0.5, ChangeSource.Pointer));
+            m.Enabled = false;
+            Assert.False(m.Click(0.5, 0.5, ChangeSource.Pointer));
+            Assert.Equal(1, clicks);
+            m.Enabled = true;
+            Assert.Null(ControlActions.Orbit(m, "click", new[] { "0.5", "0.4" }));
+            Assert.Equal(2, clicks);
+            Assert.Equal(ChangeSource.Agent, cs);
+            Assert.NotNull(ControlActions.Orbit(m, "click", new[] { "2", "0.4" }));
+            Assert.NotNull(ControlActions.Orbit(m, "click", new[] { "0.5" }));
+            Assert.Equal(2, clicks);
+        }
+
+        [Fact]
         public void ADragDoesNotAllocate()
         {
             OrbitModel m = Map();

@@ -14,7 +14,7 @@ using static MechJebLib.Utils.Statics;
 
 namespace MuMech
 {
-    public class MechJebModuleHoverslamSimulation : ComputerModule
+    public class MechJebModuleHoverslamSimulation : ComputerModule, IMapDrawingSource
     {
         // The seconds until the coast meets the terrain, from the orbit alone (the simulation needn't run): NaN in orbit or landed, 0
         // when the orbit never reaches the terrain's radius.
@@ -157,17 +157,46 @@ namespace MuMech
 
         // Off until a user turns it on through Users: the Hoverslam window's prediction switch (also a custom window item), the
         // hoverslam autopilot while engaged, the Warp Helper while it warps to the hoverslam burn, and kOS.
-        public override void OnStart(PartModule.StartState state) => Core.AddToPostDrawQueue(DrawMapViewLanding);
-
-        private void DrawMapViewLanding()
+        public override void OnStart(PartModule.StartState state)
         {
-            if (HighLogic.LoadedSceneIsEditor) return;
-            if (!MapView.MapIsEnabled) return;
-            if (!MapLandingPrediction) return;
-            if (!Vessel.isActiveVessel || Vessel.GetMasterMechJeb() != Core) return;
-            if (!IsFinite(LandingUT)) return;
+            Core.AddMapDrawing(this);
+        }
 
-            GLUtils.DrawGroundMarker(MainBody, Lat, Lng, Color.magenta, true);
+        // ---- the map drawing: the predicted landing point (magenta) ----
+
+        private bool MapShown => !HighLogic.LoadedSceneIsEditor && MapLandingPrediction && IsFinite(LandingUT);
+
+        // what the point was last drawn at: it moves with each run, mostly by much less than a pixel
+        private bool   _mapShown;
+        private double _mapLat, _mapLng;
+        private int    _mapRevision;
+
+        int IMapDrawingSource.Revision
+        {
+            get
+            {
+                bool shown = MapShown;
+                if (shown == _mapShown && (!shown || (Abs(Lat - _mapLat) <= MechJebModuleLandingPredictions.MAP_LAT_LON_TOLERANCE &&
+                                                      Abs(Clamp180(Lng - _mapLng)) <= MechJebModuleLandingPredictions.MAP_LAT_LON_TOLERANCE)))
+                    return _mapRevision;
+                _mapShown = shown;
+                _mapLat   = Lat;
+                _mapLng   = Lng;
+                return ++_mapRevision;
+            }
+        }
+
+        void IMapDrawingSource.Collect(MapDrawings into)
+        {
+            if (!MapShown) return;
+            MapDrawingPoint p = into.NextPoint();
+            p.Body      = MainBody;
+            p.Latitude  = Lat;
+            p.Longitude = Lng;
+            p.Kind      = MapPointKind.Hoverslam;
+            p.Color     = Color.magenta;
+            p.UT        = LandingUT;
+            p.Source    = this;
         }
 
         protected override void OnModuleEnabled() => Reset();
