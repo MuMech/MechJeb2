@@ -191,6 +191,14 @@ namespace MuMech.UI
 
         UIButton webButton;
         TMP_Text webText;
+        UnityEngine.UI.LayoutElement webSize;
+
+        void FitWebButton(Theme theme)
+        {
+            float text = Mathf.Max(TextMeasure.Measure(Localizer.Format("#MechJeb_NewUI_WebOnly_Web"), theme).x,
+                TextMeasure.Measure(Localizer.Format("#MechJeb_NewUI_WebOnly_Game"), theme).x);
+            webSize.minWidth = webSize.preferredWidth = Mathf.Ceil(text + webSize.preferredHeight * 0.5f);
+        }
         string webTooltip;
 
         /// <summary>
@@ -203,6 +211,10 @@ namespace MuMech.UI
             webButton.GetComponent<StyledPart>().Part = KodeKit.Headless.StyleParts.TitleBox;
             KodeWindow.NameButton(webButton, "#MechJeb_NewUI_Label_WebOnly");
             webText = webButton.GetComponentInChildren<TMP_Text>();
+            webText.enableWordWrapping = false;
+            // a title-bar button is sized for one glyph: this one as wide as its longer word, so "Web" and "Game" keep one width
+            webSize = webButton.GetComponent<UnityEngine.UI.LayoutElement>();
+            KodeWindow.Styled(webButton.gameObject, FitWebButton);
             webTooltip = Localizer.Format("#MechJeb_NewUI_WebOnly_ToWeb");
             Tooltips.Add(webButton.gameObject, () => webTooltip);
             GameObject button = webButton.gameObject;
