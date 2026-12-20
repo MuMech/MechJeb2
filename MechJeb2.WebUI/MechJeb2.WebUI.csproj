@@ -4,7 +4,8 @@
       MechJeb's windows in a web browser, on the agent bridge (MechJeb2.UI's KodeKit.Agent): a page served by the bridge, at
       http://127.0.0.1:<port>/ui/, that shows the windows from its snapshots. Ships as GameData/MechJeb2/Plugins/MechJeb2.WebUI.dll,
       and does nothing unless KSP is launched with the bridge on (-mechjeb-ui-agent <port>). Without this DLL, MechJeb is unchanged.
-      The page's files (web/) are compiled in as resources.
+      The page's files (web/) are compiled in as resources, ui-sdk's web components among them (web/uisdk/, copied from its
+      npm package by vendor-uisdk.py; Apache-2.0, uisdk-LICENSE.md).
     -->
 
     <PropertyGroup>
@@ -20,8 +21,8 @@
 
     <ItemGroup>
         <Compile Include="src\**\*.cs" />
-        <!-- named web/<file>, the path the page asks for -->
-        <EmbeddedResource Include="web\*" LogicalName="web/%(Filename)%(Extension)" />
+        <!-- named web/<path>, the path the page asks for (RecursiveDir's backslashes are made slashes when the DLL reads them) -->
+        <EmbeddedResource Include="web\**\*" LogicalName="web/%(RecursiveDir)%(Filename)%(Extension)" />
     </ItemGroup>
 
     <ItemGroup>

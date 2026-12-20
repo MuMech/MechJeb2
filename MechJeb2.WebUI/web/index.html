@@ -3,16 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:">
+<!-- no nonce: ui-sdk then adopts constructed style sheets for its components' own CSS, which the policy above allows -->
+<meta property="csp-nonce">
 <meta name="referrer" content="no-referrer">
 <title>MechJeb</title>
+<link rel="stylesheet" href="uisdk/web.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header>
   <b>MechJeb</b>
   <span id="conn" class="stat">connecting…</span>
-  <span id="dialog" class="stat dialog" hidden></span>
 </header>
 <form id="login" hidden>
   <p>The page needs the agent bridge's token: open it as <code>/ui/#token=&lt;token&gt;</code>, or paste the token from <code>GameData/MechJeb2/Plugins/PluginData/agent-token</code>.</p>
@@ -20,6 +22,14 @@
   <button type="submit">Connect</button>
 </form>
 <main id="main"></main>
-<script src="app.js"></script>
+<ui-alert-dialog id="dialog">
+  <ui-alert-dialog-content hidden>
+    <ui-alert-dialog-title id="dialog-title"></ui-alert-dialog-title>
+    <ui-alert-dialog-description id="dialog-message"></ui-alert-dialog-description>
+    <div id="dialog-input"></div>
+    <div id="dialog-buttons" class="dialog-buttons"></div>
+  </ui-alert-dialog-content>
+</ui-alert-dialog>
+<script type="module" src="app.js"></script>
 </body>
 </html>

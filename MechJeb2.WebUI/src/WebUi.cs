@@ -31,7 +31,7 @@ namespace MuMech.WebUI
             Destroy(gameObject);
         }
 
-        /// <summary>The page's files, by the path the page asks for ("index.html"), from the resources named web/&lt;file&gt;.</summary>
+        /// <summary>The page's files, by the path the page asks for ("index.html", "uisdk/web/button.js"), from the resources named web/&lt;path&gt;.</summary>
         public static Dictionary<string, byte[]> Load(Assembly assembly)
         {
             var d = new Dictionary<string, byte[]>(StringComparer.Ordinal);
@@ -42,7 +42,8 @@ namespace MuMech.WebUI
                 using (var m = new MemoryStream())
                 {
                     s.CopyTo(m);
-                    d[name.Substring(4)] = m.ToArray();
+                    // msbuild names a file in a subfolder with its folder's backslashes (web/uisdk\web\button.js)
+                    d[name.Substring(4).Replace('\\', '/')] = m.ToArray();
                 }
             }
             return d;
