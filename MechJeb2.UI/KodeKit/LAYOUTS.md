@@ -2550,8 +2550,11 @@ optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, 
   controls) and `{"popover": [...]}` last (an open popover's panel). Only shown objects; walked when the window is written whole, so
   a label's text that changes while the window's list of controls stays is the one written then. Beside it: `width` (the window's
   width in pixels), `styles` (ref → the `StyledPart` part of the control's own object, or else of the first one inside it, such as
-  `button.primary`, `switch` or `segmented-tab`) and `widths` (ref → the control's width in pixels), so a client draws each control
-  in the game's look and size.
+  `button.primary`, `switch` or `segmented-tab`), `widths` (ref → the control's width in pixels) and `icons` (ref → an index in
+  `/icons`, for each icon button: its content's `Icon` image while shown), so a client draws each control in the game's look and size.
+- **The icons** (`GET /icons?from=n`): the sprites the layouts named, each `{width, height, png}` untinted, from index `n`, with
+  `count`. Each sprite is read back once (as the theme's images), the first time a layout names it, and keeps its index; a client
+  asks only for those past the ones it has, and tints each with the text colour of the control's style part, as the game tints it.
 - **The theme** (`GET /theme`, for a client that draws the windows in the game's look): the current `Theme`'s name, font, sizes
   and colours (`#rrggbbaa`), its elements (window, button, toggle, check, field, box, tooltip, primary, danger, selected: tint, text
   and the image of each state) and its style sheet's rules in sheet order (`part`, the `StyleFlags` it needs and refuses, and the
@@ -2559,7 +2562,7 @@ optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, 
   the sprite times its colour, read back from the GPU through a `RenderTexture`. The answer is kept until `Theme.Version` changes,
   and every snapshot's head carries `theme` (that version), so a client fetches it again only after a skin or scale change. The
   first answer costs 13 to 31 ms on the main thread (Spike 268), the next ones nothing.
-- **The wire** (protocol `version` 2 in every answer, `GET /` gives it with the launch's `session`): `GET /snapshot` (`?since=n`: the diff above; `?layout=true`: the layout above), `/theme`, `/query`, `/changes?since=n`, `POST /act {"steps": [...]}`, `POST /undo`; the token in
+- **The wire** (protocol `version` 2 in every answer, `GET /` gives it with the launch's `session`): `GET /snapshot` (`?since=n`: the diff above; `?layout=true`: the layout above), `/theme`, `/icons`, `/query`, `/changes?since=n`, `POST /act {"steps": [...]}`, `POST /undo`; the token in
   `X-Agent-Token` (`MECHJEB_UI_AGENT_TOKEN`, at least 16 characters, or the file `PluginData/agent-token`); a request with an `Origin` header is
   refused, except the server's own (`http://127.0.0.1:<port>`) once a page's files are served (below).
 - **Extending it from another assembly** (a web page's DLL): `AgentServer.AddRoute(path, post, handler)` adds a path answered

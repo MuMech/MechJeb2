@@ -20,7 +20,7 @@ namespace KodeKit.Agent
         /// screen: <c>{"text": t}</c> a plain label, <c>{"header": t}</c> a section header, <c>{"rule": true}</c> a hairline,
         /// <c>{"row": [...]}</c> side by side (a horizontal group, or a flow that wraps), <c>{"table": [{"cells": [[...], ...]}, ...], "flex": n}</c> rows of cells in shared columns (a property grid; a hidden cell empty, keeping its column; column n takes the width left), <c>{"col": [...]}</c> stacked inside a row, <c>{"frame": [...]}</c> a boxed group (drawn in the skin's box), <c>{"grid": [...]}</c> a grid of cells,
         /// <c>{"fold": ref, "head": [...], "items": [...]}</c> a folding header, the controls in its header row (a summary; "head" left out when none) and its open content, <c>{"bar": [...]}</c> the title bar's
-        /// controls (first), and <c>{"popover": [...]}</c> an open popover's panel (last); then "width", the window's width on the canvas, "styles", each control's style part by ref, and "widths", each control's width on the canvas by ref (<see cref="ThemeAnswer"/>). Shown objects only. Walked when the window
+        /// controls (first), and <c>{"popover": [...]}</c> an open popover's panel (last); then "width", the window's width on the canvas, "styles", each control's style part by ref, "widths", each control's width on the canvas by ref (<see cref="ThemeAnswer"/>), and "icons", each icon button's icon by ref, an index in /icons (<see cref="IconsAnswer"/>). Shown objects only. Walked when the window
         /// is written whole: a text that changes without its window's list of controls changing is the one written then.
         /// </summary>
         static void WriteLayout(JsonWriter j, KodeWindow w, List<Control> list, bool readouts)
@@ -80,6 +80,8 @@ namespace KodeKit.Agent
                 if (a.Key.transform is RectTransform rt)
                     j.Prop(a.Value.Ref, Mathf.Round(rt.rect.width));
             j.Close();
+            // each icon button's icon (Close, Undo, Edit…), an index in /icons
+            WriteIcons(j, layoutAnchors);
         }
 
         // the controls inside a folding header's row, depth first (a summary read-out), opening "head" at the first

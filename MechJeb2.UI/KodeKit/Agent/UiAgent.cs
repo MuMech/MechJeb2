@@ -2134,6 +2134,8 @@ namespace KodeKit.Agent
                         return Snapshot(Q("within"), Q("readouts") != "false", SinceOf(Q("since")), Q("layout") == "true");
                     case "/theme":
                         return ThemeAnswer();
+                    case "/icons":
+                        return IconsAnswer(int.TryParse(Q("from"), out int from) ? from : 0);
                     case "/query":
                         return Query(Q("text"), Q("kind"), Q("within"));
                     case "/changes":
@@ -2165,7 +2167,7 @@ namespace KodeKit.Agent
         /// <summary>GET / : the protocol's version, the launch's session and the paths.</summary>
         public static string About() =>
             new JsonWriter().Open().Prop("version", Version).Prop("session", Session).Prop("listening", listening)
-                .Strings("paths", new[] { "/snapshot", "/query", "/changes", "/act", "/undo", "/theme" }).Close().ToString();
+                .Strings("paths", new[] { "/snapshot", "/query", "/changes", "/act", "/undo", "/theme", "/icons" }).Close().ToString();
 
         /// <summary>The most steps one act takes: each resolves its control over every open window, on the main thread.</summary>
         public const int MaxSteps = 100;
