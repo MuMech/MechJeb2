@@ -8,6 +8,7 @@ using System.Diagnostics.CodeAnalysis;
 using KSP.UI;
 using MechJebLib.FuelFlowSimulation;
 using MechJebLib.FuelFlowSimulation.PartModules;
+using MechJebLib.Staging;
 using UnityEngine;
 using static MechJebLibBindings.ReflectionUtils;
 
@@ -150,7 +151,39 @@ namespace MechJebLibBindings.FuelFlowSimulation
                     _vessel.Parts.Add(part);
                     _partMapping.Add(kspPart, part);
                     _inversePartMapping.Add(part, kspPart);
+
+                    // every part is updated in full once, by the Build(), before SplitInertParts()
+                    if (_manager.FillStagingFacts)
+                    {
+                        _manager._updatedParts.Add(part);
+                        _manager._updatedKspParts.Add(kspPart);
+                    }
                 }
+            }
+
+            // a staging manager's parts the staging rules read only the mass and the stage of, as the first Update() left them
+            internal void SplitInertParts()
+            {
+                List<SimPart> updated = _manager._updatedParts;
+                List<Part> updatedKsp = _manager._updatedKspParts;
+                int kept = 0;
+
+                for (int i = 0; i < updated.Count; i++)
+                {
+                    if (SimVesselPredicates.IsInert(updated[i]))
+                    {
+                        _manager._inertParts.Add(updated[i]);
+                        _manager._inertKspParts.Add(updatedKsp[i]);
+                        continue;
+                    }
+
+                    updated[kept]    = updated[i];
+                    updatedKsp[kept] = updatedKsp[i];
+                    kept++;
+                }
+
+                updated.RemoveRange(kept, updated.Count - kept);
+                updatedKsp.RemoveRange(kept, updatedKsp.Count - kept);
             }
 
             private SimPart BuildPart(Part kspPart)

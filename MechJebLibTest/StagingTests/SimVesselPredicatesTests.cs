@@ -813,5 +813,214 @@ namespace MechJebLibTest.StagingTests
             Assert.False(p.HasStayingChutes(NEXT));
             Assert.True(p.HasStayingChutes(NEXT - 1));
         }
+
+        // ---- the parts the staging manager's Update() reads only the mass and the stage of ----
+
+        // every kind of part a rule reads is updated in full; a part with nothing of them is not
+        [Fact]
+        public void IsInert_OnlyAPartNoRuleReadsPerTick()
+        {
+            SimVessel v = SimVesselFixtures.NewVessel(CURRENT);
+            SimPart tank = PartFixtures.Rockomax64BW(v, 1);
+
+            Assert.True(SimVesselPredicates.IsInert(PartFixtures.StrutConnector(v, 2)));
+            Assert.True(SimVesselPredicates.IsInert(PartFixtures.RocketNoseConeV3(v, 3)));
+
+            Assert.False(SimVesselPredicates.IsInert(tank));
+            Assert.False(SimVesselPredicates.IsInert(PartFixtures.BatteryBankLarge(v, 4)));
+            Assert.False(SimVesselPredicates.IsInert(PartFixtures.LiquidEngineMainsailV2(v, 5, CURRENT, _up)));
+            Assert.False(SimVesselPredicates.IsInert(PartFixtures.Decoupler2(v, 6, NEXT, tank)));
+            Assert.False(SimVesselPredicates.IsInert(PartFixtures.DockingPort2(v, 7, NEXT, tank)));
+            Assert.False(SimVesselPredicates.IsInert(PartFixtures.LaunchClamp1(v, 8, CURRENT)));
+            Assert.False(SimVesselPredicates.IsInert(PartFixtures.SepMotor1(v, 9, NEXT, _up)));
+            Assert.False(SimVesselPredicates.IsInert(PartFixtures.RCSBlockV2(v, 10)));
+
+            SimPart pf = PartFixtures.NewPart(v, "proceduralFairingSide", 11, NEXT, 0.1);
+            PartFixtures.AddModule(SimProceduralFairingDecoupler.Borrow(pf));
+            Assert.False(SimVesselPredicates.IsInert(pf));
+
+            // each fact alone, on a part with no module and no resource
+            SimPart disabledTank = PartFixtures.NewPart(v, "disabledTank", 12, NEXT, 0.1);
+            disabledTank.DisabledResources[ResourceFixtures.LIQUID_FUEL] = new SimResource { Id = ResourceFixtures.LIQUID_FUEL, MaxAmount = 10, Amount = 10 };
+            Assert.False(SimVesselPredicates.IsInert(disabledTank));
+
+            SimPart chute = PartFixtures.NewPart(v, "parachuteSingle", 13, NEXT, 0.1);
+            chute.IsParachute = true;
+            Assert.False(SimVesselPredicates.IsInert(chute));
+
+            SimPart stockFairing = PartFixtures.FairingSize2(v, 14, NEXT, 0.5);
+            stockFairing.HasStagingIcon = true;
+            Assert.False(SimVesselPredicates.IsInert(stockFairing));
+
+            SimPart sepratron = PartFixtures.NewPart(v, "sepratron", 15, NEXT, 0.1);
+            sepratron.IsSepratronKsp = true;
+            Assert.False(SimVesselPredicates.IsInert(sepratron));
+
+            SimPart engine = PartFixtures.NewPart(v, "engine", 16, NEXT, 0.1);
+            engine.IsEngine = true;
+            Assert.False(SimVesselPredicates.IsInert(engine));
+
+            SimPart clamp = PartFixtures.NewPart(v, "clamp", 17, NEXT, 0.1);
+            clamp.IsLaunchClamp = true;
+            Assert.False(SimVesselPredicates.IsInert(clamp));
+        }
+
+        // a part built inert that gains a resource (a part switch), or that KSP moves to another stage or whose staging it
+        // switches, has the vessel built again
+        [Fact]
+        public void InertPartChanged_ResourceStageOrStaging()
+        {
+            SimVessel v = SimVesselFixtures.NewVessel(CURRENT);
+            SimPart strut = PartFixtures.StrutConnector(v, 1, NEXT);
+
+            Assert.False(SimVesselPredicates.InertPartChanged(strut, 0, NEXT, true));
+            Assert.True(SimVesselPredicates.InertPartChanged(strut, 1, NEXT, true));
+            Assert.True(SimVesselPredicates.InertPartChanged(strut, 0, NEXT - 1, true));
+            Assert.True(SimVesselPredicates.InertPartChanged(strut, 0, NEXT, false));
+        }
+
+        // an inert part's mass counts in the stack the drop of solids weighs, which is why the staging manager's Update()
+        // still reads it: a nose cone on the SRB, 2 t heavier, makes the SRB's stack too weak to hold its stage
+        [Fact]
+        public void InertPart_MassCountsInTheDropOfSolids()
+        {
+            Rocket r = CoreWithSrb(10.5);
+            SimPart nose = PartFixtures.RocketNoseConeV3(r.V, 7, NEXT);
+            SimVesselFixtures.Link(r.BoosterTank, nose);
+            FillStagingTree(r.V);
+            Assert.True(SimVesselPredicates.IsInert(nose));
+
+            nose.KspMass = 0;
+            Assert.True(Predicates(r.V, NewCache(), true, 10).DecouplesActiveOrIdleEngineOrTank(NEXT)); // 10.5 / 2.05 = 5.1 > 0.5 × 10
+
+            nose.KspMass = 2;
+            Assert.False(Predicates(r.V, NewCache(), true, 10).DecouplesActiveOrIdleEngineOrTank(NEXT)); // 10.5 / 4.05 = 2.6 ≤ 0.5 × 10
+        }
+
+        // a tick of KSP's state, different for each part i and tick k: the masses, the parts' states, the tanks' amounts, the
+        // engines lit or out, the RCS on or off. With full off, only what the staging manager's Update() reads of an inert
+        // part: its mass
+        private static void Tick(SimPart p, int i, int k, bool full)
+        {
+            p.KspMass = p.DryMass * (1 + (i + k) % 3);
+            if (!full)
+                return;
+
+            p.State = (SimPartState)((i + k) % 3);
+            p.KspResourceMass = 0;
+            foreach (Dictionary<int, SimResource> resources in new[] { p.Resources, p.DisabledResources })
+                foreach (int id in resources.Keys.ToList())
+                {
+                    SimResource r = resources[id];
+                    r.Amount         =  r.MaxAmount * ((i + k) % 3) / 2;
+                    resources[id]    =  r;
+                    p.KspResourceMass += r.Amount * r.Density;
+                }
+
+            bool lit = (i + k) % 2 == 0;
+            p.EngineHasFuel          = p.IsEngine && lit;
+            p.IsThrottleLockedEngine = p.IsEngine && p.IsThrottleLocked;
+            foreach (SimPartModule m in p.Modules)
+                switch (m)
+                {
+                    case SimModuleEngines e:
+                        e.IsEnabled      = true;
+                        e.EngineIgnited  = lit;
+                        e.Flameout       = !lit;
+                        e.EngineShutdown = false;
+                        e.AllowShutdown  = true;
+                        e.FinalThrust    = lit ? e.MaxThrust : 0;
+                        break;
+                    case SimModuleRCS rcs:
+                        rcs.IsEnabled  = true;
+                        rcs.RcsEnabled = lit;
+                        break;
+                }
+        }
+
+        // every predicate for every stage, from every current stage, and the decision
+        private static string Answers(SimVessel v, double thrustAcceleration)
+        {
+            var answers = new List<string>();
+            StagingRuleSettings rules = Rules(true);
+            var stages = new SortedSet<int>(v.Parts.Select(p => p.InverseStage)) { v.CurrentStage, -1 };
+            int top = stages.Max + 1;
+
+            for (int current = top; current >= 0; current--)
+            {
+                var p = new SimVesselPredicates(v, NewCache(), current, rules, thrustAcceleration, _burnTime);
+                p.BeginTick();
+                answers.Add($"current {current}: rcs {p.HasEnabledRcs()} failed {p.AnyFailedEngines()}");
+                for (int s = top; s >= -1; s--)
+                    answers.Add($"{s}: {p.DecouplesActiveOrIdleEngineOrTank(s)} {p.ReleasesClamps(s)} {p.HasUnstableEngines(s)} " +
+                                $"{p.HasStayingChutes(s)} {p.HasActiveEngines(s)} {p.HasPayloadFairing(s)} {p.IsPayloadFairingOnlyStage(s)} " +
+                                $"{p.HasEngines(s)} {p.FiresDecoupler(s)} {p.DecouplesDeactivatedEngineOrTank(s)}");
+
+                var q = new SimVesselPredicates(v, NewCache(), current, rules, thrustAcceleration, _burnTime);
+                var inputs = new StagingInputs
+                {
+                    CurrentStage = current, ThrustLastFrame = 100, ThrustMaxThrottle = 100, HasAtmosphere = true, LastThrottle = 1
+                };
+                answers.Add($"decide {StagingDecision.Decide(ref q, inputs, rules)}");
+            }
+
+            return string.Join("\n", answers);
+        }
+
+        // the staging manager updates an inert part's mass only, and keeps its other fields as the build left them: on every
+        // fixture rocket, through ticks that change every part, the rules answer as with every part updated in full
+        [Fact]
+        public void InertParts_SkippedFieldsChangeNoAnswer()
+        {
+            int inertParts = 0, inertDropped = 0;
+
+            foreach (object[] fixture in Fixtures())
+            {
+                string name = (string)fixture[0];
+                var make = (Func<SimVessel>)fixture[1];
+                SimVessel full = FillStagingTree(make());
+                SimVessel skipped = FillStagingTree(make());
+
+                // the build updates every part, then sorts out the inert ones
+                for (int i = 0; i < full.Parts.Count; i++)
+                {
+                    Tick(full.Parts[i], i, 0, true);
+                    Tick(skipped.Parts[i], i, 0, true);
+                }
+
+                bool[] inert = skipped.Parts.Select(SimVesselPredicates.IsInert).ToArray();
+                for (int i = 0; i < inert.Length; i++)
+                {
+                    if (!inert[i])
+                        continue;
+                    inertParts++;
+                    for (SimPart? a = skipped.Parts[i].Parent; a != null; a = a.Parent)
+                        if (a.Modules.Any(m => m is SimModuleDecouple))
+                        {
+                            inertDropped++;
+                            break;
+                        }
+                }
+
+                for (int k = 1; k <= 6; k++)
+                {
+                    for (int i = 0; i < full.Parts.Count; i++)
+                    {
+                        Tick(full.Parts[i], i, k, true);
+                        Tick(skipped.Parts[i], i, k, !inert[i]);
+                    }
+
+                    foreach (double thrustAcceleration in new[] { 1.0, 1000.0 })
+                        Assert.True(Answers(full, thrustAcceleration) == Answers(skipped, thrustAcceleration), $"{name} tick {k}, thrust acceleration {thrustAcceleration}");
+                }
+
+                full.Dispose();
+                skipped.Dispose();
+            }
+
+            _out.WriteLine($"{inertParts} inert parts, {inertDropped} under a decoupler");
+            Assert.True(inertParts > 0);
+            Assert.True(inertDropped > 0);
+        }
     }
 }
