@@ -13,7 +13,7 @@ namespace KodeKit.Agent
         // the controls written for the window, by the GameObject that anchors each, and the fold contents already written at their header
         static readonly Dictionary<GameObject, Control> layoutAnchors = new Dictionary<GameObject, Control>();
         static readonly HashSet<GameObject> layoutFolded = new HashSet<GameObject>();
-        static readonly HashSet<GameObject> layoutHolders = new HashSet<GameObject>();
+        static readonly HashSet<GameObject> layoutAbove = new HashSet<GameObject>();
 
         /// <summary>
         /// The window's outline in screen order, as "layout": the controls written in "controls" (by ref), and what joins them on
@@ -27,18 +27,19 @@ namespace KodeKit.Agent
         {
             layoutAnchors.Clear();
             layoutFolded.Clear();
-            layoutHolders.Clear();
+            layoutAbove.Clear();
             for (int i = 0; i < list.Count; i++)
             {
                 Control c = list[i];
                 if (c.Anchor == null || !c.Anchor.activeInHierarchy || (!readouts && c.Kind == "readout")) continue;
                 if (!layoutAnchors.ContainsKey(c.Anchor)) layoutAnchors.Add(c.Anchor, c);
             }
-            // the controls that hold others (a split's panels, a list's rows, a table grid's cells): written as a box with its contents
+            // what holds a control: a control holding others (a split's panels, a list's rows, a table grid's cells) is written as a box
+            // with its contents, and a selectable the bridge doesn't list (an item list's row) is walked rather than skipped
             Transform stop = w.Root.transform;
             foreach (KeyValuePair<GameObject, Control> a in layoutAnchors)
                 for (Transform p = a.Key.transform.parent; p != null && p != stop; p = p.parent)
-                    if (layoutAnchors.ContainsKey(p.gameObject) && !layoutHolders.Add(p.gameObject))
+                    if (!layoutAbove.Add(p.gameObject))
                         break;
             j.OpenArray("layout");
             Transform title = w.TitleRow != null ? w.TitleRow.transform : null;
@@ -65,6 +66,23 @@ namespace KodeKit.Agent
             j.CloseArray();
         }
 
+        // the controls inside a folding header's row, depth first (a summary read-out), opening "head" at the first
+        static void HeadRefs(JsonWriter j, Transform t, ref bool head)
+        {
+            for (int i = 0; i < t.childCount; i++)
+            {
+                Transform x = t.GetChild(i);
+                if (!x.gameObject.activeSelf) continue;
+                if (layoutAnchors.TryGetValue(x.gameObject, out Control hc))
+                {
+                    if (!head) j.OpenArray("head");
+                    head = true;
+                    j.Value(hc.Ref);
+                }
+                HeadRefs(j, x, ref head);
+            }
+        }
+
         static void LayoutChildren(JsonWriter j, Transform t, bool inRow)
         {
             for (int i = 0; i < t.childCount; i++) LayoutNode(j, t.GetChild(i), inRow);
@@ -78,13 +96,14 @@ namespace KodeKit.Agent
             {
                 if (c.Disclosure == null)
                 {
-                    if (!layoutHolders.Contains(go))
+                    if (!layoutAbove.Contains(go))
                     {
                         j.Value(c.Ref);
                         return;
                     }
+                    // its contents in its own group (a table grid's row of columns, a split's panels)
                     j.Open().Prop("box", c.Ref).OpenArray("items");
-                    LayoutChildren(j, t, false);
+                    LayoutGroup(j, t, false);
                     j.CloseArray().Close();
                     return;
                 }
@@ -92,13 +111,7 @@ namespace KodeKit.Agent
                 // written here and skipped where it lies)
                 j.Open().Prop("fold", c.Ref);
                 bool head = false;
-                foreach (Transform x in t.GetComponentsInChildren<Transform>(false))
-                {
-                    if (x == t || !layoutAnchors.TryGetValue(x.gameObject, out Control hc)) continue;
-                    if (!head) j.OpenArray("head");
-                    head = true;
-                    j.Value(hc.Ref);
-                }
+                HeadRefs(j, t, ref head);
                 if (head) j.CloseArray();
                 j.OpenArray("items");
                 GameObject content = c.Disclosure.Content;
@@ -125,7 +138,14 @@ namespace KodeKit.Agent
                 if (s.Length > 0) j.Open().Prop(go.name == KodeWindow.HeaderName ? "header" : "text", s).Close();
                 return;
             }
-            if (go.GetComponent<Selectable>() != null) return; // a selectable the bridge doesn't list
+            if (!layoutAbove.Contains(go) && go.GetComponent<Selectable>() != null) return; // a selectable the bridge doesn't list, holding none
+            LayoutGroup(j, t, inRow);
+        }
+
+        // an object's children in the node of its layout group: a table, a row, a grid, a column inside a row, else spliced in its parent's
+        static void LayoutGroup(JsonWriter j, Transform t, bool inRow)
+        {
+            GameObject go = t.gameObject;
             TableLayout table = go.GetComponent<TableLayout>();
             if (table != null)
             {
