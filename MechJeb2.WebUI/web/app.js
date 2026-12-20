@@ -12,11 +12,13 @@ import "./uisdk/web/segmented-control.js";
 import "./uisdk/web/alert-dialog.js";
 import { applyTheme } from "./theme.js";
 import { placeWindows, keepPlace, fitMain, arrange } from "./move.js";
+import { setupMenu } from "./webmenu.js";
 
 const POLL_MS = 500;
 const $ = id => document.getElementById(id);
 const main = $("main"), conn = $("conn"), login = $("login");
 $("arrange").addEventListener("click", () => arrange(main));
+const menu = setupMenu($("winmenu"), $("menu"), () => token);
 
 // The token: from the URL's fragment (which the browser never sends), then kept for this tab only, and taken off the address bar.
 // A URL with a new token on the open page (only its fragment changed) is no new load: hashchange takes it.
@@ -419,6 +421,7 @@ async function poll() {
     if (j.error) { status(j.error, "bad"); return; }
     status("live", "ok");
     apply(j);
+    menu.poll();
   } catch (e) {
     // the game closed, a scene loading (503), or a network error: start again from a whole snapshot
     status("no game", "bad");
@@ -439,6 +442,7 @@ function start() {
   clearInterval(timer);
   login.hidden = true;
   since = 0;
+  menu.probe();
   poll();
   timer = setInterval(poll, POLL_MS);
 }

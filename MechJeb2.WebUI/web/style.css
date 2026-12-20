@@ -14,7 +14,15 @@ header b { font-size:14px; }
 #login input { width:100%; margin:6px 0; }
 /* the windows are placed (move.js): dragged by their title row, kept per window in this browser */
 main { position:relative; }
-#arrange { margin-left:auto; font:inherit; color:var(--mj-text); background:#2a3238; border:1px solid var(--mj-rule); border-radius:3px; padding:1px 8px; cursor:pointer; }
+/* the page's own menu (webmenu.js), under the header, above the windows */
+#menu { position:fixed; top:38px; right:12px; z-index:100000; max-height:calc(100vh - 50px); overflow:auto; box-shadow:0 4px 16px #0008; }
+.menu-cols { display:flex; gap:16px; align-items:flex-start; }
+.menu-row { display:flex; align-items:center; gap:6px; min-height:var(--mj-row); white-space:nowrap; cursor:pointer; }
+.menu-row.ingame span::after { content:" (game)"; color:var(--mj-dim); }
+#winmenu { margin-left:auto; }
+#winmenu[hidden] + #arrange { margin-left:auto; }
+#winmenu.on { background:var(--mj-accent); color:#000; }
+.hbtn { font:inherit; color:var(--mj-text); background:#2a3238; border:1px solid var(--mj-rule); border-radius:3px; padding:1px 8px; cursor:pointer; }
 
 /* a window: the skin's window sprite, its title row (the title, then its icons) and its body, at the game's width */
 .win { position:absolute; box-sizing:border-box; min-width:200px; padding:var(--mj-pad); background:#262c31; border-radius:4px; }

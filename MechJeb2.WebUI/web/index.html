@@ -14,13 +14,15 @@
 <header>
   <b>MechJeb</b>
   <span id="conn" class="stat">connecting…</span>
-  <button id="arrange" type="button" title="Forget where the windows were moved and lay them out again">Arrange</button>
+  <button id="winmenu" class="hbtn" type="button" hidden title="The menu's windows: open or close them in this page only">Windows</button>
+  <button id="arrange" class="hbtn" type="button" title="Forget where the windows were moved and lay them out again">Arrange</button>
 </header>
 <form id="login" hidden>
   <p>The page needs the agent bridge's token: open it as <code>/ui/#token=&lt;token&gt;</code>, or paste the token from <code>GameData/MechJeb2/Plugins/PluginData/agent-token</code>.</p>
   <input id="token" type="password" autocomplete="off" placeholder="token" aria-label="token">
   <button type="submit">Connect</button>
 </form>
+<div id="menu" class="win" hidden></div>
 <main id="main"></main>
 <ui-alert-dialog id="dialog">
   <ui-alert-dialog-content hidden>
