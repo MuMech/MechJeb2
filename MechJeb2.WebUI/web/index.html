@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'">
+<meta name="referrer" content="no-referrer">
+<title>MechJeb</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <b>MechJeb</b>
+  <span id="conn" class="stat">connecting…</span>
+  <span id="dialog" class="stat dialog" hidden></span>
+</header>
+<form id="login" hidden>
+  <p>The page needs the agent bridge's token: open it as <code>/ui/#token=&lt;token&gt;</code>, or paste the token from <code>GameData/MechJeb2/Plugins/PluginData/agent-token</code>.</p>
+  <input id="token" type="password" autocomplete="off" placeholder="token" aria-label="token">
+  <button type="submit">Connect</button>
+</form>
+<main id="main"></main>
+<script src="app.js"></script>
+</body>
+</html>
