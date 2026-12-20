@@ -2536,7 +2536,13 @@ optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, 
   overwritten (500 kept) and `reset` when `since` is past this launch's last record.
 - **Undo by source:** `/undo {"source": "agent"}` is `KodeWindow.History.Undo(ChangeSource.Agent)`: only windows whose view
   opted into undo (`w.UndoButtons()`, or a test setting `w.Undo.Recording`) record changes; the bridge doesn't opt any in.
-- **The wire** (protocol `version` 2 in every answer, `GET /` gives it with the launch's `session`): `GET /snapshot`, `/query`, `/changes?since=n`, `POST /act {"steps": [...]}`, `POST /undo`; the token in
+- **A diff snapshot** (`GET /snapshot?since=n`, for a client that polls, a web page's): the answer carries `seq`, the next call's
+  `since`. The dialog, palette and menus come whole; each window listed comes with `"full": true` and all its controls when its list
+  of controls changed after `since`, when the answer at `since` didn't list it, or when `since` is 0 or one this server never gave
+  (a game started again); else with only the controls whose fields changed after it. A window not listed is closed, or outside
+  `within`. Changes are found when a diff is asked for, for all clients at once: a value that changed and came back between two
+  diffs is none.
+- **The wire** (protocol `version` 2 in every answer, `GET /` gives it with the launch's `session`): `GET /snapshot` (`?since=n`: the diff above), `/query`, `/changes?since=n`, `POST /act {"steps": [...]}`, `POST /undo`; the token in
   `X-Agent-Token` (`MECHJEB_UI_AGENT_TOKEN`, at least 16 characters, or the file `PluginData/agent-token`); a request with an `Origin` header is
   refused, except the server's own (`http://127.0.0.1:<port>`) once a page's files are served (below).
 - **Extending it from another assembly** (a web page's DLL): `AgentServer.AddRoute(path, post, handler)` adds a path answered

@@ -1220,10 +1220,16 @@ namespace KodeKit.Agent
 
         // ---- snapshot and query ----
 
-        public static string Snapshot(string within = null, bool readouts = true)
+        public static string Snapshot(string within = null, bool readouts = true) => Snapshot(within, readouts, -1);
+
+        /// <summary>
+        /// The snapshot, or with <paramref name="since"/> 0 or more what changed since the answer whose <c>seq</c> it is
+        /// (<see cref="WriteDiff"/>); -1: the whole snapshot.
+        /// </summary>
+        public static string Snapshot(string within, bool readouts, long since)
         {
             var j = new JsonWriter();
-            WriteSnapshot(j, within, readouts);
+            WriteSnapshot(j, within, readouts, since);
             return j.ToString();
         }
 
@@ -1234,15 +1240,18 @@ namespace KodeKit.Agent
         static readonly System.Collections.Concurrent.ConcurrentBag<byte[]> bytePool = new System.Collections.Concurrent.ConcurrentBag<byte[]>();
 
         /// <summary>
-        /// <see cref="Snapshot(string, bool)"/> as UTF-8, its first <paramref name="length"/> bytes in a pooled buffer: give it back with
-        /// <see cref="ReturnBytes"/> once sent (from any thread). Main thread.
+        /// <see cref="Snapshot(string, bool, long)"/> as UTF-8, its first <paramref name="length"/> bytes in a pooled buffer: give it back
+        /// with <see cref="ReturnBytes"/> once sent (from any thread). Main thread.
         /// </summary>
-        public static byte[] SnapshotUtf8(string within, bool readouts, out int length)
+        public static byte[] SnapshotUtf8(string within, bool readouts, long since, out int length)
         {
             JsonWriter j = snapWriter.Reset();
-            WriteSnapshot(j, within, readouts);
+            WriteSnapshot(j, within, readouts, since);
             return Utf8(j, out length);
         }
+
+        /// <summary><see cref="SnapshotUtf8(string, bool, long, out int)"/> of the whole snapshot.</summary>
+        public static byte[] SnapshotUtf8(string within, bool readouts, out int length) => SnapshotUtf8(within, readouts, -1, out length);
 
         static byte[] Utf8(JsonWriter j, out int length)
         {
@@ -1268,9 +1277,193 @@ namespace KodeKit.Agent
             return new byte[Math.Max(size, 64 * 1024)];
         }
 
-        static void WriteSnapshot(JsonWriter j, string within, bool readouts)
+        // ---- the diff snapshot ----
+
+        // what a control showed when a diff last compared it, and the seq that first saw it so
+        sealed class Shadow
         {
+            public string Kind, Label, Id, Description, Value, Range, Error;
+            public string[] Items, Sources, Actions;
+            public bool Enabled, Invalid, Busy;
+            public long ChangedAt;
+        }
+
+        sealed class DiffState
+        {
+            public readonly Dictionary<string, Shadow> Shadows = new Dictionary<string, Shadow>();
+            public readonly List<string> Refs = new List<string>();
+
+            // the seq its list of refs last changed, and the last seq that listed it
+            public long StructureAt, ListedAt;
+
+            // the last seq whose answer did not list it (closed, hidden, or outside "within"): a client that got that answer dropped the
+            // window, so one asking since it, or since before it, gets the window whole
+            public long GoneAt;
+        }
+
+        static readonly Dictionary<KodeWindow, DiffState> diffs = new Dictionary<KodeWindow, DiffState>();
+        static readonly List<KodeWindow> diffsGone = new List<KodeWindow>();
+        static long diffSeq;
+
+        // true when a field the snapshot writes differs from the shadow, which then takes the new values
+        static bool Changed(Shadow s, Control c)
+        {
+            if (s.Kind == c.Kind && s.Label == c.Label && s.Id == c.Id && s.Description == c.Description && s.Value == c.Value && s.Range == c.Range &&
+                s.Error == c.Error && s.Enabled == c.Enabled && s.Invalid == c.Invalid && s.Busy == c.Busy && SameStrings(s.Items, c.Items) &&
+                SameStrings(s.Sources, c.Sources) && SameStrings(s.Actions, c.Actions))
+                return false;
+            s.Kind = c.Kind;
+            s.Label = c.Label;
+            s.Id = c.Id;
+            s.Description = c.Description;
+            s.Value = c.Value;
+            s.Range = c.Range;
+            s.Error = c.Error;
+            s.Enabled = c.Enabled;
+            s.Invalid = c.Invalid;
+            s.Busy = c.Busy;
+            s.Items = c.Items;
+            s.Sources = c.Sources;
+            s.Actions = c.Actions;
+            return true;
+        }
+
+        static bool SameStrings(string[] a, string[] b)
+        {
+            if (a == b) return true;
+            if (a == null || b == null || a.Length != b.Length) return false;
+            for (int i = 0; i < a.Length; i++)
+                if (a[i] != b[i]) return false;
+            return true;
+        }
+
+        /// <summary>
+        /// A diff snapshot: the snapshot's dialog, palette and menus whole, then each window listed with "full": true and all its
+        /// controls when its list of controls changed after <paramref name="since"/> (or it wasn't listed at <paramref name="since"/>,
+        /// or <paramref name="since"/> is 0, or one this server never gave), else with only the controls whose written fields changed
+        /// after it. A window not listed is closed (or outside <paramref name="within"/>). The answer's <c>seq</c> is the next call's
+        /// since. Changes are seen when a diff is asked for, for every client at once: a value that changed and came back between two
+        /// diffs is no change.
+        /// </summary>
+        static void WriteDiff(JsonWriter j, string within, bool readouts, long since)
+        {
+            long seq = ++diffSeq;
+            if (since >= seq) since = 0;
+            j.Open().Prop("version", Version).Prop("session", Session).Prop("seq", seq);
+            Control dialog = WriteOverlays(j);
+            j.OpenArray("windows");
+            foreach (KodeWindow w in OpenWindows())
+            {
+                if (!InWindow(w, within)) continue;
+                if (!diffs.TryGetValue(w, out DiffState d))
+                {
+                    diffsGone.Clear();
+                    foreach (KodeWindow k in diffs.Keys)
+                        if (k.Root == null) diffsGone.Add(k);
+                    foreach (KodeWindow k in diffsGone) diffs.Remove(k);
+                    diffs[w] = d = new DiffState { StructureAt = seq };
+                }
+                List<Control> list = CollectKept(w);
+                // its list of refs (the read-outs left out when not asked for) against the last one
+                int n = 0;
+                bool same = true;
+                for (int i = 0; i < list.Count; i++)
+                {
+                    Control c = list[i];
+                    if (!readouts && c.Kind == "readout") continue;
+                    if (n >= d.Refs.Count || d.Refs[n] != c.Ref) same = false;
+                    n++;
+                }
+                if (n != d.Refs.Count) same = false;
+                if (!same)
+                {
+                    d.Refs.Clear();
+                    for (int i = 0; i < list.Count; i++)
+                        if (readouts || list[i].Kind != "readout")
+                            d.Refs.Add(list[i].Ref);
+                    d.StructureAt = seq;
+                }
+                for (int i = 0; i < list.Count; i++)
+                {
+                    Control c = list[i];
+                    if (!readouts && c.Kind == "readout") continue;
+                    if (!d.Shadows.TryGetValue(c.Ref, out Shadow s)) d.Shadows[c.Ref] = s = new Shadow();
+                    if (Changed(s, c) || s.ChangedAt == 0) s.ChangedAt = seq;
+                }
+                bool full = since <= 0 || d.StructureAt > since || d.ListedAt == 0 || d.GoneAt >= since;
+                d.ListedAt = seq;
+                WindowHead(j, w, dialog);
+                if (full) j.Prop("full", true);
+                j.OpenArray("controls");
+                for (int i = 0; i < list.Count; i++)
+                {
+                    Control c = list[i];
+                    if (!readouts && c.Kind == "readout") continue;
+                    if (!full && d.Shadows[c.Ref].ChangedAt <= since) continue;
+                    j.Open();
+                    Fields(j, c, null);
+                    j.Close();
+                }
+                j.CloseArray().Close();
+            }
+            // the windows this answer left out are gone for its client
+            foreach (DiffState d in diffs.Values)
+                if (d.ListedAt != seq)
+                    d.GoneAt = seq;
+            j.CloseArray().Close();
+        }
+
+        /// <summary>A snapshot's since from its query: none is -1 (the whole snapshot); one that isn't a number is the client's mistake.</summary>
+        public static long SinceOf(string q)
+        {
+            if (string.IsNullOrEmpty(q)) return -1;
+            if (!long.TryParse(q, NumberStyles.Integer, CultureInfo.InvariantCulture, out long since)) throw new FormatException("since takes the seq of an earlier diff snapshot, or 0");
+            return since < 0 ? -1 : since;
+        }
+
+        static void WriteSnapshot(JsonWriter j, string within, bool readouts, long since)
+        {
+            if (since >= 0)
+            {
+                WriteDiff(j, within, readouts, since);
+                return;
+            }
             j.Open().Prop("version", Version).Prop("session", Session);
+            Control dialog = WriteOverlays(j);
+            j.OpenArray("windows");
+            foreach (KodeWindow w in OpenWindows())
+            {
+                if (!InWindow(w, within)) continue;
+                WindowHead(j, w, dialog);
+                j.OpenArray("controls");
+                List<Control> controls = CollectKept(w);
+                for (int i = 0; i < controls.Count; i++)
+                {
+                    Control c = controls[i];
+                    if (!readouts && c.Kind == "readout") continue;
+                    j.Open();
+                    Fields(j, c, null);
+                    j.Close();
+                }
+                j.CloseArray().Close();
+            }
+            j.CloseArray().Close();
+        }
+
+        static void WindowHead(JsonWriter j, KodeWindow w, Control dialog)
+        {
+            j.Open().Prop("ref", RefOf(w)).Prop("title", TitleOf(w));
+            // its name in every language, which "within" takes: the module, also as the window's id
+            if (w.ModuleName != null) j.Prop("module", w.ModuleName).Prop("id", w.ModuleName);
+            // the open dialog's own window: its controls (what its content drew) take steps; the other windows are behind it, and
+            // their controls refuse until it is answered
+            if (InDialog(w)) j.Prop("dialog", true);
+            else if (dialog != null) j.Prop("blocked", true);
+        }
+
+        // the dialog, the palette and the open menus, written whole; returns the dialog
+        static Control WriteOverlays(JsonWriter j)
+        {
             Control dialog = DialogControl();
             if (dialog != null)
             {
@@ -1301,30 +1494,7 @@ namespace KodeKit.Agent
                 }
                 j.CloseArray();
             }
-            j.OpenArray("windows");
-            foreach (KodeWindow w in OpenWindows())
-            {
-                if (!InWindow(w, within)) continue;
-                j.Open().Prop("ref", RefOf(w)).Prop("title", TitleOf(w));
-                // its name in every language, which "within" takes: the module, also as the window's id
-                if (w.ModuleName != null) j.Prop("module", w.ModuleName).Prop("id", w.ModuleName);
-                // the open dialog's own window: its controls (what its content drew) take steps; the other windows are behind it, and
-                // their controls refuse until it is answered
-                if (InDialog(w)) j.Prop("dialog", true);
-                else if (dialog != null) j.Prop("blocked", true);
-                j.OpenArray("controls");
-                List<Control> controls = CollectKept(w);
-                for (int i = 0; i < controls.Count; i++)
-                {
-                    Control c = controls[i];
-                    if (!readouts && c.Kind == "readout") continue;
-                    j.Open();
-                    Fields(j, c, null);
-                    j.Close();
-                }
-                j.CloseArray().Close();
-            }
-            j.CloseArray().Close();
+            return dialog;
         }
 
         public static string Query(string text, string kind = null, string within = null)
@@ -1940,7 +2110,7 @@ namespace KodeKit.Agent
                     case "/version":
                         return About();
                     case "/snapshot":
-                        return Snapshot(Q("within"), Q("readouts") != "false");
+                        return Snapshot(Q("within"), Q("readouts") != "false", SinceOf(Q("since")));
                     case "/query":
                         return Query(Q("text"), Q("kind"), Q("within"));
                     case "/changes":
