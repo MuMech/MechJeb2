@@ -27,7 +27,8 @@ namespace MuMech.UI
     {
         public readonly DisplayModule Module;
         public KodeWindow Window { get; private set; }
-        public bool Visible => Window != null && Window.Root.gameObject.activeSelf;
+        /// <summary>Shown on the game's screen (not hidden, and not shown only in a web page).</summary>
+        public bool Visible => Window != null && Window.Root.gameObject.activeSelf && !InWebOnly;
 
         /// <summary>Set when the window's structure must change; the host destroys and rebuilds the view.</summary>
         public bool RebuildRequested { get; protected set; }
@@ -65,6 +66,7 @@ namespace MuMech.UI
             Screen = SideViewScreen.ScreenOf(canvas);
             BuildContents(Window);
             AddScreenButton(Window);
+            if (CanBeWebOnly) AddWebButton(Window);
             builtOverlay = Module.IsOverlay;
             if (builtOverlay) MakeOverlay();
             LastContentsMs = MsSince(start);
@@ -156,7 +158,8 @@ namespace MuMech.UI
         /// </summary>
         public void MoveToScreen(int screen)
         {
-            if (Window == null || screen == Screen) return;
+            // a window shown only in the web page has no place on a screen until it comes back
+            if (Window == null || screen == Screen || InWebOnly) return;
             RectTransform target = screen == 2 ? SideViewScreen.Canvas : screen == 1 ? SideViewScreen.For(1) : null;
             // SideView's canvas, newly made, doesn't have its display's size yet: the window would land, and be saved, in the wrong place
             if (target == null || screen == 2 && SideViewScreen.Settling) return;
@@ -170,6 +173,89 @@ namespace MuMech.UI
             Window.Behaviour.BringToFront();
             screenText.text = Screen.ToString();
             screenTooltip = Localizer.Format("#MechJeb_NewUI_ScreenMove", 3 - Screen);
+        }
+
+        // ---- shown only in a web page ----
+
+        /// <summary>
+        /// A window that can be shown only in a web page: one with a title bar (not an overlay), other than the menu, which the player
+        /// always needs on the game's screen.
+        /// </summary>
+        public bool CanBeWebOnly => !Module.IsOverlay && !(Module is MechJebModuleMenu);
+
+        /// <summary>
+        /// The window is shown only in a web page: built and updated as a shown window, so the agent bridge reads and drives it, but
+        /// moved under a holder whose canvas draws nothing and takes no pointer (<see cref="WebOnlyHolder"/>).
+        /// </summary>
+        public bool InWebOnly { get; private set; }
+
+        UIButton webButton;
+        TMP_Text webText;
+        string webTooltip;
+
+        /// <summary>
+        /// The title bar's web button, shown only while the agent bridge serves a page: in the game, "Web" sends the window to the
+        /// page only; in the page, "Game" brings it back to the game's screen.
+        /// </summary>
+        void AddWebButton(KodeWindow w)
+        {
+            webButton = w.TitleButton(Localizer.Format("#MechJeb_NewUI_WebOnly_Web"), () => Module.WebOnly = !Module.WebOnly);
+            webButton.GetComponent<StyledPart>().Part = KodeKit.Headless.StyleParts.TitleBox;
+            KodeWindow.NameButton(webButton, "#MechJeb_NewUI_Label_WebOnly");
+            webText = webButton.GetComponentInChildren<TMP_Text>();
+            webTooltip = Localizer.Format("#MechJeb_NewUI_WebOnly_ToWeb");
+            Tooltips.Add(webButton.gameObject, () => webTooltip);
+            GameObject button = webButton.gameObject;
+            button.SetActive(KodeKit.Agent.AgentServer.ServesPages);
+            w.AddSync(() =>
+            {
+                bool available = KodeKit.Agent.AgentServer.ServesPages;
+                if (button.activeSelf != available) button.SetActive(available);
+            });
+        }
+
+        /// <summary>
+        /// Shows the window only in the web page, or on the game's screen again. In the page, it is under a holder on its own canvas
+        /// with a disabled <see cref="Canvas"/>: its objects stay active, laid out and updated (the bridge reads them as a shown
+        /// window's), while nothing of it is drawn and no click reaches it.
+        /// </summary>
+        public void SetWebOnly(bool webOnly)
+        {
+            if (Window == null || webOnly == InWebOnly) return;
+            RectTransform home = SideViewScreen.For(Screen);
+            if (webOnly && Visible) StorePosition();
+            InWebOnly = webOnly;
+            Window.Root.transform.SetParent(webOnly ? WebOnlyHolder(home) : home, false);
+            if (!webOnly)
+            {
+                Vector4 v = StoredPosition;
+                Window.Behaviour.SetImguiPosition(new Vector2(v.x, v.y), GuiUtils.Scale);
+                Window.Behaviour.BringToFront();
+            }
+            if (webText == null) return;
+            webText.text = Localizer.Format(webOnly ? "#MechJeb_NewUI_WebOnly_Game" : "#MechJeb_NewUI_WebOnly_Web");
+            webTooltip = Localizer.Format(webOnly ? "#MechJeb_NewUI_WebOnly_ToGame" : "#MechJeb_NewUI_WebOnly_ToWeb");
+        }
+
+        const string WebOnlyHolderName = "MechJebWebOnly";
+
+        /// <summary>
+        /// The holder of the windows shown only in a web page, one per canvas: stretched over it, so a window keeps its size and
+        /// place, on the UI layer, with its own canvas disabled, which draws nothing and leaves its graphics out of the canvas's
+        /// raycaster.
+        /// </summary>
+        static RectTransform WebOnlyHolder(RectTransform canvas)
+        {
+            Transform found = canvas.Find(WebOnlyHolderName);
+            if (found != null) return (RectTransform)found;
+            var go = new GameObject(WebOnlyHolderName, typeof(RectTransform)) { layer = canvas.gameObject.layer };
+            var rt = (RectTransform)go.transform;
+            rt.SetParent(canvas, false);
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = rt.offsetMax = Vector2.zero;
+            go.AddComponent<Canvas>().enabled = false;
+            return rt;
         }
 
         void StorePosition()

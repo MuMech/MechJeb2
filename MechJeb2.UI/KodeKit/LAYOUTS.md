@@ -2568,6 +2568,11 @@ optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, 
   (`/ui`), GET only, on a worker thread with no token (they hold nothing secret); from then on, the server's own Origin is let
   through to the token check, which the page passes with the token it read from its URL's fragment. UiAgent's own paths can't be
   taken; `RemoveRoute` and `StopServingFiles` undo them. With nothing added, the server is what it was.
+- **A window shown only in the page** (MechJeb's `KodeView`, while `AgentServer.ServesPages`): the title bar's web button (id
+  `#MechJeb_NewUI_Label_WebOnly`, "Web", then "Game") sets the module's `WebOnly`. The window stays built, active and updated, moved
+  under a holder whose own `Canvas` is disabled: nothing of it is drawn and no click reaches it, and the bridge reads and drives it
+  as any shown window. F2 doesn't hide it; with no page served it shows on the game's screen; closed, it opens there again. Not on
+  the menu or an overlay.
 - **Load:** the server reads and waits on 4 threads of its own (not the ThreadPool MechJeb computes on), with 8 more requests
   queued; one past that is answered 503 at once. A body must arrive within 5 s (else 408, nothing run). With no host pumping (the main menu, the space
   centre, a scene loading, the game in the background) a request is answered 503 at once, and those waiting when the scene ended

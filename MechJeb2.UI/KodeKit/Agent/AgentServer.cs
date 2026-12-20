@@ -99,6 +99,9 @@ namespace KodeKit.Agent
         static readonly long PumpGap = System.Diagnostics.Stopwatch.Frequency; // 1 s
 
         public static bool Running => listener != null && listener.IsListening;
+
+        /// <summary>The bridge is running and serves a web page's files (<see cref="ServeFiles"/>): a page can show the windows.</summary>
+        public static bool ServesPages => Running && mounts.Length > 0;
         public static int Port { get; private set; }
 
         /// <summary>The token a client sends in X-Agent-Token.</summary>

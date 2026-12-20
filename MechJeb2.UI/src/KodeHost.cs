@@ -185,9 +185,11 @@ namespace MuMech.UI
             // place. The windows wait (a frame, a few at most) for it
             if (SideViewScreen.Settling) return;
 
-            // the conditions MechJebCore.Update shows the windows under
-            bool show = core.ShowGui &&
-                (HighLogic.LoadedSceneIsEditor || core.vessel == FlightGlobals.ActiveVessel && core.part.State != PartStates.DEAD);
+            // the conditions MechJebCore.Update shows the windows under; a window shown only in a web page doesn't follow the game's
+            // UI being hidden (F2, a screenshot), which is the game's screen only
+            bool ours = HighLogic.LoadedSceneIsEditor || core.vessel == FlightGlobals.ActiveVessel && core.part.State != PartStates.DEAD;
+            bool show = core.ShowGui && ours;
+            bool pages = KodeKit.Agent.AgentServer.ServesPages;
 
             // picking a target position on the map: its coordinates and biome next to the pointer
             Tooltips.FollowPointer(show ? core.Target?.PickLabel : null);
@@ -210,8 +212,12 @@ namespace MuMech.UI
             {
                 var m = (DisplayModule)cm;
                 if (!factories.TryGetValue(m.GetType(), out Func<DisplayModule, KodeView> factory)) continue;
-                bool want = show && m.Enabled && m.ShowInCurrentScene;
+                // shown only in a web page lasts while the window is open: closed, it opens on the game's screen again
+                if (!m.Enabled && m.WebOnly) m.WebOnly = false;
                 views.TryGetValue(m, out KodeView v);
+                // in a web page only while the bridge serves one; otherwise on the game's screen as usual
+                bool web = pages && m.WebOnly && (v == null || v.CanBeWebOnly);
+                bool want = (web ? ours : show) && m.Enabled && m.ShowInCurrentScene;
                 if (want && (v == null || v.RebuildRequested))
                 {
                     // first shown, or its structure changed (e.g. items added to a custom window): build it (again, in place)
@@ -229,6 +235,7 @@ namespace MuMech.UI
                 if (!m.Enabled) wasEnabled.Remove(m);
                 else if (want) wasEnabled.Add(m);
                 v.SetVisible(want, opened);
+                v.SetWebOnly(web && v.CanBeWebOnly);
                 if (!want) continue;
                 try
                 {

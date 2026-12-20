@@ -147,6 +147,25 @@ namespace MuMech
 
         [UsedImplicitly, Persistent(pass = (int)Pass.GLOBAL)]
         // ReSharper disable once InconsistentNaming
+        public bool webOnly;
+
+        /// <summary>
+        /// The window is shown only in a web page on the agent bridge, not on the game's screen (while the bridge serves a page;
+        /// otherwise it shows in the game as usual). It lasts while the window is open: a closed window opens in the game again.
+        /// </summary>
+        public bool WebOnly
+        {
+            get => webOnly;
+            set
+            {
+                if (webOnly == value) return;
+                webOnly = value;
+                Dirty = true;
+            }
+        }
+
+        [UsedImplicitly, Persistent(pass = (int)Pass.GLOBAL)]
+        // ReSharper disable once InconsistentNaming
         public bool isOverlay;
 
         public bool IsOverlay
