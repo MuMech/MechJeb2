@@ -74,6 +74,8 @@ namespace KodeKit.Agent
             public RouteHandler Handler; // null: UiAgent's own path
             public Dictionary<string, string> Query;
             public string Response;
+            public byte[] Bytes; // a snapshot as pooled UTF-8 (its first Length bytes), given back once sent
+            public int Length;
             public int State; // 0 waiting, 1 taken by Pump, 2 dropped after the timeout
             public readonly ManualResetEventSlim Done = new ManualResetEventSlim(false);
         }
@@ -407,10 +409,15 @@ namespace KodeKit.Agent
         static void Answer(HttpListenerContext ctx, int status, string json)
         {
             byte[] bytes = Encoding.UTF8.GetBytes(json);
+            Answer(ctx, status, bytes, bytes.Length);
+        }
+
+        static void Answer(HttpListenerContext ctx, int status, byte[] bytes, int length)
+        {
             ctx.Response.ContentType = "application/json; charset=utf-8";
             ctx.Response.StatusCode = status;
-            ctx.Response.ContentLength64 = bytes.Length;
-            ctx.Response.OutputStream.Write(bytes, 0, bytes.Length);
+            ctx.Response.ContentLength64 = length;
+            ctx.Response.OutputStream.Write(bytes, 0, length);
             ctx.Response.OutputStream.Close();
         }
 
@@ -491,7 +498,19 @@ namespace KodeKit.Agent
                     Answer(ctx, 503, Err("the scene ended before the game answered; the request was dropped"));
                     return;
                 }
-                Answer(ctx, 200, r.Response);
+                if (r.Bytes == null)
+                {
+                    Answer(ctx, 200, r.Response);
+                    return;
+                }
+                try
+                {
+                    Answer(ctx, 200, r.Bytes, r.Length);
+                }
+                finally
+                {
+                    UiAgent.ReturnBytes(r.Bytes);
+                }
             }
             catch (Exception e)
             {
@@ -505,6 +524,23 @@ namespace KodeKit.Agent
                     // already closed
                 }
                 KodeLog.Warning("agent request failed: " + e.Message);
+            }
+        }
+
+        // the snapshot, the request sent most often, as pooled UTF-8 (UiAgent.Handle's answer for the same query, as bytes)
+        static void Snapshot(Request r)
+        {
+            try
+            {
+                string within = r.Query.TryGetValue("within", out string wv) && wv.Length > 0 ? wv : null;
+                bool readouts = !(r.Query.TryGetValue("readouts", out string rv) && rv == "false");
+                r.Bytes = UiAgent.SnapshotUtf8(within, readouts, out r.Length);
+            }
+            catch (Exception)
+            {
+                // answered as Handle answers it: an error in JSON, logged there
+                r.Bytes = null;
+                r.Response = UiAgent.Handle(r.Path, r.Query, r.Body);
             }
         }
 
@@ -529,7 +565,9 @@ namespace KodeKit.Agent
             while (pending.TryDequeue(out Request r))
             {
                 if (Interlocked.CompareExchange(ref r.State, 1, 0) != 0) continue; // dropped after its timeout
-                r.Response = r.Handler != null ? HandleRoute(r) : UiAgent.Handle(r.Path, r.Query, r.Body);
+                if (r.Handler != null) r.Response = HandleRoute(r);
+                else if (r.Path == "/snapshot") Snapshot(r);
+                else r.Response = UiAgent.Handle(r.Path, r.Query, r.Body);
                 r.Done.Set();
             }
         }

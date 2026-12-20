@@ -208,11 +208,511 @@ namespace KodeKit.Agent
             return list;
         }
 
+        // ---- the snapshot's kept controls ----
+
+        /// <summary>
+        /// What <see cref="Collect"/> finds by walking a window, kept for a snapshot: the window's buttons, headers, tables, splits,
+        /// scroll lists, canvases, read-out cells, meters and pips (hidden ones included, in hierarchy order, a commit target's own
+        /// left out), with one <see cref="Control"/> per control, made the first time it is listed, whose changing fields are read
+        /// again on each snapshot (a text only made again when the characters TMP shows changed). Built again when the window's
+        /// widgets may have changed: a lazy part built or a button named again (<see cref="KodeWindow.AnyContentsChanged"/>), a
+        /// popover opened or closed, the language switched, the window's canvas holding more or fewer objects; and once a second
+        /// a walk that allocates nothing compares the lists, for a change none of those catch. A rebuilt view is a new window.
+        /// </summary>
+        sealed class WindowCache
+        {
+            public readonly List<Transform> Roots = new List<Transform>();
+            public string Language;
+            public int HierarchyCount;
+            public float CheckedAt;
+            public bool Stale;
+
+            public readonly List<Button> Buttons = new List<Button>();
+            public readonly List<string> ButtonNames = new List<string>();
+            public readonly List<string> ButtonIds = new List<string>();
+            public readonly List<KodeWindow.Disclosure> Disclosures = new List<KodeWindow.Disclosure>();
+            public readonly List<TableGridHandle> Tables = new List<TableGridHandle>();
+            public readonly List<SplitView> Splits = new List<SplitView>();
+            public readonly List<ScrollAreaView> Scrolls = new List<ScrollAreaView>();
+            public readonly List<NodeCanvasView.CanvasAreaHandler> Canvases = new List<NodeCanvasView.CanvasAreaHandler>();
+            public readonly List<Transform> Cells = new List<Transform>();
+            public readonly List<TMP_Text> CellTexts = new List<TMP_Text>();
+            public readonly List<KodeWindow.MeterHandle> Meters = new List<KodeWindow.MeterHandle>();
+            public readonly List<PipsHandle> Pips = new List<PipsHandle>();
+
+            // per control, made the first time it is listed
+            public readonly List<Control> Out = new List<Control>();
+            public readonly Dictionary<CommitTarget, TargetSlot> Targets = new Dictionary<CommitTarget, TargetSlot>();
+            public KeptButton[] ButtonSlots;
+            public Control[] DisclosureControls;
+            public string[] DisclosureTitles;
+            public KeptCell[] CellSlots;
+
+            public void Clear()
+            {
+                Buttons.Clear();
+                ButtonNames.Clear();
+                ButtonIds.Clear();
+                Disclosures.Clear();
+                Tables.Clear();
+                Splits.Clear();
+                Scrolls.Clear();
+                Canvases.Clear();
+                Cells.Clear();
+                CellTexts.Clear();
+                Meters.Clear();
+                Pips.Clear();
+            }
+        }
+
+        /// <summary>What a commit target's control keeps between snapshots: what only its window's widgets change, and its Control.</summary>
+        sealed class TargetSlot
+        {
+            public readonly Control C = new Control();
+            public readonly ControlInfo Info = new ControlInfo();
+            public string Ref, Key, RawLabel, Label, Range;
+            public Selectable Selectable;
+            public double Min = double.NaN, Max = double.NaN;
+
+            // the tooltips its description is looked up from, when the window's path looks it up (null: the target's own)
+            public List<TooltipTrigger> Near;
+        }
+
+        sealed class KeptButton
+        {
+            public Control C;
+            public TMP_Text Text;
+            public string Raw;
+            public TooltipTrigger Tip;
+            public string TipRaw;
+            public PendingHandle Pending;
+        }
+
+        sealed class KeptCell
+        {
+            public Control C;
+            public string Raw;
+            public KeptLabel Label;
+        }
+
+        // a read-out's label (LabelNear): the texts it is taken from, in its order, the first not empty
+        sealed class KeptLabel
+        {
+            public readonly List<TMP_Text> Texts = new List<TMP_Text>();
+            public string[] Raw;
+            public string[] Clean;
+        }
+
+        static readonly Dictionary<KodeWindow, WindowCache> caches = new Dictionary<KodeWindow, WindowCache>();
+        static readonly List<KodeWindow> cachesGone = new List<KodeWindow>();
+        static readonly WindowCache scratch = new WindowCache();
+        static readonly List<Transform> rootsNow = new List<Transform>();
+        static readonly List<Transform> cellScan = new List<Transform>();
+        static readonly string[] DisclosureActions = { "expand", "collapse", "toggle" };
+        static readonly string[] PressActions = { "press" };
+        static readonly string[] NoActions = new string[0];
+
+        /// <summary>How often a window's kept lists are compared with its widgets, when nothing said they changed.</summary>
+        const float CheckEvery = 1f;
+
+        static void MarkStale(KodeWindow w)
+        {
+            if (w != null && caches.TryGetValue(w, out WindowCache c)) c.Stale = true;
+        }
+
+        static void DropCaches() => caches.Clear();
+
+        /// <summary>
+        /// <see cref="Collect"/> from the window's kept lists: the same controls in the same order, the same objects from one snapshot
+        /// to the next, valid until the next. Only while the bridge listens (it hears what makes the lists stale); else a walk.
+        /// </summary>
+        static List<Control> CollectKept(KodeWindow w)
+        {
+            if (!listening) return Collect(w);
+            RootsInto(w, rootsNow);
+            WindowCache k = CacheOf(w, rootsNow);
+            List<Control> list = k.Out;
+            list.Clear();
+            foreach (CommitTarget t in w.Commits.Targets)
+            {
+                if (!(t.Control is Component c) || c == null || !c.gameObject.activeInHierarchy) continue;
+                list.Add(KeptTarget(w, k, t, c));
+            }
+            // the fresh walk goes root by root, kind by kind; one root (no popover open) is the common case
+            if (rootsNow.Count == 1) AddKept(w, k, list, null);
+            else
+                foreach (Transform root in rootsNow)
+                    AddKept(w, k, list, root);
+            string module = w.ModuleName;
+            for (int i = 0; i < list.Count; i++) list[i].Module = module;
+            return list;
+        }
+
+        static WindowCache CacheOf(KodeWindow w, List<Transform> roots)
+        {
+            string language = KSP.Localization.Localizer.CurrentLanguage;
+            int count = w.Root.transform.hierarchyCount;
+            if (caches.TryGetValue(w, out WindowCache c) && !c.Stale && c.Language == language && c.HierarchyCount == count && SameRoots(c.Roots, roots))
+            {
+                if (Time.realtimeSinceStartup - c.CheckedAt < CheckEvery) return c;
+                FillOwned(w);
+                Walk(w, scratch, roots, false);
+                bool same = SameLists(c, scratch);
+                scratch.Clear();
+                if (same)
+                {
+                    c.CheckedAt = Time.realtimeSinceStartup;
+                    return c;
+                }
+            }
+            // a window gone takes its lists with it, at the next build
+            cachesGone.Clear();
+            foreach (KodeWindow k in caches.Keys)
+                if (k.Root == null) cachesGone.Add(k);
+            foreach (KodeWindow k in cachesGone) caches.Remove(k);
+            c = new WindowCache { Language = language, HierarchyCount = count, CheckedAt = Time.realtimeSinceStartup };
+            c.Roots.AddRange(roots);
+            FillOwned(w);
+            NameButtons(w, roots);
+            Walk(w, c, roots, true);
+            for (int i = 0; i < c.Buttons.Count; i++) c.ButtonIds.Add(IdOf(c.Buttons[i]));
+            c.ButtonSlots = new KeptButton[c.Buttons.Count];
+            c.DisclosureControls = new Control[c.Disclosures.Count];
+            c.DisclosureTitles = new string[c.Disclosures.Count];
+            c.CellSlots = new KeptCell[c.Cells.Count];
+            caches[w] = c;
+            return c;
+        }
+
+        // the window's widgets in hierarchy order, root by root (owned filled); with cells, which only a build looks for (each name read allocates)
+        static void Walk(KodeWindow w, WindowCache c, List<Transform> roots, bool cells)
+        {
+            foreach (Transform root in roots)
+            {
+                int from = c.Buttons.Count;
+                AppendChildren(root, c.Buttons);
+                for (int i = c.Buttons.Count - 1; i >= from; i--)
+                    if (Owned(c.Buttons[i].transform))
+                        c.Buttons.RemoveAt(i);
+                for (int i = from; i < c.Buttons.Count; i++) c.ButtonNames.Add(NameOf(w, c.Buttons[i]));
+                AppendChildren(root, c.Disclosures);
+                AppendChildren(root, c.Tables);
+                AppendChildren(root, c.Splits);
+                AppendChildren(root, c.Scrolls);
+                AppendChildren(root, c.Canvases);
+                if (cells)
+                {
+                    root.GetComponentsInChildren(true, cellScan);
+                    foreach (Transform cell in cellScan)
+                        if (cell.name == "LiveCell" && !Owned(cell))
+                        {
+                            TMP_Text tx = cell.GetComponentInChildren<TMP_Text>(true);
+                            if (tx == null) continue;
+                            c.Cells.Add(cell);
+                            c.CellTexts.Add(tx);
+                        }
+                    cellScan.Clear();
+                }
+                AppendChildren(root, c.Meters);
+                AppendChildren(root, c.Pips);
+            }
+        }
+
+        static readonly Dictionary<Type, System.Collections.IList> appendScratch = new Dictionary<Type, System.Collections.IList>();
+
+        // GetComponentsInChildren(true, list) replaces the list: a second root's are appended through a scratch list
+        static void AppendChildren<T>(Transform root, List<T> into) where T : Component
+        {
+            if (into.Count == 0)
+            {
+                root.GetComponentsInChildren(true, into);
+                return;
+            }
+            if (!appendScratch.TryGetValue(typeof(T), out System.Collections.IList s)) appendScratch[typeof(T)] = s = new List<T>();
+            var list = (List<T>)s;
+            root.GetComponentsInChildren(true, list);
+            into.AddRange(list);
+            list.Clear();
+        }
+
+        static bool SameRoots(List<Transform> a, List<Transform> b)
+        {
+            if (a.Count != b.Count) return false;
+            for (int i = 0; i < a.Count; i++)
+                if (a[i] != b[i]) return false;
+            return true;
+        }
+
+        static bool SameLists(WindowCache a, WindowCache b) =>
+            Same(a.Buttons, b.Buttons) && SameNames(a.ButtonNames, b.ButtonNames) && Same(a.Disclosures, b.Disclosures) && Same(a.Tables, b.Tables) &&
+            Same(a.Splits, b.Splits) && Same(a.Scrolls, b.Scrolls) && Same(a.Canvases, b.Canvases) && Same(a.Meters, b.Meters) && Same(a.Pips, b.Pips);
+
+        static bool Same<T>(List<T> a, List<T> b) where T : class
+        {
+            if (a.Count != b.Count) return false;
+            for (int i = 0; i < a.Count; i++)
+                if (!ReferenceEquals(a[i], b[i])) return false;
+            return true;
+        }
+
+        static bool SameNames(List<string> a, List<string> b)
+        {
+            if (a.Count != b.Count) return false;
+            for (int i = 0; i < a.Count; i++)
+                if (!string.Equals(a[i], b[i], StringComparison.Ordinal)) return false;
+            return true;
+        }
+
+        static bool On(Component c) => c != null && c.gameObject.activeInHierarchy;
+
+        // the parsed text TMP shows (what GetParsedText returns), compared with raw character by character, with no string made
+        static bool ParsedSame(TMP_Text tx, string raw)
+        {
+            if (raw == null) return false;
+            TMP_TextInfo ti = tx.textInfo;
+            if (ti == null) return raw.Length == 0;
+            int n = ti.characterCount;
+            if (raw.Length != n) return false;
+            TMP_CharacterInfo[] ci = ti.characterInfo;
+            for (int i = 0; i < n; i++)
+                if (ci[i].character != raw[i]) return false;
+            return true;
+        }
+
+        // FromTarget, into the target's kept Control
+        static Control KeptTarget(KodeWindow w, WindowCache k, CommitTarget t, Component c)
+        {
+            if (!k.Targets.TryGetValue(t, out TargetSlot s))
+            {
+                s = new TargetSlot { Key = t.Key, Selectable = c as Selectable ?? c.GetComponent<Selectable>() };
+                s.Ref = RefOf(w) + "." + s.Key;
+                if (KodeWindow.DescribedByTooltips(t))
+                {
+                    s.Near = new List<TooltipTrigger>();
+                    KodeWindow.TooltipsNear(t, s.Near);
+                }
+                k.Targets[t] = s;
+            }
+            string description = s.Near != null ? KodeWindow.DescribeTarget(t, s.Near) : t.Description;
+            ControlInfo info = ControlInfo.Of(t, description, s.Key, s.Info);
+            Control ctl = s.C;
+            if (s.Label == null || !ReferenceEquals(info.Label, s.RawLabel))
+            {
+                s.RawLabel = info.Label;
+                s.Label = Clean(KodeWindow.ShownLabel(info.Label));
+            }
+            ctl.Ref = s.Ref;
+            ctl.Kind = info.Kind;
+            ctl.Label = s.Label;
+            ctl.Description = info.Description;
+            ctl.Value = info.Value;
+            ctl.Items = info.Items;
+            ctl.Sources = info.Sources;
+            ctl.Id = t.Id;
+            ctl.Window = w;
+            ctl.Target = t;
+            ctl.Anchor = c.gameObject;
+            ctl.Actions = info.Actions;
+            ctl.Error = info.Error;
+            ctl.Enabled = info.Enabled && (s.Selectable != null ? s.Selectable.IsInteractable() : GroupsAllow(c.transform));
+            ctl.Invalid = false;
+            ctl.Range = null;
+            switch (t.Model)
+            {
+                case StepperModel m:
+                    ctl.Invalid = !m.Valid;
+                    break;
+                case NumberModel m:
+                    ctl.Invalid = m.Invalid;
+                    if (s.Range == null || m.Min != s.Min || m.Max != s.Max)
+                    {
+                        s.Min = m.Min;
+                        s.Max = m.Max;
+                        s.Range = m.TextOf(m.Min) + ".." + m.TextOf(m.Max);
+                    }
+                    ctl.Range = s.Range;
+                    break;
+                case TextFieldModel m:
+                    ctl.Invalid = !m.ParsesNow();
+                    break;
+                case TimeFieldModel m:
+                    ctl.Invalid = m.Invalid;
+                    break;
+                case SliderModel m:
+                    ctl.Range = KeptRange(s, m.Min, m.Max);
+                    break;
+                case RangeSliderModel m:
+                    ctl.Range = KeptRange(s, m.Min, m.Max);
+                    break;
+            }
+            return ctl;
+        }
+
+        static string KeptRange(TargetSlot s, double min, double max)
+        {
+            if (s.Range == null || min != s.Min || max != s.Max)
+            {
+                s.Min = min;
+                s.Max = max;
+                s.Range = min.ToString("G4", CultureInfo.InvariantCulture) + ".." + max.ToString("G4", CultureInfo.InvariantCulture);
+            }
+            return s.Range;
+        }
+
+        // the kept controls under root (null: all), in the fresh walk's order of kinds
+        static void AddKept(KodeWindow w, WindowCache k, List<Control> list, Transform root)
+        {
+            for (int i = 0; i < k.Buttons.Count; i++)
+            {
+                Button b = k.Buttons[i];
+                if (!On(b) || root != null && !b.transform.IsChildOf(root)) continue;
+                KeptButton s = k.ButtonSlots[i] ?? (k.ButtonSlots[i] = new KeptButton
+                {
+                    Text = b.GetComponentInChildren<TMP_Text>(), Tip = b.GetComponent<TooltipTrigger>(), Pending = b.GetComponent<PendingHandle>()
+                });
+                // an icon button whose text shows later (Collect takes the first active text)
+                if (s.Text == null) s.Text = b.GetComponentInChildren<TMP_Text>();
+                string tip = s.Tip != null ? s.Tip.Text?.Invoke() : null;
+                if (s.C == null || s.Text != null && !ParsedSame(s.Text, s.Raw) || !string.Equals(tip, s.TipRaw, StringComparison.Ordinal))
+                {
+                    // its text or its tooltip changed: read again as Collect reads it (the label falls back on them)
+                    Control again = FromButton(w, refs.Of(w.Serial, 'b', b.GetInstanceID()), b);
+                    if (s.C == null)
+                    {
+                        s.C = again;
+                        s.C.Id = k.ButtonIds[i];
+                        s.C.Actions = PressActions;
+                    }
+                    else
+                    {
+                        s.C.Label = again.Label;
+                        s.C.Description = again.Description;
+                    }
+                    s.Raw = s.Text != null ? s.Text.GetParsedText() : null;
+                    s.TipRaw = tip;
+                }
+                s.C.Enabled = b.IsInteractable();
+                s.C.Busy = s.Pending != null && s.Pending.Model != null && s.Pending.Model.IsPending;
+                list.Add(s.C);
+            }
+            for (int i = 0; i < k.Disclosures.Count; i++)
+            {
+                KodeWindow.Disclosure d = k.Disclosures[i];
+                if (!On(d) || root != null && !d.transform.IsChildOf(root)) continue;
+                Control c = k.DisclosureControls[i] ?? (k.DisclosureControls[i] = new Control
+                {
+                    Ref = refs.Of(w.Serial, 'd', d.GetInstanceID()), Kind = "disclosure", Window = w, Disclosure = d, Anchor = d.gameObject, Actions = DisclosureActions
+                });
+                if (c.Label == null || !ReferenceEquals(d.Title, k.DisclosureTitles[i]))
+                {
+                    k.DisclosureTitles[i] = d.Title;
+                    c.Label = Clean(KodeWindow.ShownLabel(d.Title));
+                }
+                c.Value = d.Open ? "open" : "closed";
+                list.Add(c);
+            }
+            foreach (TableGridHandle h in k.Tables)
+                if (On(h) && (root == null || h.transform.IsChildOf(root)) && h.Grid != null) list.Add(FromTable(w, refs.Of(w.Serial, 't', h.GetInstanceID()), h.Grid));
+            foreach (SplitView v in k.Splits)
+                if (On(v) && (root == null || v.transform.IsChildOf(root)) && v.Model != null) list.Add(FromSplit(w, refs.Of(w.Serial, 'p', v.GetInstanceID()), v));
+            foreach (ScrollAreaView v in k.Scrolls)
+                if (On(v) && (root == null || v.transform.IsChildOf(root)) && v.AgentLabel != null && v.Model != null)
+                    list.Add(FromScroll(w, refs.Of(w.Serial, 's', v.GetInstanceID()), v));
+            foreach (NodeCanvasView.CanvasAreaHandler h in k.Canvases)
+                if (On(h) && (root == null || h.transform.IsChildOf(root)) && h.View != null) list.Add(FromCanvas(w, refs.Of(w.Serial, 'c', h.GetInstanceID()), h.View));
+            for (int i = 0; i < k.Cells.Count; i++)
+            {
+                Transform cell = k.Cells[i];
+                TMP_Text tx = k.CellTexts[i];
+                if (!On(cell) || root != null && !cell.IsChildOf(root) || !On(tx)) continue;
+                KeptCell s = k.CellSlots[i];
+                if (s == null)
+                {
+                    s = k.CellSlots[i] = new KeptCell
+                    {
+                        C = new Control { Ref = refs.Of(w.Serial, 'r', cell.GetInstanceID()), Kind = "readout", Window = w, Anchor = cell.gameObject, Actions = NoActions },
+                        Label = KeptLabelOf(cell)
+                    };
+                }
+                s.C.Label = LabelFrom(s.Label);
+                // what TMP shows: a CharText value (SetCharArray) never reaches .text
+                if (s.C.Value == null || !ParsedSame(tx, s.Raw))
+                {
+                    s.Raw = tx.GetParsedText();
+                    s.C.Value = Clean(s.Raw);
+                }
+                list.Add(s.C);
+            }
+            foreach (KodeWindow.MeterHandle m in k.Meters)
+                if (On(m) && (root == null || m.transform.IsChildOf(root)) && m.Model != null) list.Add(FromMeter(w, refs.Of(w.Serial, 'm', m.GetInstanceID()), m));
+            foreach (PipsHandle p in k.Pips)
+                if (On(p) && (root == null || p.transform.IsChildOf(root)) && p.Model != null)
+                    list.Add(new Control
+                    {
+                        Ref = refs.Of(w.Serial, 'i', p.GetInstanceID()), Kind = "pips", Label = Clean(p.Model.Label), Window = w, Anchor = p.gameObject,
+                        Value = Clean(p.Model.Text), Range = "0.." + p.Model.Count, Actions = NoActions
+                    });
+        }
+
+        // LabelNear's texts for a read-out, in its order (each one a text TextOf would read)
+        static KeptLabel KeptLabelOf(Transform anchor)
+        {
+            var l = new KeptLabel();
+            Transform row = anchor.parent;
+            if (row != null)
+            {
+                int at = anchor.GetSiblingIndex();
+                if (row.GetComponent<HorizontalLayoutGroup>() != null || row.GetComponent<KodeUI.TableRow>() != null)
+                {
+                    for (int i = at - 1; i >= 0; i--) AddLabelText(l, row.GetChild(i));
+                    for (int i = at + 1; i < row.childCount; i++) AddLabelText(l, row.GetChild(i));
+                }
+                else if (at > 0)
+                {
+                    AddLabelText(l, row.GetChild(at - 1));
+                    // a column takes the text right above or none: a second text never stands in
+                    if (l.Texts.Count == 0) l.Texts.Add(null);
+                }
+            }
+            l.Raw = new string[l.Texts.Count];
+            l.Clean = new string[l.Texts.Count];
+            return l;
+        }
+
+        static void AddLabelText(KeptLabel l, Transform t)
+        {
+            if (t.name == "LiveCell" || t.GetComponent<Selectable>() != null) return;
+            TMP_Text tx = t.GetComponentInChildren<TMP_Text>(true);
+            if (tx == null || tx.GetComponentInParent<Selectable>() != null) return;
+            l.Texts.Add(tx);
+        }
+
+        // LabelNear from the kept texts: the first that isn't empty, each cleaned again only when its text changed
+        static string LabelFrom(KeptLabel l)
+        {
+            for (int i = 0; i < l.Texts.Count; i++)
+            {
+                TMP_Text tx = l.Texts[i];
+                if (tx == null) return "";
+                string raw = tx.text;
+                if (l.Clean[i] == null || !ReferenceEquals(raw, l.Raw[i]))
+                {
+                    l.Raw[i] = raw;
+                    l.Clean[i] = Clean(raw);
+                }
+                if (l.Clean[i].Length > 0) return l.Clean[i];
+            }
+            return "";
+        }
+
         // the trees of a window's controls: its root, then the panel of each popover that is open (a closed panel is kept, hidden by its
         // parent popup, so GetComponentsInChildren would still list its widgets; they come after the window's own, so no id of those shifts)
-        static List<Transform> Roots(KodeWindow w)
+        static List<Transform> Roots(KodeWindow w) => RootsInto(w, new List<Transform>());
+
+        static List<Transform> RootsInto(KodeWindow w, List<Transform> roots)
         {
-            var roots = new List<Transform> { w.Root.transform };
+            roots.Clear();
+            roots.Add(w.Root.transform);
             for (int i = 0; i < w.popovers.Count; i++)
                 if (w.popovers[i] != null && w.popovers[i].Panel != null && w.popovers[i].IsOpen) roots.Add(w.popovers[i].Panel);
             return roots;
@@ -723,6 +1223,53 @@ namespace KodeKit.Agent
         public static string Snapshot(string within = null, bool readouts = true)
         {
             var j = new JsonWriter();
+            WriteSnapshot(j, within, readouts);
+            return j.ToString();
+        }
+
+        // one writer for every snapshot sent as bytes, its text copied into a kept char[] and encoded into a pooled byte[] the server's
+        // worker sends and gives back: no string and no encoder's array made per request
+        static readonly JsonWriter snapWriter = new JsonWriter(32 * 1024);
+        static char[] snapChars = new char[32 * 1024];
+        static readonly System.Collections.Concurrent.ConcurrentBag<byte[]> bytePool = new System.Collections.Concurrent.ConcurrentBag<byte[]>();
+
+        /// <summary>
+        /// <see cref="Snapshot(string, bool)"/> as UTF-8, its first <paramref name="length"/> bytes in a pooled buffer: give it back with
+        /// <see cref="ReturnBytes"/> once sent (from any thread). Main thread.
+        /// </summary>
+        public static byte[] SnapshotUtf8(string within, bool readouts, out int length)
+        {
+            JsonWriter j = snapWriter.Reset();
+            WriteSnapshot(j, within, readouts);
+            return Utf8(j, out length);
+        }
+
+        static byte[] Utf8(JsonWriter j, out int length)
+        {
+            int chars = j.Length;
+            if (snapChars.Length < chars) snapChars = new char[chars * 2];
+            j.CopyTo(snapChars);
+            byte[] buf = RentBytes(Encoding.UTF8.GetMaxByteCount(chars));
+            length = Encoding.UTF8.GetBytes(snapChars, 0, chars, buf, 0);
+            return buf;
+        }
+
+        /// <summary>Gives back a buffer from <see cref="SnapshotUtf8"/>.</summary>
+        public static void ReturnBytes(byte[] b)
+        {
+            if (b != null && bytePool.Count < 8) bytePool.Add(b);
+        }
+
+        static byte[] RentBytes(int size)
+        {
+            // one too small is dropped: the pool keeps the larger ones
+            while (bytePool.TryTake(out byte[] b))
+                if (b.Length >= size) return b;
+            return new byte[Math.Max(size, 64 * 1024)];
+        }
+
+        static void WriteSnapshot(JsonWriter j, string within, bool readouts)
+        {
             j.Open().Prop("version", Version).Prop("session", Session);
             Control dialog = DialogControl();
             if (dialog != null)
@@ -766,8 +1313,10 @@ namespace KodeKit.Agent
                 if (InDialog(w)) j.Prop("dialog", true);
                 else if (dialog != null) j.Prop("blocked", true);
                 j.OpenArray("controls");
-                foreach (Control c in Collect(w))
+                List<Control> controls = CollectKept(w);
+                for (int i = 0; i < controls.Count; i++)
                 {
+                    Control c = controls[i];
                     if (!readouts && c.Kind == "readout") continue;
                     j.Open();
                     Fields(j, c, null);
@@ -775,7 +1324,7 @@ namespace KodeKit.Agent
                 }
                 j.CloseArray().Close();
             }
-            return j.CloseArray().Close().ToString();
+            j.CloseArray().Close();
         }
 
         public static string Query(string text, string kind = null, string within = null)
@@ -1222,6 +1771,7 @@ namespace KodeKit.Agent
             KodeWindow.AnyCommit += OnCommit;
             KodeWindow.AnySettled += OnSettled;
             KodeWindow.AnyAction += OnAction;
+            KodeWindow.AnyContentsChanged += MarkStale;
             WindowBehaviour.AnyShown += OnShown;
             TableModel.AnyHidden += OnHidden;
             Dialogs.Queue.Opened += OnDialog;
@@ -1234,6 +1784,8 @@ namespace KodeKit.Agent
             KodeWindow.AnyCommit -= OnCommit;
             KodeWindow.AnySettled -= OnSettled;
             KodeWindow.AnyAction -= OnAction;
+            KodeWindow.AnyContentsChanged -= MarkStale;
+            DropCaches();
             WindowBehaviour.AnyShown -= OnShown;
             TableModel.AnyHidden -= OnHidden;
             Dialogs.Queue.Opened -= OnDialog;

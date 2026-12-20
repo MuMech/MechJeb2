@@ -2457,7 +2457,11 @@ server from it, and while it is off the bridge costs one `Running` check a frame
 optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, `ui_query`, `ui_act`, `ui_changes`, `ui_undo`;
 `--port`, `--token-file`, `--token-variable` and `--name` for another mod's copy, USING.md step 6).
 
-- **What it lists** (`UiAgent.Collect(window)`, made fresh for each request; nothing is registered at build but the scroll lists a view names): every commit target
+- **What it lists** (`UiAgent.Collect(window)`, made fresh for each query and act; nothing is registered at build but the scroll lists a view names. A
+  snapshot reads the same from lists kept per window while the server runs, its controls' changing fields read again each time, the
+  lists built again when a lazy part is built or a button named again (`KodeWindow.AnyContentsChanged`), a popover opens or
+  closes, the language or the canvas's object count changes, and compared with the window once a second; it is sent as pooled
+  UTF-8): every commit target
   whose control is shown (ref `w<serial>.<Kind#n>`, kind, label, description, value, entries and actions from
   `ControlInfo`); the window's other buttons (`w3.b<n>`, pressed through uGUI's event system; a button whose action is pending is `busy`
   with no actions, and a step on it is refused), folding headers

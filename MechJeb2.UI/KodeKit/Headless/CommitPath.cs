@@ -188,6 +188,9 @@ namespace KodeKit.Headless
             set => description = value;
         }
 
+        /// <summary>Whether a view set <see cref="Description"/>; false: it is the path's <see cref="CommitPath.Describer"/>'s, looked up when asked.</summary>
+        public bool HasOwnDescription => description != null;
+
         /// <summary>
         /// A name for the control that a rebuilt window gives the same control (unlike <see cref="Key"/>): by default its label (a
         /// localization key or a text) where no other target of its scope has it, after the lazy panel's scope it was built in
