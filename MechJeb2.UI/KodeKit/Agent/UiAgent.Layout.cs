@@ -13,6 +13,7 @@ namespace KodeKit.Agent
         // the controls written for the window, by the GameObject that anchors each, and the fold contents already written at their header
         static readonly Dictionary<GameObject, Control> layoutAnchors = new Dictionary<GameObject, Control>();
         static readonly HashSet<GameObject> layoutFolded = new HashSet<GameObject>();
+        static readonly HashSet<GameObject> layoutHolders = new HashSet<GameObject>();
 
         /// <summary>
         /// The window's outline in screen order, as "layout": the controls written in "controls" (by ref), and what joins them on
@@ -26,12 +27,19 @@ namespace KodeKit.Agent
         {
             layoutAnchors.Clear();
             layoutFolded.Clear();
+            layoutHolders.Clear();
             for (int i = 0; i < list.Count; i++)
             {
                 Control c = list[i];
                 if (c.Anchor == null || !c.Anchor.activeInHierarchy || (!readouts && c.Kind == "readout")) continue;
                 if (!layoutAnchors.ContainsKey(c.Anchor)) layoutAnchors.Add(c.Anchor, c);
             }
+            // the controls that hold others (a split's panels, a list's rows, a table grid's cells): written as a box with its contents
+            Transform stop = w.Root.transform;
+            foreach (KeyValuePair<GameObject, Control> a in layoutAnchors)
+                for (Transform p = a.Key.transform.parent; p != null && p != stop; p = p.parent)
+                    if (layoutAnchors.ContainsKey(p.gameObject) && !layoutHolders.Add(p.gameObject))
+                        break;
             j.OpenArray("layout");
             Transform title = w.TitleRow != null ? w.TitleRow.transform : null;
             if (title != null)
@@ -70,7 +78,14 @@ namespace KodeKit.Agent
             {
                 if (c.Disclosure == null)
                 {
-                    j.Value(c.Ref);
+                    if (!layoutHolders.Contains(go))
+                    {
+                        j.Value(c.Ref);
+                        return;
+                    }
+                    j.Open().Prop("box", c.Ref).OpenArray("items");
+                    LayoutChildren(j, t, false);
+                    j.CloseArray().Close();
                     return;
                 }
                 // a folding header: the controls in its header row (a summary read-out), then its content when open (a sibling panel,
@@ -120,7 +135,10 @@ namespace KodeKit.Agent
                 {
                     Transform row = t.GetChild(r);
                     if (!row.gameObject.activeSelf) continue;
-                    j.Open().OpenArray("cells");
+                    j.Open();
+                    // a row that is a control itself (a meter's bar row): its ref, its cells the label and value around it
+                    if (layoutAnchors.TryGetValue(row.gameObject, out Control rc)) j.Prop("control", rc.Ref);
+                    j.OpenArray("cells");
                     for (int i = 0; i < row.childCount; i++)
                     {
                         j.OpenArray();
