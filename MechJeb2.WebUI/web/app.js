@@ -265,7 +265,7 @@ function build(held) {
   function table(n) {
     const cols = Math.max(1, ...n.table.map(r => r.cells.length));
     const t = el("div", { class: "ltable" });
-    t.style.gridTemplateColumns = Array.from({ length: cols }, (_, i) => (i === n.flex ? "minmax(0, 1fr)" : "auto")).join(" ");
+    t.style.gridTemplateColumns = Array.from({ length: cols }, (_, i) => (i === n.flex ? "minmax(min(7em, 40%), 1fr)" : "minmax(0, max-content)")).join(" ");
     // each cell at its own row and column: a row with fewer cells ends its line, as in the game
     let row = 0;
     for (const r of n.table) {

@@ -33,6 +33,10 @@ main { display:flex; flex-wrap:wrap; gap:12px; padding:12px; align-items:flex-st
 .hdr { margin-top:6px; font-size:11px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:var(--ui-muted-foreground); }
 .body hr { width:100%; border:0; border-top:1px solid var(--ui-border); margin:4px 0; }
 .box-items{display:flex;flex-direction:column;gap:4px;padding-left:6px;border-left:1px dotted var(--ui-color-border, #444)}
+/* a table grid's columns (a box's row of columns): side by side, tops aligned, values on one line, scrolled when too wide */
+.box-items > .lrow { flex-wrap:nowrap; align-items:flex-start; overflow-x:auto; }
+.box-items > .lrow > .lcol { flex:0 0 auto; }
+.box-items > .lrow > .lcol .ctl.val { white-space:nowrap; }
 .fold-items { display:flex; flex-direction:column; gap:4px; padding-left:10px; margin-left:4px; border-left:1px solid var(--ui-border); }
 .popover { display:flex; flex-direction:column; gap:4px; padding:6px; border:1px dashed var(--ui-border); border-radius:6px; }
 .cell { display:contents; }
