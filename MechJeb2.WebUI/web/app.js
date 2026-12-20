@@ -238,7 +238,12 @@ function build(held) {
     if (n.table) return table(n);
     // a control that holds others (a split's panels, a list's rows, a table grid's cells): the control, then what it holds
     if (n.box != null) {
-      const x = place(n.box);
+      // a container (a table grid, a split, a scroll or item list) is what it holds: its own value (the whole table's text, the
+      // panels' sizes, the scroll position) is left out; another control (a list with rows) is drawn above them
+      const c = held.controls.get(n.box);
+      const container = c && ["table", "split", "scroll", "items"].includes(c.kind);
+      if (container) v.ctls.set(n.box, { el: null, err: null, update() {} });
+      const x = container ? null : place(n.box);
       const items = group("box-items", n.items);
       if (!x) return items;
       return items ? el("div", { class: "lcol" }, el("div", { class: "cell" }, x.el, x.err), items) : el("div", { class: "cell" }, x.el, x.err);
