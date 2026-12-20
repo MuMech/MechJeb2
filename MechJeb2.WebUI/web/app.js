@@ -10,6 +10,7 @@ import "./uisdk/web/toggle.js";
 import "./uisdk/web/select.js";
 import "./uisdk/web/segmented-control.js";
 import "./uisdk/web/alert-dialog.js";
+import { applyTheme } from "./theme.js";
 
 const POLL_MS = 500;
 const $ = id => document.getElementById(id);
@@ -31,7 +32,7 @@ if (!tokenFromHash()) token = sessionStorage.getItem("mechjeb-token");
 // What the page holds: each window's head and its controls by ref, in the order of its last full list.
 // view: the window's elements, made again (null) when its list changes; box: its element on the page.
 const windows = new Map(); // ref -> { head, order: [ref], controls: Map(ref -> control), view, box }
-let since = 0, session = null, timer = null, inFlight = false, dialogShown = null;
+let since = 0, session = null, timer = null, inFlight = false, dialogShown = null, themeShown = null;
 
 const el = (tag, attrs, ...kids) => {
   const e = document.createElement(tag);
@@ -64,6 +65,7 @@ async function act(steps) {
 const actOn = (c, action, args) => act([{ ref: c.ref, action, args }]);
 
 const segmentKinds = new Set(["choice", "tabs", "cycle", "switch3", "toggles"]);
+const fieldKinds = new Set(["number", "stepper", "text", "time", "inline"]);
 const numberOf = v => (v != null && v !== "" && isFinite(+v) ? +v : null);
 const holds = e => e.contains(document.activeElement);
 
@@ -76,10 +78,17 @@ function ctlOf(c) {
       const b = el("button");
       ui = el("ui-button", { class: "ctl btn" }, b);
       ui.addEventListener("action", () => actOn(c, "press"));
-      set = c => { b.textContent = c.label || iconText(c); b.disabled = !!c.disabled; };
+      set = c => { b.textContent = c.id === "Close" ? "✕" : c.label || iconText(c); b.disabled = !!c.disabled; };
       break;
     }
-    case "switch": case "checkbox": case "chip": {
+    case "chip": {
+      const b = el("button");
+      ui = el("ui-toggle", { class: "ctl chip" }, b);
+      ui.addEventListener("pressedchange", e => actOn(c, "set", [e.detail.value]));
+      set = c => { ui.pressed = c.value === "true"; b.textContent = c.label || ""; b.disabled = !!c.disabled; };
+      break;
+    }
+    case "switch": case "checkbox": {
       const tag = c.kind === "switch" ? "ui-switch" : "ui-checkbox";
       ui = el(tag, { class: "ctl tick" }, el(tag === "ui-switch" ? "ui-switch-thumb" : "ui-checkbox-indicator", { "aria-hidden": "true" }));
       ui.addEventListener("checkedchange", e => actOn(c, "set", [e.detail.value]));
@@ -106,11 +115,15 @@ function ctlOf(c) {
       const [lo, hi] = (c.range || "").split("..");
       const bound = s => (s !== undefined && s !== "" && isFinite(+s) ? s : null);
       const input = el("input");
-      ui = el("ui-number-input", { class: "ctl", min: bound(lo), max: bound(hi) },
+      // a stepper has its − and + buttons, as in the game; a number is a plain field (the arrow keys still step it)
+      const steps = c.kind === "stepper";
+      ui = el("ui-number-input", { class: steps ? "ctl stepper" : "ctl", min: bound(lo), max: bound(hi) },
         el("ui-number-input-group", {},
-          el("ui-number-input-decrement", {}, el("button", { "aria-label": "Decrease" })),
+          steps ? el("ui-number-input-decrement", {}, el("button", { "aria-label": "Decrease" })) : null,
           el("ui-number-input-control", {}, input),
-          el("ui-number-input-increment", {}, el("button", { "aria-label": "Increase" }))));
+          steps ? el("ui-number-input-increment", {}, el("button", { "aria-label": "Increase" })) : null));
+      // digits as the game writes them, with no thousands separator
+      ui.format = { useGrouping: false, maximumFractionDigits: 20 };
       ui.addEventListener("valuecommit", e => { if (e.detail.value != null) actOn(c, "set", [e.detail.value]); });
       set = c => { const n = numberOf(c.value); if (!holds(ui) && n !== null) ui.value = n; ui.disabled = !!c.disabled; };
       return finish(c, ui, set, input);
@@ -139,6 +152,8 @@ function textCtl(c) {
   const input = el("input");
   const ui = el("ui-input", { class: "ctl" }, input);
   input.addEventListener("change", () => actOn(c, "set", [input.value]));
+  // a value set through the field's api (an agent's setValue) is whole at once: the game gets it now
+  ui.addEventListener("valuechange", e => { if (e.detail.reason === "imperative") actOn(c, "set", [e.detail.value]); });
   return finish(c, ui, c => {
     if (document.activeElement !== input) input.value = c.value ?? "";
     input.disabled = !!c.disabled;
@@ -149,6 +164,13 @@ function textCtl(c) {
 // what every control shares: its name for a screen reader, its tooltip, disabled, and the game's error under it
 function finish(c, ui, set, named) {
   const err = el("div", { class: "err", hidden: true });
+  if (c.style) ui.dataset.mj = c.style;
+  // a field as wide as the game draws it, its digits on the right as the game shows them
+  if (c.width && fieldKinds.has(c.kind)) { ui.style.width = c.width + "px"; ui.classList.add("sized"); }
+  // a button's width in the game, its share of a row (ui-button draws no box: its button is the row's item)
+  if (c.width) ui.style.setProperty("--w", c.width + "px");
+  if (fieldKinds.has(c.kind) && numberOf(c.value) !== null) ui.classList.add("num");
+  if (c.id === "Close") ui.classList.add("close");
   return {
     el: ui, err,
     update: c => {
@@ -175,6 +197,7 @@ function iconText(c) {
 function apply(snap) {
   // a new session is a new launch of the game, perhaps with another MechJeb: load the page it serves (the token stays in the tab)
   if (session !== null && snap.session !== session) { location.reload(); return; }
+  if (snap.theme != null && snap.theme !== themeShown) loadTheme(snap.theme);
   session = snap.session;
   since = snap.seq;
   const listed = new Set();
@@ -187,6 +210,9 @@ function apply(snap) {
       held.controls.clear();
       held.order = (w.controls || []).map(c => { held.controls.set(c.ref, c); return c.ref; });
       held.layout = w.layout || null;
+      held.styles = w.styles || null;
+      held.width = w.width || null;
+      held.widths = w.widths || null;
       held.view = null;
     } else for (const c of w.controls || []) held.controls.set(c.ref, c);
   }
@@ -200,6 +226,7 @@ function apply(snap) {
 // per control, its label beside it.
 function build(held) {
   const box = el("section", { class: "win" });
+  if (held.width) box.style.width = held.width + "px";
   const title = el("span", { class: "title" });
   const head = el("div", { class: "head" }, title);
   const body = el("div", { class: "body" });
@@ -208,7 +235,7 @@ function build(held) {
   const place = ref => {
     const c = held.controls.get(ref);
     if (!c || v.ctls.has(ref)) return null;
-    const x = ctlOf(c);
+    const x = ctlOf({ ...c, style: held.styles?.[ref], width: held.widths?.[ref] });
     v.ctls.set(ref, x);
     return x;
   };
@@ -233,8 +260,16 @@ function build(held) {
     if (n.rule) return el("hr");
     if (n.row) return group("lrow", n.row);
     if (n.col) return group("lcol", n.col);
-    if (n.grid) return group("lgrid", n.grid);
+    if (n.grid) {
+      // as many columns as the game's cells fit, at their width there
+      const g = group("lgrid", n.grid);
+      const first = n.grid.find(x => typeof x === "string");
+      const w = first && held.widths?.[first];
+      if (g && w) g.style.gridTemplateColumns = `repeat(auto-fill, minmax(${Math.max(24, w - 4)}px, 1fr))`;
+      return g;
+    }
     if (n.popover) return group("popover", n.popover);
+    if (n.frame) return group("frame", n.frame);
     if (n.table) return table(n);
     // a control that holds others (a split's panels, a list's rows, a table grid's cells): the control, then what it holds
     if (n.box != null) {
@@ -355,6 +390,19 @@ function showDialog(d) {
     }
   }
   dialog.open = !!d;
+}
+
+// the game's skin, fetched again after a skin switch (the snapshot's "theme" changes)
+async function loadTheme(version) {
+  themeShown = version;
+  try {
+    const r = await fetch("/theme", { headers: { "X-Agent-Token": token }, cache: "no-store" });
+    const t = await r.json();
+    if (t.error) throw new Error(t.error);
+    applyTheme(t);
+  } catch (e) {
+    themeShown = null;
+  }
 }
 
 async function poll() {

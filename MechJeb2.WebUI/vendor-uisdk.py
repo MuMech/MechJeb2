@@ -4,7 +4,7 @@
     npm pack @ui-sdk/web@<version>          (in an empty folder; then unpack the .tgz: its files are in package/)
     python -I vendor-uisdk.py <that package folder> <version>
 
-Copies browser/web.css and, from browser/web/, each component module listed in COMPONENTS with every module it imports
+Copies, from browser/web/, each component module listed in COMPONENTS with every module it imports
 (static and dynamic, followed through the chunks), so the DLL carries only what the page can load. Writes web/uisdk/VERSION
 and copies the package's LICENSE to uisdk-LICENSE.md (shipped beside MechJeb's own). Run it again after changing COMPONENTS
 or the version; it empties web/uisdk/ first.
@@ -37,9 +37,8 @@ while todo:
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     shutil.copyfile(path, dest)
 
-shutil.copyfile(os.path.join(pkg, "browser", "web.css"), os.path.join(out, "web.css"))
 with open(os.path.join(out, "VERSION"), "w", encoding="utf-8", newline="\n") as f:
     f.write("@ui-sdk/web " + version + "\n")
 shutil.copyfile(os.path.join(pkg, "LICENSE"), os.path.join(here, "uisdk-LICENSE.md"))
 size = sum(os.path.getsize(os.path.join(dp, f)) for dp, _, fs in os.walk(out) for f in fs)
-print("%d modules and web.css, %.1f KB, in %s" % (len(seen), size / 1024, out))
+print("%d modules, %.1f KB, in %s" % (len(seen), size / 1024, out))
