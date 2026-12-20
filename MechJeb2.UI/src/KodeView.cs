@@ -181,7 +181,9 @@ namespace MuMech.UI
         /// A window that can be shown only in a web page: one with a title bar (not an overlay), other than the menu, which the player
         /// always needs on the game's screen.
         /// </summary>
-        public bool CanBeWebOnly => !Module.IsOverlay && !(Module is MechJebModuleMenu);
+        public bool CanBeWebOnly => CanBeWebOnlyFor(Module);
+
+        public static bool CanBeWebOnlyFor(DisplayModule m) => !m.IsOverlay && !(m is MechJebModuleMenu);
 
         /// <summary>
         /// The window is shown only in a web page: built and updated as a shown window, so the agent bridge reads and drives it, but

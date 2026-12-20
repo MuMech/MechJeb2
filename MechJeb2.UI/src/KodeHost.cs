@@ -45,6 +45,8 @@ namespace MuMech.UI
 
         // the modules seen on last frame: one that turns on is a window opened, which comes above the others
         readonly HashSet<DisplayModule> wasEnabled = new HashSet<DisplayModule>();
+        // the modules open at the end of the last Update, whether shown or not: one open now and not then opened in between
+        readonly HashSet<DisplayModule> openLastFrame = new HashSet<DisplayModule>();
 
         // views whose per-frame update threw, logged once each; the other windows still update
         readonly HashSet<KodeView> failedSync = new HashSet<KodeView>();
@@ -72,6 +74,8 @@ namespace MuMech.UI
             // the agent bridge, for tests and full control: off unless KSP is launched with -mechjeb-ui-agent <port>
             // (or MECHJEB_UI_AGENT_PORT is set)
             KodeKit.Agent.AgentServer.StartFromLaunch();
+            // the menu's windows for a page served by the bridge, which opens them there only
+            WebMenu.Start(this, () => core);
             MechJebModuleSettings.Changed += OnSettingsChanged;
             KodeWindow.InputHistory.Changed += OnInputHistoryChanged;
             // the keyboard shortcuts (opt-in, none bound by default): KSP's keys read, the bindings followed in the settings
@@ -89,6 +93,7 @@ namespace MuMech.UI
         {
             // the agent bridge's requests waiting for this scene are dropped (503), and new ones answered 503 until the next host pumps
             KodeKit.Agent.AgentServer.HostGone();
+            WebMenu.Stop(this);
             MechJebUiHost.Unregister(this);
             MechJebModuleSettings.Changed -= OnSettingsChanged;
             KodeWindow.InputHistory.Changed -= OnInputHistoryChanged;
@@ -190,6 +195,8 @@ namespace MuMech.UI
             bool ours = HighLogic.LoadedSceneIsEditor || core.vessel == FlightGlobals.ActiveVessel && core.part.State != PartStates.DEAD;
             bool show = core.ShowGui && ours;
             bool pages = KodeKit.Agent.AgentServer.ServesPages;
+            // the bridge's requests ran at the top of this Update: a window that opened in them, by an act from the page, opened there
+            bool pageActed = pages && KodeKit.Agent.AgentServer.PageActedThisFrame;
 
             // picking a target position on the map: its coordinates and biome next to the pointer
             Tooltips.FollowPointer(show ? core.Target?.PickLabel : null);
@@ -214,6 +221,10 @@ namespace MuMech.UI
                 if (!factories.TryGetValue(m.GetType(), out Func<DisplayModule, KodeView> factory)) continue;
                 // shown only in a web page lasts while the window is open: closed, it opens on the game's screen again
                 if (!m.Enabled && m.WebOnly) m.WebOnly = false;
+                // opened from the page (its menu, or a button in another window): shown only there, never popping up in the game
+                else if (pageActed && m.Enabled && !openLastFrame.Contains(m) && !m.WebOnly && KodeView.CanBeWebOnlyFor(m)) m.WebOnly = true;
+                if (m.Enabled) openLastFrame.Add(m);
+                else openLastFrame.Remove(m);
                 views.TryGetValue(m, out KodeView v);
                 // in a web page only while the bridge serves one; otherwise on the game's screen as usual
                 bool web = pages && m.WebOnly && (v == null || v.CanBeWebOnly);

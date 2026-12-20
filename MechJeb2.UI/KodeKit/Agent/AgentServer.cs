@@ -77,6 +77,7 @@ namespace KodeKit.Agent
             public byte[] Bytes; // a snapshot as pooled UTF-8 (its first Length bytes), given back once sent
             public int Length;
             public int State; // 0 waiting, 1 taken by Pump, 2 dropped after the timeout
+            public bool FromPage; // sent by the page served here (its Origin, the server's own)
             public readonly ManualResetEventSlim Done = new ManualResetEventSlim(false);
         }
 
@@ -102,6 +103,14 @@ namespace KodeKit.Agent
 
         /// <summary>The bridge is running and serves a web page's files (<see cref="ServeFiles"/>): a page can show the windows.</summary>
         public static bool ServesPages => Running && mounts.Length > 0;
+
+        static int pageActFrame = -1;
+
+        /// <summary>
+        /// An act from the page served here ran in this frame's <see cref="Pump"/> (not an agent's: a page sends its Origin). A host
+        /// that pumps first can tell what the page did this frame, such as a window it opened.
+        /// </summary>
+        public static bool PageActedThisFrame => pageActFrame == UnityEngine.Time.frameCount;
         public static int Port { get; private set; }
 
         /// <summary>The token a client sends in X-Agent-Token.</summary>
@@ -464,7 +473,7 @@ namespace KodeKit.Agent
                     Answer(ctx, 413, Err("a body of at most " + MaxBody + " bytes"));
                     return;
                 }
-                var r = new Request { Path = path, Handler = route?.Handler, Query = new Dictionary<string, string>() };
+                var r = new Request { Path = path, Handler = route?.Handler, Query = new Dictionary<string, string>(), FromPage = origin != null };
                 foreach (string k in q.QueryString.AllKeys)
                     if (k != null) r.Query[k] = q.QueryString[k];
                 if (q.HasEntityBody)
@@ -570,6 +579,7 @@ namespace KodeKit.Agent
             while (pending.TryDequeue(out Request r))
             {
                 if (Interlocked.CompareExchange(ref r.State, 1, 0) != 0) continue; // dropped after its timeout
+                if (r.FromPage && r.Path == "/act") pageActFrame = UnityEngine.Time.frameCount;
                 if (r.Handler != null) r.Response = HandleRoute(r);
                 else if (r.Path == "/snapshot") Snapshot(r);
                 else r.Response = UiAgent.Handle(r.Path, r.Query, r.Body);

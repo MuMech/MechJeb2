@@ -2573,6 +2573,11 @@ optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, 
   under a holder whose own `Canvas` is disabled: nothing of it is drawn and no click reaches it, and the bridge reads and drives it
   as any shown window. F2 doesn't hide it; with no page served it shows on the game's screen; closed, it opens there again. Not on
   the menu or an overlay.
+  A window opened by an act from the page (a request with the server's own `Origin`; an agent sends none) starts shown only there.
+- **The menu's windows for the page** (MechJeb's `WebMenu`, added with `AddRoute`): `GET /windows` gives `groups` (the menu's task
+  headers) and `windows` (`id`, the snapshot's window id; `name`; `group`, an index in `groups`; `open`; `webOnly`), the windows
+  the game's menu lists; `POST /windows/open?id=<id>&open=true|false` opens one, shown only in the page (one already open stays
+  where it is), or closes it. The page draws its own menu from them, so it needs no game menu open.
 - **Load:** the server reads and waits on 4 threads of its own (not the ThreadPool MechJeb computes on), with 8 more requests
   queued; one past that is answered 503 at once. A body must arrive within 5 s (else 408, nothing run). With no host pumping (the main menu, the space
   centre, a scene loading, the game in the background) a request is answered 503 at once, and those waiting when the scene ended
