@@ -2545,8 +2545,8 @@ optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, 
 - **A window's layout** (`GET /snapshot?layout=true`, with or without `since`; for a client that draws the windows): each window written
   whole also carries `layout`, its outline in screen order (`UiAgent.WriteLayout`): the refs of its controls, and `{"text": t}` (a
   plain label), `{"header": t}` (a `KodeWindow.Header`, told by its object's name `KodeWindow.HeaderName`), `{"rule": true}`,
-  `{"row": [...]}` (a horizontal layout group), `{"col": [...]}` (a vertical group inside a row), `{"grid": [...]}`,
-  `{"fold": ref, "items": [...]}` (a folding header and its content, empty when closed), `{"bar": [...]}` first (the title bar's
+  `{"row": [...]}` (a horizontal layout group or a `FlowLayout`), `{"table": [{"cells": [[...], ...]}, ...], "flex": n}` (a `TableLayout`: each shown row's cells, a hidden cell empty so the columns stay, column `n` taking the width left; a property grid), `{"col": [...]}` (a vertical group inside a row), `{"grid": [...]}`,
+  `{"fold": ref, "head": [...], "items": [...]}` (a folding header, the controls in its header row such as a summary, and its content, empty when closed), `{"bar": [...]}` first (the title bar's
   controls) and `{"popover": [...]}` last (an open popover's panel). Only shown objects; walked when the window is written whole, so
   a label's text that changes while the window's list of controls stays is the one written then.
 - **The wire** (protocol `version` 2 in every answer, `GET /` gives it with the launch's `session`): `GET /snapshot` (`?since=n`: the diff above; `?layout=true`: the layout above), `/query`, `/changes?since=n`, `POST /act {"steps": [...]}`, `POST /undo`; the token in

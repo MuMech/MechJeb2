@@ -17,8 +17,8 @@ namespace KodeKit.Agent
         /// <summary>
         /// The window's outline in screen order, as "layout": the controls written in "controls" (by ref), and what joins them on
         /// screen: <c>{"text": t}</c> a plain label, <c>{"header": t}</c> a section header, <c>{"rule": true}</c> a hairline,
-        /// <c>{"row": [...]}</c> side by side, <c>{"col": [...]}</c> stacked inside a row, <c>{"grid": [...]}</c> a grid of cells,
-        /// <c>{"fold": ref, "items": [...]}</c> a folding header and its open content, <c>{"bar": [...]}</c> the title bar's
+        /// <c>{"row": [...]}</c> side by side (a horizontal group, or a flow that wraps), <c>{"table": [{"cells": [[...], ...]}, ...], "flex": n}</c> rows of cells in shared columns (a property grid; a hidden cell empty, keeping its column; column n takes the width left), <c>{"col": [...]}</c> stacked inside a row, <c>{"grid": [...]}</c> a grid of cells,
+        /// <c>{"fold": ref, "head": [...], "items": [...]}</c> a folding header, the controls in its header row (a summary; "head" left out when none) and its open content, <c>{"bar": [...]}</c> the title bar's
         /// controls (first), and <c>{"popover": [...]}</c> an open popover's panel (last). Shown objects only. Walked when the window
         /// is written whole: a text that changes without its window's list of controls changing is the one written then.
         /// </summary>
@@ -73,8 +73,19 @@ namespace KodeKit.Agent
                     j.Value(c.Ref);
                     return;
                 }
-                // a folding header, with its content when open (a sibling panel, written here and skipped where it lies)
-                j.Open().Prop("fold", c.Ref).OpenArray("items");
+                // a folding header: the controls in its header row (a summary read-out), then its content when open (a sibling panel,
+                // written here and skipped where it lies)
+                j.Open().Prop("fold", c.Ref);
+                bool head = false;
+                foreach (Transform x in t.GetComponentsInChildren<Transform>(false))
+                {
+                    if (x == t || !layoutAnchors.TryGetValue(x.gameObject, out Control hc)) continue;
+                    if (!head) j.OpenArray("head");
+                    head = true;
+                    j.Value(hc.Ref);
+                }
+                if (head) j.CloseArray();
+                j.OpenArray("items");
                 GameObject content = c.Disclosure.Content;
                 if (content != null)
                 {
@@ -100,7 +111,28 @@ namespace KodeKit.Agent
                 return;
             }
             if (go.GetComponent<Selectable>() != null) return; // a selectable the bridge doesn't list
-            if (go.GetComponent<HorizontalLayoutGroup>() != null)
+            TableLayout table = go.GetComponent<TableLayout>();
+            if (table != null)
+            {
+                // rows of cells in shared columns (a property grid): each shown row's cells, a hidden one empty, as TableLayout keeps its column
+                j.Open().Prop("flex", table.FlexibleColumn).OpenArray("table");
+                for (int r = 0; r < t.childCount; r++)
+                {
+                    Transform row = t.GetChild(r);
+                    if (!row.gameObject.activeSelf) continue;
+                    j.Open().OpenArray("cells");
+                    for (int i = 0; i < row.childCount; i++)
+                    {
+                        j.OpenArray();
+                        if (row.GetChild(i).gameObject.activeSelf) LayoutNode(j, row.GetChild(i), true);
+                        j.CloseArray();
+                    }
+                    j.CloseArray().Close();
+                }
+                j.CloseArray().Close();
+                return;
+            }
+            if (go.GetComponent<HorizontalLayoutGroup>() != null || go.GetComponent<FlowLayout>() != null)
             {
                 j.Open().OpenArray("row");
                 LayoutChildren(j, t, true);
