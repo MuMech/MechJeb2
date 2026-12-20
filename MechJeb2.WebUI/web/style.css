@@ -12,12 +12,15 @@ header b { font-size:14px; }
 .stat.bad { color:var(--mj-bad); }
 #login { padding:12px; max-width:560px; }
 #login input { width:100%; margin:6px 0; }
-main { display:flex; flex-wrap:wrap; gap:12px; padding:12px; align-items:flex-start; }
+/* the windows are placed (move.js): dragged by their title row, kept per window in this browser */
+main { position:relative; }
+#arrange { margin-left:auto; font:inherit; color:var(--mj-text); background:#2a3238; border:1px solid var(--mj-rule); border-radius:3px; padding:1px 8px; cursor:pointer; }
 
 /* a window: the skin's window sprite, its title row (the title, then its icons) and its body, at the game's width */
-.win { box-sizing:border-box; min-width:200px; max-width:100%; flex:0 0 auto; padding:var(--mj-pad); background:#262c31; border-radius:4px; }
+.win { position:absolute; box-sizing:border-box; min-width:200px; padding:var(--mj-pad); background:#262c31; border-radius:4px; }
 .win.blocked { opacity:.45; }
-.head { display:flex; align-items:center; gap:var(--mj-gap); min-height:var(--mj-row); }
+.head { display:flex; align-items:center; gap:var(--mj-gap); min-height:var(--mj-row); cursor:grab; touch-action:none; user-select:none; }
+.head.dragging { cursor:grabbing; }
 .head .title { flex:1 1 auto; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .head ui-button > button { width:auto; min-width:18px; height:18px; min-height:0; padding:0 3px; line-height:1; }
 .body { display:flex; flex-direction:column; gap:var(--mj-gap); }

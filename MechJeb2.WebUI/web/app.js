@@ -11,10 +11,12 @@ import "./uisdk/web/select.js";
 import "./uisdk/web/segmented-control.js";
 import "./uisdk/web/alert-dialog.js";
 import { applyTheme } from "./theme.js";
+import { placeWindows, keepPlace, fitMain, arrange } from "./move.js";
 
 const POLL_MS = 500;
 const $ = id => document.getElementById(id);
 const main = $("main"), conn = $("conn"), login = $("login");
+$("arrange").addEventListener("click", () => arrange(main));
 
 // The token: from the URL's fragment (which the browser never sends), then kept for this tab only, and taken off the address bar.
 // A URL with a new token on the open page (only its fragment changed) is no new load: hashchange takes it.
@@ -329,11 +331,11 @@ function build(held) {
 }
 
 function render() {
-  let i = 0;
+  const fresh = [];
   for (const [, held] of windows) {
     if (!held.view) {
       const v = build(held);
-      if (held.box) held.box.replaceWith(v.box);
+      if (held.box) { keepPlace(main, held.box, v.box); held.box.replaceWith(v.box); }
       held.box = v.box;
       held.view = v;
     }
@@ -343,9 +345,11 @@ function render() {
     // the game's dialog's own window (marked dialog): the alert dialog shows it
     v.box.hidden = !!held.head.dialog;
     for (const [ref, x] of v.ctls) { const c = held.controls.get(ref); if (c) x.update(c); }
-    if (main.children[i] !== v.box) main.insertBefore(v.box, main.children[i] || null);
-    i++;
+    // a window new in the page goes to its kept place or the first free spot; the others stay where they are
+    if (v.box.parentNode !== main) { main.append(v.box); fresh.push([v.box, held.head.id || held.head.title || held.head.ref]); }
   }
+  if (fresh.length) placeWindows(main, fresh);
+  else fitMain(main);
 }
 
 // The game's dialog (a confirmation, a prompt, a message), as a ui-sdk alert dialog. While it is open the game takes acts only
