@@ -31,6 +31,10 @@ main { position:relative; }
 .head.dragging { cursor:grabbing; }
 .head .title { flex:1 1 auto; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .head ui-button > button { width:auto; min-width:18px; height:18px; min-height:0; padding:0 3px; line-height:1; }
+/* an icon button: the game's square (the font size + 3) and its icon at three quarters of the font size, tinted as the text */
+.head ui-button > button.iconbtn { width:calc(var(--mj-font-size) + 3px); min-width:0; padding:0; display:inline-flex; align-items:center; justify-content:center; }
+.icon { display:inline-block; width:calc(var(--mj-font-size) * .75); height:calc(var(--mj-font-size) * .75); background-color:currentColor;
+  -webkit-mask:var(--icon) center / contain no-repeat; mask:var(--icon) center / contain no-repeat; }
 .body { display:flex; flex-direction:column; gap:var(--mj-gap); }
 
 /* the layout's nodes */

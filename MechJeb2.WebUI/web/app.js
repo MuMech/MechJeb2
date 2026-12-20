@@ -82,7 +82,14 @@ function ctlOf(c) {
       const b = el("button");
       ui = el("ui-button", { class: "ctl btn" }, b);
       ui.addEventListener("action", () => actOn(c, "press"));
-      set = c => { b.textContent = c.id === "Close" ? "✕" : c.label || iconText(c); b.disabled = !!c.disabled; };
+      // an icon button (Close, Undo, Edit…) shows the game's icon, tinted as its text, its label as its tooltip (the game's); else
+      // its label, or a word for its icon
+      const icon = c.icon != null ? iconEl(c.icon) : null;
+      if (icon) { b.append(icon); b.classList.add("iconbtn"); if (c.label) b.title = c.label; }
+      set = c => {
+        if (!icon) b.textContent = c.id === "Close" ? "✕" : c.label || iconText(c);
+        b.disabled = !!c.disabled;
+      };
       break;
     }
     case "chip": {
@@ -190,6 +197,32 @@ function finish(c, ui, set, named) {
 }
 
 // a button with no text (an icon in the game): the close cross, else its tooltip's first word ("Edit this window": Edit)
+// The game's icons (GET /icons), each a CSS image of its PNG, by index; an index never changes, so only new ones are asked for.
+// An icon is a mask filled with the text colour (the theme's for its style part), as the game tints its icon image.
+const icons = [];
+let iconsLoading = false;
+function iconEl(i) {
+  const e = el("span", { class: "icon", "aria-hidden": "true" });
+  e.dataset.icon = i;
+  if (icons[i]) e.style.setProperty("--icon", icons[i]);
+  else loadIcons();
+  return e;
+}
+async function loadIcons() {
+  if (iconsLoading || !token) return;
+  iconsLoading = true;
+  try {
+    const r = await fetch("/icons?from=" + icons.length, { headers: { "X-Agent-Token": token }, cache: "no-store" });
+    const j = await r.json();
+    for (const x of j.icons || []) icons.push(`url("data:image/png;base64,${x.png}")`);
+    for (const e of document.querySelectorAll(".icon[data-icon]")) {
+      const u = icons[+e.dataset.icon];
+      if (u && !e.style.getPropertyValue("--icon")) e.style.setProperty("--icon", u);
+    }
+  } catch { /* an older bridge: the buttons stay blank until it answers */ }
+  iconsLoading = false;
+}
+
 function iconText(c) {
   if (c.id === "Close") return "✕";
   const d = (c.description || "").trim().split(/[\s.:,]+/)[0];
@@ -217,6 +250,7 @@ function apply(snap) {
       held.styles = w.styles || null;
       held.width = w.width || null;
       held.widths = w.widths || null;
+      held.icons = w.icons || null;
       held.view = null;
     } else for (const c of w.controls || []) held.controls.set(c.ref, c);
   }
@@ -239,7 +273,7 @@ function build(held) {
   const place = ref => {
     const c = held.controls.get(ref);
     if (!c || v.ctls.has(ref)) return null;
-    const x = ctlOf({ ...c, style: held.styles?.[ref], width: held.widths?.[ref] });
+    const x = ctlOf({ ...c, style: held.styles?.[ref], width: held.widths?.[ref], icon: held.icons?.[ref] });
     v.ctls.set(ref, x);
     return x;
   };
