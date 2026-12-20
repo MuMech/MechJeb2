@@ -205,6 +205,8 @@ function render() {
     const v = held.view;
     v.h.textContent = held.head.title || held.head.ref;
     v.box.classList.toggle("blocked", !!held.head.blocked);
+    // the game's dialog's own window (marked dialog): the alert dialog shows it
+    v.box.hidden = !!held.head.dialog;
     for (const ref of held.order) v.rows.get(ref).update(held.controls.get(ref));
     if (main.children[i] !== v.box) main.insertBefore(v.box, main.children[i] || null);
     i++;
