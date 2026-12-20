@@ -67,110 +67,111 @@ const segmentKinds = new Set(["choice", "tabs", "cycle", "switch3", "toggles"]);
 const numberOf = v => (v != null && v !== "" && isFinite(+v) ? +v : null);
 const holds = e => e.contains(document.activeElement);
 
-// One row per control, drawn with a ui-sdk component; its update(c) writes the game's value without an event.
-function rowOf(c) {
-  const row = el("div", { class: "row" });
-  const lab = el("div", { class: "lab" });
-  const err = el("div", { class: "err", hidden: true });
-  let set = () => {};
+// One control's element, drawn with a ui-sdk component and without its label (the window's layout shows the label as its own text);
+// its update(c) writes the game's value without an event.
+function ctlOf(c) {
+  let ui, set;
   switch (c.kind) {
     case "button": {
-      row.classList.add("wide");
       const b = el("button");
-      const ui = el("ui-button", {}, b);
+      ui = el("ui-button", { class: "ctl btn" }, b);
       ui.addEventListener("action", () => actOn(c, "press"));
-      row.append(ui);
-      set = c => { b.textContent = c.label || "(icon)"; b.disabled = !!c.disabled; };
+      set = c => { b.textContent = c.label || iconText(c); b.disabled = !!c.disabled; };
       break;
     }
     case "switch": case "checkbox": case "chip": {
       const tag = c.kind === "switch" ? "ui-switch" : "ui-checkbox";
-      const ui = el(tag, {}, el(tag === "ui-switch" ? "ui-switch-thumb" : "ui-checkbox-indicator", { "aria-hidden": "true" }));
+      ui = el(tag, { class: "ctl tick" }, el(tag === "ui-switch" ? "ui-switch-thumb" : "ui-checkbox-indicator", { "aria-hidden": "true" }));
       ui.addEventListener("checkedchange", e => actOn(c, "set", [e.detail.value]));
-      row.append(lab, ui);
-      set = c => { ui.checked = c.value === "true"; ui.disabled = !!c.disabled; ui.setAttribute("aria-label", c.label || ""); };
+      set = c => { ui.checked = c.value === "true"; ui.disabled = !!c.disabled; };
       break;
     }
     case "disclosure": {
-      row.classList.add("wide");
       const b = el("button");
-      const ui = el("ui-toggle", {}, b);
+      ui = el("ui-toggle", { class: "ctl fold" }, b);
       ui.addEventListener("pressedchange", () => actOn(c, "toggle"));
-      row.append(ui);
       set = c => { ui.pressed = c.value === "open"; b.textContent = (c.value === "open" ? "▾ " : "▸ ") + (c.label || ""); };
       break;
     }
     case "combo": case "list": {
-      const ui = el("ui-select", { "aria-label": c.label || "" },
+      ui = el("ui-select", { class: "ctl" },
         el("ui-select-trigger", {}, el("button", {}, el("ui-select-value"))),
         el("ui-select-content", {}, ...(c.items || []).map(it => el("ui-select-item", { value: it }, it))));
       ui.addEventListener("valuechange", e => actOn(c, "select", [e.detail.value]));
-      row.append(lab, ui);
       set = c => { if (!holds(ui)) ui.value = c.value; ui.disabled = !!c.disabled; };
       break;
     }
     case "number": case "stepper": {
-      if (numberOf(c.value) === null) return textRow(c, row, lab, err);
+      if (numberOf(c.value) === null) return textCtl(c);
       const [lo, hi] = (c.range || "").split("..");
       const bound = s => (s !== undefined && s !== "" && isFinite(+s) ? s : null);
-      const ui = el("ui-number-input", { min: bound(lo), max: bound(hi) },
+      const input = el("input");
+      ui = el("ui-number-input", { class: "ctl", min: bound(lo), max: bound(hi) },
         el("ui-number-input-group", {},
           el("ui-number-input-decrement", {}, el("button", { "aria-label": "Decrease" })),
-          el("ui-number-input-control", {}, el("input", { "aria-label": c.label || "" })),
+          el("ui-number-input-control", {}, input),
           el("ui-number-input-increment", {}, el("button", { "aria-label": "Increase" }))));
       ui.addEventListener("valuecommit", e => { if (e.detail.value != null) actOn(c, "set", [e.detail.value]); });
-      row.append(lab, ui);
       set = c => { const n = numberOf(c.value); if (!holds(ui) && n !== null) ui.value = n; ui.disabled = !!c.disabled; };
-      break;
+      return finish(c, ui, set, input);
     }
     case "text": case "time": case "inline": case "slider": case "range":
-      return textRow(c, row, lab, err);
+      return textCtl(c);
     default: {
       if (segmentKinds.has(c.kind) && (c.items || []).length) {
-        const ui = el("ui-segmented-control", { "aria-label": c.label || "" },
+        ui = el("ui-segmented-control", { class: "ctl" },
           el("ui-segmented-control-indicator"),
           ...c.items.map(it => el("ui-segmented-control-item", { value: it }, it)));
         ui.addEventListener("valuechange", e => actOn(c, "select", [e.detail.value]));
-        row.append(lab, ui);
         set = c => { ui.value = c.value; ui.disabled = !!c.disabled; };
         break;
       }
       // a read-out, and any kind the page has no component for: its value
-      const v = el("div", { class: "val" });
-      row.append(lab, v);
-      set = c => { const t = c.value == null ? "" : String(c.value); if (v.textContent !== t) v.textContent = t; };
+      ui = el("div", { class: "ctl val" });
+      set = c => { const t = c.value == null ? "" : String(c.value); if (ui.textContent !== t) ui.textContent = t; };
     }
   }
-  row.append(err);
-  return { row, update: c => { set(c); common(c, row, lab, err); } };
+  return finish(c, ui, set);
 }
 
 // a text field: the game gets it when it's committed (Enter, or leaving it changed)
-function textRow(c, row, lab, err) {
-  const input = el("input", { "aria-label": c.label || "" });
+function textCtl(c) {
+  const input = el("input");
+  const ui = el("ui-input", { class: "ctl" }, input);
   input.addEventListener("change", () => actOn(c, "set", [input.value]));
-  row.append(lab, el("ui-input", {}, input), err);
+  return finish(c, ui, c => {
+    if (document.activeElement !== input) input.value = c.value ?? "";
+    input.disabled = !!c.disabled;
+    input.setAttribute("aria-invalid", c.invalid ? "true" : "false");
+  }, input);
+}
+
+// what every control shares: its name for a screen reader, its tooltip, disabled, and the game's error under it
+function finish(c, ui, set, named) {
+  const err = el("div", { class: "err", hidden: true });
   return {
-    row,
+    el: ui, err,
     update: c => {
-      if (document.activeElement !== input) input.value = c.value ?? "";
-      input.disabled = !!c.disabled;
-      input.setAttribute("aria-invalid", c.invalid ? "true" : "false");
-      common(c, row, lab, err);
+      set(c);
+      (named || ui).setAttribute("aria-label", c.label || iconText(c));
+      ui.title = c.error || c.description || "";
+      ui.classList.toggle("disabled", !!c.disabled);
+      ui.classList.toggle("has-err", !!c.error);
+      err.textContent = c.error || "";
+      err.hidden = !c.error;
     },
   };
 }
 
-function common(c, row, lab, err) {
-  lab.textContent = c.label || c.kind;
-  row.title = c.description || "";
-  row.classList.toggle("disabled", !!c.disabled);
-  err.textContent = c.error || "";
-  err.hidden = !c.error;
+// a button with no text (an icon in the game): the close cross, else its tooltip's first words
+function iconText(c) {
+  if (c.id === "Close") return "✕";
+  const d = (c.description || "").split(/[.:\n]/)[0].trim();
+  return d.length > 0 && d.length <= 24 ? d : "•";
 }
 
-// Applies one answer: a window marked full (or new to the page) comes with all its controls, any other with the ones that changed;
-// a window not listed is gone.
+// Applies one answer: a window marked full (or new to the page) comes with all its controls and its layout, any other with the
+// controls that changed; a window not listed is gone.
 function apply(snap) {
   // a new session is a new launch of the game, perhaps with another MechJeb: load the page it serves (the token stays in the tab)
   if (session !== null && snap.session !== session) { location.reload(); return; }
@@ -180,11 +181,12 @@ function apply(snap) {
   for (const w of snap.windows || []) {
     listed.add(w.ref);
     let held = windows.get(w.ref);
-    if (!held) { held = { head: w, order: [], controls: new Map(), view: null, box: null }; windows.set(w.ref, held); }
+    if (!held) { held = { head: w, order: [], controls: new Map(), layout: null, view: null, box: null }; windows.set(w.ref, held); }
     held.head = w;
     if (w.full || held.order.length === 0) {
       held.controls.clear();
       held.order = (w.controls || []).map(c => { held.controls.set(c.ref, c); return c.ref; });
+      held.layout = w.layout || null;
       held.view = null;
     } else for (const c of w.controls || []) held.controls.set(c.ref, c);
   }
@@ -193,23 +195,101 @@ function apply(snap) {
   showDialog(snap.dialog);
 }
 
+// A window drawn from its layout (the bridge's outline of it in screen order): its labels, headers, rows, grids and folds, each
+// control where the game shows it. A control the layout doesn't place goes at the end; with no layout (an older bridge), one row
+// per control, its label beside it.
+function build(held) {
+  const box = el("section", { class: "win" });
+  const title = el("span", { class: "title" });
+  const head = el("div", { class: "head" }, title);
+  const body = el("div", { class: "body" });
+  box.append(head, body);
+  const v = { box, title, ctls: new Map() };
+  const place = ref => {
+    const c = held.controls.get(ref);
+    if (!c || v.ctls.has(ref)) return null;
+    const x = ctlOf(c);
+    v.ctls.set(ref, x);
+    return x;
+  };
+  const nodes = (list, into) => { for (const n of list || []) { const e = node(n); if (e) into.append(e); } };
+  const group = (cls, list) => {
+    const g = el("div", { class: cls });
+    nodes(list, g);
+    if (g.childElementCount === 0) return null;
+    // a row of one is that one
+    if (cls === "lrow" && g.childElementCount === 1 && !g.firstElementChild.classList.contains("err")) return g.firstElementChild;
+    return g;
+  };
+  function node(n) {
+    if (typeof n === "string") {
+      const x = place(n);
+      if (!x) return null;
+      // with the game's error, which takes a line of its own when shown (the cell is no box: the control sits in the row itself)
+      return el("div", { class: "cell" }, x.el, x.err);
+    }
+    if (n.text != null) return el("div", { class: "txt" }, n.text);
+    if (n.header != null) return el("div", { class: "hdr" }, n.header);
+    if (n.rule) return el("hr");
+    if (n.row) return group("lrow", n.row);
+    if (n.col) return group("lcol", n.col);
+    if (n.grid) return group("lgrid", n.grid);
+    if (n.popover) return group("popover", n.popover);
+    if (n.table) return table(n);
+    if (n.fold != null) {
+      const x = place(n.fold);
+      if (!x) return null;
+      // its header: the fold's button, then what the header shows beside it (a summary read-out)
+      const heads = (n.head || []).map(place).filter(Boolean).map(h => h.el);
+      const top = heads.length ? el("div", { class: "lrow" }, x.el, ...heads) : x.el;
+      const items = group("fold-items", n.items);
+      return items ? el("div", { class: "lcol" }, top, items) : top;
+    }
+    if (n.bar) { for (const ref of n.bar) { const x = place(ref); if (x) head.append(x.el); } return null; }
+    return null;
+  }
+  // a property grid: rows of cells in shared columns, as wide as their widest cell, column flex taking the rest; a row of one
+  // cell spans them all
+  function table(n) {
+    const cols = Math.max(1, ...n.table.map(r => r.cells.length));
+    const t = el("div", { class: "ltable" });
+    t.style.gridTemplateColumns = Array.from({ length: cols }, (_, i) => (i === n.flex ? "minmax(0, 1fr)" : "auto")).join(" ");
+    for (const r of n.table) {
+      const cells = r.cells.map(list => { const c = el("div", { class: "tcell" }); nodes(list, c); return c; });
+      if (cells.every(c => c.childElementCount === 0)) continue;
+      if (cells.length === 1) cells[0].style.gridColumn = "1 / -1";
+      t.append(...cells);
+    }
+    return t.childElementCount ? t : null;
+  }
+  if (held.layout) {
+    nodes(held.layout, body);
+    for (const ref of held.order) { const x = place(ref); if (x) body.append(el("div", { class: "cell" }, x.el, x.err)); }
+  } else {
+    for (const ref of held.order) {
+      const c = held.controls.get(ref), x = place(ref);
+      const wide = c.kind === "button" || c.kind === "disclosure" || !c.label;
+      body.append(el("div", { class: "lrow" }, wide ? null : el("div", { class: "txt" }, c.label), x.el), x.err);
+    }
+  }
+  return v;
+}
+
 function render() {
   let i = 0;
   for (const [, held] of windows) {
     if (!held.view) {
-      const box = el("section", { class: "win" }), h = el("h2"), rows = el("div", { class: "rows" });
-      box.append(h, rows);
-      held.view = { box, h, rows: new Map() };
-      for (const ref of held.order) { const r = rowOf(held.controls.get(ref)); held.view.rows.set(ref, r); rows.append(r.row); }
-      if (held.box) held.box.replaceWith(box);
-      held.box = box;
+      const v = build(held);
+      if (held.box) held.box.replaceWith(v.box);
+      held.box = v.box;
+      held.view = v;
     }
     const v = held.view;
-    v.h.textContent = held.head.title || held.head.ref;
+    v.title.textContent = held.head.title || held.head.ref;
     v.box.classList.toggle("blocked", !!held.head.blocked);
     // the game's dialog's own window (marked dialog): the alert dialog shows it
     v.box.hidden = !!held.head.dialog;
-    for (const ref of held.order) v.rows.get(ref).update(held.controls.get(ref));
+    for (const [ref, x] of v.ctls) { const c = held.controls.get(ref); if (c) x.update(c); }
     if (main.children[i] !== v.box) main.insertBefore(v.box, main.children[i] || null);
     i++;
   }
@@ -263,7 +343,7 @@ async function poll() {
   if (inFlight || !token) return;
   inFlight = true;
   try {
-    const r = await fetch("/snapshot?since=" + since, { headers: { "X-Agent-Token": token }, cache: "no-store" });
+    const r = await fetch("/snapshot?layout=true&since=" + since, { headers: { "X-Agent-Token": token }, cache: "no-store" });
     if (r.status === 403) { stop("the token was refused"); return; }
     const j = await r.json();
     if (j.error) { status(j.error, "bad"); return; }
