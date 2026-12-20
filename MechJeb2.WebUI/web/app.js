@@ -236,6 +236,13 @@ function build(held) {
     if (n.grid) return group("lgrid", n.grid);
     if (n.popover) return group("popover", n.popover);
     if (n.table) return table(n);
+    // a control that holds others (a split's panels, a list's rows, a table grid's cells): the control, then what it holds
+    if (n.box != null) {
+      const x = place(n.box);
+      const items = group("box-items", n.items);
+      if (!x) return items;
+      return items ? el("div", { class: "lcol" }, el("div", { class: "cell" }, x.el, x.err), items) : el("div", { class: "cell" }, x.el, x.err);
+    }
     if (n.fold != null) {
       const x = place(n.fold);
       if (!x) return null;
@@ -258,6 +265,9 @@ function build(held) {
     let row = 0;
     for (const r of n.table) {
       const cells = r.cells.map(list => { const c = el("div", { class: "tcell" }); nodes(list, c); return c; });
+      // a row that is a control itself (a meter's bar): in its first empty cell, as the game draws the bar between label and value
+      const own = r.control != null ? place(r.control) : null;
+      if (own) (cells.find(c => c.childElementCount === 0) || cells[cells.length - 1] || t).append(own.el);
       if (cells.every(c => c.childElementCount === 0)) continue;
       row++;
       cells.forEach((c, i) => { c.style.gridRow = String(row); c.style.gridColumn = cells.length === 1 ? "1 / -1" : String(i + 1); });
