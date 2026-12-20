@@ -163,11 +163,11 @@ function finish(c, ui, set, named) {
   };
 }
 
-// a button with no text (an icon in the game): the close cross, else its tooltip's first words
+// a button with no text (an icon in the game): the close cross, else its tooltip's first word ("Edit this window": Edit)
 function iconText(c) {
   if (c.id === "Close") return "✕";
-  const d = (c.description || "").split(/[.:\n]/)[0].trim();
-  return d.length > 0 && d.length <= 24 ? d : "•";
+  const d = (c.description || "").trim().split(/[\s.:,]+/)[0];
+  return d || "•";
 }
 
 // Applies one answer: a window marked full (or new to the page) comes with all its controls and its layout, any other with the
@@ -254,10 +254,13 @@ function build(held) {
     const cols = Math.max(1, ...n.table.map(r => r.cells.length));
     const t = el("div", { class: "ltable" });
     t.style.gridTemplateColumns = Array.from({ length: cols }, (_, i) => (i === n.flex ? "minmax(0, 1fr)" : "auto")).join(" ");
+    // each cell at its own row and column: a row with fewer cells ends its line, as in the game
+    let row = 0;
     for (const r of n.table) {
       const cells = r.cells.map(list => { const c = el("div", { class: "tcell" }); nodes(list, c); return c; });
       if (cells.every(c => c.childElementCount === 0)) continue;
-      if (cells.length === 1) cells[0].style.gridColumn = "1 / -1";
+      row++;
+      cells.forEach((c, i) => { c.style.gridRow = String(row); c.style.gridColumn = cells.length === 1 ? "1 / -1" : String(i + 1); });
       t.append(...cells);
     }
     return t.childElementCount ? t : null;

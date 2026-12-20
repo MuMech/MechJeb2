@@ -11,7 +11,7 @@ header b { font-size:14px; }
 main { display:flex; flex-wrap:wrap; gap:12px; padding:12px; align-items:flex-start; }
 
 /* a window: its title bar (title, then its icons: undo, close) and its body */
-.win { border:1px solid var(--ui-border); border-radius:8px; min-width:280px; max-width:460px; flex:0 1 auto; background:var(--ui-background); }
+.win { border:1px solid var(--ui-border); border-radius:8px; min-width:280px; max-width:560px; flex:0 1 auto; background:var(--ui-background); }
 .win.blocked { opacity:.45; }
 .head { display:flex; align-items:center; gap:4px; padding:4px 6px 4px 10px; background:var(--ui-muted); border-bottom:1px solid var(--ui-border); border-radius:8px 8px 0 0; }
 .head .title { flex:1 1 auto; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -45,5 +45,8 @@ ui-button > button, ui-toggle > button { width:100%; }
 ui-toggle.fold > button { justify-content:flex-start; font-weight:600; }
 ui-number-input, ui-input, ui-select { width:100%; }
 ui-number-input input, ui-input input { width:100%; min-width:0; }
+/* ui-sdk draws ui-input as display:contents: give it a box, so the field (not its input at 100%) is the row's item */
+ui-input.ctl { display:flex; }
+ui-input.ctl > input { flex:1 1 auto; width:auto; }
 .dialog-buttons { display:flex; gap:8px; justify-content:flex-end; margin-top:12px; }
 #dialog-input ui-input { margin-top:8px; }
