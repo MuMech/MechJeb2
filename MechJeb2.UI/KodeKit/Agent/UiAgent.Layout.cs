@@ -18,9 +18,9 @@ namespace KodeKit.Agent
         /// <summary>
         /// The window's outline in screen order, as "layout": the controls written in "controls" (by ref), and what joins them on
         /// screen: <c>{"text": t}</c> a plain label, <c>{"header": t}</c> a section header, <c>{"rule": true}</c> a hairline,
-        /// <c>{"row": [...]}</c> side by side (a horizontal group, or a flow that wraps), <c>{"table": [{"cells": [[...], ...]}, ...], "flex": n}</c> rows of cells in shared columns (a property grid; a hidden cell empty, keeping its column; column n takes the width left), <c>{"col": [...]}</c> stacked inside a row, <c>{"grid": [...]}</c> a grid of cells,
+        /// <c>{"row": [...]}</c> side by side (a horizontal group, or a flow that wraps), <c>{"table": [{"cells": [[...], ...]}, ...], "flex": n}</c> rows of cells in shared columns (a property grid; a hidden cell empty, keeping its column; column n takes the width left), <c>{"col": [...]}</c> stacked inside a row, <c>{"frame": [...]}</c> a boxed group (drawn in the skin's box), <c>{"grid": [...]}</c> a grid of cells,
         /// <c>{"fold": ref, "head": [...], "items": [...]}</c> a folding header, the controls in its header row (a summary; "head" left out when none) and its open content, <c>{"bar": [...]}</c> the title bar's
-        /// controls (first), and <c>{"popover": [...]}</c> an open popover's panel (last). Shown objects only. Walked when the window
+        /// controls (first), and <c>{"popover": [...]}</c> an open popover's panel (last); then "width", the window's width on the canvas, "styles", each control's style part by ref, and "widths", each control's width on the canvas by ref (<see cref="ThemeAnswer"/>). Shown objects only. Walked when the window
         /// is written whole: a text that changes without its window's list of controls changing is the one written then.
         /// </summary>
         static void WriteLayout(JsonWriter j, KodeWindow w, List<Control> list, bool readouts)
@@ -64,6 +64,22 @@ namespace KodeKit.Agent
                 j.CloseArray().Close();
             }
             j.CloseArray();
+            // its width on the canvas, for a client that draws it as wide as the game does
+            j.Prop("width", Mathf.Round(w.Root.rectTransform.rect.width));
+            // the style part each control is painted as (the skin's rules for it in /theme)
+            j.Open("styles");
+            foreach (KeyValuePair<GameObject, Control> a in layoutAnchors)
+            {
+                string part = StyleOf(a.Value, layoutAbove.Contains(a.Key));
+                if (part != null) j.Prop(a.Value.Ref, part);
+            }
+            j.Close();
+            // each control's width on the canvas (a field as narrow as the game draws it)
+            j.Open("widths");
+            foreach (KeyValuePair<GameObject, Control> a in layoutAnchors)
+                if (a.Key.transform is RectTransform rt)
+                    j.Prop(a.Value.Ref, Mathf.Round(rt.rect.width));
+            j.Close();
         }
 
         // the controls inside a folding header's row, depth first (a summary read-out), opening "head" at the first
@@ -139,6 +155,14 @@ namespace KodeKit.Agent
                 return;
             }
             if (!layoutAbove.Contains(go) && go.GetComponent<Selectable>() != null) return; // a selectable the bridge doesn't list, holding none
+            if (go.name == "Box" && go.GetComponent<LayoutPanel>() != null)
+            {
+                // a boxed group (KodeWindow.Box): its contents inside the skin's box
+                j.Open().OpenArray("frame");
+                LayoutGroup(j, t, false);
+                j.CloseArray().Close();
+                return;
+            }
             LayoutGroup(j, t, inRow);
         }
 

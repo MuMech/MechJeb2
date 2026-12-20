@@ -1359,7 +1359,7 @@ namespace KodeKit.Agent
         {
             long seq = ++diffSeq;
             if (since >= seq) since = 0;
-            j.Open().Prop("version", Version).Prop("session", Session).Prop("seq", seq);
+            j.Open().Prop("version", Version).Prop("session", Session).Prop("seq", seq).Prop("theme", Theme.Version);
             Control dialog = WriteOverlays(j);
             j.OpenArray("windows");
             foreach (KodeWindow w in OpenWindows())
@@ -1447,7 +1447,7 @@ namespace KodeKit.Agent
                 WriteDiff(j, within, readouts, since, layout);
                 return;
             }
-            j.Open().Prop("version", Version).Prop("session", Session);
+            j.Open().Prop("version", Version).Prop("session", Session).Prop("theme", Theme.Version);
             Control dialog = WriteOverlays(j);
             j.OpenArray("windows");
             foreach (KodeWindow w in OpenWindows())
@@ -2116,7 +2116,7 @@ namespace KodeKit.Agent
         // ---- the wire protocol (HTTP or a test) ----
 
         /// <summary>
-        /// GET / (the version, the session, the paths), GET /snapshot[?within=&amp;readouts=false], GET /query?text=&amp;kind=&amp;within=, GET /changes?since=n,
+        /// GET / (the version, the session, the paths), GET /snapshot[?within=&amp;readouts=false], GET /query?text=&amp;kind=&amp;within=, GET /changes?since=n, GET /theme,
         /// POST /act {"steps":[{"ref" or "id","action","args","within"}]}, POST /undo {"source": "agent", "redo": false}. Returns JSON; an
         /// error is {"error": "..."}.
         /// </summary>
@@ -2132,6 +2132,8 @@ namespace KodeKit.Agent
                         return About();
                     case "/snapshot":
                         return Snapshot(Q("within"), Q("readouts") != "false", SinceOf(Q("since")), Q("layout") == "true");
+                    case "/theme":
+                        return ThemeAnswer();
                     case "/query":
                         return Query(Q("text"), Q("kind"), Q("within"));
                     case "/changes":
@@ -2163,7 +2165,7 @@ namespace KodeKit.Agent
         /// <summary>GET / : the protocol's version, the launch's session and the paths.</summary>
         public static string About() =>
             new JsonWriter().Open().Prop("version", Version).Prop("session", Session).Prop("listening", listening)
-                .Strings("paths", new[] { "/snapshot", "/query", "/changes", "/act", "/undo" }).Close().ToString();
+                .Strings("paths", new[] { "/snapshot", "/query", "/changes", "/act", "/undo", "/theme" }).Close().ToString();
 
         /// <summary>The most steps one act takes: each resolves its control over every open window, on the main thread.</summary>
         public const int MaxSteps = 100;

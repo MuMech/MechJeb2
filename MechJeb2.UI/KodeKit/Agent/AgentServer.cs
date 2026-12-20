@@ -62,7 +62,7 @@ namespace KodeKit.Agent
         }
 
         // the paths UiAgent answers: a route can't take them
-        static readonly string[] BuiltIn = { "", "/version", "/snapshot", "/query", "/changes", "/act", "/undo" };
+        static readonly string[] BuiltIn = { "", "/version", "/snapshot", "/query", "/changes", "/act", "/undo", "/theme" };
 
         static readonly ConcurrentDictionary<string, Route> routes = new ConcurrentDictionary<string, Route>(StringComparer.Ordinal);
         static readonly object mountLock = new object();

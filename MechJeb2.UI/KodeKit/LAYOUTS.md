@@ -2545,11 +2545,21 @@ optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, 
 - **A window's layout** (`GET /snapshot?layout=true`, with or without `since`; for a client that draws the windows): each window written
   whole also carries `layout`, its outline in screen order (`UiAgent.WriteLayout`): the refs of its controls, and `{"text": t}` (a
   plain label), `{"header": t}` (a `KodeWindow.Header`, told by its object's name `KodeWindow.HeaderName`), `{"rule": true}`,
-  `{"row": [...]}` (a horizontal layout group or a `FlowLayout`), `{"table": [{"cells": [[...], ...]}, ...], "flex": n}` (a `TableLayout`: each shown row's cells, a hidden cell empty so the columns stay, column `n` taking the width left; a property grid; a row that is a control itself, a meter's bar, adds `"control": ref`), `{"box": ref, "items": [...]}` (a control that holds others: a split's panels, a scroll list's or an item list's rows, a table grid's headers and cells; a selectable the bridge doesn't list, an item list's row, is walked when it holds a control), `{"col": [...]}` (a vertical group inside a row), `{"grid": [...]}`,
+  `{"row": [...]}` (a horizontal layout group or a `FlowLayout`), `{"table": [{"cells": [[...], ...]}, ...], "flex": n}` (a `TableLayout`: each shown row's cells, a hidden cell empty so the columns stay, column `n` taking the width left; a property grid; a row that is a control itself, a meter's bar, adds `"control": ref`), `{"box": ref, "items": [...]}` (a control that holds others: a split's panels, a scroll list's or an item list's rows, a table grid's headers and cells; a selectable the bridge doesn't list, an item list's row, is walked when it holds a control), `{"col": [...]}` (a vertical group inside a row), `{"grid": [...]}`, `{"frame": [...]}` (a `KodeWindow.Box`: a framed group),
   `{"fold": ref, "head": [...], "items": [...]}` (a folding header, the controls in its header row such as a summary, and its content, empty when closed), `{"bar": [...]}` first (the title bar's
   controls) and `{"popover": [...]}` last (an open popover's panel). Only shown objects; walked when the window is written whole, so
-  a label's text that changes while the window's list of controls stays is the one written then.
-- **The wire** (protocol `version` 2 in every answer, `GET /` gives it with the launch's `session`): `GET /snapshot` (`?since=n`: the diff above; `?layout=true`: the layout above), `/query`, `/changes?since=n`, `POST /act {"steps": [...]}`, `POST /undo`; the token in
+  a label's text that changes while the window's list of controls stays is the one written then. Beside it: `width` (the window's
+  width in pixels), `styles` (ref → the `StyledPart` part of the control's own object, or else of the first one inside it, such as
+  `button.primary`, `switch` or `segmented-tab`) and `widths` (ref → the control's width in pixels), so a client draws each control
+  in the game's look and size.
+- **The theme** (`GET /theme`, for a client that draws the windows in the game's look): the current `Theme`'s name, font, sizes
+  and colours (`#rrggbbaa`), its elements (window, button, toggle, check, field, box, tooltip, primary, danger, selected: tint, text
+  and the image of each state) and its style sheet's rules in sheet order (`part`, the `StyleFlags` it needs and refuses, and the
+  look `Resolve` gives: image, fill, tint, text, bold, hidden, alpha). Images are listed once each, `{w, h, slice: "T R B L", png}`:
+  the sprite times its colour, read back from the GPU through a `RenderTexture`. The answer is kept until `Theme.Version` changes,
+  and every snapshot's head carries `theme` (that version), so a client fetches it again only after a skin or scale change. The
+  first answer costs 13 to 31 ms on the main thread (Spike 268), the next ones nothing.
+- **The wire** (protocol `version` 2 in every answer, `GET /` gives it with the launch's `session`): `GET /snapshot` (`?since=n`: the diff above; `?layout=true`: the layout above), `/theme`, `/query`, `/changes?since=n`, `POST /act {"steps": [...]}`, `POST /undo`; the token in
   `X-Agent-Token` (`MECHJEB_UI_AGENT_TOKEN`, at least 16 characters, or the file `PluginData/agent-token`); a request with an `Origin` header is
   refused, except the server's own (`http://127.0.0.1:<port>`) once a page's files are served (below).
 - **Extending it from another assembly** (a web page's DLL): `AgentServer.AddRoute(path, post, handler)` adds a path answered
