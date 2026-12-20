@@ -535,7 +535,8 @@ namespace KodeKit.Agent
                 string within = r.Query.TryGetValue("within", out string wv) && wv.Length > 0 ? wv : null;
                 bool readouts = !(r.Query.TryGetValue("readouts", out string rv) && rv == "false");
                 long since = UiAgent.SinceOf(r.Query.TryGetValue("since", out string sv) ? sv : null);
-                r.Bytes = UiAgent.SnapshotUtf8(within, readouts, since, out r.Length);
+                bool layout = r.Query.TryGetValue("layout", out string lv) && lv == "true";
+                r.Bytes = UiAgent.SnapshotUtf8(within, readouts, since, layout, out r.Length);
             }
             catch (Exception)
             {

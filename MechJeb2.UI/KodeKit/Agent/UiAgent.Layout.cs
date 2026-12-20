@@ -1,0 +1,124 @@
+using System.Collections.Generic;
+using KodeUI;
+using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace KodeKit.Agent
+{
+    public static partial class UiAgent
+    {
+        // ---- a window's layout, for a client that draws the window (/snapshot?layout=true) ----
+
+        // the controls written for the window, by the GameObject that anchors each, and the fold contents already written at their header
+        static readonly Dictionary<GameObject, Control> layoutAnchors = new Dictionary<GameObject, Control>();
+        static readonly HashSet<GameObject> layoutFolded = new HashSet<GameObject>();
+
+        /// <summary>
+        /// The window's outline in screen order, as "layout": the controls written in "controls" (by ref), and what joins them on
+        /// screen: <c>{"text": t}</c> a plain label, <c>{"header": t}</c> a section header, <c>{"rule": true}</c> a hairline,
+        /// <c>{"row": [...]}</c> side by side, <c>{"col": [...]}</c> stacked inside a row, <c>{"grid": [...]}</c> a grid of cells,
+        /// <c>{"fold": ref, "items": [...]}</c> a folding header and its open content, <c>{"bar": [...]}</c> the title bar's
+        /// controls (first), and <c>{"popover": [...]}</c> an open popover's panel (last). Shown objects only. Walked when the window
+        /// is written whole: a text that changes without its window's list of controls changing is the one written then.
+        /// </summary>
+        static void WriteLayout(JsonWriter j, KodeWindow w, List<Control> list, bool readouts)
+        {
+            layoutAnchors.Clear();
+            layoutFolded.Clear();
+            for (int i = 0; i < list.Count; i++)
+            {
+                Control c = list[i];
+                if (c.Anchor == null || !c.Anchor.activeInHierarchy || (!readouts && c.Kind == "readout")) continue;
+                if (!layoutAnchors.ContainsKey(c.Anchor)) layoutAnchors.Add(c.Anchor, c);
+            }
+            j.OpenArray("layout");
+            Transform title = w.TitleRow != null ? w.TitleRow.transform : null;
+            if (title != null)
+            {
+                // the title bar's controls (Close, the undo icons); its title is the window's "title"
+                j.Open().OpenArray("bar");
+                for (int i = 0; i < title.childCount; i++)
+                    if (title.GetChild(i).gameObject.activeSelf && layoutAnchors.TryGetValue(title.GetChild(i).gameObject, out Control c))
+                        j.Value(c.Ref);
+                j.CloseArray().Close();
+            }
+            Transform root = w.Root.transform;
+            for (int i = 0; i < root.childCount; i++)
+                if (root.GetChild(i) != title)
+                    LayoutNode(j, root.GetChild(i), false);
+            for (int p = 0; p < w.popovers.Count; p++)
+            {
+                if (w.popovers[p] == null || w.popovers[p].Panel == null || !w.popovers[p].IsOpen) continue;
+                j.Open().OpenArray("popover");
+                LayoutChildren(j, w.popovers[p].Panel, false);
+                j.CloseArray().Close();
+            }
+            j.CloseArray();
+        }
+
+        static void LayoutChildren(JsonWriter j, Transform t, bool inRow)
+        {
+            for (int i = 0; i < t.childCount; i++) LayoutNode(j, t.GetChild(i), inRow);
+        }
+
+        static void LayoutNode(JsonWriter j, Transform t, bool inRow)
+        {
+            GameObject go = t.gameObject;
+            if (!go.activeSelf || layoutFolded.Contains(go)) return;
+            if (layoutAnchors.TryGetValue(go, out Control c))
+            {
+                if (c.Disclosure == null)
+                {
+                    j.Value(c.Ref);
+                    return;
+                }
+                // a folding header, with its content when open (a sibling panel, written here and skipped where it lies)
+                j.Open().Prop("fold", c.Ref).OpenArray("items");
+                GameObject content = c.Disclosure.Content;
+                if (content != null)
+                {
+                    layoutFolded.Add(content);
+                    if (content.activeSelf) LayoutChildren(j, content.transform, false);
+                }
+                j.CloseArray().Close();
+                return;
+            }
+            if (go.name == "Rule")
+            {
+                j.Open().Prop("rule", true).Close();
+                return;
+            }
+            // a label: what isn't a control and holds text (a control's own texts are under its anchor, never reached)
+            TMP_Text tx = go.GetComponent<TMP_Text>();
+            if (tx != null)
+            {
+                // what TMP shows (a CharText value, SetCharArray, never reaches .text); a text not drawn yet has only .text
+                string s = Clean(tx.GetParsedText());
+                if (s.Length == 0) s = Clean(tx.text);
+                if (s.Length > 0) j.Open().Prop(go.name == KodeWindow.HeaderName ? "header" : "text", s).Close();
+                return;
+            }
+            if (go.GetComponent<Selectable>() != null) return; // a selectable the bridge doesn't list
+            if (go.GetComponent<HorizontalLayoutGroup>() != null)
+            {
+                j.Open().OpenArray("row");
+                LayoutChildren(j, t, true);
+                j.CloseArray().Close();
+            }
+            else if (go.GetComponent<GridLayoutGroup>() != null || go.GetComponent<UniformGridLayout>() != null)
+            {
+                j.Open().OpenArray("grid");
+                LayoutChildren(j, t, false);
+                j.CloseArray().Close();
+            }
+            else if (inRow && go.GetComponent<VerticalLayoutGroup>() != null)
+            {
+                j.Open().OpenArray("col");
+                LayoutChildren(j, t, false);
+                j.CloseArray().Close();
+            }
+            else LayoutChildren(j, t, inRow);
+        }
+    }
+}

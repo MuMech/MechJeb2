@@ -2541,8 +2541,15 @@ optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, 
   of controls changed after `since`, when the answer at `since` didn't list it, or when `since` is 0 or one this server never gave
   (a game started again); else with only the controls whose fields changed after it. A window not listed is closed, or outside
   `within`. Changes are found when a diff is asked for, for all clients at once: a value that changed and came back between two
-  diffs is none.
-- **The wire** (protocol `version` 2 in every answer, `GET /` gives it with the launch's `session`): `GET /snapshot` (`?since=n`: the diff above), `/query`, `/changes?since=n`, `POST /act {"steps": [...]}`, `POST /undo`; the token in
+  diffs is none. A language switch makes every window whole again.
+- **A window's layout** (`GET /snapshot?layout=true`, with or without `since`; for a client that draws the windows): each window written
+  whole also carries `layout`, its outline in screen order (`UiAgent.WriteLayout`): the refs of its controls, and `{"text": t}` (a
+  plain label), `{"header": t}` (a `KodeWindow.Header`, told by its object's name `KodeWindow.HeaderName`), `{"rule": true}`,
+  `{"row": [...]}` (a horizontal layout group), `{"col": [...]}` (a vertical group inside a row), `{"grid": [...]}`,
+  `{"fold": ref, "items": [...]}` (a folding header and its content, empty when closed), `{"bar": [...]}` first (the title bar's
+  controls) and `{"popover": [...]}` last (an open popover's panel). Only shown objects; walked when the window is written whole, so
+  a label's text that changes while the window's list of controls stays is the one written then.
+- **The wire** (protocol `version` 2 in every answer, `GET /` gives it with the launch's `session`): `GET /snapshot` (`?since=n`: the diff above; `?layout=true`: the layout above), `/query`, `/changes?since=n`, `POST /act {"steps": [...]}`, `POST /undo`; the token in
   `X-Agent-Token` (`MECHJEB_UI_AGENT_TOKEN`, at least 16 characters, or the file `PluginData/agent-token`); a request with an `Origin` header is
   refused, except the server's own (`http://127.0.0.1:<port>`) once a page's files are served (below).
 - **Extending it from another assembly** (a web page's DLL): `AgentServer.AddRoute(path, post, handler)` adds a path answered

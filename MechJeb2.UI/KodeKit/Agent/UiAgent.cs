@@ -92,7 +92,7 @@ namespace KodeKit.Agent
     /// <item>Main thread only; <see cref="AgentServer"/> brings HTTP requests here.</item>
     /// </list>
     /// </summary>
-    public static class UiAgent
+    public static partial class UiAgent
     {
         /// <summary>Asked before each step with the control, the action and its arguments; false refuses it. Default: everything.</summary>
         public static Func<Control, string, string[], bool> Allow = (c, action, args) => true;
@@ -1226,10 +1226,13 @@ namespace KodeKit.Agent
         /// The snapshot, or with <paramref name="since"/> 0 or more what changed since the answer whose <c>seq</c> it is
         /// (<see cref="WriteDiff"/>); -1: the whole snapshot.
         /// </summary>
-        public static string Snapshot(string within, bool readouts, long since)
+        public static string Snapshot(string within, bool readouts, long since) => Snapshot(within, readouts, since, false);
+
+        /// <summary><see cref="Snapshot(string, bool, long)"/>, each window written whole with its <c>layout</c> when <paramref name="layout"/> (<see cref="WriteLayout"/>).</summary>
+        public static string Snapshot(string within, bool readouts, long since, bool layout)
         {
             var j = new JsonWriter();
-            WriteSnapshot(j, within, readouts, since);
+            WriteSnapshot(j, within, readouts, since, layout);
             return j.ToString();
         }
 
@@ -1243,10 +1246,14 @@ namespace KodeKit.Agent
         /// <see cref="Snapshot(string, bool, long)"/> as UTF-8, its first <paramref name="length"/> bytes in a pooled buffer: give it back
         /// with <see cref="ReturnBytes"/> once sent (from any thread). Main thread.
         /// </summary>
-        public static byte[] SnapshotUtf8(string within, bool readouts, long since, out int length)
+        public static byte[] SnapshotUtf8(string within, bool readouts, long since, out int length) =>
+            SnapshotUtf8(within, readouts, since, false, out length);
+
+        /// <summary><see cref="SnapshotUtf8(string, bool, long, out int)"/>, each window written whole with its <c>layout</c> when <paramref name="layout"/>.</summary>
+        public static byte[] SnapshotUtf8(string within, bool readouts, long since, bool layout, out int length)
         {
             JsonWriter j = snapWriter.Reset();
-            WriteSnapshot(j, within, readouts, since);
+            WriteSnapshot(j, within, readouts, since, layout);
             return Utf8(j, out length);
         }
 
@@ -1295,6 +1302,9 @@ namespace KodeKit.Agent
 
             // the seq its list of refs last changed, and the last seq that listed it
             public long StructureAt, ListedAt;
+
+            // the language its last list was written in
+            public string Language;
 
             // the last seq whose answer did not list it (closed, hidden, or outside "within"): a client that got that answer dropped the
             // window, so one asking since it, or since before it, gets the window whole
@@ -1345,7 +1355,7 @@ namespace KodeKit.Agent
         /// since. Changes are seen when a diff is asked for, for every client at once: a value that changed and came back between two
         /// diffs is no change.
         /// </summary>
-        static void WriteDiff(JsonWriter j, string within, bool readouts, long since)
+        static void WriteDiff(JsonWriter j, string within, bool readouts, long since, bool layout)
         {
             long seq = ++diffSeq;
             if (since >= seq) since = 0;
@@ -1364,6 +1374,13 @@ namespace KodeKit.Agent
                     diffs[w] = d = new DiffState { StructureAt = seq };
                 }
                 List<Control> list = CollectKept(w);
+                // a language switch makes the window whole again: its layout's texts are in the language it was written in
+                string language = KSP.Localization.Localizer.CurrentLanguage;
+                if (d.Language != language)
+                {
+                    d.Language = language;
+                    d.StructureAt = seq;
+                }
                 // its list of refs (the read-outs left out when not asked for) against the last one
                 int n = 0;
                 bool same = true;
@@ -1404,7 +1421,9 @@ namespace KodeKit.Agent
                     Fields(j, c, null);
                     j.Close();
                 }
-                j.CloseArray().Close();
+                j.CloseArray();
+                if (full && layout) WriteLayout(j, w, list, readouts);
+                j.Close();
             }
             // the windows this answer left out are gone for its client
             foreach (DiffState d in diffs.Values)
@@ -1421,11 +1440,11 @@ namespace KodeKit.Agent
             return since < 0 ? -1 : since;
         }
 
-        static void WriteSnapshot(JsonWriter j, string within, bool readouts, long since)
+        static void WriteSnapshot(JsonWriter j, string within, bool readouts, long since, bool layout)
         {
             if (since >= 0)
             {
-                WriteDiff(j, within, readouts, since);
+                WriteDiff(j, within, readouts, since, layout);
                 return;
             }
             j.Open().Prop("version", Version).Prop("session", Session);
@@ -1445,7 +1464,9 @@ namespace KodeKit.Agent
                     Fields(j, c, null);
                     j.Close();
                 }
-                j.CloseArray().Close();
+                j.CloseArray();
+                if (layout) WriteLayout(j, w, controls, readouts);
+                j.Close();
             }
             j.CloseArray().Close();
         }
@@ -2110,7 +2131,7 @@ namespace KodeKit.Agent
                     case "/version":
                         return About();
                     case "/snapshot":
-                        return Snapshot(Q("within"), Q("readouts") != "false", SinceOf(Q("since")));
+                        return Snapshot(Q("within"), Q("readouts") != "false", SinceOf(Q("since")), Q("layout") == "true");
                     case "/query":
                         return Query(Q("text"), Q("kind"), Q("within"));
                     case "/changes":
