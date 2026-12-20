@@ -2534,7 +2534,13 @@ optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, 
   opted into undo (`w.UndoButtons()`, or a test setting `w.Undo.Recording`) record changes; the bridge doesn't opt any in.
 - **The wire** (protocol `version` 2 in every answer, `GET /` gives it with the launch's `session`): `GET /snapshot`, `/query`, `/changes?since=n`, `POST /act {"steps": [...]}`, `POST /undo`; the token in
   `X-Agent-Token` (`MECHJEB_UI_AGENT_TOKEN`, at least 16 characters, or the file `PluginData/agent-token`); a request with an `Origin` header is
-  refused.
+  refused, except the server's own (`http://127.0.0.1:<port>`) once a page's files are served (below).
+- **Extending it from another assembly** (a web page's DLL): `AgentServer.AddRoute(path, post, handler)` adds a path answered
+  on the main thread in `Pump` under the same rules (token, method, 64 KiB body, 503 with no host); the handler returns the JSON,
+  and its exception is answered as an error. `AgentServer.ServeFiles(prefix, source)` serves a page's files under a prefix
+  (`/ui`), GET only, on a worker thread with no token (they hold nothing secret); from then on, the server's own Origin is let
+  through to the token check, which the page passes with the token it read from its URL's fragment. UiAgent's own paths can't be
+  taken; `RemoveRoute` and `StopServingFiles` undo them. With nothing added, the server is what it was.
 - **Load:** the server reads and waits on 4 threads of its own (not the ThreadPool MechJeb computes on), with 8 more requests
   queued; one past that is answered 503 at once. A body must arrive within 5 s (else 408, nothing run). With no host pumping (the main menu, the space
   centre, a scene loading, the game in the background) a request is answered 503 at once, and those waiting when the scene ended
