@@ -172,7 +172,9 @@ function common(c, row, lab, err) {
 // Applies one answer: a window marked full (or new to the page) comes with all its controls, any other with the ones that changed;
 // a window not listed is gone.
 function apply(snap) {
-  if (snap.session !== session) { session = snap.session; windows.clear(); main.textContent = ""; }
+  // a new session is a new launch of the game, perhaps with another MechJeb: load the page it serves (the token stays in the tab)
+  if (session !== null && snap.session !== session) { location.reload(); return; }
+  session = snap.session;
   since = snap.seq;
   const listed = new Set();
   for (const w of snap.windows || []) {
