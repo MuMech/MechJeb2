@@ -18,9 +18,9 @@ From a MechJeb2 checkout (https://github.com/MuMech/MechJeb2, branch `dev`), cop
 | `MechJeb2.UI/KodeUI/` | `KodeUI/` | KodeUI, as MechJeb uses it |
 | `Localization/KodeKit-*.cfg` | your `GameData/<YourMod>/Localization/` | KodeKit's own texts (step 3) |
 
-Take both folders from the same MechJeb2 commit: MechJeb's copy of KodeUI is the one KodeKit is tested with (KodeUI's own
-repository, https://github.com/sarbian/KodeUI, can be behind or ahead of it). Write the commit you copied from down somewhere in
-your project, so you know what to compare against later.
+Take both folders from the same MechJeb2 commit: `MechJeb2.UI/KodeUI/` is MechJeb's own element and layout layer, maintained
+in MechJeb2 with no upstream sync, and the KodeUI that KodeKit is built and tested on. Write the commit you copied from down
+somewhere in your project, so you know what to compare against later.
 
 Don't copy `MechJeb2.UI/src/`: that is MechJeb's own windows and its host, and it needs MechJeb.
 
@@ -471,6 +471,8 @@ Every later break adds a dated line at the top of this list: what changed, and w
   line here.
 
 - **2026-12-21: `UiAgent.ReadsSpec` is removed.** The agent bridge reads every window through its description only; the walk of the window's GameObjects it kept as an option is gone. It still reads from the objects what the description doesn't hold: a control's width, an icon button's icon, and what a node with no node inside it holds (a widget made of parts, what a canvas, a list or a table draws). A view that set `ReadsSpec = false` drops that line. `UiAgent.ActingOnHeadless` is now `ActingInPageOnly`: the window an act runs on when it is shown in a web page only, headless or drawn off the game's screen (`KodeWindow.InPageOnly`; a host sets `KodeWindow.ShownInPageOnly` for a drawn one), and a dialog it raises, with no owner or owned by it, is answered in the page only.
+
+- **2026-12-21: KodeUI's widgets that KodeKit replaces are removed.** `KodeUI/` is now MechJeb's own element and layout layer (step 1). If your views build one of these directly, use KodeKit's: `TreeView` → `TreeList` (`TreeCollection`); `UIDropdown` → `ComboBox` (`ComboModel`); `UISlider` → `KodeWindow.Slider` (`SliderModel`); `TabController` → `KodeWindow.Tabs` (`TabPanelModel`); `UIRepeatButton` → `RepeatTrigger` (`HoldRepeat`); `Window`, `Titlebar`, `Touchable`, `Draggable` and `UILayoutElement` → a `KodeWindow` (`KodeRootWindow`, with `WindowBehaviour` and `DragHandle` on `WindowFrameModel` and `ResizeModel`). MechJeb used none of them.
 
 - **2026-12-21: every widget kind KodeKit draws goes through the uGUI renderer, and a mod can replace one.** Nothing breaks: the factories build what they built. `SpecRenderers` now draws 29 kinds (`SpecKinds.Drawn`), the containers, displays and choice and value widgets too; `window.Draw` draws each from a `SpecArgs` model (a `ValueBinding` or an `Action` still reads as one). `SpecRenderers.Replace(kind, render)` and `Restore(kind)` replace the renderer of one of them, for `Draw` and for that kind's `IPart` factories in the views built with your copy of KodeKit (step 6, "Your own widget on the bridge"); inside a replacement its kind's factories build KodeKit's own, a replacement that wraps KodeKit's widget in its own object hands its node KodeKit's model and target, and `Draw` throws when a renderer returns an object outside its part. `SpecKinds.NotDrawn` lists the kinds a factory draws alone, with the reason. `SpecRegistry<T>` is the per-kind registry both renderers use (`SpecRecorders.Kinds` lists the headless one's).
 

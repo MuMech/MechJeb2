@@ -812,8 +812,7 @@ closed) and its label in the header colour, a leaf lined up with its parent's te
 the rows under it inserted or removed below it, the rows in view stay put); a click on a leaf calls `leafClick`. `Find(query)`
 or the model's `Find` then `Refresh(true)` shows a search from the top; while a search matches nothing the list has no row
 (its `EmptyLabel` shows). The list follows the model's `Version` once a frame, so an agent's `Toggle` shows. No keys fold or
-move rows (Design notes). Rows are measured at the width their indent leaves. KodeUI's own `TreeView` is not used (Design
-notes).
+move rows (Design notes). Rows are measured at the width their indent leaves. KodeUI has no tree widget (Design notes).
 
 Where: the Custom Window Editor's registry. Its category drop-down has "All" first: every info item as a tree by category
 (`MechJebModuleCustomWindowEditor.itemCategoryAll`, saved; the open branches in `itemTreeState`, kept across the view's
@@ -3091,8 +3090,8 @@ KSP (the hover lock keeps it), so a key or a modifier held over a widget also fl
   ran while hidden would be lost unseen.
 - **Copy and Copy table as Markdown are two buttons**, not a format choice: each is one click, and neither hides a state that
   changes the other.
-- **KodeUI's `TreeView` is not used:** it builds a row per item, takes its look from KodeUI skin styles KodeKit's themes don't
-  set, and KodeUI compiles alone (it can't use `KodeKit.Headless`). `TreeList` draws a `TreeCollection` on a `VirtualList`.
+- **KodeUI has no tree widget:** its `TreeView` built a row per item and took its look from KodeUI's skin, and KodeUI compiles
+  alone (it can't use `KodeKit.Headless`); it was removed. `TreeList` draws a `TreeCollection` on a `VirtualList`.
 - **Off by default:** a new bar, meter or preview in a flight window ships behind a setting, so no window changes for a
   player who doesn't turn it on (the meters, the planner preview).
 

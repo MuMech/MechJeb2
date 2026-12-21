@@ -209,7 +209,7 @@ namespace MechJebLibTest.KodeKitTests
         // LAYOUTS, Conventions: "Every such widget goes through KodeWindow.NoSelect" (a button, toggle, switch, slider or scrollbar); text
         // fields keep uGUI's selection. A Selectable made here must reach NoSelect (or navigation None) within the next lines.
         private static readonly Regex MakesSelectable = new Regex(
-            @"\.Add<(UIButton|UIToggle|UISlider|UIScrollbar|UIRepeatButton|UIDropdown)>\s*\(|AddComponent<(UnityEngine\.UI\.)?(Button|Toggle|Slider|Scrollbar|Selectable|Dropdown|TMP_Dropdown)>\s*\(|" +
+            @"\.Add<(UIButton|UIToggle|UIScrollbar)>\s*\(|AddComponent<(UnityEngine\.UI\.)?(Button|Toggle|Slider|Scrollbar|Selectable|Dropdown|TMP_Dropdown)>\s*\(|" +
             @"typeof\((UnityEngine\.UI\.)?(Button|Toggle|Slider|Scrollbar|Dropdown)\)|DefaultControls\.Create(Button|Toggle|Slider|Scrollbar|Dropdown)\s*\(");
 
         private static readonly Regex Unselected = new Regex(@"\bNoSelect\s*\(|Navigation\.Mode\.None");
