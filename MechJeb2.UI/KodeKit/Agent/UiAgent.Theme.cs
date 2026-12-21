@@ -15,27 +15,22 @@ namespace KodeKit.Agent
         static Theme themeWritten;
         static int themeVersionWritten = -1;
 
-        // the theme and window tint last seen, and how many times the tint changed on the same theme: a host's opacity slider sets it
-        // in place, with no new theme (a new theme brings its own tint and its own Version)
-        static Theme stampTheme;
-        static Color stampTint;
-        static int tintChanges;
+        // the times the current theme's window tint was set in place and then left for TintSettle seconds: a host's opacity slider
+        // sets it with no new theme (a new theme brings its own tint and its own Version). While the slider is dragged the count stays,
+        // so a client fetches /theme once, after the drag, not at each poll
+        const double TintSettle = 0.5;
+        static readonly SteadyChanges<Color> tintChanges = new SteadyChanges<Color>(TintSettle);
 
         /// <summary>
         /// The theme's stamp, "theme" in every snapshot and in /theme: <see cref="Theme.Version"/> (a skin switch, a rule added or removed)
-        /// plus the times the current theme's window tint was set in place (a host's opacity slider). A client fetches /theme again when it
-        /// changes.
+        /// plus the times the current theme's window tint was set in place (a host's opacity slider) and then left for half a second.
+        /// A client fetches /theme again when it changes.
         /// </summary>
         static int ThemeStamp()
         {
             Theme th = Theme.Current;
-            if (th != null && th.Window != null && (th != stampTheme || th.Window.Tint != stampTint))
-            {
-                if (th == stampTheme) tintChanges++;
-                stampTheme = th;
-                stampTint = th.Window.Tint;
-            }
-            return Theme.Version + tintChanges;
+            if (th != null && th.Window != null) tintChanges.Observe(th, th.Window.Tint, Time.realtimeSinceStartup);
+            return Theme.Version + tintChanges.Count;
         }
 
         // the images written so far in this answer, by sprite and colour

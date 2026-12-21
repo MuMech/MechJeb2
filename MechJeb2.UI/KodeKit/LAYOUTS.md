@@ -2630,8 +2630,9 @@ optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, 
   and the image of each state) and its style sheet's rules in sheet order (`part`, the `StyleFlags` it needs and refuses, and the
   look `Resolve` gives: image, fill, tint, text, bold, hidden, alpha). Images are listed once each, `{w, h, slice: "T R B L", png}`:
   the sprite times its colour, read back from the GPU through a `RenderTexture`. The answer is kept until the theme's stamp changes
-  (`Theme.Version`, plus one each time the current theme's window tint is set in place, as a host's opacity slider does), and every
-  snapshot's head carries `theme` (that stamp), so a client fetches it again only after a skin, scale or opacity change. The
+  (`Theme.Version`, plus one each time the current theme's window tint is set in place, as a host's opacity slider does, and then
+  left for half a second: a drag of the slider counts once, at its end; `SteadyChanges`), and every snapshot's head carries `theme`
+  (that stamp), so a client fetches it again only after a skin, scale or opacity change. The
   first answer costs 13 to 31 ms on the main thread (Spike 268), the next ones nothing.
 - **The wire** (protocol `version` 2 in every answer, `GET /` gives it with the launch's `session`): `GET /snapshot` (`?since=n`: the diff above; `?layout=true`: the layout above), `/theme`, `/icons`, `/query`, `/changes?since=n`, `POST /act {"steps": [...]}`, `POST /undo`; the token in
   `X-Agent-Token` (`MECHJEB_UI_AGENT_TOKEN`, at least 16 characters, or the file `PluginData/agent-token`); a request with an `Origin` header is
