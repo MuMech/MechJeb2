@@ -41,6 +41,12 @@ namespace KodeKit.Headless
 
         /// <summary>Writes the cells of a <see cref="SpecKinds.Columns"/> row whose cells are no nodes (a meter's) from its view; false: none.</summary>
         bool Cells(IOutlineWriter j, SpecNode row);
+
+        /// <summary>
+        /// Whether the view of <paramref name="n"/> is shown, for a view hidden outside the tree's visibility conditions (a pooled row set
+        /// inactive); true when it has no view.
+        /// </summary>
+        bool Shown(SpecNode n);
     }
 
     /// <summary>
@@ -56,6 +62,9 @@ namespace KodeKit.Headless
         readonly HashSet<SpecNode> holders = new HashSet<SpecNode>();
         readonly HashSet<SpecNode> inside = new HashSet<SpecNode>();
         IOutlineSource source;
+
+        // shown: not removed, its visibility conditions met, and its view shown
+        bool On(SpecNode n) => !n.Removed && n.VisibleNow && source.Shown(n);
 
         public void Clear()
         {
@@ -117,7 +126,7 @@ namespace KodeKit.Headless
                 for (int i = 0; i < bar.Count; i++)
                 {
                     string r = RefOf(bar[i]);
-                    if (r != null && !bar[i].Removed && bar[i].VisibleNow) j.Value(r);
+                    if (r != null && On(bar[i])) j.Value(r);
                 }
                 j.CloseArray();
                 j.CloseObject();
@@ -128,7 +137,7 @@ namespace KodeKit.Headless
                     Node(j, top[i], false);
             foreach (SpecNode p in root.Descendants())
             {
-                if (!IsPopover(p) || p.Removed || !p.VisibleNow) continue;
+                if (!IsPopover(p) || !On(p)) continue;
                 j.OpenObject();
                 j.OpenArray("popover");
                 if (!source.Interior(j, p, false, false)) Children(j, p, false);
@@ -147,7 +156,7 @@ namespace KodeKit.Headless
 
         void Node(IOutlineWriter j, SpecNode n, bool inRow)
         {
-            if (n.Removed || !n.VisibleNow || IsPopover(n)) return;
+            if (!On(n) || IsPopover(n)) return;
             string r = RefOf(n);
             if (r != null)
             {
@@ -233,14 +242,14 @@ namespace KodeKit.Headless
             if (head) j.CloseArray();
             j.OpenArray("items");
             SpecNode body = n.Body;
-            if (fold.IsOpen && !body.Removed && body.VisibleNow) Children(j, body, false);
+            if (fold.IsOpen && On(body)) Children(j, body, false);
             j.CloseArray();
             j.CloseObject();
         }
 
         void HeadRefs(IOutlineWriter j, SpecNode n, ref bool head)
         {
-            if (n.Removed || !n.VisibleNow) return;
+            if (!On(n)) return;
             string r = RefOf(n);
             if (r != null)
             {
@@ -315,7 +324,7 @@ namespace KodeKit.Headless
             for (int r = 0; r < rows.Count; r++)
             {
                 SpecNode row = rows[r];
-                if (row.Removed || !row.VisibleNow) continue;
+                if (!On(row)) continue;
                 j.OpenObject();
                 // a row that is a control itself (a meter's): its ref, its cells the label and value around it
                 string rr = RefOf(row);
@@ -326,7 +335,7 @@ namespace KodeKit.Headless
                     for (int i = 0; i < cells.Count; i++)
                     {
                         j.OpenArray(null);
-                        if (!cells[i].Removed && cells[i].VisibleNow) Node(j, cells[i], true);
+                        if (On(cells[i])) Node(j, cells[i], true);
                         j.CloseArray();
                     }
                 j.CloseArray();

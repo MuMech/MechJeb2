@@ -211,7 +211,9 @@ namespace KodeKit
             if (text == null || chars == null) return;
             Transform t = text.transform;
             SpecNode n = NodeIn(t.gameObject) ?? (t.parent != null && t.parent.name == LiveCellName ? NodeIn(t.parent.gameObject) : null);
-            if (n != null && n.Kind == SpecKinds.Readout) n.ReadsChars(chars);
+            // any text a char buffer fills (a read-out's cell, a paragraph's wrapped text): SetCharArray leaves TMP's .text as it was
+            if (n != null && (n.Kind == SpecKinds.Readout || n.Kind == SpecKinds.Paragraph || n.Kind == SpecKinds.Label || n.Kind == SpecKinds.Header))
+                n.ReadsChars(chars);
         }
 
         /// <summary>A text set from a '#key' after its button was built: its node's <see cref="SpecNode.TextKey"/>.</summary>

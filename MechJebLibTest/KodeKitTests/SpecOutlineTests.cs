@@ -90,6 +90,8 @@ namespace MechJebLibTest.KodeKitTests
         // texts as set (no localization), and no view: every node is described by the tree alone
         sealed class Source : IOutlineSource
         {
+            public readonly HashSet<SpecNode> ViewHidden = new HashSet<SpecNode>();
+            public bool Shown(SpecNode n) => !ViewHidden.Contains(n);
             public readonly List<SpecNode> AskedInterior = new List<SpecNode>();
             public string TextOf(SpecNode n) => n.Value != null ? n.Value() : n.Text;
 
@@ -132,6 +134,18 @@ namespace MechJebLibTest.KodeKitTests
             o.Anchor(field, "w1.Field#1");
             o.Anchor(alone, "w1.b0");
             Assert.Equal("{\"layout\":[{\"row\":[{\"text\":\"Lead time\"},\"w1.Field#1\"]},\"w1.b0\"]}", Write(o, spec));
+        }
+
+        [Fact]
+        public void ANodeWhoseViewIsHiddenOutsideTheTreeIsLeftOut()
+        {
+            // a pooled row set inactive (SetActive) keeps its node and its old text: the view says it is hidden
+            var spec = new WindowSpec("w");
+            Label(spec.Root, "Engine 1");
+            SpecNode pooled = Label(spec.Root, "Engine 2");
+            var src = new Source();
+            src.ViewHidden.Add(pooled);
+            Assert.Equal("{\"layout\":[{\"text\":\"Engine 1\"}]}", Write(new SpecOutline(), spec, null, src));
         }
 
         [Fact]

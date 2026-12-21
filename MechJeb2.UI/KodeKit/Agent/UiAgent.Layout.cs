@@ -133,6 +133,9 @@ namespace KodeKit.Agent
         {
             public string TextOf(SpecNode n) => NodeText(n);
 
+            // a view hidden by SetActive (a pooled row) as the old walk skipped it
+            public bool Shown(SpecNode n) => !(n.View is GameObject go) || go == null || go.activeSelf;
+
             public bool Interior(IOutlineWriter j, SpecNode n, bool inRow, bool asNode)
             {
                 if (!(n.View is GameObject go) || go == null) return false;
