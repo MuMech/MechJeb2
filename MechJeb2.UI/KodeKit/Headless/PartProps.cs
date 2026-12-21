@@ -1,6 +1,4 @@
-#if !CSHARP_7_3
 #nullable disable
-#endif
 using System;
 using System.Collections.Generic;
 
@@ -127,7 +125,7 @@ namespace KodeKit.Headless
         bool Key(int slot, int item, PartKey key, ChangeSource source);
     }
 
-    /// <summary>What every <see cref="IPartProps"/> model shares (C# 7.3 has no default interface members).</summary>
+    /// <summary>What every <see cref="IPartProps"/> model shares (net48 and Unity's Mono have no runtime support for default interface members).</summary>
     public static class PartProps
     {
         /// <summary>Appends <paramref name="m"/>'s parts, slot by slot (it allocates: for tests, an agent or an accessibility tree).</summary>

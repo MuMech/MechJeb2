@@ -197,7 +197,8 @@ KodeKit widgets draw models in `KodeKit/Headless/` that hold their behaviour wit
 colour picker, and so on), tested in MechJebLibTest. A view rarely makes one itself: it gets one from the widget (an
 overload with an `out` model, a commit target's `Model`, `ScrollAreaView.ModelOf`, `bar.Model`) or passes one in where the
 widget asks (`TableModel`, `GaugeModel`, `PreviewModel`, `TreeCollection`, `TimelineModel`, `SelectionSet`). A new widget, or
-new behaviour on an existing one, goes in a model there first: the rules (C# 7.3, no Unity type, `IPartProps` or
+new behaviour on an existing one, goes in a model there first: the rules (C# 8 with no default interface members or
+`Index`/`Range`, no Unity type, `IPartProps` or
 `[NotAWidget]`, events for notifications, its tests and the test-side registrations) and an index of every model are in
 `KodeKit/LAYOUTS.md`, "The headless pattern". The models share one shape ("The common shape" there): a view that repaints on a
 change subscribes to `ValueChanged` (old, new, source and reason), reads `Enabled`, `ReadOnly`, `Invalid` and `Highlight`, and
@@ -263,8 +264,7 @@ dotnet build MechJeb2.sln -c Debug -p:KspDir= -p:KspData='<KSP>\KSP_x64_Data'
 On Linux and macOS `MechJeb2/copy_build.sh` always copies, to `KspDir` or Steam's folder. A worktree has no
 `Directory.Build.props.user`: copy it from the main checkout, or pass the properties.
 
-The tests, the headless models' included, copy nothing: `dotnet test MechJebLibTest/MechJebLibTest.csproj` (the build compiles
-`KodeKit/Headless` at C# 7.3 too, `Tools/HeadlessCSharp73`).
+The tests, the headless models' included, copy nothing: `dotnet test MechJebLibTest/MechJebLibTest.csproj`.
 KodeKit and KodeUI are shared with other mods as source: a value that must differ between two mods' copies (a text key, a
 launch argument, an overlay order) goes in `src/KodeKitHost.cs`, never in `KodeKit/` (LAYOUTS, "Another mod's copy").
 

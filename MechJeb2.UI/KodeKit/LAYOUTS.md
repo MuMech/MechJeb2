@@ -2695,9 +2695,10 @@ widget uses it, and PORTING.md says how a view uses the widgets.
   wildcard in its csproj), so such a type fails the test build. Positions are plain floats or `FrameBox` (canvas units, y up);
   keys are `PartKey` (`Key(PartKey, source)`), a scope's `ScopeKeys` and `ShortcutKeys` (as ints), mapped from `KeyCode` by
   the widget.
-- **C# 7.3:** KodeUI's language. `Tools/HeadlessCSharp73` compiles the folder alone at 7.3, and MechJebLibTest references it, so
-  every test build checks it: no switch expressions, `using var`, default interface members, ranges or `??=`. Each file opens
-  with `#if !CSHARP_7_3` / `#nullable disable` / `#endif` (the check project defines `CSHARP_7_3`; `#nullable` is C# 8).
+- **C# 8, like the rest of KodeKit,** with two exceptions that the runtime sets, not the compiler: no default interface
+  members and no `Index`/`Range` (`^1`, `a..b`), since net48 and Unity 2019.4's Mono have no runtime support for them (a
+  shared behaviour goes in a static helper beside the interface). A file opens with `#nullable disable`: MechJebLibTest, which
+  compiles the folder, has nullable on.
 - **`namespace KodeKit.Headless`;** a `<summary>` on the model with a bullet list of its rules (as `ChoiceModel`'s).
 
 ### The model and its view
@@ -2979,7 +2980,7 @@ paints), and a flip or a select runs the part's `Press`, as a click does.
 - **MechJebLibTest facts:** `MechJebLibTest/KodeKitTests/<Model>Tests.cs`, one fact per rule, named as the rule
   (`PickingTheSelectedEntryStillCallsTheSetter`). Run them with
   `dotnet test MechJebLibTest/MechJebLibTest.csproj -c Debug --no-build --filter "FullyQualifiedName~KodeKitTests"` after a
-  build (the build also runs the C# 7.3 check).
+  build.
 - **No garbage:** a fact for each per-frame or per-keystroke path wraps it in `AssertionExtensions.ShouldNotAllocate(() => …)`
   after one warm-up call (`CharBufferTests`, `TableModelTests`, `ComboModelTests`, `FuzzyTests`, `GaugeModelTests`). Only a
   path that calls `List.Sort` skips the check on Mono (`AssertionExtensions.OnMono`), with the reason beside it.
