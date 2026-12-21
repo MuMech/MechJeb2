@@ -264,6 +264,42 @@ window.Record(parent, dial.gameObject, "mymod.dial", model, text: "#MyMod_Dial")
 
 - `into` comes reset: the node's kind, its text as label (and as id when it is a `'#key'`), its `ReadsValue` as value, no actions,
   enabled. Set only what differs. `act` returns null when done, else the refusal an agent is shown.
+
+Or let the model say it itself: a model that implements `KodeKit.Headless.IAgentControl` (`Kind`, `Read`, `Run`, as KodeKit's own
+models do) needs no hooks. Register the kind with its needs alone, and the bridge reads and acts through the model:
+
+```csharp
+public sealed class DialModel : IAgentControl
+{
+    public int Level;
+    public string Kind(CommitTarget target) => "mymod.dial";
+    public void Read(CommitTarget target, ControlInfo into)
+    {
+        into.Kind = "mymod.dial";
+        into.Value = Level.ToString(CultureInfo.InvariantCulture);
+        into.Range = "0..10";
+        into.Actions = new[] { "set" };
+    }
+    public bool Run(CommitTarget target, string action, string[] args, ChangeSource source, out string refusal)
+    {
+        refusal = null;
+        if (action != "set") return false;   // not this model's: the bridge answers "no action"
+        if (args.Length < 1 || !int.TryParse(args[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) || n < 0 || n > 10)
+            refusal = "set takes 0 to 10";
+        else Level = n;
+        return true;
+    }
+}
+
+AgentKinds.Register("mymod.dial", SpecNeeds.Text);   // the node's model is asked; SpecNeeds.Model is added
+```
+
+- `Read`'s `into` comes reset as above; `target` is null for a node (and the commit target when the model is one's, below). `Run`
+  returns false for an action the model doesn't take, true with `refusal` null when done.
+- A model of yours on a commit target joins the same way: `target.Model = dial;` and `ControlInfo.Of` and `ControlActions.Run`
+  ask it, with that target. What it returns false for is answered as for any control (a bool's flip and set, else "no action").
+- An act that needs the real widget (a click through uGUI, typing into its `TMP_InputField`) is `UiAgent.RegisterInput(kind, act)`;
+  it runs first and returns false to leave the step to the model. A node kind's `act` hook (above) may click directly.
 - The control is listed while its node is shown and its object active, with ref `w3.k<n>`, after KodeKit's controls; a node that
   carries a commit target is listed as that target instead. A hook that throws becomes the control's `error`.
 - KodeKit's own kinds (`SpecKinds.IsBuiltIn`) can't be taken; registering a kind again replaces its hooks.
@@ -403,6 +439,8 @@ Every later break adds a dated line at the top of this list: what changed, and w
 - **2026-12-21: this section lists the supported surface.** The "Supported" list above names the `IPart` factories, the theme's
   metrics and rules, the style part names, and the widget-of-your-own and bridge extension points; a change to any of them gets a
   line here.
+
+- **2026-12-21: each model declares its agent surface (`IAgentControl`).** Nothing breaks: the bridge lists and drives every control as before, protocol 2 unchanged. `ControlInfo.Of` and `ControlActions.Run` ask the model a target draws (`KodeKit.Headless.IAgentControl`: `Kind`, `Read`, `Run`) instead of a list of KodeKit's types, and `ControlInfo` gains `Range` and `Invalid`. A model of your own now joins the bridge with no edit to KodeKit: implement `IAgentControl` and put it on a commit target (`target.Model`), or register its node kind with `AgentKinds.Register(kind, needs)` and no hooks; an act that needs the real widget is `UiAgent.RegisterInput(kind, act)` (step 6, "Your own widget on the bridge").
 
 - **2026-12-21: a window can be built headless, for a web page only.** Nothing breaks: a window built as before is what it was. `KodeWindow.HeadlessSpec(title)` makes a window with no uGUI object at all (`Root` null): the `IPart` factories record nodes with no view (`SpecRecorders`), its syncs run with `Sync()`, and the agent bridge lists and drives its controls through their models. A factory with no headless form throws `NotSupportedException` naming it; a view built through the `IPart` overloads only (`window.RootPart`, no `UIObject`, `GameObject` or `GetComponent`) builds both ways from the same code. Mark such a view `[KodeViewFor(typeof(X), Headless = true)]` (LAYOUTS.md, "Headless windows").
 

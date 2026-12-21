@@ -1469,7 +1469,8 @@ pattern checks (`Patterns.Check`) and an accessibility tree read them from the c
   description, value, entries and actions (the model's verbs; a colour's are `set <#rrggbb[aa]>` and `channel <r|g|b|a|h|s|v>
   <0..1>`; a form's are `apply`, `revert` and `defaults`; a toggle group's (`toggles`) are `select item` (a press) and
   `set "a, #2"`; a multi-select drop-down's `select item` turns that entry over; a free-text drop-down's are `select item`
-  (the entry's text becomes the text) and `set text`). It allocates: never per frame.
+  (the entry's text becomes the text) and `set text`), the range and whether its text is invalid, all from the model it draws
+  (`IAgentControl.Read`; "The agent bridge" below). It allocates: never per frame.
 - New `'#key'` names for controls with no text on screen are `#MechJeb_NewUI_Label_*` in all five language files (en-us, es-es, fr-fr, ru, zh-cn).
 
 ### What goes through the commit path, and how models tell their host
@@ -2542,6 +2543,17 @@ optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, 
   (kind, label and id from the node's text, value from its `ReadsValue`, by default), its style part from the node, and a step on it
   runs its `act` hook inside the agent's commit scope; no hook, no actions. The web page draws a kind it has no component for as its
   value, read-only.
+  **Where kinds and acts are declared:** by each model (`Headless.IAgentControl`: `Kind`, `Read` into a `ControlInfo`, `Run`; the
+  shared parsing and refusals in `Headless.AgentControl`), not in a list of types. `ControlInfo.Of` and `ControlActions.Run` ask the
+  model a commit target draws (`ControlInfo.AgentOf`: a tab panel's tab list, else `CommitTarget.Model`), with that target; what it
+  returns false for falls to the plain-value path (a bool's flip and set, an index's select, "no action"). The controls with no
+  target are read and acted on through their models too, asked with no target (`Control.Model`: `TableModel`, `SplitModel`,
+  `ScrollAreaModel`, `CanvasModel`, `GaugeModel`, `PipsModel`, `DialogModel`, and a headless window's `ButtonModel` and
+  `FoldModel`); the view adds what only it knows (a label from its node, a CanvasGroup that turns it off). What needs the real
+  widget stays in `UiAgent`, one act per kind (`UiAgent.RegisterInput(kind, act)`, tried first, false leaves the step to the model):
+  a uGUI button's click, a uGUI header's flip, a table's `resize … fit` (the grid measures the cells), an arrow selector's
+  buttons, typing into a stepper's, text field's or number field's `TMP_InputField`, the palette and a menu. A mod's model
+  joins with no KodeKit edit: on a commit target, or on a node kind registered with `AgentKinds.Register(kind, needs)` (no hooks).
   **Where it acts as a person can, and where not:** while a dialog is open only the dialog and the controls of its own window
   take a step (what its content drew, a list to pick a row from: the snapshot marks that window `dialog`, and the dialog's `window` names
   it); any other window's step is an error naming the dialog, `/undo` too, and the snapshot marks those windows `blocked`, as its
@@ -2924,6 +2936,9 @@ The shared tests in `MechJebLibTest/KodeKitTests/` look for every model; each na
   `EveryModelThatReadsKeysTakesAPartKeyAndASource` for one that reads keys.
 - `HeadlessConventionsTests.OwnerCallbacks` for each single delegate an owner sets (any other public delegate field fails).
 - `[NotAWidget("why")]` on every other public class of the file.
+- For a model the agent bridge lists: `IAgentControl` on the model (its kind, `Read`, `Run`; no edit to `ControlInfo`,
+  `ControlActions` or `UiAgent`), the type in `AgentControlTests.EveryModelTheBridgeListsDeclaresItsAgentSurface`, and
+  `UiAgent.RegisterInput` only for an act that needs the real widget.
 
 ### The commit path, undo, and what a model tells its host
 
@@ -2952,9 +2967,9 @@ The shared tests in `MechJebLibTest/KodeKitTests/` look for every model; each na
 
 `KodeKit/Agent` (`UiAgent`, `AgentServer`, off unless KSP is launched with `-mechjeb-ui-agent <port>`) reads the commit targets and their
 models and acts through the models (`ControlActions.Run` inside `CommitPath.As(ChangeSource.Agent)`): "The agent bridge"
-above. A model needs nothing for it beyond its description and a public verb a host can call (`ToggleModel.Flip`,
-`SliderModel.Set`, `TextFieldModel.Begin`/`Type`/`Submit`, `PaletteModel`'s query and Enter); name every control ("Names and
-descriptions" above). For a model with part props, the bridge's `enabled` is its root part's Disabled (the flag its view
+above. A model the bridge lists declares what it may read and do with it (`IAgentControl`, implemented explicitly beside its
+public verbs: its kind, its `Read` into a `ControlInfo` and its `Run`, with the shared parsing in `AgentControl`; a fact in
+`AgentControlTests`); name every control ("Names and descriptions" above). For a model with part props, the bridge's `enabled` is its root part's Disabled (the flag its view
 paints), and a flip or a select runs the part's `Press`, as a click does.
 
 ### How to test a model
@@ -3040,6 +3055,7 @@ Tests: `MechJebLibTest/KodeKitTests/`.
 | `StatusModel.cs` | `StatusModel`, `StatusTone` | a state shown by a colour: the tone read each frame, when it is drawn again, one status part | `StatusBar`, `ToneText` |
 | `ColorModel.cs` | `ColorModel`, `ColorPart`, `ColorChannel` | a colour with its hue, saturation and brightness (hue kept on grey), picks of the square, hue bar and bars, one drag as one commit, hex and channel text, parts; the bridge's `set` and `channel`; opt-in presets and recent colours (`SetPresets`, `SetRecent`, `PickPreset`, `PickRecent`) | `ColorPicker` (`.Presets`, `.Recent`) |
 | `ControlInfo.cs` | `ControlInfo` | a control as an agent reads it | the agent bridge |
+| `IAgentControl.cs` | `IAgentControl`, `AgentControl` | what a model lets the bridge read and do (its kind, `Read`, `Run`), and the parsing they share | the agent bridge |
 | `ControlActions.cs`, `ControlMatch.cs` | `ControlActions`, `ListEdits`, `ControlMatch`, `StableRefs` | an agent's acts, names and stable refs | the agent bridge |
 
 ## Design notes
