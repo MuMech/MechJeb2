@@ -64,8 +64,21 @@ namespace KodeKit.Headless
                 return null;
             }
             Chord c = Chord.Parse(keys, keyCode);
-            if (c.IsEmpty) return "\"" + keys + "\" is not a key, or a modifier and a key joined by '+'";
+            if (c.IsEmpty) return NotAKey(keys);
             ChordCheck k = map.Bind(ActionId, c);
+            if (k.Ok) return null;
+            return describe != null ? describe(k, c) : k.Problem.ToString();
+        }
+
+        static string NotAKey(string keys) => "\"" + keys + "\" is not a key, or a modifier and a key joined by '+'";
+
+        /// <summary>Why <see cref="Set"/> would refuse <paramref name="keys"/> (null: it would bind or clear), changing nothing.</summary>
+        public string Refusal(string keys)
+        {
+            if (string.IsNullOrEmpty(keys?.Trim())) return null;
+            Chord c = Chord.Parse(keys, keyCode);
+            if (c.IsEmpty) return NotAKey(keys);
+            ChordCheck k = map.Check(c, ActionId);
             if (k.Ok) return null;
             return describe != null ? describe(k, c) : k.Problem.ToString();
         }
@@ -126,6 +139,13 @@ namespace KodeKit.Headless
             }
             if (target is CommitTarget<string> t)
             {
+                // a refused set is no commit (nothing saved, nothing to undo)
+                refusal = Refusal(keys);
+                if (refusal != null)
+                {
+                    map.CancelCapture();
+                    return true;
+                }
                 LastRefusal = null;
                 t.Set(keys, source);
                 refusal = LastRefusal;

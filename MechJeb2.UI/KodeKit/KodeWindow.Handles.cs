@@ -168,7 +168,9 @@ namespace KodeKit
         public static TooltipTrigger Tooltip(IPart part, string textOrKey)
         {
             if (!InHeadless(part)) return Tooltips.Add(ObjectOf(part), textOrKey);
-            part.Node.ReadsTip(() => Loc(textOrKey));
+            // localized once: a headless window is built again on a language switch
+            string shown = null;
+            part.Node.ReadsTip(() => shown ?? (shown = Loc(textOrKey)));
             return null;
         }
 

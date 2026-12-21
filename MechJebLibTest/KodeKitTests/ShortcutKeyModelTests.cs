@@ -105,8 +105,15 @@ namespace MechJebLibTest.KodeKitTests
             Assert.Equal("RightControl+Y", key.Text);
             Assert.Equal(1, commits);
 
+            int edits = 0;
+            path.Edited += () => edits++;
             Assert.StartsWith("refused: ", ControlActions.Run(t, "set", new[] { "W" }));
             Assert.Equal("RightControl+Y", key.Text);
+            // a refused set is no commit and no edit to save
+            Assert.Equal(1, commits);
+            Assert.Equal(0, edits);
+            Assert.NotNull(ControlActions.Run(t, "set", new[] { "Nope" }));
+            Assert.Equal(1, commits);
 
             Assert.Null(ControlActions.Run(t, "clear", new string[0]));
             Assert.False(key.Bound);

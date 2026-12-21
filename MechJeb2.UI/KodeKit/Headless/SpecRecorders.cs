@@ -1,3 +1,4 @@
+#nullable disable
 using System;
 using System.Collections.Generic;
 
@@ -171,6 +172,28 @@ namespace KodeKit.Headless
             n.Target = target;
             n.Part = part;
             n.Text = text ?? target?.Label;
+            return n;
+        }
+
+        /// <summary>
+        /// <c>KodeWindow.Draw</c> in a headless window: records a node of <paramref name="kind"/> in <paramref name="parent"/> with what Draw
+        /// was given, then runs the kind's recorder (<see cref="Register"/>). A kind with no recorder throws <see cref="Unsupported"/>, so
+        /// the host shows the window as a hidden uGUI one instead; a recorder that throws takes its node out again.
+        /// </summary>
+        public static SpecNode Draw(IPart parent, string kind, object model, string text, string part, Func<string> value)
+        {
+            SpecRecorder record = Of(kind) ?? throw Unsupported("Draw(\"" + kind + "\")");
+            SpecNode n = Node(parent, kind, model, part: part, text: text);
+            if (value != null) n.ReadsValue(value);
+            try
+            {
+                record(n);
+            }
+            catch
+            {
+                n.Remove();
+                throw;
+            }
             return n;
         }
 

@@ -391,6 +391,32 @@ namespace MechJebLibTest.KodeKitTests
             Assert.NotNull(n["section"]);
         }
 
+        [Fact]
+        public void DrawInAHeadlessWindowRecordsTheNodeThroughItsKindsRecorder()
+        {
+            WindowSpec spec = Headless(out _);
+            int clicks = 0;
+            SpecNode b = SpecRecorders.Draw(spec.Root, SpecKinds.Button, (Action)(() => clicks++), "#Go", null, null);
+            Assert.Equal(SpecKinds.Button, b.Kind);
+            Assert.Null(b.View);
+            Assert.IsType<ButtonModel>(b.Model);
+            ((ButtonModel)b.Model).Activate(ChangeSource.Agent);
+            Assert.Equal(1, clicks);
+            SpecNode r = SpecRecorders.Draw(spec.Root, SpecKinds.Readout, null, null, null, () => "42");
+            Assert.Equal("42", r.Value());
+        }
+
+        [Fact]
+        public void DrawOfAKindWithNoRecorderIsUnsupportedAndLeavesNoNode()
+        {
+            WindowSpec spec = Headless(out _);
+            int before = spec.Root.Children.Count;
+            Assert.Throws<NotSupportedException>(() => SpecRecorders.Draw(spec.Root, "NoSuchKind", null, null, null, null));
+            // a recorder that throws takes its node out again
+            Assert.Throws<ArgumentException>(() => SpecRecorders.Draw(spec.Root, SpecKinds.Readout, null, null, null, null));
+            Assert.Equal(before, spec.Root.Children.Count);
+        }
+
         static int CountOf(string s, string part)
         {
             int count = 0;

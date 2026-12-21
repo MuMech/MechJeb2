@@ -88,6 +88,8 @@ namespace KodeKit
         public IPart Draw(IPart parent, string kind, object model = null, string text = null, string part = null, System.Func<string> value = null)
         {
             if (parent == null) throw new System.ArgumentNullException(nameof(parent), "no part (a popup's content has no window to record in)");
+            // a headless window: the kind's recorder sets the node up with no object (none: the window falls back to a hidden uGUI one)
+            if (InHeadless(parent)) return SpecRecorders.Draw(parent, kind, model, text, part, value);
             // while a kind's renderer draws, a node of that kind drawn inside it (a replacement that calls the kind's IPart factory, or
             // Draw again) is KodeKit's own: a replacement can't reach itself again
             bool outer = !drawing.Contains(kind);
@@ -407,7 +409,6 @@ namespace KodeKit
         // GameObject was destroyed (null root: only those)
         internal void ForgetNodes(Transform root)
         {
-            if (nodeOf.Count == 0) return;
             List<GameObject> gone = null;
             foreach (KeyValuePair<GameObject, SpecNode> e in nodeOf)
             {
@@ -416,10 +417,10 @@ namespace KodeKit
                 e.Value.Remove();
                 (gone ?? (gone = new List<GameObject>())).Add(e.Key);
             }
-            if (gone == null) return;
-            foreach (GameObject g in gone)
-                nodeOf.Remove(g);
-            // their targets and models (and those of the nodes under them) let go of them too
+            if (gone != null)
+                foreach (GameObject g in gone)
+                    nodeOf.Remove(g);
+            // their targets and models (and those of the nodes under them, or of nodes taken out by Remove alone) let go of them too
             List<object> keys = null;
             foreach (KeyValuePair<object, SpecNode> e in nodeOfKey)
                 if (e.Value.Removed)

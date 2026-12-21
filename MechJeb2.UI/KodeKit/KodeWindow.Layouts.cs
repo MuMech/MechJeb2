@@ -1214,7 +1214,17 @@ namespace KodeKit
             {
                 IPart b = Button(row, text, onClick, role);
                 SpecNode n = b.Node;
-                Model.Add(emphasis, () => Loc(n.Text ?? ""), () => n.EnabledNow, () => n.Shown, () =>
+                // its text localized when it changes only: the bar's sync reads every label each frame
+                string key = null, shown = "";
+                Model.Add(emphasis, () =>
+                {
+                    if (!ReferenceEquals(n.Text, key))
+                    {
+                        key = n.Text;
+                        shown = Loc(key ?? "");
+                    }
+                    return shown;
+                }, () => n.EnabledNow, () => n.Shown, () =>
                 {
                     if (n.EnabledNow) onClick?.Invoke();
                 });
