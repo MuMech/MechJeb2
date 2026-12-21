@@ -175,6 +175,11 @@ namespace MuMech.UI
             BuildFooter(w, r);
         }
 
+        // why an action can't run now, as a row's line: "Not now: <reason>", read twice a second
+        static ActionReasonLine ReasonLine(UiAction a) =>
+            new ActionReasonLine(a, () => Time.unscaledTime, () => Localizer.Format("#MechJeb_NewUI_PaletteCantRun"),
+                reason => Localizer.Format("#MechJeb_NewUI_ShortcutNotNow", reason));
+
         Row BuildRowHeadless(KodeWindow w, IPart parent, string id, UiAction a)
         {
             var row = new Row { Id = id, Action = a, Label = a != null ? a.Label : Shortcuts.ActionName(id), Search = a?.SearchKey };
@@ -217,20 +222,9 @@ namespace MuMech.UI
             // why the action can't run now, as the drawn popover says it
             if (a != null)
             {
-                string reasonShown = null, reasonText = "";
-                float nextRead = 0;
-                IPart now = w.BoundLabel(parent, () =>
-                {
-                    // read twice a second, as the drawn popover does
-                    if (Time.unscaledTime < nextRead) return reasonText;
-                    nextRead = Time.unscaledTime + 0.5f;
-                    string reason = a.Available ? "" : a.Reason ?? Localizer.Format("#MechJeb_NewUI_PaletteCantRun");
-                    if (reason == reasonShown) return reasonText;
-                    reasonShown = reason;
-                    reasonText = reason.Length > 0 ? Localizer.Format("#MechJeb_NewUI_ShortcutNotNow", reason) : "";
-                    return reasonText;
-                }, true);
-                w.Visible(now, () => row.Shown() && reasonText.Length > 0);
+                ActionReasonLine reason = ReasonLine(a);
+                IPart now = w.BoundLabel(parent, () => reason.Text, true);
+                w.Visible(now, () => row.Shown() && reason.Shown);
             }
             return row;
         }
@@ -518,20 +512,10 @@ namespace MuMech.UI
             }
 
             // why it can't run now (read when the popover is shown: twice a second)
-            string reasonShown = null, reasonText = "";
-            float nextRead = 0;
-            UIText now = w.BoundLabel(p, () =>
-            {
-                if (Time.unscaledTime < nextRead) return reasonText;
-                nextRead = Time.unscaledTime + 0.5f;
-                string reason = a.Available ? "" : a.Reason ?? Localizer.Format("#MechJeb_NewUI_PaletteCantRun");
-                if (reason == reasonShown) return reasonText;
-                reasonShown = reason;
-                reasonText = reason.Length > 0 ? Localizer.Format("#MechJeb_NewUI_ShortcutNotNow", reason) : "";
-                return reasonText;
-            }, true);
+            ActionReasonLine reason = ReasonLine(a);
+            UIText now = w.BoundLabel(p, () => reason.Text, true);
             now.gameObject.name = "ShortcutNotNow";
-            w.Visible(now.gameObject, () => reasonText.Length > 0);
+            w.Visible(now.gameObject, () => reason.Shown);
 #pragma warning restore CS0618
         }
     }

@@ -30,8 +30,10 @@ namespace MuMech.UI
 
         MechJebModuleRoverController Ap => m._ap;
         // the modifier key held, or a headless window's Alt switch (a page holds no key)
-        bool Alt => headlessAlt || GameSettings.MODIFIER_KEY.GetKey();
-        bool headlessAlt;
+        bool Alt => (builtHeadless && headlessAlt) || GameSettings.MODIFIER_KEY.GetKey();
+        bool builtHeadless;
+        // kept across the rebuilds that Add, Remove and Load ask for (a new view each), as the Shortcuts window keeps its filter
+        static bool headlessAlt;
 
         // title (the module's GetName: "<mode> Waypoints - <page info>"), updated a few times a second
         TMP_Text titleLabel;
@@ -526,6 +528,7 @@ namespace MuMech.UI
         // the list's scroll, the rows' tones and the edit panel's place under its row are the drawn window's look.
         void BuildHeadless(KodeWindow w, IPart r)
         {
+            builtHeadless = true;
             title = KodeWindow.LiveText(r, "", true);
             LocalizeTitle();
             w.OnRelocalize(LocalizeTitle);
