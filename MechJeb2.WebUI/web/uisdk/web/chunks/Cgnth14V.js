@@ -1,0 +1,1 @@
+import{u as e}from"./D38H5AQS.js";const t=t=>()=>e(t.parentElement?.closest(`ui-toolbar`))?.api.internal.scopeIn(!!t.parentElement?.closest(`ui-toolbar-group[disabled]:not([disabled="false"])`));export{t};

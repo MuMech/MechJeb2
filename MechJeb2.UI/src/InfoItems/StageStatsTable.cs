@@ -23,7 +23,7 @@ namespace MuMech.UI
         readonly TableGrid grid;
         double gee;
 
-        public StageStatsTable(KodeWindow w, UIObject parent, MechJebStageStatsHelper helper)
+        public StageStatsTable(KodeWindow w, IPart parent, MechJebStageStatsHelper helper)
         {
             this.w = w;
             h = helper;
@@ -42,8 +42,9 @@ namespace MuMech.UI
                 c.Name = all[i].ToString(); // Col_<StageData>, as before
                 c.Hideable = all[i] != StageData.KSPStage;
             }
-            grid = new TableGrid(parent, model);
-            grid.RowCards(StageCard);
+            // headless: the model's node, which the page draws (no grid, no hover cards)
+            KodeWindow.TableGridPart(parent, model, out grid);
+            grid?.RowCards(StageCard);
 
             Refresh();
         }
@@ -120,10 +121,10 @@ namespace MuMech.UI
         }
 
         // the on/off options as switches side by side, the display set as one choice
-        void Toolbar(UIObject parent)
+        void Toolbar(IPart parent)
         {
             KodeWindow.Header(parent, "#MechJeb_InfoItems_label1"); //"Stage stats"
-            Layout switches = KodeWindow.FlowWrap(parent, 10);
+            IPart switches = KodeWindow.FlowWrap(parent, 10);
             Switch(switches, "#MechJeb_InfoItems_timeSeconds", () => h.TimeSeconds, h.ToggleTimeSeconds, "#MechJeb_NewUI_StatsSeconds_tooltip"); //"Seconds"
             Switch(switches, "#MechJeb_InfoItems_hideEmpty", () => !h.ShowEmpty, h.ToggleShowEmpty, "#MechJeb_NewUI_StatsHideEmpty_tooltip");   //"Hide 0"
             Switch(switches, "#MechJeb_InfoItems_rcs", () => h.ShowRcs, h.ToggleRcs, "#MechJeb_NewUI_StatsRcs_tooltip");                  //"RCS"
@@ -142,10 +143,10 @@ namespace MuMech.UI
         /// the clipboard; a toast says how many rows. Two buttons rather than a format choice: each is one click, and neither hides a
         /// state that changes what the other does.
         /// </summary>
-        internal static void CopyButtons(UIObject parent, System.Func<TableModel> model)
+        internal static void CopyButtons(IPart parent, System.Func<TableModel> model)
         {
-            Tooltips.Add(KodeWindow.Button(parent, "#MechJeb_NewUI_CopyRows", () => CopyTable(model(), false)).gameObject, "#MechJeb_NewUI_CopyRows_tooltip"); //Copy
-            Tooltips.Add(KodeWindow.Button(parent, "#MechJeb_NewUI_CopyTableMarkdown", () => CopyTable(model(), true)).gameObject, "#MechJeb_NewUI_CopyMarkdown_tooltip"); //Copy as MD
+            KodeWindow.Tooltip(KodeWindow.Button(parent, "#MechJeb_NewUI_CopyRows", () => CopyTable(model(), false)), "#MechJeb_NewUI_CopyRows_tooltip"); //Copy
+            KodeWindow.Tooltip(KodeWindow.Button(parent, "#MechJeb_NewUI_CopyTableMarkdown", () => CopyTable(model(), true)), "#MechJeb_NewUI_CopyMarkdown_tooltip"); //Copy as MD
         }
 
         /// <summary>The table's rows (its selected ones when a host or an agent selected some) to the clipboard, as tab-separated text or a Markdown table.</summary>
@@ -158,31 +159,39 @@ namespace MuMech.UI
             return rows;
         }
 
-        void Switch(UIObject parent, string text, System.Func<bool> get, System.Action toggle, string tooltip) =>
-            Tooltips.Add(SwitchToggle(parent, text, get, toggle).transform.parent.gameObject, tooltip);
-
-        UnityEngine.UI.Toggle SwitchToggle(UIObject parent, string text, System.Func<bool> get, System.Action toggle) =>
-            w.SwitchRow(parent, text, get, v =>
+        void Switch(IPart parent, string text, System.Func<bool> get, System.Action toggle, string tooltip)
+        {
+            IPart row = w.SwitchRow(parent, text, get, v =>
             {
                 if (v != get()) toggle();
                 Refresh();
             });
+            if (KodeWindow.InHeadless(row)) KodeWindow.Tooltip(row, tooltip);
+            else Tooltips.Add(KodeWindow.ObjectOf(row).GetComponentInChildren<UnityEngine.UI.Toggle>(true).transform.parent.gameObject, tooltip);
+        }
 
         // body combo + altitude and mach sliders (editor only)
-        void EditorEnvironment(UIObject parent)
+        void EditorEnvironment(IPart parent)
         {
-            Layout row = KodeWindow.Row(parent);
-            new ComboBox(w, row, () => h.TwrBody, i =>
+            IPart row = KodeWindow.Row(parent);
+            if (KodeWindow.InHeadless(row))
+            {
+                EditorEnvironmentHeadless(row);
+                return;
+            }
+            new ComboBox(w, KodeWindow.UI(row), () => h.TwrBody, i =>
             {
                 h.TwrBody = i;
                 h.ApplyEnvironment();
             }, () => h.Bodies, false) { Filter = true }; // typeable once long: a planet pack's bodies
 
-            Layout sliders = row.Add<Layout>("Sliders");
+            Layout sliders = KodeWindow.UI(row).Add<Layout>("Sliders");
             sliders.Vertical().ControlChildSize(true, true).ChildForceExpand(true, false);
             sliders.FlexibleLayout(true, false);
             sliders.Finish();
+            KodeWindow.RecordIn(KodeWindow.UI(row), sliders.gameObject, KodeKit.Headless.SpecKinds.Column);
 
+#pragma warning disable CS0618 // the sliders column is a uGUI object the view built (recorded as a column above), not a factory's part
             Layout alt = KodeWindow.Row(sliders);
             w.Slider(alt, () => h.AltSLTScale, v =>
             {
@@ -220,6 +229,50 @@ namespace MuMech.UI
                 return machText;
             });
             machLabel.transform.parent.GetComponent<LayoutElement>().preferredWidth = 80;
+#pragma warning restore CS0618
+        }
+
+        // the same controls in a headless window: the body as a drop-down, each slider with its read-out
+        void EditorEnvironmentHeadless(IPart row)
+        {
+            w.Combo(row, () => h.TwrBody, i =>
+            {
+                h.TwrBody = i;
+                h.ApplyEnvironment();
+            }, () => h.Bodies, out _);
+            IPart alt = KodeWindow.Row(row);
+            w.Slider(alt, () => h.AltSLTScale, v =>
+            {
+                h.AltSLTScale = v;
+                h.ApplyEnvironment();
+            });
+            // the texts made again only when their value changes, as the drawn labels are
+            double altShown = double.NaN, machShown = double.NaN;
+            string altText = "", machText = "";
+            w.BoundLabel(alt, () =>
+            {
+                if (!h.AltSLT.Equals(altShown))
+                {
+                    altShown = h.AltSLT;
+                    altText = MechJebLib.Utils.Statics.ToSI(altShown) + "m";
+                }
+                return altText;
+            });
+            IPart mach = KodeWindow.Row(row);
+            w.Slider(mach, () => h.MachScale, v =>
+            {
+                h.MachScale = v;
+                h.ApplyEnvironment();
+            });
+            w.BoundLabel(mach, () =>
+            {
+                if (!h.Mach.Equals(machShown))
+                {
+                    machShown = h.Mach;
+                    machText = h.Mach.ToString("F1") + " M";
+                }
+                return machText;
+            });
         }
 
         /// <summary>UpdateStageStats plus what AllStageStats draws, at the owning window's refresh rate.</summary>
@@ -229,7 +282,7 @@ namespace MuMech.UI
             h.UpdateStagesOnly();
             gee = h.GeeASL;
             model.Sync();
-            grid.Draw();
+            grid?.Draw();
         }
 
         /// <summary>The row of the stage that burns now: the highest stage at or below the vessel's current stage (none in the editor).</summary>
@@ -246,7 +299,7 @@ namespace MuMech.UI
 
         // ---- for tests ----
 
-        public int VisibleColumns => grid.VisibleColumns;
+        public int VisibleColumns => grid?.VisibleColumns ?? model.VisibleColumns;
 
         public int Rows => model.RowCount;
 

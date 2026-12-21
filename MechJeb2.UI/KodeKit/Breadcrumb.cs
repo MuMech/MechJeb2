@@ -1,3 +1,5 @@
+// KodeKit's own uGUI factories build on each other: their [Obsolete] (for other mods' views) is not for KodeKit itself
+#pragma warning disable CS0618
 using System;
 using System.Collections.Generic;
 using KodeKit.Headless;
@@ -115,6 +117,8 @@ namespace KodeKit
             while (separators.Count <= n)
             {
                 UIText t = KodeWindow.Label(Row, "›");
+                // a separator is part of the breadcrumb, not a label of the window
+                KodeWindow.UnrecordIn(Row, t.gameObject);
                 KodeWindow.Styled(t.gameObject, th => t.tmpText.color = th.Dim);
                 separators.Add(t);
             }
@@ -182,6 +186,7 @@ namespace KodeKit
         /// reported by <see cref="BreadcrumbModel.ValueChanged"/>. A path longer than <paramref name="maxShown"/> entries folds its middle
         /// into a "…" entry that opens a menu of the places folded. The crumbs are pointer-only in game, as a tree's rows.
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public BreadcrumbView Breadcrumb(UIObject parent, out BreadcrumbModel model, int maxShown = 4, string label = null, Func<bool> enabled = null)
         {
             var made = new BreadcrumbModel(maxShown, enabled);
@@ -191,12 +196,16 @@ namespace KodeKit
         }
 
         /// <summary>A breadcrumb drawn from a model the host made (a file picker's <c>Path</c>).</summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public BreadcrumbView Breadcrumb(UIObject parent, BreadcrumbModel model)
         {
             if (string.IsNullOrEmpty(model.Label)) model.Label = Behaviour.Frame.Label;
             model.MoreLabel = Loc(KodeKitHost.LocPrefix + "BreadcrumbMore");
             Layout row = Row(parent);
             row.Spacing(2);
+            // the row is the breadcrumb's node; its crumbs are the model's places
+            UnrecordIn(parent, row.gameObject);
+            Record(parent, row.gameObject, KodeKit.Headless.SpecKinds.Custom, model);
             return new BreadcrumbView(this, row, model);
         }
     }

@@ -183,6 +183,8 @@ option.0|Option|Kerbin|None|-|
 option.1|Option|Duna|None|-|
 option.2|Option|Mun|None|-|
 option.3|Option|Minmus|None|-|
+[ComboModel 7]
+button|ComboBox|Body|None|-|
 [DialogModel 0]
 dialog|Dialog|Delete window?|None|-|
 confirm|Button|Delete|None|F|Enter,Escape,Tab,Left,Right

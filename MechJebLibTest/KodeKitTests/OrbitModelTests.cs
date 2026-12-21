@@ -137,25 +137,52 @@ namespace MechJebLibTest.KodeKitTests
             Assert.True(parts[0].Has(PartFlags.Disabled));
         }
 
+        // an act as the bridge runs it on a model with no commit target: null when done, else why not
+        private static string Act(OrbitModel m, string action, params string[] args)
+        {
+            Assert.True(ControlActions.RunModel(m, action, args, out string refusal));
+            return refusal;
+        }
+
         [Fact]
         public void TheAgentsVerbsCallTheModel()
         {
             OrbitModel m = Map();
-            Assert.Null(ControlActions.Orbit(m, "set", new[] { "200", "25", "1.4" }));
+            Assert.Null(Act(m, "set", "200", "25", "1.4"));
             Assert.Equal(new OrbitView(200, 25, 1.4), m.Value);
             Assert.Equal(ChangeSource.Agent, m.LastSource);
             Assert.Equal("200 25 1.4", m.Value.ToString());
-            Assert.Null(ControlActions.Orbit(m, "drag", new[] { "10", "0" }));
+            Assert.Null(Act(m, "drag", "10", "0"));
             Assert.Equal(197, m.Value.Yaw, 9);
-            Assert.Null(ControlActions.Orbit(m, "wheel", new[] { "1" }));
+            Assert.Null(Act(m, "wheel", "1"));
             Assert.Equal(1.26, m.Value.Zoom, 9);
-            Assert.Null(ControlActions.Orbit(m, "key", new[] { "home" }));
+            Assert.Null(Act(m, "key", "home"));
             Assert.Equal(m.Home, m.Value);
-            Assert.Null(ControlActions.Orbit(m, "reset", null));
-            Assert.NotNull(ControlActions.Orbit(m, "set", new[] { "1" }));
-            Assert.NotNull(ControlActions.Orbit(m, "spin", null));
-            Assert.NotNull(ControlActions.Orbit(m, "key", new[] { "nope" }));
-            Assert.NotNull(ControlActions.Orbit(null, "reset", null));
+            Assert.Null(Act(m, "reset"));
+            Assert.NotNull(Act(m, "set", "1"));
+            Assert.NotNull(Act(m, "spin"));
+            Assert.NotNull(Act(m, "key", "nope"));
+            m.Enabled = false;
+            Assert.Equal("the 3D view is disabled", Act(m, "reset"));
+        }
+
+        [Fact]
+        public void TheBridgeListsTheViewAsItsValue()
+        {
+            OrbitModel m = Map();
+            m.Label = "<b>Topographic Map</b>";
+            var info = new ControlInfo();
+            IAgentControl a = m;
+            a.Read(null, info);
+            Assert.Equal("orbit", a.Kind(null));
+            Assert.Equal("orbit", info.Kind);
+            Assert.Equal("Topographic Map", info.Label);
+            Assert.Equal("22 38 1", info.Value);
+            Assert.Equal(new[] { "set", "drag", "wheel", "key", "reset", "click" }, info.Actions);
+            Assert.True(info.Enabled);
+            m.Enabled = false;
+            a.Read(null, info);
+            Assert.False(info.Enabled);
         }
 
         [Fact]
@@ -186,11 +213,11 @@ namespace MechJebLibTest.KodeKitTests
             Assert.False(m.Click(0.5, 0.5, ChangeSource.Pointer));
             Assert.Equal(1, clicks);
             m.Enabled = true;
-            Assert.Null(ControlActions.Orbit(m, "click", new[] { "0.5", "0.4" }));
+            Assert.Null(Act(m, "click", "0.5", "0.4"));
             Assert.Equal(2, clicks);
             Assert.Equal(ChangeSource.Agent, cs);
-            Assert.NotNull(ControlActions.Orbit(m, "click", new[] { "2", "0.4" }));
-            Assert.NotNull(ControlActions.Orbit(m, "click", new[] { "0.5" }));
+            Assert.NotNull(Act(m, "click", "2", "0.4"));
+            Assert.NotNull(Act(m, "click", "0.5"));
             Assert.Equal(2, clicks);
         }
 

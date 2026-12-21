@@ -1,4 +1,5 @@
 using KodeKit;
+using KodeKit.Headless;
 using KodeUI;
 using static MechJebLib.Utils.Statics;
 
@@ -8,7 +9,7 @@ namespace MuMech.UI
     /// MechJebModuleHoverslamWindow ("Hoverslam") in KodeKit: the prediction switch and what the simulation predicts, the autopilot
     /// with its state, and the settings of both, folded.
     /// </summary>
-    [KodeViewFor(typeof(MechJebModuleHoverslamWindow))]
+    [KodeViewFor(typeof(MechJebModuleHoverslamWindow), Headless = true)]
     public class HoverslamView : KodeView
     {
         readonly MechJebModuleHoverslamWindow window;
@@ -43,24 +44,24 @@ namespace MuMech.UI
 
         protected override void BuildContents(KodeWindow w)
         {
-            UIObject r = w.Root;
+            IPart r = w.RootPart;
 
             KodeWindow.PropertyGrid top = w.Properties(r);
             top.Switch("#MechJeb_NewUI_HoverslamShowPrediction", () => window.ShowPrediction, v => window.ShowPrediction = v); //Show hoverslam prediction
-            Layout map = top.Switch("#MechJeb_HoverslamMapLandingPrediction", () => Sim != null && Sim.MapLandingPrediction, v => //Map landing prediction
+            top.Switch("#MechJeb_HoverslamMapLandingPrediction", () => Sim != null && Sim.MapLandingPrediction, v => //Map landing prediction
             {
                 if (Sim != null) Sim.MapLandingPrediction = v;
             });
-            w.Visible(map.gameObject, () => Predicting);
+            w.Visible(top.LastRow, () => Predicting);
 
             // made the first time it shows: its fixed-width cells are measured from their templates, which a hidden panel can't do
-            w.LazyPanel(r, () => Predicting, p => Prediction(w, p));
+            w.LazyPanelPart(r, () => Predicting, p => Prediction(w, p));
             Autopilot(w, r);
-            w.Section(r, "#MechJeb_WindowEd_HoverslamSettings", false, s => Settings(w, s)); //Settings
+            w.SectionPart(r, "#MechJeb_WindowEd_HoverslamSettings", false, s => Settings(w, s)); //Settings
         }
 
         // what the simulation predicts, while it runs; Impact is from the orbit alone, but its terrain lookups are kept to here too
-        void Prediction(KodeWindow w, UIObject p)
+        void Prediction(KodeWindow w, IPart p)
         {
             KodeWindow.Header(p, "#MechJeb_WindowEd_HoverslamPrediction"); //Prediction
 
@@ -105,27 +106,27 @@ namespace MuMech.UI
         }
 
         // Engage hoverslam (the main action), Disengage hoverslam while it runs, and its state
-        void Autopilot(KodeWindow w, UIObject r)
+        void Autopilot(KodeWindow w, IPart r)
         {
             KodeWindow.Header(r, "#MechJeb_WindowEd_HoverslamAutopilot"); //Autopilot
 
             KodeWindow.PropertyGrid g = w.Properties(r);
             g.Value("#MechJeb_HoverslamState", Memo.Of(() => Ap?.StateKey ?? -1, _ => Ap?.HoverslamState ?? "")); //Hoverslam state
 
-            Layout buttons = KodeWindow.Row(r);
-            UIButton engage = KodeWindow.Button(buttons, "#MechJeb_HoverslamEngage", () => //Engage hoverslam
+            IPart buttons = KodeWindow.Row(r);
+            IPart engage = KodeWindow.Button(buttons, "#MechJeb_HoverslamEngage", () => //Engage hoverslam
             {
                 if (Ap != null) Ap.Enabled = true;
             }, ButtonRole.Primary, true);
-            w.Visible(engage.gameObject, () => Ap != null && !Engaged);
-            UIButton disengage = KodeWindow.Button(buttons, "#MechJeb_HoverslamDisengage", () => //Disengage hoverslam
+            w.Visible(engage, () => Ap != null && !Engaged);
+            IPart disengage = KodeWindow.Button(buttons, "#MechJeb_HoverslamDisengage", () => //Disengage hoverslam
             {
                 if (Ap != null) Ap.Enabled = false;
             }, ButtonRole.Danger, true);
-            w.Visible(disengage.gameObject, () => Engaged);
+            w.Visible(disengage, () => Engaged);
         }
 
-        void Settings(KodeWindow w, UIObject s)
+        void Settings(KodeWindow w, IPart s)
         {
             KodeWindow.PropertyGrid g = w.Properties(s);
             OptionRows.HoverslamSettings(g, () => Ap, () => Sim);

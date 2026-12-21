@@ -1,0 +1,1 @@
+const e=/* @__PURE__ */ new Set([`button`,`checkbox`,`color`,`file`,`hidden`,`image`,`radio`,`range`,`reset`,`submit`]);function t(t){let n=t;for(;n?.shadowRoot?.activeElement;)n=n.shadowRoot.activeElement;return n?.tagName?n.isContentEditable||n.tagName===`TEXTAREA`||n.tagName===`IFRAME`?!0:n.tagName===`INPUT`&&!e.has(n.type):!1}export{t};

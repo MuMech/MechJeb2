@@ -1,6 +1,4 @@
-#if !CSHARP_7_3
 #nullable disable
-#endif
 using System;
 using System.Collections.Generic;
 
@@ -29,6 +27,8 @@ namespace KodeKit.Headless
     /// when filterable, letters are the filter's.</item>
     /// <item>A pick (<see cref="Pick"/>, <see cref="PickRow"/>) closes the list, then calls the setter with its source, unless the entry
     /// is the selected one already. A header row can't be picked.</item>
+    /// <item><see cref="Step"/> (the arrow selector) moves the single value by entries, wrapping at both ends, open or closed, with reason
+    /// <see cref="ChangeReason.Step"/>; it does nothing with no entries, while disabled, with chips or with a free text.</item>
     /// <item>A keystroke allocates nothing once the row lists have grown to the items' count.</item>
     /// <item><see cref="MultiSelect"/> (opt-in): the value is a <see cref="SelectionSet{TKey}"/> of item numbers (<see cref="Selection"/>),
     /// drawn as chips in the button. A pick (<see cref="Pick"/>, <see cref="PickRow"/>, Enter) turns the entry to the other state and
@@ -44,8 +44,63 @@ namespace KodeKit.Headless
     /// there again.</item>
     /// </list>
     /// </summary>
-    public sealed class ComboModel : IPartProps
+    public sealed class ComboModel : IPartProps, IAgentControl
     {
+        // ---- the agent bridge: a drop-down, its entries as the items; select an entry (chips: it turns over; a free text: its text is
+        // the text; else the value picks it), set text when it takes a free text, and next and previous (Step) while drawn as an arrow
+        // selector ----
+
+        string IAgentControl.Kind(CommitTarget target) => "combo";
+
+        void IAgentControl.Read(CommitTarget target, ControlInfo into)
+        {
+            into.Kind = "combo";
+            into.Label = Label;
+            into.Items = Entries;
+            if (MultiSelect)
+            {
+                // the entries chosen, in the order they were chosen
+                var parts = new List<string>();
+                for (int i = 0; i < ChipCount; i++) parts.Add(ChipText(i));
+                into.Value = string.Join(", ", parts);
+            }
+            else if (FreeText) into.Value = Text;
+            else
+            {
+                object v = target?.Read();
+                into.Value = v is int i ? AgentControl.ItemText(into.Items, i) : AgentControl.Text(v);
+            }
+            into.Actions = FreeText ? AgentControl.SelectAndSetActions : StepsAsArrows ? AgentControl.CycleActions : AgentControl.SelectActions;
+        }
+
+        // drawn as an arrow selector with a single value: next and previous are its [>] and [<]
+        bool StepsAsArrows => Arrows && !multi && !freeText;
+
+        bool IAgentControl.Run(CommitTarget target, string action, string[] args, ChangeSource source, out string refusal)
+        {
+            refusal = null;
+            if (action == "set")
+            {
+                if (!FreeText) return false;
+                refusal = AgentControl.Refused(SetText(string.Join(" ", args), source));
+                return true;
+            }
+            if ((action == "next" || action == "previous") && StepsAsArrows)
+            {
+                refusal = AgentControl.Refused(Step(action == "next" ? 1 : -1, source));
+                return true;
+            }
+            if (action != "select") return false;
+            string[] items = Entries;
+            refusal = AgentControl.Pick(items, -1, args, out int k);
+            if (refusal != null) return true;
+            if (MultiSelect) refusal = AgentControl.Refused(ToggleItem(k, source));
+            else if (FreeText) refusal = AgentControl.Refused(SetText(items[k], source));
+            else if (target != null) refusal = AgentControl.Written(target.Write(k, source));
+            else refusal = "refused";
+            return true;
+        }
+
         public const int PageStep = 8;
 
         static readonly string[] None = new string[0];
@@ -82,7 +137,7 @@ namespace KodeKit.Headless
             nav.HighlightChanged += _ => Touch();
             state.OpenChanged += _ => Touch();
             rowSlot = new PartSlot("row", PartRole.Option, true, false, null, r => rows[r] < 0 ? "header." + r : "option." + rows[r],
-                r => rows[r] < 0 ? PartRole.Group : multi ? PartRole.CheckBox : PartRole.Option);
+                r => rows[r] < 0 ? PartRole.Group : multi ? PartRole.CheckBox : PartRole.Option, style: StyleParts.ComboRow);
             status.Changed += StatusChanged;
             Touch();
         }
@@ -465,9 +520,10 @@ namespace KodeKit.Headless
         /// <summary>The slots of the chips (a button each: its press removes it; none without <see cref="MultiSelect"/>) and of the status row (none while loaded).</summary>
         public const int ChipSlot = 4, StatusSlot = 5;
 
-        static readonly PartSlot ChipPart = new PartSlot("chip", PartRole.Button, true);
-        static readonly PartSlot StatusPart = new PartSlot("status", PartRole.Status);
-        static readonly PartSlot ButtonPart = new PartSlot("button", PartRole.ComboBox);
+        static readonly PartSlot ChipPart = new PartSlot("chip", PartRole.Button, true, style: StyleParts.ComboChip);
+        static readonly PartSlot StatusPart = new PartSlot("status", PartRole.Status, style: StyleParts.ListStatus);
+        // the button's own flags (Invalid, Busy) are painted on its caret
+        static readonly PartSlot ButtonPart = new PartSlot("button", PartRole.ComboBox, style: StyleParts.ComboCaret);
         static readonly PartSlot FilterPart = new PartSlot("filter", PartRole.TextBox, false, true, FilterKeys);
         // a multi-select's filter also takes Backspace (in its empty field it removes the last chip)
         static readonly PartKey[] MultiFilterKeys = { PartKey.Up, PartKey.Down, PartKey.PageUp, PartKey.PageDown, PartKey.Enter, PartKey.Escape, PartKey.Backspace };
@@ -737,6 +793,51 @@ namespace KodeKit.Headless
             if (now != old) h(new ValueChange<int>(old, now, source, reason));
             return true;
         }
+
+        /// <summary>
+        /// Moves the selected value by <paramref name="delta"/> entries (the arrow selector's [&lt;] and [&gt;], reason
+        /// <see cref="ChangeReason.Step"/>): the value is clamped into <see cref="Entries"/> first, then the target wraps past either end.
+        /// The setter runs even when the target is the selected entry already (a one-entry list), as a click on an entry does;
+        /// <see cref="ValueChanged"/> is raised only when the value changed. False, with nothing called, with no entries, while
+        /// disabled, or with <see cref="MultiSelect"/> or <see cref="FreeText"/> (no single value to step). Allocates nothing.
+        /// </summary>
+        public bool Step(int delta, ChangeSource source)
+        {
+            if (!Enabled || multi || freeText) return false;
+            int n = Entries.Length;
+            if (n <= 0) return false;
+            int old = get();
+            int at = Math.Max(0, Math.Min(n - 1, old));
+            int to = (int)((((long)at + delta) % n + n) % n);
+            LastSource = source;
+            LastReason = ChangeReason.Step;
+            using (CommitPath.Because(ChangeReason.Step))
+                set(to, source);
+            Touch();
+            Action<ValueChange<int>> h = ValueChanged;
+            if (h == null) return true;
+            // a setter that keeps the value (refused by its module) raises nothing
+            int now = get();
+            if (now != old) h(new ValueChange<int>(old, now, source, ChangeReason.Step));
+            return true;
+        }
+
+        /// <summary>
+        /// The drop-down is drawn as an arrow selector ([&lt;] entry [&gt;]; the view sets it). With a single value the agent bridge then
+        /// lists next and previous, which <see cref="Step"/> by one entry, as the arrows do.
+        /// </summary>
+        public bool Arrows
+        {
+            get => arrows;
+            set
+            {
+                if (arrows == value) return;
+                arrows = value;
+                Touch();
+            }
+        }
+
+        bool arrows;
 
         /// <summary>Picks the entry on a row (a click). False for a header or a row out of range.</summary>
         public bool PickRow(int row, ChangeSource source)

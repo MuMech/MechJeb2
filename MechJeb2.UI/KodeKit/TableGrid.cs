@@ -1,3 +1,5 @@
+// KodeKit's own uGUI factories build on each other: their [Obsolete] (for other mods' views) is not for KodeKit itself
+#pragma warning disable CS0618
 using System.Collections.Generic;
 using KodeUI;
 using TMPro;
@@ -36,6 +38,7 @@ namespace KodeKit
             public LayoutElement Size;
             public readonly List<UIText> Cells = new List<UIText>();
             public readonly List<CharText> Texts = new List<CharText>();
+            public readonly List<StyledPart> Parts = new List<StyledPart>();
             public Image SortMark;
             public int SortShown;
             public RectTransform Edge;
@@ -56,6 +59,9 @@ namespace KodeKit
         {
             this.model = model;
             Root = KodeWindow.Row(parent);
+            // the row of columns is the table's node (no window is at hand here: found from the parent); the cells nest in it
+            KodeWindow.UnrecordIn(parent, Root.gameObject);
+            KodeWindow.RecordIn(parent, Root.gameObject, KodeKit.Headless.SpecKinds.Table, model);
             // columns at the top: a row's default centres them, so one shorter than the others would sit half a row lower
             Root.Spacing(0).ChildAlignment(TextAnchor.UpperLeft);
             // the grid has no scroll: in a parent shorter than its rows (a split's panel) it keeps their height and the parent clips
@@ -258,6 +264,9 @@ namespace KodeKit
                 t.tmpText.alignment = AlignmentOf(c.Model);
                 if (c.Truncating) TruncateText(t.tmpText);
                 c.Cells.Add(t);
+                // its colour is the skin's: the text, the accent on the row of now (Highlighted); the part sits on a holder under the
+                // cell, off the pointer's path (a StyledPart handles pointer-down, the window's drag needs it)
+                c.Parts.Add(StyledPart.Add(StyledPart.Holder(t.transform), Headless.StyleParts.TableCell, null, null, new[] { t.tmpText }));
                 c.Texts.Add(new CharText(t.tmpText, model.Cell(c.Cells.Count - 1, c.Model.Index)));
                 if (rowCard != null) AttachRowCard(t, c.Cells.Count - 1);
             }
@@ -349,7 +358,6 @@ namespace KodeKit
                     if (c.AppliedUserWidth != c.Model.UserWidth) ApplyUserWidth(c);
             }
 
-            Theme th = Theme.Current;
             int current = model.Highlight;
             foreach (Column c in columns)
             {
@@ -359,9 +367,8 @@ namespace KodeKit
                 for (int row = 0; row < rows && row < c.Texts.Count; row++)
                 {
                     c.Texts[row].Commit();
-                    Color want = row == current ? th.Accent : th.Text;
+                    c.Parts[row].Set(Headless.StyleFlags.Highlighted, row == current);
                     TMP_Text t = c.Cells[row].tmpText;
-                    if (t.color != want) t.color = want;
                     FontStyles style = model.IsEmphasised(row) ? t.fontStyle | FontStyles.Bold : t.fontStyle & ~FontStyles.Bold;
                     if (t.fontStyle != style) t.fontStyle = style;
                 }

@@ -26,7 +26,12 @@ namespace KodeKit
         public Func<string> Text
         {
             get => Target.Text;
-            set => Target.Text = value;
+            set
+            {
+                Target.Text = value;
+                // the node its object stands for describes it too (the agent bridge reads it there)
+                KodeWindow.TipIn(gameObject, value);
+            }
         }
 
         /// <summary>

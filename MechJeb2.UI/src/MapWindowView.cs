@@ -102,14 +102,16 @@ namespace MuMech.UI
                 render.Resize(m.mapWidth, m.mapHeight);
             }, () => m.Dirty = true);
             MakeButtons(w);
+            // the picture in the window's description: a canvas with the camera's model, recorded after the buttons over it so they stay
+            // nodes of their own beside it; its icons are found through it
+            w.Record(w.Root, render.gameObject, SpecKinds.Canvas, Orbit);
         }
 
         // the buttons over the map's top right corner: where the camera looks, how, and what the map shows
         void MakeButtons(KodeWindow w)
         {
-            Layout bar = KodeWindow.Row(w.Root);
-            bar.name = "MapButtons";
-            var rt = (RectTransform)bar.transform;
+            IPart bar = KodeWindow.ObjectName(KodeWindow.Row(w.RootPart), "MapButtons");
+            var rt = (RectTransform)KodeWindow.ObjectOf(bar).transform;
             rt.SetParent(render.transform, false);
             rt.gameObject.AddComponent<UnityEngine.UI.LayoutElement>().ignoreLayout = true;
             var fitter = rt.gameObject.AddComponent<UnityEngine.UI.ContentSizeFitter>();
@@ -121,8 +123,7 @@ namespace MuMech.UI
             Sprite ship = stock != null && stock.Length > MapMarker.VesselIndex(VesselType.Ship) ? stock[MapMarker.VesselIndex(VesselType.Ship)] : Sprites.Circle;
             Icon(bar, ship, "#MechJeb_NewUI_Map_FocusShip", m.FocusActive);
             Icon(bar, MapGlyphs.Body, "#MechJeb_NewUI_Map_FocusBody", m.FocusMainBody);
-            UIButton target = Icon(bar, MapGlyphs.Target, "#MechJeb_NewUI_Map_FocusTarget", m.FocusTarget);
-            w.Visible(target.gameObject, () => m.HasTargetToFocus);
+            w.Visible(Icon(bar, MapGlyphs.Target, "#MechJeb_NewUI_Map_FocusTarget", m.FocusTarget), () => m.HasTargetToFocus);
             Icon(bar, MapGlyphs.LookDown, "#MechJeb_NewUI_Map_LookDown", LookDown);
             w.IconChip(bar, MapGlyphs.KeepLookingDown, "#MechJeb_NewUI_Map_KeepLookingDown", () => m.keepLookingDown, v =>
             {
@@ -138,11 +139,11 @@ namespace MuMech.UI
             });
         }
 
-        static UIButton Icon(UIObject parent, Sprite sprite, string key, System.Action action)
+        static IPart Icon(IPart parent, Sprite sprite, string key, System.Action action)
         {
-            UIButton b = KodeWindow.IconButton(parent, sprite, action);
+            IPart b = KodeWindow.IconButton(parent, sprite, action);
             KodeWindow.NameButton(b, key);
-            Tooltips.Add(b.gameObject, key);
+            KodeWindow.Tooltip(b, key);
             return b;
         }
 

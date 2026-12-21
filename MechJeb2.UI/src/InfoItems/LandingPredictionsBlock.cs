@@ -1,5 +1,6 @@
 using System;
 using KodeKit;
+using KodeKit.Headless;
 using KodeUI;
 
 namespace MuMech.UI
@@ -61,7 +62,7 @@ namespace MuMech.UI
             return resultBiome;
         }
 
-        public LandingPredictionsBlock(KodeWindow w, UIObject parent, MechJebModuleLandingGuidance guidance)
+        public LandingPredictionsBlock(KodeWindow w, IPart parent, MechJebModuleLandingGuidance guidance)
         {
             this.guidance = guidance;
             Build(w, parent);
@@ -71,13 +72,20 @@ namespace MuMech.UI
         /// One row of an outcome's table: a label, and a value refilled every frame without allocating. <paramref name="shown"/>
         /// both shows the row and lets its value be filled.
         /// </summary>
-        static UIText Row(KodeWindow w, KodeWindow.PropertyGrid g, string labelKey, string template, Action<CharText> fill, Func<bool> shown)
+        static IPart Row(KodeWindow w, KodeWindow.PropertyGrid g, string labelKey, string template, Action<CharText> fill, Func<bool> shown)
         {
-            Layout row = g.Row();
-            row.Add<UIEmpty>("Empty").Finish(); // the grid's switch column
-            KodeWindow.Label(row, labelKey);
-            UIText value = GuidanceUi.Live(w, row, template, true, fill, shown);
-            w.Visible(row.gameObject, shown);
+            IPart rowPart = g.RowPart();
+            // the grid's switch column, a drawn grid's cell (a headless row has no columns)
+            if (!KodeWindow.InHeadless(rowPart))
+            {
+                Layout row = KodeWindow.ObjectOf(rowPart).GetComponent<Layout>();
+                UIEmpty empty = row.Add<UIEmpty>("Empty");
+                empty.Finish();
+                KodeWindow.RecordIn(row, empty.gameObject, KodeKit.Headless.SpecKinds.Space);
+            }
+            KodeWindow.Label(rowPart, labelKey);
+            IPart value = GuidanceUi.LivePart(w, rowPart, template, true, fill, shown);
+            w.Visible(rowPart, shown);
             return value;
         }
 
@@ -89,32 +97,32 @@ namespace MuMech.UI
             else ct.Append(meters / 1000, 1).Append(" km");
         }
 
-        void Build(KodeWindow w, UIObject parent)
+        void Build(KodeWindow w, IPart parent)
         {
-            Layout p = KodeWindow.Panel(parent);
+            IPart p = KodeWindow.Panel(parent);
             w.Toggle(p, "#MechJeb_LandingGuidance_checkbox5", () => Predictor != null && Predictor.Enabled, v => //Show landing predictions
             {
                 if (v) Predictor.Users.Add(guidance);
                 else Predictor.Users.Remove(guidance);
             });
 
-            Layout on = KodeWindow.Panel(p);
-            w.Visible(on.gameObject, () => Predictor != null && Predictor.Enabled);
+            IPart on = KodeWindow.Panel(p);
+            w.Visible(on, () => Predictor != null && Predictor.Enabled);
             w.Toggle(on, "#MechJeb_LandingGuidance_checkbox6", () => Predictor.makeAerobrakeNodes, v => Predictor.makeAerobrakeNodes = v); //Show aerobrake nodes
             w.Toggle(on, "#MechJeb_LandingGuidance_checkbox7", () => Predictor.showTrajectory, v => Predictor.showTrajectory = v); //Show trajectory
             // In space | Over the ground: the path the vessel flies through space, or over the ground as it is now (worldTrajectory)
-            Layout frame = KodeWindow.Row(on);
+            IPart frame = KodeWindow.Row(on);
             KodeWindow.Label(frame, "#MechJeb_NewUI_TrajectoryFrame"); //Trajectory
             string[] frames = { KodeWindow.Loc("#MechJeb_NewUI_TrajectoryInSpace"), KodeWindow.Loc("#MechJeb_NewUI_TrajectoryOverGround") }; //In space, Over the ground
             w.Segmented(frame, frames, () => Predictor.worldTrajectory ? 0 : 1, i => Predictor.worldTrajectory = i == 0);
-            Tooltips.Add(frame.gameObject, "#MechJeb_NewUI_TrajectoryFrame_tooltip");
+            KodeWindow.Tooltip(frame, "#MechJeb_NewUI_TrajectoryFrame_tooltip");
             w.Toggle(on, "#MechJeb_LandingGuidance_checkbox9", () => Predictor.camTrajectory, v => Predictor.camTrajectory = v); //Camera trajectory
 
             // DrawGUIPrediction: one table per outcome
             Func<bool> isLanded = () => PredictionIs(ReentrySimulation.Outcome.LANDED);
             KodeWindow.PropertyGrid landed = w.Properties(on);
             landed.FlexibleColumn = 2; // the values take the room: a flexible live cell has no width of its own
-            w.Visible(landed.Table.gameObject, isLanded);
+            w.Visible(landed.Part, isLanded);
             Row(w, landed, "#MechJeb_NewUI_PredLandsAt", "00°00'00\" N  000°00'00\" W", ct => //Lands at
             {
                 ReentrySimulation.Result res = Result;
@@ -122,7 +130,7 @@ namespace MuMech.UI
                 double lon = MechJebLib.Utils.Statics.Clamp180(res.EndPosition.Longitude);
                 ct.AppendDMS(lat).Append(lat > 0 ? " N  " : " S  ").AppendDMS(lon).Append(lon > 0 ? " E" : " W");
             }, isLanded);
-            UIText place = Row(w, landed, "", "Shores of the Northern Sea · -1.234 km", ct =>
+            IPart place = Row(w, landed, "", "Shores of the Northern Sea · -1.234 km", ct =>
             {
                 ReentrySimulation.Result res = Result;
                 string biome = ResultBiome(res);
@@ -149,7 +157,7 @@ namespace MuMech.UI
             KodeWindow.PropertyGrid aero = w.Properties(on);
             aero.FlexibleColumn = 2;
             // a table with all its rows hidden still keeps its padding
-            w.Visible(aero.Table.gameObject, isAero);
+            w.Visible(aero.Part, isAero);
             var hyperbolic = new GuidanceUi.Parts("#MechJeb_NewUI_PredHyperbolic"); //hyperbolic, e <<1>>
             Row(w, aero, "#MechJeb_NewUI_PredAfterAerobraking", "-1.234 Mm × 12.345 Mm", ct => //After aerobraking
             {
@@ -166,7 +174,7 @@ namespace MuMech.UI
             var aboveAir = new GuidanceUi.Parts("#MechJeb_NewUI_PredNoLandingAir"); //No landing: periapsis <<1>>, above the atmosphere
             Func<bool> noReentry = () => PredictionIs(ReentrySimulation.Outcome.NO_REENTRY);
             // flexible: the sentence takes the window's width and never widens it
-            UIText none = GuidanceUi.Live(w, on, aboveAir.Pre + "-1.234 Mm" + aboveAir.Post, true, ct =>
+            IPart none = GuidanceUi.LivePart(w, on, aboveAir.Pre + "-1.234 Mm" + aboveAir.Post, true, ct =>
             {
                 GuidanceUi.Parts parts = Body.atmosphere ? aboveAir : aboveGround;
                 ct.Append(parts.Pre).AppendSI(guidance.Orbit.PeA, 3).Append('m').Append(parts.Post);
@@ -174,8 +182,8 @@ namespace MuMech.UI
             w.Wrap(none);
             w.Visible(none, noReentry);
 
-            UIText timedOut = KodeWindow.Label(on, "#MechJeb_LandingGuidance_Label19"); //Reentry simulation timed out.
-            w.Visible(timedOut.gameObject, () => PredictionIs(ReentrySimulation.Outcome.TIMED_OUT));
+            IPart timedOut = KodeWindow.Label(on, "#MechJeb_LandingGuidance_Label19"); //Reentry simulation timed out.
+            w.Visible(timedOut, () => PredictionIs(ReentrySimulation.Outcome.TIMED_OUT));
         }
     }
 }

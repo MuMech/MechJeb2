@@ -28,8 +28,11 @@ namespace MuMech
             public readonly FlownColumn? Flown;
             public readonly Color Color;
 
-            // the plotted value is the column's times Factor (fractions shown as percents)
+            // the plotted value is the column's times Factor (fractions shown as percents, Pa as kPa)
             public readonly double Factor;
+
+            // plotted as a percentage of the Qα limit as it is set now (MechJebModulePSGSolutionGraph.Factor), not Factor
+            public readonly bool PerQAlphaLimit;
 
             // a range the Y labels keep, widened by the data when it goes outside; NaN for one from the data alone
             public readonly double Min, Max;
@@ -39,9 +42,10 @@ namespace MuMech
             public readonly int Group;
 
             public SeriesInfo(string label, Column column, FlownColumn? flown, Color color, double factor = 1, double min = double.NaN,
-                double max = double.NaN, int group = 0)
+                double max = double.NaN, int group = 0, bool perQAlphaLimit = false)
             {
                 Group = group;
+                PerQAlphaLimit = perQAlphaLimit;
                 Label = label;
                 Column = column;
                 Flown = flown;
@@ -52,7 +56,7 @@ namespace MuMech
             }
         }
 
-        // the unit groups: the percentages (throttle, Qα and Q of their limits) and the speeds
+        // the unit groups: the percentages (throttle, Qα of its limit) and the speeds
         private const int PERCENT = 1, SPEED = 2;
 
         internal static readonly SeriesInfo[] Series =
@@ -61,8 +65,8 @@ namespace MuMech
             new SeriesInfo("Heading °", Column.HEADING, FlownColumn.HEADING, XKCDColors.Lime),
             new SeriesInfo("Throttle %", Column.THROTTLE, FlownColumn.THROTTLE, XKCDColors.LightRed, 100, 0, 100, PERCENT),
             new SeriesInfo("AoA °", Column.AOA, FlownColumn.AOA, XKCDColors.Lavender, 1, 0),
-            new SeriesInfo("Qα % of limit", Column.Q_ALPHA_FRACTION, FlownColumn.Q_ALPHA_FRACTION, XKCDColors.Yellow, 100, 0, 100, PERCENT),
-            new SeriesInfo("Q % of limit", Column.Q_FRACTION, FlownColumn.Q_FRACTION, XKCDColors.Orange, 100, 0, 100, PERCENT),
+            new SeriesInfo("Qα % of limit", Column.Q_ALPHA, FlownColumn.Q_ALPHA, XKCDColors.Yellow, 1, 0, 100, PERCENT, true),
+            new SeriesInfo("Q kPa", Column.Q, FlownColumn.Q, XKCDColors.Orange, 1e-3, 0),
             new SeriesInfo("Altitude m", Column.ALTITUDE, FlownColumn.ALTITUDE, XKCDColors.White, 1, 0),
             new SeriesInfo("Speed m/s", Column.SPEED, FlownColumn.SPEED, XKCDColors.Apricot, 1, 0, double.NaN, SPEED),
             new SeriesInfo("Surface speed m/s", Column.SURFACE_SPEED, FlownColumn.SURFACE_SPEED, XKCDColors.Khaki, 1, 0, double.NaN, SPEED),
@@ -72,10 +76,22 @@ namespace MuMech
 
         public static int SeriesCount => Series.Length;
 
-        // which series are shown, a bit per entry of Series: pitch, throttle and Qα
+        // which series are shown, a bit per entry of Series: pitch, throttle and AoA
         [UsedImplicitly]
         [Persistent(pass = (int)Pass.GLOBAL)]
-        public int DisplayedMask = (1 << 0) | (1 << 2) | (1 << 4);
+        public int DisplayedMask = (1 << 0) | (1 << 2) | (1 << AOA_SERIES);
+
+        // The layout of Series the saved DisplayedMask, ScaleIdx and RightScaleIdx index.  Settings saved before it was written
+        // (layout 1) had the Qα and Q series after AoA, as layout 3 has them again; layout 2 had none, which OnLoad remaps.
+        [UsedImplicitly]
+        [Persistent(pass = (int)Pass.GLOBAL)]
+        public int SeriesLayout = SERIES_LAYOUT;
+
+        private const int SERIES_LAYOUT = 3;
+
+        // the indices in Series of AoA, and of the Qα and Q series right after it (which layout 2 didn't have)
+        internal const int AOA_SERIES = 3, QALPHA_SERIES = 4, Q_SERIES = 5;
+        private const int INSERTED_SERIES = 2;
 
         // the series the Y labels belong to
         [UsedImplicitly]
@@ -153,7 +169,73 @@ namespace MuMech
 
         public PSGFlownTrack Flown => Core.PSGAutopilot.FlownTrack;
 
-        internal bool Displayed(int i) => (DisplayedMask & (1 << i)) != 0;
+        public override void OnLoad(ConfigNode local, ConfigNode type, ConfigNode global)
+        {
+            base.OnLoad(local, type, global);
+
+            if (global == null || !global.HasValue(nameof(DisplayedMask)))
+                return;
+
+            // layout 1, saved with no SeriesLayout, is layout 3's order
+            if (global.HasValue(nameof(SeriesLayout)) && SeriesLayout == 2)
+            {
+                DisplayedMask = RemapLayout2Mask(DisplayedMask);
+                ScaleIdx = RemapLayout2Index(ScaleIdx);
+                RightScaleIdx = RemapLayout2Index(RightScaleIdx);
+            }
+
+            SeriesLayout = SERIES_LAYOUT;
+        }
+
+        // A series index saved in layout 2: the series after AoA move up past the Qα and Q series put back after it.  -1 (none)
+        // stays.
+        internal static int RemapLayout2Index(int i) => i <= AOA_SERIES ? i : i + INSERTED_SERIES;
+
+        // A DisplayedMask saved in layout 2, each of its bits remapped as RemapLayout2Index does
+        internal static int RemapLayout2Mask(int mask)
+        {
+            int remapped = 0;
+            for (int i = 0; i + INSERTED_SERIES < 31; i++)
+                if ((mask & (1 << i)) != 0)
+                    remapped |= 1 << RemapLayout2Index(i);
+            return remapped;
+        }
+
+        // the Qα limit the Qα series is a percentage of: the "Qα limit" setting as it is now, 0 for none
+        internal double QAlphaLimit => Core.PSGSimulation.QAlphaLimit;
+
+        // a series can be plotted: Qα only against a limit
+        internal bool Available(int i) => !Series[i].PerQAlphaLimit || QAlphaLimit > 0;
+
+        // what a series' column is multiplied by to plot it: its Factor, and for Qα 100 over the limit as it is set now
+        internal double Factor(int i) => Series[i].PerQAlphaLimit ? 100 / QAlphaLimit : Series[i].Factor;
+
+        // shown: switched on, and available
+        internal bool Displayed(int i) => (DisplayedMask & (1 << i)) != 0 && Available(i);
+
+        // a bit per series shown (Displayed)
+        internal int ShownMask
+        {
+            get
+            {
+                int mask = 0;
+                for (int i = 0; i < Series.Length; i++)
+                    if (Displayed(i))
+                        mask |= 1 << i;
+                return mask;
+            }
+        }
+
+        /// <summary>The largest plotted value of series i on a trace, and its MET: (NaN, NaN) for an empty trace.</summary>
+        internal (double value, double met) Peak(SolutionTrace trace, int i)
+        {
+            Column column = Series[i].Column;
+            int best = -1;
+            for (int row = 0; row < trace.Count; row++)
+                if (best < 0 || trace[column, row] > trace[column, best])
+                    best = row;
+            return best < 0 ? (double.NaN, double.NaN) : (trace[column, best] * Factor(i), trace[Column.MET, best]);
+        }
 
         internal void SetDisplayed(int i, bool shown) => DisplayedMask = shown ? DisplayedMask | (1 << i) : DisplayedMask & ~(1 << i);
 

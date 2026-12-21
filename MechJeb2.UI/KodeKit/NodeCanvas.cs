@@ -554,6 +554,7 @@ namespace KodeKit
         /// pointer-only in game (no key, no Delete). The model is enabled while <paramref name="enabled"/> and the CanvasGroups above the
         /// canvas allow it (<see cref="NodeCanvasView.GroupsAllowed"/>).
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public NodeCanvasView NodeCanvas(UIObject parent, float height, IReadOnlyList<CanvasNode> nodes, IReadOnlyList<CanvasLink> links,
             Action<CanvasNode, float, float, ChangeSource> move, Func<CanvasPort, CanvasPort, bool> canConnect,
             Action<CanvasPort, CanvasPort, ChangeSource> connect, Action<CanvasSelection, string, ChangeSource> remove, out CanvasModel model, string label = null,
@@ -571,6 +572,7 @@ namespace KodeKit
         /// A node canvas drawn from a model the host made. Its nodes (and their ports with them) dim while the model is disabled or a CanvasGroup above is off; the model's enabled
         /// function is the host's, which reads <see cref="NodeCanvasView.GroupsAllowed"/> for the canvas to refuse there too.
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public NodeCanvasView NodeCanvas(UIObject parent, float height, CanvasModel model)
         {
             if (string.IsNullOrEmpty(model.Label)) model.Label = Behaviour.Frame.Label;
@@ -586,6 +588,7 @@ namespace KodeKit
             var img = go.GetComponent<Image>() ?? go.AddComponent<Image>();
             StyledPart.Add(go, Headless.StyleParts.CanvasArea, img);
             go.AddComponent<RectMask2D>();
+            Record(parent, go, KodeKit.Headless.SpecKinds.Canvas, model, Headless.StyleParts.CanvasArea);
             return new NodeCanvasView(this, (RectTransform)go.transform, model);
         }
     }

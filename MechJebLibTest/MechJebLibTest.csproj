@@ -22,8 +22,6 @@
 
     <ItemGroup>
         <ProjectReference Include="..\MechJebLib\MechJebLib.csproj"/>
-        <!-- a build check only: the headless folder alone at C# 7.3 (KodeUI's language); nothing of it is referenced -->
-        <ProjectReference Include="..\Tools\HeadlessCSharp73\HeadlessCSharp73.csproj" ReferenceOutputAssembly="false"/>
     </ItemGroup>
 
     <!-- KodeKit's widget behaviour, which has no Unity type: compiled here on its own, so it is tested without KSP and a Unity

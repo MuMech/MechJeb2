@@ -1,6 +1,4 @@
-#if !CSHARP_7_3
 #nullable disable
-#endif
 using System;
 using System.Collections.Generic;
 
@@ -32,8 +30,38 @@ namespace KodeKit.Headless
     /// <item>A key or a press allocates nothing once the selection's key list has grown to the items' count.</item>
     /// </list>
     /// </summary>
-    public sealed class ToggleGroupModel : IPartProps
+    public sealed class ToggleGroupModel : IPartProps, IAgentControl
     {
+        // ---- the agent bridge: toggles, its items as the items and the ones on as the value; select an item (it turns over, as a press),
+        // set the items that are on (names or "#n", separated by commas) ----
+
+        string IAgentControl.Kind(CommitTarget target) => "toggles";
+
+        void IAgentControl.Read(CommitTarget target, ControlInfo into)
+        {
+            into.Kind = "toggles";
+            into.Label = Label;
+            into.Items = ItemLabels;
+            into.Value = NamesText;
+            into.Actions = AgentControl.SelectAndSetActions;
+        }
+
+        bool IAgentControl.Run(CommitTarget target, string action, string[] args, ChangeSource source, out string refusal)
+        {
+            refusal = null;
+            switch (action)
+            {
+                case "set":
+                    refusal = SetNames(string.Join(",", args), source) ? null : "set takes item names or \"#n\" of this group, separated by commas";
+                    return true;
+                case "select":
+                    refusal = AgentControl.Pick(ItemLabels, -1, args, out int k) ?? AgentControl.Refused(Press(ItemSlot, k, source));
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
         readonly Func<int> count;
         readonly ListNav nav;
         readonly GridNav grid;
@@ -371,8 +399,15 @@ namespace KodeKit.Headless
 
         static readonly PartSlot GroupPart = new PartSlot("group", PartRole.Group);
         // a toggle button (a button that is On): a single group may have none on, which a radio group may not
-        static readonly PartSlot RowPart = new PartSlot("item", PartRole.Button, true, true, RowKeys);
-        static readonly PartSlot GridPart = new PartSlot("item", PartRole.Button, true, true, GridKeys);
+        static readonly PartSlot RowPart = new PartSlot("item", PartRole.Button, true, true, RowKeys, style: StyleParts.Segment);
+        static readonly PartSlot GridPart = new PartSlot("item", PartRole.Button, true, true, GridKeys, style: StyleParts.Segment);
+        PartSlot styledItem;
+
+        /// <summary>
+        /// The style part the items are painted with (their slot's <see cref="PartSlot.Style"/>): <see cref="StyleParts.Segment"/> (a
+        /// joined bar, the default) or <see cref="StyleParts.Chip"/>. Set by the view that draws them.
+        /// </summary>
+        public string ItemStyle { get; set; } = StyleParts.Segment;
         readonly PartsClock clock = new PartsClock();
 
         void Touch() => clock.Touch(Stamp());
@@ -397,7 +432,7 @@ namespace KodeKit.Headless
         public PartSlot Slot(int slot)
         {
             if (slot == 0) return GroupPart;
-            return columns > 0 ? GridPart : RowPart;
+            return PartSlot.Restyled(ref styledItem, columns > 0 ? GridPart : RowPart, ItemStyle);
         }
 
         public int ItemCount(int slot) => slot == 0 ? 1 : slot == ItemSlot ? Count : 0;

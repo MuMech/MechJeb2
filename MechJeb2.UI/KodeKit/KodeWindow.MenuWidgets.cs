@@ -1,3 +1,5 @@
+// KodeKit's own uGUI factories build on each other: their [Obsolete] (for other mods' views) is not for KodeKit itself
+#pragma warning disable CS0618
 using System;
 using System.Collections.Generic;
 using KodeKit.Headless;
@@ -19,12 +21,15 @@ namespace KodeKit
         /// entry, and usable alone. Each chip is one <see cref="StyledPart"/> (<see cref="StyleParts.Kbd"/>) over a label that is no
         /// layout driver, in the row's own height.
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public static Layout KbdChip(UIObject parent, string text)
         {
             Layout row = parent.Add<Layout>("Kbd");
             row.Horizontal().ControlChildSize(true, true).ChildForceExpand(false, false).Spacing(2).ChildAlignment(TextAnchor.MiddleCenter);
             row.Finish();
             row.FlexibleLayout(false, false);
+            // one node: a badge with the key text; its key chips are its own
+            SpecNode node = RecordIn(parent, row.gameObject, SpecKinds.Badge, text: text);
             if (string.IsNullOrEmpty(text)) return row;
             string[] keys = text.Split('+');
             for (int i = 0; i < keys.Length; i++)
@@ -47,6 +52,7 @@ namespace KodeKit
                     part.Restyle();
                 });
             }
+            if (node != null) ClearChildren(node);
             return row;
         }
 
@@ -57,6 +63,7 @@ namespace KodeKit
         /// While a menu is open, resting the pointer on another trigger moves it there. Pointer only: the arrows are not routed (they
         /// would be KSP's camera keys while the window is only hovered).
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public MenubarView Menubar(UIObject parent, out Headless.MenubarModel model, string label = null)
         {
             string shown = label ?? LabelBefore(parent);
@@ -72,6 +79,9 @@ namespace KodeKit
             // binder; a trigger's enabled function is the host's, so the binder paints again every frame (no allocation)
             view.Binder = new Headless.PartBinder(m, Headless.StyleStates.FromModel, Headless.StyleFlags.Highlighted);
             syncs.Add(view.Binder.Repaint);
+            // the row is the bar's node (a custom kind: no bar of triggers among the named ones); its triggers nest in it as added
+            UnrecordIn(parent, row.gameObject);
+            Record(parent, row.gameObject, SpecKinds.Custom, m, text: label);
             return view;
         }
 
@@ -82,6 +92,7 @@ namespace KodeKit
         /// under the two. The main part shows the default entry's label and runs it; with <paramref name="remembersLast"/> an entry
         /// picked from the menu becomes the default.
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Layout SplitButton(UIObject parent, IEnumerable<MenuEntry> entries, out Headless.SplitButtonModel model, bool remembersLast = false,
             int defaultIndex = 0, string label = null)
         {
@@ -121,6 +132,9 @@ namespace KodeKit
             host.Exempt = new[] { (RectTransform)arrow.transform };
             host.Window = this;
             host.Attach();
+            // the row is the split button's node; its main part and arrow are the model's slots, not buttons of their own
+            UnrecordIn(parent, row.gameObject);
+            Record(parent, row.gameObject, SpecKinds.Custom, split, text: label);
             return row;
         }
 
@@ -487,6 +501,7 @@ namespace KodeKit
     {
         public KodeWindow Window;
         public Headless.PopoverModel Model;
+        SpecNode panelNode;
         public Action<UIObject> Build;
         public float MinWidth;
 
@@ -559,6 +574,14 @@ namespace KodeKit
             KodeWindow.Styled(panel.gameObject, th => th.Window.ApplyImage(panel.BackGround));
             panelRt = panel.rectTransform;
             if (MinWidth > 0) panel.gameObject.AddComponent<LayoutElement>().minWidth = MinWidth;
+
+            // spec: the panel is a node under the trigger's; it lives on the overlay canvas, so what a static factory builds in it (no
+            // window found from there) is not recorded, and what a window's own factories build in it nests in this node
+            UIButton triggerButton = GetComponent<UIButton>();
+            // shown while open; a panel made again (after a scene change) takes the old one's place
+            panelNode?.Remove();
+            panelNode = triggerButton != null ? Window.Record(triggerButton, panel.gameObject, SpecKinds.Panel, Model) : null;
+            panelNode?.AddVisible(() => IsOpen);
 
             int before = Window.SyncCount;
             Build(panel);

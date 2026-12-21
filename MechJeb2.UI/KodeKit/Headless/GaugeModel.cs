@@ -1,6 +1,4 @@
-#if !CSHARP_7_3
 #nullable disable
-#endif
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -101,8 +99,30 @@ namespace KodeKit.Headless
     /// allocates: not for a frame.</item>
     /// </list>
     /// </summary>
-    public sealed class GaugeModel : IDescribeParts
+    public sealed class GaugeModel : IDescribeParts, IAgentControl
     {
+        // ---- the agent bridge: a meter, its sentence as the value (the label, the value, the scale, the bounds, the zone), read-only;
+        // invalid while its value is unknown and it is not busy ----
+
+        string IAgentControl.Kind(CommitTarget target) => "meter";
+
+        void IAgentControl.Read(CommitTarget target, ControlInfo into)
+        {
+            // its node's label when it comes with one, else its own
+            string label = into.Label ?? Label;
+            into.Kind = "meter";
+            into.Label = label;
+            into.Value = AgentControl.Clean(Describe(null, label));
+            into.Invalid = !Available && !Busy;
+            into.Actions = AgentControl.NoActions;
+        }
+
+        bool IAgentControl.Run(CommitTarget target, string action, string[] args, ChangeSource source, out string refusal)
+        {
+            refusal = "a meter has no action";
+            return true;
+        }
+
         readonly Func<double> value, min, max, low, high, optimum;
 
         /// <summary>

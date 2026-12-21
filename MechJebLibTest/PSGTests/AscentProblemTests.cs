@@ -62,5 +62,30 @@ namespace MechJebLibTest.PSGTests
 
             AscentProblem.NormalizedDensity(0, R_BODY, H0).M.ShouldEqual(Math.Exp(2 - H0 / R_BODY), 1e-12);
         }
+
+        // the slope of the log of the density, for the rate of change of the dynamic pressure where guidance takes over, is the
+        // density's own slope over the density, above and below the surface, with its derivative for the Jacobian
+        [Theory]
+        [InlineData(100)]
+        [InlineData(10)]
+        [InlineData(1)]
+        [InlineData(1e-6)]
+        [InlineData(-1e-6)]
+        [InlineData(-1)]
+        [InlineData(-100)]
+        public void LogDensitySlopeIsTheDensitysOverTheDensity(double x)
+        {
+            double r = R_BODY + x * H0;
+            Dual rho = AscentProblem.NormalizedDensity(new Dual(r, 1), R_BODY, H0);
+            Dual slope = AscentProblem.LogDensitySlope(new Dual(r, 1), R_BODY, H0);
+
+            slope.M.ShouldEqual(rho.D / rho.M, 1e-12);
+
+            // against a central difference, to a part in a million of the slope's scale of 1 / h0²
+            double dr = 1e-6 * H0;
+            double slopeD = (AscentProblem.LogDensitySlope(r + dr, R_BODY, H0).M - AscentProblem.LogDensitySlope(r - dr, R_BODY, H0).M) /
+                            (2 * dr);
+            (slope.D - slopeD).ShouldBeZero(1e-6 / (H0 * H0));
+        }
     }
 }

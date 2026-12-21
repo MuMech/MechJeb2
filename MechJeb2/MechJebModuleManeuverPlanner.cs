@@ -101,6 +101,13 @@ namespace MuMech
             return n;
         }
 
+        /// <summary>
+        /// Whether "execute all nodes" can run: a planner node, and more than one node on the vessel (or Principia, which hides them).
+        /// </summary>
+        internal bool CanExecuteAllNodes() =>
+            PlannerNodeCount() > 0 &&
+            (Vessel != null && Vessel.patchedConicSolver != null && Vessel.patchedConicSolver.maneuverNodes.Count > 1 || ReflectionUtils.IsLoadedPrincipia);
+
         internal ManeuverNode LastPlannerNode() => PlannerNodeFromEnd(0);
 
         // the planner node fromEnd places before the last one (0: the last), skipping the aerobrake node

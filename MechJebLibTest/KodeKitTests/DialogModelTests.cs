@@ -703,5 +703,45 @@ namespace MechJebLibTest.KodeKitTests
             Assert.True(q.Show(new DialogModel("Delete?", "one") { Owner = button }));
             Assert.False(q.Show(new DialogModel("Delete?", "two") { Owner = button }));
         }
+
+        [Fact]
+        public void EveryDialogHasItsOwnSerialSoAnAnswerCanNameIt()
+        {
+            var a = new DialogModel("Delete?", "one");
+            var b = new DialogModel("Delete?", "one");
+            Assert.NotEqual(a.Serial, b.Serial);
+            Assert.True(b.Serial > a.Serial);
+        }
+
+        // a waiting dialog that ends is never shown, so Hidden doesn't run for it: Dropped does (the UI's per-dialog state goes with it)
+        [Fact]
+        public void AWaitingDialogThatEndsIsDroppedNotHidden()
+        {
+            var q = new DialogQueue();
+            var hidden = new List<DialogModel>();
+            var dropped = new List<DialogModel>();
+            q.Hidden += hidden.Add;
+            q.Dropped += dropped.Add;
+            var shown = new Asked("one");
+            var dismissed = new Asked("two");
+            var gone = new Asked("three");
+            bool alive = true;
+            gone.Dialog.OwnerAlive = () => alive;
+            Assert.True(q.Show(shown.Dialog));
+            Assert.True(q.Show(dismissed.Dialog));
+            Assert.True(q.Show(gone.Dialog));
+
+            Assert.True(dismissed.Dialog.Dismiss());
+            Assert.Equal(new[] { dismissed.Dialog }, dropped);
+            Assert.Empty(hidden);
+
+            // its owner went while it waited: dropped when the shown one ends, which is hidden
+            alive = false;
+            shown.Dialog.Confirm();
+            Assert.Equal(new[] { shown.Dialog }, hidden);
+            Assert.Equal(new[] { dismissed.Dialog, gone.Dialog }, dropped);
+            Assert.Null(q.Current);
+            Assert.False(q.Busy);
+        }
     }
 }

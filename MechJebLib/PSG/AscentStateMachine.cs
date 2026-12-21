@@ -18,8 +18,9 @@ namespace MechJebLib.PSG
     public enum PSGState
     {
         PRELAUNCH,       // the countdown, the solar panels and the wait for a Solution with the throttle off, then on the pad awaiting liftoff
-        VERTICAL_ASCENT, // from liftoff, straight up to the pitch start height
-        PITCH_PROGRAM,   // pitching over at the pitch rate until it meets the guidance pitch
+        VERTICAL_ASCENT, // from liftoff, straight up with the roll free: the vertical rise of a Solution computed on the ground
+        PITCHOVER,       // the Solution's pitchover, flown along its path by speed (PadPath), with no optimizer
+        GRAVITY_TURN,    // the Solution's zero-lift gravity turn, flown along its path by speed to where guidance takes over
         BURNING,         // flying a burn of the Solution
         JETTISON,        // dropping a cut burn, before a fixed upper stack or after a COAST_AFTER coast: staged until its engines are gone
         COASTING,        // the Solution's coast
@@ -121,10 +122,6 @@ namespace MechJebLib.PSG
         // off the pad and not landed
         public bool LiftedOff;
 
-        public double AltitudeBottom;
-
-        public bool HasAtmosphere;
-
         public double Mass;
 
         // the engines' thrust available (with the engines out and the RCS group on, the RCS thrust along the vessel's axis)
@@ -160,11 +157,6 @@ namespace MechJebLib.PSG
         // a launch countdown is running (it stages at T-0): on the pad the vessel waits in PRELAUNCH until it ends
         public bool CountdownActive;
 
-        public double PitchStartHeight;
-
-        // degrees per second
-        public double PitchRate;
-
         // how long before the end of the coast the RCS settles the propellant
         public double UllageLeadTime;
 
@@ -173,6 +165,13 @@ namespace MechJebLib.PSG
 
         // how long before the end of the coast the spin-up starts (see SpinWanted)
         public double SpinupLeadTime;
+
+        // the vessel's dynamic pressure, in Pa
+        public double DynamicPressure;
+
+        // the closed loop threshold, in Pa: the dynamic pressure past max Q at which guidance takes over from the gravity turn
+        // (the plan's Problem.QGuidance), 0 for none
+        public double QGuidance;
     }
 
     /// <summary>
@@ -244,6 +243,17 @@ namespace MechJebLib.PSG
     ///     The autopilot gathers the inputs, calls Step once per physics tick, and applies the command.
     /// </summary>
     /// <remarks>
+    ///     A Solution computed on the ground starts with its vertical rise (VERTICAL_ASCENT), its pitchover (PITCHOVER) and, in
+    ///     an atmosphere, its zero-lift gravity turn (GRAVITY_TURN), through as many stages as it takes.  Those are flown with no
+    ///     optimizer: the rise straight up to the plan's speed at its top, then the path (PadPath) at the vessel's speed, which keys
+    ///     the plan's pitch, heading and throttle, until the speed the plan hands over to guidance at (BURNING), where the
+    ///     optimizer starts again from where the vessel is.  The plan hands over where its dynamic pressure has fallen past max Q
+    ///     to the closed loop threshold, by its model atmosphere: where the vessel's own does first, guidance takes over the
+    ///     gravity turn there.  The stage the gravity turn hands over in goes on as its guided phase; a vessel short of the
+    ///     plan's speed when that stage is gone hands over too.  In a vacuum guidance takes over at the pitchover's end.  A
+    ///     Solution computed in flight has no path: guidance takes over at liftoff.
+    ///
+
     ///     How each burn of the Solution ends is decided in one place, BurnEndOf:
     ///
     ///     BurnEnd    the burn                             it ends                               then
@@ -299,7 +309,9 @@ namespace MechJebLib.PSG
         // (TerminalSpentNow): until then it may be waiting for its propellant to settle
         private const double IGNITION_TIMEOUT = 10;
 
-        private const double MIN_PITCH_RATE = 0.1; // degrees per second
+        // the dynamic pressure is past max Q once it has fallen this fraction below the highest since the vessel left the ground
+        // (UpdateMaxQ): a tick's noise as it climbs under the closed loop threshold, at the gravity turn's start, isn't max Q
+        private const double MAX_Q_MARGIN = 0.01;
 
         // what guidance commands, for the UI and kOS
         public double Pitch           { get; private set; }
@@ -308,8 +320,27 @@ namespace MechJebLib.PSG
         public double Vgo             { get; private set; }
         public double CurrentPhaseTgo { get; private set; }
 
+        // along the path, how much faster the vessel has to go for guidance to take over (m/s), 0 off it
+        public double SpeedToHandover { get; private set; }
+
+        // the vessel's dynamic pressure has fallen past its max Q since it left the ground (UpdateMaxQ)
+        public bool PastMaxQ { get; private set; }
+
+        // the highest dynamic pressure since the vessel left the ground, in Pa
+        private double _qMax;
+
         // The autopilot owns this and can change the FlightPlan to reconcile stages.
         public Solution? Solution { get; private set; }
+
+        // the path a Solution computed on the ground plans to the handover to guidance, null without one
+        private PadPath? _path;
+
+        /// <summary>
+        ///     Where the vessel was on its last tick on the ground, in the Solution's frame, or zero if it hasn't been seen
+        ///     there: the launch site a Solution computed on the ground is held at from liftoff on (MaybeRotateLaunchSite), which
+        ///     the optimizer's warm start is turned to as well.
+        /// </summary>
+        public V3 LaunchSite { get; private set; }
 
         private PSGState _state = PSGState.PRELAUNCH;
 
@@ -318,8 +349,8 @@ namespace MechJebLib.PSG
         /// <summary>
         ///     kOS GUIDANCESTATUS: State in the status names of the guidance controller this autopilot replaced, which launch scripts
         ///     wait on.  ENABLED until there is a Solution and INITIALIZED while the launch holds with one (PRELAUNCH, through the
-        ///     countdown), then BURNING from its release on the pad (the ignition) on, through the vertical ascent and the pitch
-        ///     program.  JETTISON was TERMINAL_STAGING.
+        ///     countdown), then BURNING from its release on the pad (the ignition) on, through the vertical ascent, the pitchover
+        ///     and the gravity turn.  JETTISON was TERMINAL_STAGING.
         /// </summary>
         public string GuidanceStatus
         {
@@ -334,7 +365,7 @@ namespace MechJebLib.PSG
                     case PSGState.TERMINAL:     return "TERMINAL";
                     case PSGState.TERMINAL_RCS: return "TERMINAL_RCS";
                     case PSGState.FINISHED:     return "FINISHED";
-                    default:                    return "BURNING"; // the vertical ascent and the pitch program have a Solution
+                    default:                    return "BURNING"; // the vertical ascent and the path have a Solution
                 }
             }
         }
@@ -345,16 +376,16 @@ namespace MechJebLib.PSG
 
         public bool IsFinished => _state == PSGState.FINISHED;
 
-        // flying the Solution, after the pitch program
+        // flying the Solution's guidance, after its path
         public bool IsGuided => _state == PSGState.BURNING || _state == PSGState.JETTISON || IsCoasting || IsTerminal;
 
         /// <summary>
         ///     Whether SetSolution takes a Solution now: in PRELAUNCH (on the pad until liftoff, or waiting for one), in a burn or in
-        ///     the coast.  A Solution that arrives in any other state is late: the vertical ascent and the pitch program fly the pad
-        ///     Solution to guidance (a new one would move the
-        ///     pitch the pitch program hands over at), a jettison drops the burn its Solution cut (one that ends that burn later
-        ///     would take it back to BURNING and throttle the cut engines up again), and terminal guidance flies to the end of the
-        ///     Solution it started with.  PSGSimulation starts no solve in them.
+        ///     the coast.  A Solution that arrives in any other state is late: the vertical ascent, the pitchover and the gravity
+        ///     turn fly the pad Solution's path to guidance with no optimizer (a Solution computed in flight has no path), a
+        ///     jettison drops the burn its Solution cut (one that ends that burn later would take it back to BURNING and throttle
+        ///     the cut engines up again), and terminal guidance flies to the end of the Solution it started with.  PSGSimulation
+        ///     starts no solve in them.
         /// </summary>
         public bool TakesSolution => _state == PSGState.PRELAUNCH || _state == PSGState.BURNING || IsCoasting;
 
@@ -381,8 +412,6 @@ namespace MechJebLib.PSG
         // the stage stats the Solution's flight plan was last reconciled with (NaN to reconcile again)
         private double _reconciledVacT = double.NaN;
 
-        private double _pitchStartTime;
-
         // the last stage has had no thrust to give since then (NaN while it has), and _terminalSpent once that has lasted a second
         private double _spentSince = double.NaN;
         private bool   _terminalSpent;
@@ -398,6 +427,9 @@ namespace MechJebLib.PSG
         public void Start()
         {
             ResetGuidance();
+            LaunchSite = V3.zero;
+            _qMax = 0;
+            PastMaxQ = false;
             _cmd = AscentCommand.None;
             TransitionTo(PSGState.PRELAUNCH);
         }
@@ -414,7 +446,8 @@ namespace MechJebLib.PSG
             _reconciledVacT = double.NaN;
             _spentSince = double.NaN;
             _terminalSpent = false;
-            Tgo = Vgo = CurrentPhaseTgo = 0;
+            Tgo = Vgo = CurrentPhaseTgo = SpeedToHandover = 0;
+            _path = null;
             Pitch = Heading = 0;
             _inertial = V3.zero;
         }
@@ -451,6 +484,13 @@ namespace MechJebLib.PSG
             CheckDebug.True(!HasCoasted || IsCoasting || solution.CoastIndex() < 0);
 
             Solution = solution;
+            _path = PadPath.From(solution);
+
+            // A Solution computed on the ground that arrives as the vessel leaves the ground (it was solved from where the launch
+            // site was when its solve started) is turned to the launch site the vessel lifted off from: no tick on the ground
+            // will turn it.  On the ground the next tick turns it again.
+            if (LaunchSite != V3.zero)
+                solution.RotateToLaunchSite(LaunchSite);
 
             // its flight plan is as old as its solve: reconcile it with the stage stats now
             _reconciledVacT = double.NaN;
@@ -471,6 +511,8 @@ namespace MechJebLib.PSG
             UpdateJettison();
 
             MaybeRotateLaunchSite();
+
+            UpdateMaxQ();
 
             UpdateState();
 
@@ -498,29 +540,41 @@ namespace MechJebLib.PSG
             // the Solution (PSGSimulation.FlushSolution), which holds the launch again, and a climb that lost its Solution waits too.
             if (desired == PSGState.PRELAUNCH && !LaunchHeld() && !_in.Grounded)
                 desired = PSGState.VERTICAL_ASCENT;
-            else if ((desired == PSGState.VERTICAL_ASCENT || desired == PSGState.PITCH_PROGRAM) && Solution == null)
+            else if (OffThePadBeforeGuidance(desired) && Solution == null)
                 desired = PSGState.PRELAUNCH;
-            if (desired == PSGState.VERTICAL_ASCENT && _in.LiftedOff && _in.AltitudeBottom > _in.PitchStartHeight)
-                desired = PSGState.PITCH_PROGRAM;
-            // not in the tick the pitch program is entered: its pitch starts at 90° from the time OnEnterPitchProgram records,
-            // which a cascade from the vertical ascent would skip, handing over to guidance at once
-            if (desired == PSGState.PITCH_PROGRAM && _state == PSGState.PITCH_PROGRAM && GuidanceTransition())
+
+            // The path is flown by speed (PadPath): the vertical rise ends at the plan's speed at its top (VerticalRise), where
+            // the pitchover's ramp starts, so a vessel behind the plan stays straight up until it has caught up; then the
+            // pitchover to its end, and the gravity turn, if there is one, to the speed guidance takes over at, or to the closed
+            // loop threshold past max Q if the vessel's dynamic pressure falls to it first (QHandoverDue).  With no path (a
+            // Solution computed in flight, which has no rise either) guidance takes over at liftoff.
+            if (desired == PSGState.VERTICAL_ASCENT && _in.LiftedOff && (_path == null || PathSpeed() >= _path.PitchoverSpeed))
+                desired = _path != null ? PSGState.PITCHOVER : PSGState.BURNING;
+            if (desired == PSGState.PITCHOVER)
+            {
+                if (_path == null || HandoverDue())
+                    desired = PSGState.BURNING;
+                else if (PathReached(_path.PitchoverEnd))
+                    desired = PSGState.GRAVITY_TURN;
+            }
+
+            if (desired == PSGState.GRAVITY_TURN && (_path == null || HandoverDue() || QHandoverDue()))
                 desired = PSGState.BURNING;
 
             // the rest flies the Solution
             if (Solution == null || desired == PSGState.PRELAUNCH)
                 return desired;
 
-            // the coast can come before the pitch program has met guidance (in a vacuum it never runs)
-            if ((desired == PSGState.VERTICAL_ASCENT || desired == PSGState.PITCH_PROGRAM || desired == PSGState.BURNING) && CoastDue())
+            // the coast can come before guidance has taken over
+            if ((OffThePadBeforeGuidance(desired) || desired == PSGState.BURNING) && CoastDue())
                 desired = PSGState.COASTING;
 
             // a coast lasts a tick at least, so that it is started and ended (a zero-length coast is a cut at its start)
             if (desired == PSGState.COASTING && _state == PSGState.COASTING && CoastOver())
                 desired = PSGState.BURNING;
 
-            // JETTISON drops a burn cut before a fixed upper stack from BURNING only (one that ends before the pitch program hands
-            // over to guidance is dropped once it has), and the burn a COAST_AFTER coast carried as the coast ends, before the next
+            // JETTISON drops a burn cut before a fixed upper stack from BURNING only (one that ends before guidance takes over is
+            // dropped once it has), and the burn a COAST_AFTER coast carried as the coast ends, before the next
             // burn throttles up and relights it
             if (desired == PSGState.BURNING && (_state == PSGState.BURNING || _state == PSGState.COASTING) && JettisonIndex() >= 0)
                 desired = PSGState.JETTISON;
@@ -591,8 +645,9 @@ namespace MechJebLib.PSG
             {
                 case PSGState.PRELAUNCH:       OnEnterPrelaunch(); break;
                 case PSGState.VERTICAL_ASCENT: OnEnterVerticalAscent(); break;
-                case PSGState.PITCH_PROGRAM:   OnEnterPitchProgram(); break;
-                case PSGState.BURNING:         OnEnterBurning(); break;
+                case PSGState.PITCHOVER:       break;
+                case PSGState.GRAVITY_TURN:    break;
+                case PSGState.BURNING:         OnEnterBurning(previous); break;
                 case PSGState.JETTISON:        OnEnterJettison(); break;
                 case PSGState.COASTING:        OnEnterCoasting(); break;
                 case PSGState.TERMINAL:        OnEnterTerminal(); break;
@@ -614,7 +669,8 @@ namespace MechJebLib.PSG
             {
                 case PSGState.PRELAUNCH:       TickPrelaunch(); break;
                 case PSGState.VERTICAL_ASCENT: TickVerticalAscent(); break;
-                case PSGState.PITCH_PROGRAM:   TickPitchProgram(); break;
+                case PSGState.PITCHOVER:       FlyPath(); break;
+                case PSGState.GRAVITY_TURN:    FlyPath(); break;
                 case PSGState.BURNING:         TickBurning(); break;
                 case PSGState.JETTISON:        TickJettison(); break;
                 case PSGState.COASTING:        TickCoasting(); break;
@@ -679,11 +735,14 @@ namespace MechJebLib.PSG
 
         private void TickVerticalAscent() => FlyVertical();
 
-        // Straight up, rolled to the guidance heading, from the launch's release on the pad to the pitch start height.
+        // Straight up, from the launch's release on the pad to the top of the vertical rise, at the heading the pitchover's
+        // thrust leaves straight up in (Solution.PitchoverHeading: its first instant is straight up, with no heading of its
+        // own), or at guidance's without a path.  The roll is left free (MechJebModulePSGAutopilot), so the heading only names
+        // where it is going.
         private void FlyVertical()
         {
             _cmd.Attitude = AscentAttitude.VERTICAL;
-            _cmd.Heading = Heading;
+            _cmd.Heading = _path != null ? Rad2Deg(_path.PitchoverHeading) : Heading;
 
             // a solution with the vertical rise in front of it planned the rise at full throttle (VerticalRise)
             if (Solution is { HasRise: true })
@@ -693,21 +752,88 @@ namespace MechJebLib.PSG
                 return;
             }
 
+            // without the rise the pitchover starts from the ground, at its throttle
+            if (_path != null)
+            {
+                _cmd.Throttle = AscentThrottle.GUIDED;
+                _cmd.ThrottleValue = PathCommand().throttle;
+                return;
+            }
+
             ThrottleGuided();
         }
 
-        private void OnEnterPitchProgram() => _pitchStartTime = _in.Met;
-
-        private void TickPitchProgram()
+        // The path's pitch, heading and throttle at the vessel's speed (PadPath), AoA limited like any PITCH_HEADING.
+        private void FlyPath()
         {
-            _cmd.Attitude = AscentAttitude.PITCH_HEADING;
-            _cmd.Heading = Heading;
-            _cmd.Pitch = PitchProgramPitch();
+            if (_path == null)
+                return;
 
-            ThrottleGuided();
+            (double pitch, double heading, double throttle) = PathCommand();
+
+            _cmd.Attitude = AscentAttitude.PITCH_HEADING;
+            _cmd.Pitch = pitch;
+            _cmd.Heading = heading;
+            _cmd.Throttle = AscentThrottle.GUIDED;
+            _cmd.ThrottleValue = throttle;
         }
 
-        private void OnEnterBurning() { }
+        // the vessel's speed along the path (PadPath.Speed)
+        private double PathSpeed() => _path!.Speed(_in.R, _in.V);
+
+        // the path's pitch and heading in degrees, and its throttle, at the vessel's speed
+        private (double pitch, double heading, double throttle) PathCommand()
+        {
+            (double pitch, double heading, double throttle) = _path!.At(PathSpeed(), _in.MinThrottle);
+            return (Rad2Deg(pitch), Rad2Deg(heading), throttle);
+        }
+
+        // the vessel's speed has reached the plan's at MET t of the path
+        private bool PathReached(double t) => _path!.TimeAt(PathSpeed()) >= t;
+
+        // Guidance takes over the path at the plan's speed there, or once the stage it takes over in is gone (staged off, or
+        // burned out) with the vessel short of that speed: past the path, there is no more of it to fly.
+        private bool HandoverDue()
+        {
+            if (PathReached(_path!.HandoverTime))
+                return true;
+
+            int handover = _path.HandoverPhase;
+            return PhaseDone(handover) || _in.CurrentStage < StageOf(handover);
+        }
+
+        // The plan hands the gravity turn over where its dynamic pressure has fallen past max Q to the closed loop threshold
+        // (AscentProblem.HandoverConstraints), by its model atmosphere, an exponential fitted low down (PSGSimulation), which
+        // can be far from the real one there.  Where the vessel's own falls to the threshold before the plan's speed, guidance
+        // takes over: the gravity turn is never flown open loop past it.  The pitchover is always flown to its end.
+        private bool QHandoverDue() => _in.QGuidance > 0 && _in.DynamicPressure <= _in.QGuidance && PastMaxQ;
+
+        // the highest dynamic pressure since the vessel left the ground, and whether it has fallen past it (MAX_Q_MARGIN)
+        private void UpdateMaxQ()
+        {
+            if (_in.Grounded)
+                _qMax = 0;
+
+            _qMax = Math.Max(_qMax, _in.DynamicPressure);
+            PastMaxQ = _in.DynamicPressure < (1 - MAX_Q_MARGIN) * _qMax;
+        }
+
+        // the vertical ascent, the pitchover and the gravity turn: off the pad, before guidance
+        private static bool OffThePadBeforeGuidance(PSGState state) =>
+            state == PSGState.VERTICAL_ASCENT || state == PSGState.PITCHOVER || state == PSGState.GRAVITY_TURN;
+
+        private void OnEnterBurning(PSGState previous)
+        {
+            // from the path (in one tick from the pad, if the vessel is already past it)
+            if (_path == null || !(OffThePadBeforeGuidance(previous) || previous == PSGState.PRELAUNCH))
+                return;
+
+            string why = QHandoverDue() ? "the dynamic pressure past max Q at the closed loop threshold"
+                : PathReached(_path.HandoverTime) ? "the plan's speed" : "the stage gone";
+            Print($"[AscentStateMachine] guidance takes over the path at {why}: {PathSpeed():F1} m/s " +
+                $"(the plan's {_path.HandoverSpeed:F1}), MET {_in.Met:F2} (the plan's {_path.HandoverTime:F2}), " +
+                $"Q {_in.DynamicPressure:F0} Pa (max {_qMax:F0}, threshold {_in.QGuidance:F0}), in KSP stage {_in.CurrentStage}");
+        }
 
         private void TickBurning()
         {
@@ -944,7 +1070,10 @@ namespace MechJebLib.PSG
 
         // The phase the vessel is flying: the coast while coasting, else the first burn of the Solution's burns before the coast
         // (before it) or after it (after it), up to the last stage, whose stage is still there, or -1 once none is.  Phases the
-        // Solution skips are never flown, and a coast it skips is no coast (Solution.CoastIndex).
+        // Solution skips are never flown, and a coast it skips is no coast (Solution.CoastIndex).  Nor is its vertical rise
+        // (Phase.Rise), which VERTICAL_ASCENT flies, or its path (the pitchover and the gravity turn, Solution.PathPhase),
+        // which the path states fly by speed (PadPath): guidance takes over in the next phase, the guided rest of the stage the
+        // path hands over in, or the stage after it.
         private int CurrentPhase(bool coasting)
         {
             Solution solution = Solution!;
@@ -965,7 +1094,7 @@ namespace MechJebLib.PSG
             }
 
             for (int p = first; p <= last; p++)
-                if (!solution.Skip(p) && !solution.CoastPhase(p) && !PhaseDone(p))
+                if (!solution.Skip(p) && !solution.CoastPhase(p) && !solution.Phases[p].Rise && !solution.PathPhase(p) && !PhaseDone(p))
                     return p;
 
             return -1;
@@ -1282,9 +1411,17 @@ namespace MechJebLib.PSG
 
         private bool WillDoRCS() => _in.ForwardRCS && _in.RCSGroup;
 
-        // Turns a Solution computed on the ground with the planet's rotation: to the launch site while the vessel waits on the pad,
-        // then to the vessel after liftoff until the first Solution computed in flight replaces it (which is never turned).
-        private void MaybeRotateLaunchSite() => Solution?.RotateToLaunchSite(_in.R);
+        // Turns a Solution computed on the ground with the planet's rotation, to the launch site while the vessel waits on the
+        // pad.  From liftoff it is held at the launch site the vessel left (LaunchSite): the vessel flies the plan from there,
+        // inertially, while the planet turns the site on away from it.  A Solution computed in flight is never turned.
+        private void MaybeRotateLaunchSite()
+        {
+            if (!_in.Grounded)
+                return;
+
+            LaunchSite = _in.R;
+            Solution?.RotateToLaunchSite(_in.R);
+        }
 
         // Updates Tgo/Vgo/CurrentPhaseTgo/Pitch/Heading -- "display" only and could be moved.  It runs after UpdateState, so the
         // tick that ends the ascent is already FINISHED here: the values stay those of the last guided tick, not the Solution
@@ -1295,7 +1432,7 @@ namespace MechJebLib.PSG
                 return;
 
             // the Solution's clock is MET, which stays at zero until liftoff, so on the ground this shows the whole solution
-            // (with its vertical rise, if it has one) and steers by the first point of its first phase
+            // (with its vertical rise, if it has one) and steers by the first point of the first phase guidance flies
             int p = CurrentPhase(IsCoasting);
 
             // frozen from the engine cut on: the RCS trim runs past the end of the Solution
@@ -1306,6 +1443,19 @@ namespace MechJebLib.PSG
                 if (p >= 0)
                     CurrentPhaseTgo = Solution.Tgo(_in.Met, p);
             }
+
+            // the path is flown from the pad until guidance takes over: its pitch and heading at the vessel's speed
+            if (_path != null && (_state == PSGState.PRELAUNCH || OffThePadBeforeGuidance(_state)))
+            {
+                double pitch, heading;
+                (pitch, heading, _) = PathCommand();
+                Pitch = pitch;
+                Heading = heading;
+                SpeedToHandover = Math.Max(_path.HandoverSpeed - PathSpeed(), 0);
+                return;
+            }
+
+            SpeedToHandover = 0;
 
             // no burn left to fly: Pitch and Heading keep their last values
             if (p < 0)
@@ -1340,30 +1490,6 @@ namespace MechJebLib.PSG
         {
             int coast = Solution!.CoastIndex();
             return coast >= 0 && (IsCoasting || !HasCoasted) ? StageOf(coast) : StageOf(Solution!.TerminalIndex());
-        }
-
-        /// <summary>The pitch program's pitch now, in degrees.</summary>
-        public double PitchProgramPitch()
-        {
-            double dt = _in.Met - _pitchStartTime;
-            // a rate of 0 or less would hold the pitch at 90 and never hand over to guidance in an atmosphere
-            double theta = dt * Math.Max(_in.PitchRate, MIN_PITCH_RATE);
-            // not below the horizon
-            return Math.Max(90 - theta, 0);
-        }
-
-        // The pitch program hands over to guidance where it meets the guidance pitch, and at once in a vacuum.  This tick's guidance
-        // pitch: Pitch is last tick's (UpdateDisplayVariables runs after UpdateState), or another Solution's.
-        private bool GuidanceTransition()
-        {
-            if (Solution == null)
-                return false;
-
-            if (!_in.HasAtmosphere)
-                return true;
-
-            int p = CurrentPhase(false);
-            return PitchProgramPitch() <= (p >= 0 ? GuidancePitchHeading(p).pitch : Pitch);
         }
 
         private V3 _inertial = V3.zero; // the guided steering (UpdateSteering), which SteerGuided flies
@@ -1418,8 +1544,8 @@ namespace MechJebLib.PSG
 
             _cmd.Throttle = AscentThrottle.GUIDED;
 
-            // full throttle with no burn left to fly (only PRELAUNCH released on the pad, the vertical ascent and the pitch program
-            // get here without one: the guided states finish)
+            // full throttle with no burn left to fly (only PRELAUNCH released on the pad and the vertical ascent get here without
+            // one: the guided states finish)
             if (p < 0)
             {
                 _cmd.ThrottleValue = 1.0;

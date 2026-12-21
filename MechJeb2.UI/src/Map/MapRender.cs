@@ -68,7 +68,6 @@ namespace MuMech.UI.Map
             image = gameObject.AddComponent<RawImage>();
             // the map takes the pointer, so a drag on it never moves the window
             image.raycastTarget = true;
-            image.color = Color.white;
             skyBlock = new MaterialPropertyBlock();
             savedBlock = new MaterialPropertyBlock();
             MakeCameras();

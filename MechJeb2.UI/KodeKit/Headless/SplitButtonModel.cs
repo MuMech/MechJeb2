@@ -1,6 +1,4 @@
-#if !CSHARP_7_3
 #nullable disable
-#endif
 using System;
 using System.Collections.Generic;
 
@@ -128,7 +126,7 @@ namespace KodeKit.Headless
         /// <summary>The slot of the arrow.</summary>
         public const int ArrowSlot = 1;
 
-        private static readonly PartSlot[] Slots = { new PartSlot("button", PartRole.Button), new PartSlot("arrow", PartRole.Button) };
+        private static readonly PartSlot[] Slots = { new PartSlot("button", PartRole.Button, style: StyleParts.Button), new PartSlot("arrow", PartRole.Button, style: StyleParts.Button) };
 
         /// <summary>Moves when the menu opens or closes or the default changes.</summary>
         public int PartsVersion => clock.Version;

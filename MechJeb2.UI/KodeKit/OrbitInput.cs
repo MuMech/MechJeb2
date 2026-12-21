@@ -6,9 +6,11 @@ namespace KodeKit
 {
     /// <summary>
     /// The pointer on an <see cref="OrbitModel"/> (a 3D figure's camera): over the figure, a left drag turns and tilts it, the wheel
-    /// zooms, a click is told to the model (<see cref="OrbitModel.Click"/>), a double-click puts back its home view. It takes the drag, so a drag on the figure doesn't move the window. Keys are not
-    /// routed: in flight every key the camera would use is a flight or camera key. The agent bridge lists it as an "orbit" control
-    /// (<see cref="ControlActions.Orbit"/>).
+    /// zooms, a click is told to the model (<see cref="OrbitModel.Click"/>), a double-click puts back its home view. It takes the drag, so
+    /// a drag on the figure doesn't move the window. Keys are not routed: in flight every key the camera would use is a flight or camera
+    /// key. The agent bridge lists it as an "orbit" control, read and driven through the model (<see cref="IAgentControl"/>), once the
+    /// figure is a node of its window's description: the view records it as a canvas,
+    /// <c>w.Record(parent, figure, SpecKinds.Canvas, model)</c>.
     /// </summary>
     public sealed class OrbitInput : MonoBehaviour, IInitializePotentialDragHandler, IBeginDragHandler, IDragHandler, IEndDragHandler, IScrollHandler,
         IPointerClickHandler, IPointerEnterHandler, IPointerExitHandler

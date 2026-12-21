@@ -1,6 +1,4 @@
-#if !CSHARP_7_3
 #nullable disable
-#endif
 using System;
 using System.Collections.Generic;
 
@@ -242,7 +240,7 @@ namespace KodeKit.Headless
         {
             // clamped, no Home or End (they are the query field's), from none to the first result
             nav = new ListNav(() => results.Count) { PageStep = Page, HomeEnd = false, FromNoneToFirst = true };
-            resultSlot = new PartSlot("result", PartRole.Option, true, false, null, r => shown[results[r]].Id);
+            resultSlot = new PartSlot("result", PartRole.Option, true, false, null, r => shown[results[r]].Id, style: StyleParts.PaletteRow);
             // every change of a part's flags comes with one of these (a refresh that finds a command now unavailable raises ResultsChanged)
             ResultsChanged += clock.Bump;
             HighlightChanged += clock.Bump;

@@ -25,7 +25,7 @@ namespace MuMech.UI
     /// goes back to the scale the settings give; the scrollbar and the follow toggle show and move the same view. Under the plot,
     /// a strip of the recording's events on the same view (see FlightRecorderGraphView.Timeline.cs).
     /// </summary>
-    [KodeViewFor(typeof(MechJebModuleFlightRecorderGraph))]
+    [KodeViewFor(typeof(MechJebModuleFlightRecorderGraph), Headless = true)]
     public partial class FlightRecorderGraphView : KodeView
     {
         readonly MechJebModuleFlightRecorderGraph g;
@@ -97,8 +97,8 @@ namespace MuMech.UI
 
             if (markUT.Equals(seenMarkUT)) return;
             seenMarkUT = markUT;
-            graph.View.Reset(ChangeSource.Program);
-            graph.Ranges?.Reset(ChangeSource.Program);
+            graph?.View.Reset(ChangeSource.Program);
+            graph?.Ranges?.Reset(ChangeSource.Program);
             stageMarkers.Indices.Clear();
             scannedStages = 0;
         }
@@ -223,10 +223,10 @@ namespace MuMech.UI
 
         // "Max [3000]": how many samples the recorder keeps before it stops (144 bytes each). Short, so the
         // chips beside it keep to two lines; the field is as wide as 5 digits
-        void HistorySizeField(KodeWindow w, UIObject parent)
+        void HistorySizeField(KodeWindow w, IPart parent)
         {
-            Layout row = KodeWindow.Row(parent);
-            row.FlexibleLayout(0f, 0f);
+            IPart row = KodeWindow.Row(parent);
+            if (!KodeWindow.InHeadless(row)) KodeWindow.UI(row).FlexibleLayout(0f, 0f);
             KodeWindow.Label(row, "#MechJeb_Flightrecord_Label4"); //Max
             EditFields.Field(w, row, HistorySizeText, SetHistorySize, 50, () => historySizeText == null);
         }
@@ -294,6 +294,16 @@ namespace MuMech.UI
 
             if (g.rightScaleIdx < -1 || g.rightScaleIdx >= MechJebModuleFlightRecorderGraph.typeCount)
                 g.rightScaleIdx = -1;
+            if (graph == null)
+            {
+                // a headless window: the model's work, the plot's left out
+                CheckMark();
+                g.UpdateScale();
+                g.ClampSizes();
+                g.ApplySizes();
+                curScaleX = g.CurrentScaleX(out _);
+                return;
+            }
             // the right labels show while their graph is displayed: the plot takes their room back otherwise
             int rightIdx = RightShown();
             if (graph.RightLabels != null && graph.RightLabels.gameObject.activeSelf != rightIdx >= 0)
@@ -399,7 +409,7 @@ namespace MuMech.UI
 
         protected override void BuildContents(KodeWindow w)
         {
-            UIObject r = w.Root;
+            IPart r = w.RootPart;
             g.ClampSizes();
             g.ApplySizes();
             shownWidth = shownHeight = -1;
@@ -409,6 +419,15 @@ namespace MuMech.UI
             seenMarkUT = Rec.MarkUT;
             // the kept view is in these units already: no reset for them
             lastDownrange = g.downrange;
+
+            if (w.IsHeadlessWindow)
+            {
+                // the controls only: the plot, its events strip, its hover read-out and the range table read from what is picked on
+                // the plot are its picture and gestures, the drawn window's alone, and so is the resize grip
+                graph = null;
+                BuildControlsHeadless(w, r);
+                return;
+            }
 
             BuildControls(w, r);
             BuildPlot(w, r);
@@ -473,19 +492,19 @@ namespace MuMech.UI
             if (g.downrange) g.downrangeScale += d;
             else g.timeScale += d;
             g.ClampSizes();
-            graph.View.Reset(KodeWindow.Pointer);
+            graph?.View.Reset(KodeWindow.Pointer);
         }
 
         void SetAutoScale(bool v)
         {
             g.autoScale = v;
-            graph.View.Reset(KodeWindow.Pointer);
+            graph?.View.Reset(KodeWindow.Pointer);
         }
 
         void ResetScale()
         {
             g.ResetScale();
-            graph.View.Reset(KodeWindow.Pointer);
+            graph?.View.Reset(KodeWindow.Pointer);
         }
 
         void Resize(int dh, int dv)
@@ -511,14 +530,14 @@ namespace MuMech.UI
         }
 
         // Downrange / Time as one choice, switches, and the 16 series as a legend of chips in their colours
-        void BuildControls(KodeWindow w, UIObject r)
+        void BuildControls(KodeWindow w, IPart r)
         {
             string resume = KodeWindow.Loc("#MechJeb_Flightrecord_Button1_1"), pause = KodeWindow.Loc("#MechJeb_Flightrecord_Button1_2"); //"Resume""Pause"
             string[] axis = { KodeWindow.Loc("#MechJeb_Flightrecord_Button2_1"), KodeWindow.Loc("#MechJeb_Flightrecord_Button2_2") }; //"Downrange""Time"
 
             // the view and where the recording is on the left, the actions on the right
-            Layout top = KodeWindow.Row(r);
-            w.Segmented(top, axis, () => g.downrange ? 0 : 1, i => g.downrange = i == 0, label: "#MechJeb_NewUI_Label_XAxis").FlexibleLayout(0f, 0f); //X axis
+            IPart top = KodeWindow.Row(r);
+            KodeWindow.UI(w.Segmented(top, axis, () => g.downrange ? 0 : 1, i => g.downrange = i == 0, label: "#MechJeb_NewUI_Label_XAxis")).FlexibleLayout(0f, 0f); //X axis
             w.BoundLabel(top, Localizer.Format("#MechJeb_Flightrecord_Label1", "999d 99h 99m 99s"), TimeText);
             w.BoundLabel(top, Localizer.Format("#MechJeb_Flightrecord_Label2", "-999.9M") + "m", RangeText);
             KodeWindow.FlexibleSpace(top);
@@ -527,32 +546,34 @@ namespace MuMech.UI
             KodeWindow.Button(top, "#MechJeb_Flightrecord_Button5", () => Rec.DumpCsv()); //CSV
 
             // the scale on its own row: automatic or set, and back to the automatic one
-            Layout scaleRow = KodeWindow.Row(r);
-            w.SwitchRow(scaleRow, "#MechJeb_Flightrecord_checkbox1", () => g.autoScale, SetAutoScale).transform.parent //Auto Scale
+            IPart scaleRow = KodeWindow.Row(r);
+            // the switch's row (its part)
+            KodeWindow.ObjectOf(w.SwitchRow(scaleRow, "#MechJeb_Flightrecord_checkbox1", () => g.autoScale, SetAutoScale)) //Auto Scale
                 .GetComponent<LayoutElement>().flexibleWidth = 0;
-            Layout scale = Nudge(w, scaleRow, "999.99Mm/px", ScaleText, () => ScaleBy(-1), () => ScaleBy(1));
-            // auto scale picks the scale itself: show it, hide its - and +
-            w.Visible(scale.transform.GetChild(0).gameObject, () => !g.autoScale);
-            w.Visible(scale.transform.GetChild(scale.transform.childCount - 1).gameObject, () => !g.autoScale);
+            IPart scale = Nudge(w, scaleRow, "999.99Mm/px", ScaleText, () => ScaleBy(-1), () => ScaleBy(1));
+            // auto scale picks the scale itself: show it, hide its - and + (the row's first and last buttons)
+            Transform scaleObject = KodeWindow.ObjectOf(scale).transform;
+            w.Visible(KodeWindow.PartOf(scaleObject.GetChild(0)), () => !g.autoScale);
+            w.Visible(KodeWindow.PartOf(scaleObject.GetChild(scaleObject.childCount - 1)), () => !g.autoScale);
             KodeWindow.Button(scaleRow, "#MechJeb_Flightrecord_Button4", ResetScale); //"Reset Scale"
             KodeWindow.FlexibleSpace(scaleRow);
 
             // the plot's size, the options, how full the recording is
-            Layout options = KodeWindow.Row(r);
-            KodeWindow.RowOf(w.SwitchRow(options, "#MechJeb_Flightrecord_checkbox2", () => g.realAtmo, SetRealAtmo)) //Real Atmo
+            IPart options = KodeWindow.Row(r);
+            KodeWindow.ObjectOf(w.SwitchRow(options, "#MechJeb_Flightrecord_checkbox2", () => g.realAtmo, SetRealAtmo)) //Real Atmo
                 .GetComponent<LayoutElement>().flexibleWidth = 0;
             KodeWindow.FlexibleSpace(options);
             Nudge(w, options, "9999", () => Number(g.width), () => Resize(-1, 0), () => Resize(1, 0));
             KodeWindow.Label(options, "×");
             Nudge(w, options, "9999", () => Number(g.height), () => Resize(0, -1), () => Resize(0, 1));
             KodeWindow.Label(options, "px");
-            UIText storage = w.BoundLabel(options, Localizer.Format("#MechJeb_Flightrecord_Label3", "100.0"), StorageText);
+            IPart storage = w.BoundLabel(options, Localizer.Format("#MechJeb_Flightrecord_Label3", "100.0"), StorageText);
             KodeWindow.ToneText(storage, KodeWindow.Tone.Dim);
 
             // the chips wrap; the max samples field sits at the right end of their last line
-            Layout chipsRow = KodeWindow.Row(r);
-            chipsRow.ChildAlignment(TextAnchor.LowerLeft);
-            Layout chips = KodeWindow.FlowWrap(chipsRow, 4);
+            IPart chipsRow = KodeWindow.Row(r);
+            KodeWindow.ObjectOf(chipsRow).GetComponent<Layout>().ChildAlignment(TextAnchor.LowerLeft);
+            IPart chips = KodeWindow.FlowWrap(chipsRow, 4);
             w.Chip(chips, "#MechJeb_Flightrecord_checkbox3", () => g.stages, v => g.stages = v); //"Stages"
             foreach (MechJebModuleFlightRecorderGraph.GraphInfo info in MechJebModuleFlightRecorderGraph.graphInfos)
             {
@@ -564,60 +585,116 @@ namespace MuMech.UI
 
             // the left Y labels' drop-down on the left, the right labels' one on the right, the Shared scales switch in the
             // middle: the two sides take equal shares of the row (no preferred width of their own), so the switch is centred
-            Layout axisRow = KodeWindow.Row(r);
-            axisRow.gameObject.name = "AxisRow";
-            Layout leftSide = KodeWindow.Row(axisRow);
-            leftSide.gameObject.name = "LeftAxis";
-            leftSide.PreferredWidth(0);
-            Layout axisPick = KodeWindow.Row(leftSide);
-            axisPick.FlexibleLayout(0f, 0f);
-            new ComboBox(w, axisPick, ScalePosition, i => g.scaleIdx = (int)scaleGraphs[i].Type, ScaleNames, false, i => scaleGraphs[i].Color,
+            IPart axisRow = KodeWindow.Row(r);
+            KodeWindow.ObjectOf(axisRow).name = "AxisRow";
+            IPart leftSide = KodeWindow.Row(axisRow);
+            KodeWindow.ObjectOf(leftSide).name = "LeftAxis";
+            KodeWindow.UI(leftSide).PreferredWidth(0);
+            IPart axisPick = KodeWindow.Row(leftSide);
+            KodeWindow.UI(axisPick).FlexibleLayout(0f, 0f);
+            new ComboBox(w, KodeWindow.UI(axisPick), ScalePosition, i => g.scaleIdx = (int)scaleGraphs[i].Type, ScaleNames, false, i => scaleGraphs[i].Color,
                 "#MechJeb_NewUI_Label_LeftScale"); //Left scale
-            w.Visible(axisPick.gameObject, () => ScaleNames().Length > 0);
+            w.Visible(axisPick, () => ScaleNames().Length > 0);
 
-            KodeWindow.RowOf(w.SwitchRow(axisRow, "#MechJeb_Flightrecord_checkbox32", () => g.sharedScales, v => g.sharedScales = v)) //Shared scales
+            KodeWindow.ObjectOf(w.SwitchRow(axisRow, "#MechJeb_Flightrecord_checkbox32", () => g.sharedScales, v => g.sharedScales = v)) //Shared scales
                 .GetComponent<LayoutElement>().flexibleWidth = 0;
 
             // the right labels: none, or one of the displayed graphs
-            Layout rightSide = KodeWindow.Row(axisRow);
-            rightSide.gameObject.name = "RightAxis";
-            rightSide.PreferredWidth(0);
-            rightSide.ChildAlignment(TextAnchor.MiddleRight);
-            Layout rightPick = KodeWindow.Row(rightSide);
-            rightPick.FlexibleLayout(0f, 0f);
-            new ComboBox(w, rightPick, RightPosition, i => g.rightScaleIdx = i == 0 ? -1 : (int)scaleGraphs[i - 1].Type, RightNames, false,
+            IPart rightSide = KodeWindow.Row(axisRow);
+            KodeWindow.ObjectOf(rightSide).name = "RightAxis";
+            KodeWindow.UI(rightSide).PreferredWidth(0);
+            KodeWindow.ObjectOf(rightSide).GetComponent<Layout>().ChildAlignment(TextAnchor.MiddleRight);
+            IPart rightPick = KodeWindow.Row(rightSide);
+            KodeWindow.UI(rightPick).FlexibleLayout(0f, 0f);
+            new ComboBox(w, KodeWindow.UI(rightPick), RightPosition, i => g.rightScaleIdx = i == 0 ? -1 : (int)scaleGraphs[i - 1].Type, RightNames, false,
                 i => i == 0 ? Color.clear : scaleGraphs[i - 1].Color, "#MechJeb_NewUI_Label_RightScale"); //Right scale
-            w.Visible(rightPick.gameObject, () => ScaleNames().Length > 0);
+            w.Visible(rightPick, () => ScaleNames().Length > 0);
             w.Behaviour.AddRelocalize(() => scaleNamesMask = -1);
         }
 
-        /// <summary>[−] value [+] on a value the window computes (a scale, a plot size): a stepper without a field.</summary>
-        static Layout Nudge(KodeWindow w, UIObject parent, string template, Func<string> value, Action minus, Action plus)
+        // BuildControls' controls with none of their look: the same rows, the scale's - and + hidden while Auto Scale picks it
+        void BuildControlsHeadless(KodeWindow w, IPart r)
         {
-            Layout row = KodeWindow.Row(parent);
-            row.FlexibleLayout(0f, 0f);
-            row.Spacing(1);
+            string resume = KodeWindow.Loc("#MechJeb_Flightrecord_Button1_1"), pause = KodeWindow.Loc("#MechJeb_Flightrecord_Button1_2"); //"Resume""Pause"
+            string[] axis = { KodeWindow.Loc("#MechJeb_Flightrecord_Button2_1"), KodeWindow.Loc("#MechJeb_Flightrecord_Button2_2") }; //"Downrange""Time"
+
+            IPart top = KodeWindow.Row(r);
+            w.Segmented(top, axis, () => g.downrange ? 0 : 1, i => g.downrange = i == 0, label: "#MechJeb_NewUI_Label_XAxis"); //X axis
+            w.BoundLabel(top, TimeText);
+            w.BoundLabel(top, RangeText);
+            KodeWindow.NameButton(MiscViewKit.BoundButton(w, top, () => g.paused ? resume : pause, () => g.paused = !g.paused), "#MechJeb_Flightrecord_Button1_2");
+            KodeWindow.Button(top, "#MechJeb_Flightrecord_Button3", Mark); //"Mark"
+            KodeWindow.Button(top, "#MechJeb_Flightrecord_Button5", () => Rec.DumpCsv()); //CSV
+
+            IPart scaleRow = KodeWindow.Row(r);
+            w.SwitchRow(scaleRow, "#MechJeb_Flightrecord_checkbox1", () => g.autoScale, SetAutoScale); //Auto Scale
+            IPart minus = KodeWindow.Button(scaleRow, "-", () => ScaleBy(-1));
+            w.Visible(minus, () => !g.autoScale);
+            w.BoundLabel(scaleRow, ScaleText);
+            IPart plus = KodeWindow.Button(scaleRow, "+", () => ScaleBy(1));
+            w.Visible(plus, () => !g.autoScale);
+            KodeWindow.Button(scaleRow, "#MechJeb_Flightrecord_Button4", ResetScale); //"Reset Scale"
+
+            IPart options = KodeWindow.Row(r);
+            w.SwitchRow(options, "#MechJeb_Flightrecord_checkbox2", () => g.realAtmo, SetRealAtmo); //Real Atmo
+            Nudge(w, options, "9999", () => Number(g.width), () => Resize(-1, 0), () => Resize(1, 0));
+            KodeWindow.Label(options, "×");
+            Nudge(w, options, "9999", () => Number(g.height), () => Resize(0, -1), () => Resize(0, 1));
+            KodeWindow.Label(options, "px");
+            w.BoundLabel(options, StorageText);
+
+            IPart chipsRow = KodeWindow.Row(r);
+            IPart chips = KodeWindow.FlowWrap(chipsRow, 4);
+            w.Chip(chips, "#MechJeb_Flightrecord_checkbox3", () => g.stages, v => g.stages = v); //"Stages"
+            foreach (MechJebModuleFlightRecorderGraph.GraphInfo info in MechJebModuleFlightRecorderGraph.graphInfos)
+            {
+                RecordType type = info.Type;
+                w.Chip(chips, info.Label, () => g.displayed[(int)type], v => g.displayed[(int)type] = v, info.Color);
+            }
+            HistorySizeField(w, chipsRow);
+
+            IPart axisRow = KodeWindow.Row(r);
+            IPart axisPick = w.Combo(axisRow, ScalePosition, i => g.scaleIdx = (int)scaleGraphs[i].Type, ScaleNames, out _, "#MechJeb_NewUI_Label_LeftScale"); //Left scale
+            w.Visible(axisPick, () => ScaleNames().Length > 0);
+            w.SwitchRow(axisRow, "#MechJeb_Flightrecord_checkbox32", () => g.sharedScales, v => g.sharedScales = v); //Shared scales
+            IPart rightPick = w.Combo(axisRow, RightPosition, i => g.rightScaleIdx = i == 0 ? -1 : (int)scaleGraphs[i - 1].Type, RightNames, out _,
+                "#MechJeb_NewUI_Label_RightScale"); //Right scale
+            w.Visible(rightPick, () => ScaleNames().Length > 0);
+        }
+
+        /// <summary>[−] value [+] on a value the window computes (a scale, a plot size): a stepper without a field.</summary>
+        static IPart Nudge(KodeWindow w, IPart parent, string template, Func<string> value, Action minus, Action plus)
+        {
+            IPart row = KodeWindow.Row(parent);
+            bool drawn = !KodeWindow.InHeadless(row);
+            if (drawn)
+            {
+                KodeWindow.UI(row).FlexibleLayout(0f, 0f);
+                KodeWindow.ObjectOf(row).GetComponent<Layout>().Spacing(1);
+            }
             KodeWindow.Button(row, "-", minus);
-            UIText t = w.BoundLabel(row, template, value);
-            t.tmpText.alignment = TextAlignmentOptions.Center;
+            IPart t = w.BoundLabel(row, template, value);
+            if (drawn) KodeWindow.TextOf(t).alignment = TextAlignmentOptions.Center;
             KodeWindow.Button(row, "+", plus);
             return row;
         }
 
         // the plot, its Y labels and the right labels
-        void BuildPlot(KodeWindow w, UIObject r)
+        void BuildPlot(KodeWindow w, IPart r)
         {
-            Layout plotRow = KodeWindow.Row(r);
-            plotRow.Padding(0, 0, 5, 5);
-            Layout left = plotRow.Add<Layout>("Plot");
+            IPart plotRow = KodeWindow.Row(r);
+            KodeWindow.ObjectOf(plotRow).GetComponent<Layout>().Padding(0, 0, 5, 5);
+            // the plot's column, not a factory's: the graph and the timeline build in it
+            Layout left = KodeWindow.UI(plotRow).Add<Layout>("Plot");
             left.Vertical().ControlChildSize(true, true).ChildForceExpand(false, false);
             left.Finish();
+            KodeWindow.RecordIn(KodeWindow.UI(plotRow), left.gameObject, KodeKit.Headless.SpecKinds.Column); // the column in the description too
             builtLabels = LabelsFor(g.height);
             // the scrollbar row spans the window, as IMGUI's HorizontalScrollbar does
             // Y labels at the precision of their step, as the PSG Solution window's
             // the view outlives this window, so a rebuild (a new plot height, a language) keeps the zoom
             ViewportModel view = keptViews.GetValue(g, _ => new ViewportModel(0, 0, 100) { Follow = true });
-            graph = new LineGraph(w, left, g.width, g.height, builtLabels, r, view) { LabelFormat = LineGraph.StepLabel };
+            graph = new LineGraph(w, left, g.width, g.height, builtLabels, KodeWindow.UI(r), view) { LabelFormat = LineGraph.StepLabel };
             // the range and points too: on the kept view, so they keep their place in the data
             graph.EnableRanges(keptRanges.GetValue(g, _ => new RangeModel(view)));
             plotSize = graph.Plot.GetComponent<LayoutElement>();

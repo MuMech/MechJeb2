@@ -1,6 +1,4 @@
-#if !CSHARP_7_3
 #nullable disable
-#endif
 using System;
 using System.Collections.Generic;
 
@@ -187,6 +185,9 @@ namespace KodeKit.Headless
             get => description ?? Path.Describer?.Invoke(this);
             set => description = value;
         }
+
+        /// <summary>Whether a view set <see cref="Description"/>; false: it is the path's <see cref="CommitPath.Describer"/>'s, looked up when asked.</summary>
+        public bool HasOwnDescription => description != null;
 
         /// <summary>
         /// A name for the control that a rebuilt window gives the same control (unlike <see cref="Key"/>): by default its label (a

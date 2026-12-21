@@ -26,23 +26,28 @@ namespace KodeKit
                 NormalFill = C(normal.Tint), NormalText = C(normal.TextColor),
                 PrimaryFill = C(primary.Tint), PrimaryText = C(primary.TextColor),
                 DangerFill = C(danger.Tint), DangerText = C(danger.TextColor),
-                SelectedFill = C(selected.Tint), SelectedText = C(selected.TextColor)
+                SelectedFill = C(selected.Tint), SelectedText = C(selected.TextColor),
+                FieldText = C(th.Field.TextColor), Bad = C(th.Bad), Good = C(th.Good), Warn = C(th.Warn), Caution = C(th.Caution)
             };
         }
 
-        /// <summary>The theme's sheet: its skin's rules over its palette (<see cref="Skins.Build"/>).</summary>
-        public static StyleSheet SheetOf(Theme th) => th.styles ?? (th.styles = Skins.Build(PaletteOf(th)));
+        /// <summary>
+        /// The theme's sheet: its skin's rules over its palette (<see cref="Skins.Build"/>), then the theme's own (<see cref="Theme.Rules"/>),
+        /// built at the first use and after a rule is added.
+        /// </summary>
+        public static StyleSheet SheetOf(Theme th) => th.authored.Sheet ?? th.authored.Build(Skins.Build(PaletteOf(th)));
 
         /// <summary>The theme's sprite for its sheet's sprite <paramref name="index"/> (-1: none).</summary>
         public static Sprite SpriteOf(Theme th, int index)
         {
             if (index < 0) return null;
             StyleSheet sheet = SheetOf(th);
-            if (th.styleSprites == null || th.styleSprites.Length != sheet.Sprites.Count)
+            if (th.styleSprites == null || th.styleSpritesOf != sheet)
             {
                 var sprites = new Sprite[sheet.Sprites.Count];
                 for (int i = 0; i < sprites.Length; i++) sprites[i] = Resolve(th, sheet.Sprites[i]);
                 th.styleSprites = sprites;
+                th.styleSpritesOf = sheet;
             }
             return th.styleSprites[index];
         }
@@ -63,10 +68,48 @@ namespace KodeKit
                 case SpriteIds.RoleNormalPress: return PressOf(th.Role(ButtonRole.Normal));
                 case SpriteIds.RoleDangerHover: return HoverOf(th.Role(ButtonRole.Danger));
                 case SpriteIds.RoleDangerPress: return PressOf(th.Role(ButtonRole.Danger));
+                case SpriteIds.ChevronDown: return Sprites.ChevronDown;
+                case SpriteIds.ChevronRight: return ChevronRight;
                 default:
                     KodeLog.Warning("style sheet " + th.Name + ": no sprite " + id);
                     return null;
             }
+        }
+
+        static Sprite chevronRight;
+
+        /// <summary>
+        /// KodeUI's <see cref="Sprites.ChevronDown"/> turned a quarter turn anticlockwise, pointing right: the same shape drawn on the
+        /// same 32 px grid (a quarter turn maps its pixel centres onto each other), so it shows as the down chevron turned by its object.
+        /// </summary>
+        static Sprite ChevronRight
+        {
+            get
+            {
+                if (chevronRight != null) return chevronRight;
+                const int n = 32;
+                var tex = new Texture2D(n, n, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+                var px = new Color32[n * n];
+                for (int y = 0; y < n; y++)
+                for (int x = 0; x < n; x++)
+                {
+                    // the quarter turn takes the down chevron's point (u, v) to (1 - v, u): this pixel shows its point (y, 1 - x)
+                    var p = new Vector2((y + 0.5f) / n, 1 - (x + 0.5f) / n);
+                    float d = Mathf.Min(Segment(p, new Vector2(0.2f, 0.64f), new Vector2(0.5f, 0.34f)), Segment(p, new Vector2(0.5f, 0.34f), new Vector2(0.8f, 0.64f))) -
+                              0.13f / 2;
+                    px[y * n + x] = new Color(1, 1, 1, Mathf.Clamp01(0.5f - d * n));
+                }
+                tex.SetPixels32(px);
+                tex.Apply(false, true);
+                return chevronRight = Sprite.Create(tex, new Rect(0, 0, n, n), new Vector2(0.5f, 0.5f), 100);
+            }
+        }
+
+        static float Segment(Vector2 p, Vector2 a, Vector2 b)
+        {
+            Vector2 ab = b - a;
+            float t = Mathf.Clamp01(Vector2.Dot(p - a, ab) / ab.sqrMagnitude);
+            return (p - (a + t * ab)).magnitude;
         }
 
         // a role's sprite under the pointer and pressed, as uGUI's sprite swap shows them: its own, or the one before it
@@ -94,10 +137,32 @@ namespace KodeKit
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class StyledPart : UIBehaviour, IPointerEnterHandler, IPointerExitHandler, IPointerDownHandler, IPointerUpHandler,
-        ISelectHandler, IDeselectHandler, Headless.IPartPaint
+        ISelectHandler, IDeselectHandler, Headless.IPartPaint, Headless.IBoundPart
     {
         string part;
+
+        /// <summary>The model whose part a <see cref="Headless.PartBinder"/> paints here (null: none), and that part's slot and item.</summary>
+        public Headless.IPartProps BoundModel { get; private set; }
+
+        public int BoundSlot { get; private set; } = -1;
+
+        public int BoundItem { get; private set; } = -1;
+
+        /// <summary>The name of the model's part painted here (<see cref="Headless.PartSlot.PartName"/>; allocates for a repeated slot), null when unbound.</summary>
+        public string BoundPartName =>
+            BoundModel != null && BoundSlot >= 0 && BoundSlot < BoundModel.SlotCount ? BoundModel.Slot(BoundSlot).PartName(BoundItem) : null;
+
+        void Headless.IBoundPart.BoundTo(Headless.IPartProps model, int slot, int item)
+        {
+            BoundModel = model;
+            BoundSlot = slot;
+            BoundItem = item;
+        }
         Image image;
+        // a fade-only part that also paints this image's fill (PaintFill): nothing else of the image is written
+        Image fillImage;
+        // the part's own colours (data, not a state): the fill multiplied by OwnFill, the text OwnText instead of its rules'
+        Color? ownFill, ownText, textBefore;
         Selectable selectable;
         TMP_Text[] labels;
         Image[] icons;
@@ -169,6 +234,19 @@ namespace KodeKit
         public Image Image => image;
 
         /// <summary>
+        /// An empty object under <paramref name="parent"/> (a graphic it paints, or that graphic's parent) to hold a part: off the
+        /// pointer's path (events go up from the graphic hit, never down), so a raycast text keeps its press for its parents (a
+        /// window's drag, a tooltip's hover).
+        /// </summary>
+        public static GameObject Holder(Transform parent)
+        {
+            var go = new GameObject("Style", typeof(RectTransform));
+            go.layer = parent.gameObject.layer;
+            go.transform.SetParent(parent, false);
+            return go;
+        }
+
+        /// <summary>
         /// Paints <paramref name="img"/> (on <paramref name="go"/>, which gets the part) as <paramref name="partName"/>, with
         /// <paramref name="s"/>'s states when given, and the texts and icons whose colour the part's rules set. Registers with the
         /// window, which repaints it after a skin switch.
@@ -200,6 +278,7 @@ namespace KodeKit
             labels = texts ?? NoLabels;
             icons = iconImages ?? NoIcons;
             fadeOnly = fade;
+            fillImage = null;
             group = null;
             if (s != null && isActiveAndEnabled) Track(true);
         }
@@ -220,6 +299,59 @@ namespace KodeKit
             p.Register();
             return p;
         }
+
+        /// <summary>
+        /// A fade-only part (<see cref="Fade"/>) that also paints <paramref name="img"/>'s fill from its rules: a state look on a
+        /// button that keeps the theme's sprite and its Selectable's transition (a selection grid's chosen cell, the current waypoint).
+        /// Only the fill is written, the sprite, the tint and the texts stay the theme's. A whole part is left as it is.
+        /// </summary>
+        public StyledPart PaintFill(Image img)
+        {
+            if (!fadeOnly || img == fillImage) return this;
+            fillImage = img;
+            if (theme != null) Paint(true);
+            return this;
+        }
+
+        /// <summary>
+        /// The part's own colour, multiplied into the fill its rules give (data, not a state: a legend's series colour); null: the rules'
+        /// fill alone.
+        /// </summary>
+        public Color? OwnFill
+        {
+            get => ownFill;
+            set
+            {
+                if (value == ownFill) return;
+                ownFill = value;
+                Image target = image ?? fillImage;
+                if (table != null && target != null) target.color = FillOf(look);
+            }
+        }
+
+        /// <summary>
+        /// The part's own text colour, shown instead of the text its rules give (data, not a state: a custom window's read-out colour);
+        /// null: the rules' text.
+        /// </summary>
+        public Color? OwnText
+        {
+            get => ownText;
+            set
+            {
+                if (value == ownText) return;
+                ownText = value;
+                if (table == null || !(look.SetsText || value.HasValue || textBefore.HasValue)) return;
+                // with no text rule, the colour the texts had before the first own one is what a clear puts back
+                if (value.HasValue && !look.SetsText && !textBefore.HasValue)
+                    textBefore = labels.Length > 0 ? labels[0].color : icons.Length > 0 ? icons[0].color : (Color?)null;
+                Color c = ownText ?? (look.SetsText || !textBefore.HasValue ? Styling.C(look.Text) : textBefore.Value);
+                if (!value.HasValue) textBefore = null;
+                for (int k = 0; k < labels.Length; k++) labels[k].color = c;
+                for (int k = 0; k < icons.Length; k++) icons[k].color = c;
+            }
+        }
+
+        Color FillOf(StyleLook l) => ownFill.HasValue ? ownFill.Value * Styling.C(l.Fill) : Styling.C(l.Fill);
 
         /// <summary>
         /// The keyboard-focus frame of a field or a dialog's button: one sprite and the accent in every skin
@@ -415,13 +547,14 @@ namespace KodeKit
                     image.type = sp != null && sp.border != Vector4.zero ? Image.Type.Sliced : Image.Type.Simple;
                 }
                 // the fill only when it changes: a click's flash (ClickFlash) fades the fill and must not be cut by a hover
-                if (all || l.Fill != old.Fill) image.color = Styling.C(l.Fill);
+                if (all || l.Fill != old.Fill) image.color = FillOf(l);
                 if (all || l.Tint != old.Tint) image.canvasRenderer.SetColor(Styling.C(l.Tint));
                 if (l.SetsHidden && (all || l.Hidden != old.Hidden)) image.enabled = !l.Hidden;
             }
+            else if (fillImage != null && (all || l.Fill != old.Fill)) fillImage.color = FillOf(l);
             if (l.SetsText && (all || l.Text != old.Text))
             {
-                Color c = Styling.C(l.Text);
+                Color c = ownText ?? Styling.C(l.Text);
                 for (int k = 0; k < labels.Length; k++) labels[k].color = c;
                 for (int k = 0; k < icons.Length; k++) icons[k].color = c;
             }
