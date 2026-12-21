@@ -73,7 +73,7 @@ namespace KodeKit
             {
                 int k = i;
                 UIButton b = Button(box, items[i], () => group.Press(Headless.ToggleGroupModel.ItemSlot, k, Pointer));
-                if (style == ToggleGroupStyle.Chips) b.Content.Padding(9, 9, 1, 1);
+                if (style == ToggleGroupStyle.Chips) Pad(b.Content, Th.Metrics.PillPadding);
                 // a toggle needs no flash: its new fill already says it happened
                 UnityEngine.Object.Destroy(b.GetComponent<ClickFlash>());
                 StyledPart cell = Part(b.GetComponent<Button>(), b.GetComponent<Image>(), group.ItemStyle, new[] { b.GetComponentInChildren<TMP_Text>() });

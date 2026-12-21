@@ -80,6 +80,14 @@ namespace KodeKit
         /// <summary>Hairlines: the tabs' base line, separators.</summary>
         public Color Rule = new Color(1, 1, 1, 0.14f);
 
+        /// <summary>
+        /// The widgets' paddings and proportions (<see cref="Headless.ThemeMetrics"/>): button, pill, tab, drop-down and list-row
+        /// paddings, the tabs' gap, the switches' width over height, the drop-down caret's size. A new theme has
+        /// <see cref="Headless.ThemeMetrics.Default"/>; set one with <c>th.Metrics.PillPadding = new Headless.Insets(6, 6, 0, 0)</c>
+        /// before the windows are built: paddings are read when a widget is built, proportions at each restyle.
+        /// </summary>
+        public Headless.ThemeMetrics Metrics = Headless.ThemeMetrics.Default;
+
         // the theme's own rules and the sheet built from the skin's rules over this theme's colours and them (Styling.SheetOf), made
         // at the first use; a Compact copy shares them (the same look at another spacing), a new skin made from this theme (Copy)
         // takes the same rules and makes its own sheet. The sprites the sheet names are kept with the sheet they were read from.
@@ -175,7 +183,7 @@ namespace KodeKit
         /// <summary>KodeUI's own sprites (GameData/KodeUI/UI), white text, 14 pt LiberationSans: the look used in the tests.</summary>
         public static Theme KodeDefault()
         {
-            var t = new Theme { Name = "Default" };
+            var t = new Theme { Name = "Default", Metrics = Headless.ThemeMetrics.Default };
             t.Window.Normal = KodeSprite("KodeUI/Default/window");
             t.Button.Normal = KodeSprite("KodeUI/Default/button_on");
             t.Toggle.Normal = KodeSprite("KodeUI/Default/toggle");
@@ -208,6 +216,7 @@ namespace KodeKit
                 Name = "KSP",
                 Font = UISkinManager.TMPFont,
                 FontSize = 13,
+                Metrics = Headless.ThemeMetrics.Default,
                 Window = From(s.window),
                 Button = From(s.button),
                 Toggle = From(s.toggle),
@@ -233,6 +242,7 @@ namespace KodeKit
             if (from.LineHeight > 0) t.LineHeight = from.LineHeight - 2;
             t.Padding = 3;
             t.Spacing = 0;
+            t.Metrics = Headless.ThemeMetrics.Compact(from.Metrics);
             return t;
         }
 
@@ -247,6 +257,7 @@ namespace KodeKit
                 TextColor = text
             };
 
+        // a skin made from a base theme: its font, sizes and metric tokens (Metrics, a struct: copied) are the base's
         Theme Copy(string name)
         {
             var t = (Theme)MemberwiseClone();

@@ -76,6 +76,26 @@ and the `Primary` / `Danger` / `Selected` button styles. Flat, Glass and ZTheme 
 drawn in code (`Sprites.RoundedBox`, 9-sliced at the corner radius, cached per parameters). The window opacity setting goes
 into the window tint's alpha.
 
+**Sizes and metric tokens.** A theme's sizes are `FontSize`, `RowHeight`, `LineHeight`, `Padding` and `Spacing` (the window's
+margins), `HeaderScale`, and its metric tokens, `Theme.Metrics` (`Headless.ThemeMetrics`):
+
+| Token | Default | Read by |
+|---|---|---|
+| `ButtonPadding` | 6, 6, 1, 1 (left, right, top, bottom) | `Button`, at build |
+| `PillPadding` | 9, 9, 1, 1 | a Pills `Segmented`, a Chips `ToggleGroup`, `Chip` (left 3 less with a dot), at build |
+| `TabPadding`, `TabGap` | 1, 1, 2, 4; 14 | a Tabs `Segmented`: each tab, and the gap between tabs, at build |
+| `FieldPadding` | 6, 18, 1, 1 | `ComboBox`'s button (the right is the caret's room), at build |
+| `ListRowPadding` | 8, 8, 2, 2 | `ListRow`, at build |
+| `SwitchAspect`, `Switch3Aspect` | 1.8, 2.7 | `Switch`, `Switch3`: width over height, at each restyle |
+| `CaretScale` | 0.7 | `ComboBox`'s caret, over the font size, at each restyle |
+
+`ThemeMetrics.Default` is what every skin and a new `Theme` have; the skins keep their base theme's (`Copy`), and Compact keeps
+its skin's (`ThemeMetrics.Compact`: Compact tightens the window, not the widgets). Paddings are read when a widget is built (a
+restyle would undo a view's own padding over the factory's), so a theme with other paddings is set before the windows are built;
+proportions follow a restyle. Never per frame, and never in a rule: a rule sets state looks only, so a state change never
+resizes a part. Other sizes in the factories are geometry (a knob 2 px inside its track, a scrollbar's room, an icon's
+fraction of the font size) and stay literals.
+
 **Classic**
 
 ![](doc/Classic_all.jpg)
@@ -171,7 +191,7 @@ combinations per part.
   handle would take the press from it): the text colour, a step darker under the pointer and pressed. While the slider is
   disabled the part fades the whole slider (handle, track and fill) to the skin's unavailable alpha, once: the handle keeps its tint.
 - **Still on closures:** the plain skin elements (`ElementStyle`: buttons, check boxes and fields apart from their fade, boxes with the skin's sprite swap,
-  or `InstantTint` where a skin gives no state sprites), sizes and fonts (layout tokens, not looks), tone texts, badges and
+  or `InstantTint` where a skin gives no state sprites), sizes and fonts (layout tokens, not looks: `Theme.Metrics`, "Skins"), tone texts, badges and
   status bars (their colour is a state the view gives, not a skin's), graphs, the timeline, and the inline edit's look (a
   state machine of its own, drawn on a field).
 
@@ -2964,6 +2984,7 @@ Tests: `MechJebLibTest/KodeKitTests/`.
 | `TreeCollection.cs` | `TreeCollection<T>`, `TreeState`, `TreeReorder<T>` | trees: folds, search, checks | `TreeList` |
 | `StyleSheet.cs`, `Skins.cs` | `StyleSheet`, `StyleTable`, `StyleRule`, `StyleLayer`, `StyleStates`, `StyleParts`, `SpriteIds`, `Skins`, `SkinPalette` | state looks from per-skin rule tables | `StyledPart` |
 | `AuthorRules.cs` | `AuthorRules` | a theme's own rules (the author layer) and the sheet built with them | `Theme.Rules`, `Styling.SheetOf` |
+| `ThemeMetrics.cs` | `ThemeMetrics`, `Insets` | a theme's metric tokens: widget paddings and proportions, their defaults and Compact's | `Theme.Metrics`, the factories that read them |
 | `ValueModel.cs`, `ToggleModel.cs`, `SliderModel.cs` | `ValueModel<T>`, `ToggleModel`, `Switch3Model`, `SliderModel` | switch, check box, chip, Switch3, slider | `Switch`, `CheckBox`, `Chip`, `Switch3`, `Slider` |
 | `WindowFrameModel.cs` | `WindowFrameModel`, `ResizeModel`, `FrameBox` | move, clamp, snap and resize windows | `WindowBehaviour`, `ResizeGrip` |
 | `InputLockModel.cs` | `InputLockModel`, `InputLockAction`, `InputLockReason` | a window's click-through lock policy: hover, right button, host-owned lock, hidden window; one status part | `WindowBehaviour` |

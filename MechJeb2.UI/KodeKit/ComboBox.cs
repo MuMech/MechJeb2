@@ -151,7 +151,8 @@ namespace KodeKit
 
             // a dropdown field: dark field background, entry on the left, a caret on the right
             Button.Content.ChildAlignment(TextAnchor.MiddleLeft);
-            Button.Content.Padding(6, RestRightPadding, 1, 1);
+            restPadding = KodeWindow.ThemeOf(Button.gameObject).Metrics.FieldPadding;
+            KodeWindow.Pad(Button.Content, restPadding);
             label.alignment = TextAlignmentOptions.Left;
             var caretGo = new GameObject("Caret", typeof(RectTransform), typeof(UnityEngine.UI.Image), typeof(UnityEngine.UI.LayoutElement));
             caretGo.layer = Button.gameObject.layer;
@@ -172,7 +173,7 @@ namespace KodeKit
                 th.Field.ApplySelectable(button, bg);
                 th.ApplyText(label, th.Text);
                 label.alignment = TextAlignmentOptions.Left;
-                caretRt.sizeDelta = new Vector2(th.FontSize * 0.7f, th.FontSize * 0.7f);
+                caretRt.sizeDelta = new Vector2(th.FontSize * th.Metrics.CaretScale, th.FontSize * th.Metrics.CaretScale);
             });
 
             Color dotColor = Color.white;
@@ -528,8 +529,9 @@ namespace KodeKit
 
         bool loadingSpinner;
 
-        // the button's right padding at rest: room for the caret
-        const int RestRightPadding = 18;
+        // the button's padding at rest (its right: room for the caret), the theme's FieldPadding when it was built
+        Headless.Insets restPadding;
+        int RestRightPadding => restPadding.Right;
 
         // a drop-down whose button is as wide as its entry (not flexible): while the spinner shows, the button keeps the width it had
         readonly bool fitsText;
@@ -553,7 +555,8 @@ namespace KodeKit
             float pinMin = 0, pinPreferred = 0;
             bool wrap = false;
             TextOverflowModes overflow = TextOverflowModes.Overflow;
-            void ApplyPadding() => Button.Content.Padding(6, shown && !repin ? Mathf.CeilToInt(room) : RestRightPadding, 1, 1);
+            void ApplyPadding() => Button.Content.Padding(restPadding.Left, shown && !repin ? Mathf.CeilToInt(room) : RestRightPadding, restPadding.Top,
+                restPadding.Bottom);
             void Unpin()
             {
                 buttonLe.minWidth = pinMin;
@@ -570,7 +573,7 @@ namespace KodeKit
             KodeWindow.Styled(spinner.gameObject, th =>
             {
                 float size = Mathf.Round(th.FontSize * 0.85f);
-                float fromRight = 5 + th.FontSize * 0.7f + 4;
+                float fromRight = 5 + th.FontSize * th.Metrics.CaretScale + 4;
                 rt.sizeDelta = new Vector2(size, size);
                 rt.anchoredPosition = new Vector2(-fromRight, 0);
                 room = Mathf.Max(RestRightPadding, fromRight + size + 4);

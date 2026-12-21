@@ -764,7 +764,7 @@ namespace KodeKit
             b.gameObject.AddComponent<ButtonPart>().Model = m;
             b.FlexibleLayout(true, false);
             b.Finish();
-            b.Content.Padding(8, 8, 2, 2);
+            Pad(b.Content, ThemeOf(b.gameObject).Metrics.ListRowPadding);
             b.Content.ChildAlignment(TextAnchor.MiddleLeft);
             label = b.GetComponentInChildren<TMP_Text>();
             label.alignment = TextAlignmentOptions.Left;
@@ -965,6 +965,9 @@ namespace KodeKit
                 apply(wb.Theme ?? T);
             });
         }
+
+        /// <summary>Sets a layout's padding from a theme's metric token (<see cref="Headless.ThemeMetrics"/>).</summary>
+        public static Layout Pad(Layout l, Headless.Insets p) => l.Padding(p.Left, p.Right, p.Top, p.Bottom);
 
         /// <summary>Text, or the localized string when it is a '#key'.</summary>
         public static string Loc(string text) => KeepLastLine(text != null && text.Length > 1 && text[0] == '#' ? Localizer.Format(text) : text);
@@ -1210,7 +1213,7 @@ namespace KodeKit
             b.Text("").OnClick(() => m.Activate(Pointer));
             if (flexible) b.FlexibleLayout(true, false);
             b.Finish();
-            b.Content.Padding(6, 6, 1, 1);
+            Pad(b.Content, ThemeOf(b.gameObject).Metrics.ButtonPadding);
             // the text at its preferred width, not KodeUI's flexible one, so an icon stays beside it: a wide button centres the two
             b.ChildText.FlexibleLayout(false, false);
             b.Content.ChildAlignment(TextAnchor.MiddleCenter);

@@ -183,7 +183,9 @@ public class MyWindows : MonoBehaviour
 - **Keyboard:** a focused field takes KSP's keyboard lock under its own id, so typing doesn't fly the vessel. No flight key
   acts on a hovered widget.
 - **Themes:** `Theme.KspStock()` is KSP's own look; `Flat`, `Classic`, `Glass` and `ZTheme` are built on a theme you pass in.
-  Your theme is your copy's alone: MechJeb's theme doesn't change yours. `Theme.Set` restyles live windows.
+  Your theme is your copy's alone: MechJeb's theme doesn't change yours. `Theme.Set` restyles live windows. A theme's widget
+  paddings and proportions are its metric tokens, `Theme.Metrics` (`th.Metrics.PillPadding = new Headless.Insets(6, 6, 0, 0)`;
+  every token and its default: LAYOUTS.md, "Skins"). Set paddings before you build the windows: they are read at build.
 - **What else is there:** `KodeKit/LAYOUTS.md` is the reference to every widget, layout, dialog, menu, the keyboard and the
   agent bridge, with screenshots in `KodeKit/doc/`. List its headings first: it is long. Widget behaviour lives in Unity-free
   models in `KodeKit/Headless/`, which you can unit test without KSP.
@@ -399,6 +401,8 @@ Every later break adds a dated line at the top of this list: what changed, and w
 - **2026-12-21: this section lists the supported surface.** The "Supported" list above names the `IPart` factories, the theme's
   metrics and rules, the style part names, and the widget-of-your-own and bridge extension points; a change to any of them gets a
   line here.
+
+- **2026-12-21: widget sizes are metric tokens on the theme.** Nothing breaks: every widget has the size it had. The paddings and proportions that were literals in the factories (a button's, a pill's, a tab's and the tabs' gap, a drop-down's and its caret, a list row's, the switches' width) are `Theme.Metrics` (`Headless.ThemeMetrics`). Your own `Theme` (`new Theme()`, or a skin made from one) has `ThemeMetrics.Default`, the old values; `Theme.Compact` keeps them. To change one, set it on your theme before your windows are built: `th.Metrics.TabGap = 8;` (step 5, "Themes"; LAYOUTS.md, "Skins").
 
 - **2026-12-21: a theme can restyle single parts.** Nothing breaks: an empty `Theme.Rules` gives the same looks as before. `Theme.Rules` adds your rules after the skin's (`Skins.Common`), and `Theme.AddRule` adds one to a live theme and restyles the windows; of two rules equally specific, yours wins (step 5, "Restyle one part").
 

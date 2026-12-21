@@ -209,7 +209,7 @@ namespace KodeKit
             Styled(go, th =>
             {
                 float h = Mathf.Round(th.FontSize + 1);
-                le.minWidth = le.preferredWidth = Mathf.Round(h * 1.8f);
+                le.minWidth = le.preferredWidth = Mathf.Round(h * th.Metrics.SwitchAspect);
                 le.minHeight = le.preferredHeight = h;
                 krt.sizeDelta = new Vector2(h - 4, h - 4);
                 Look(th);
@@ -264,7 +264,7 @@ namespace KodeKit
             Styled(go, th =>
             {
                 float h = Mathf.Round(th.FontSize + 1);
-                le.minWidth = le.preferredWidth = Mathf.Round(h * 2.7f);
+                le.minWidth = le.preferredWidth = Mathf.Round(h * th.Metrics.Switch3Aspect);
                 le.minHeight = le.preferredHeight = h;
                 krt.sizeDelta = new Vector2(h - 4, h - 4);
                 Look(th);
@@ -512,7 +512,7 @@ namespace KodeKit
                 box = Panel(parent);
                 box.Spacing(0);
                 Layout row = Row(box);
-                row.Spacing(14);
+                row.Spacing(Th.Metrics.TabGap);
                 Rule(box);
                 cells = row;
             }
@@ -550,10 +550,10 @@ namespace KodeKit
             {
                 int k = i;
                 UIButton b = Button(cells, items[i], () => choice.Press(Headless.ChoiceModel.ItemSlot, k, Pointer));
-                if (s == ChoiceStyle.Pills) b.Content.Padding(9, 9, 1, 1);
+                if (s == ChoiceStyle.Pills) Pad(b.Content, Th.Metrics.PillPadding);
                 if (s == ChoiceStyle.Tabs)
                 {
-                    b.Content.Padding(1, 1, 2, 4);
+                    Pad(b.Content, Th.Metrics.TabPadding);
                     bars[i] = Overlay(b, "Underline", new Vector2(0, 0), new Vector2(1, 0), new Vector2(0, 2));
                 }
                 // a choice needs no flash: its new fill already says it happened
@@ -758,7 +758,9 @@ namespace KodeKit
             LabelTarget(target, text);
             UIButton b = Button(parent, text, () => model.Flip(Pointer));
             target.Control = b;
-            b.Content.Padding(dot.HasValue ? 6 : 9, 9, 1, 1);
+            // a pill; with a dot, it starts 3 px closer to the round dot
+            Headless.Insets pill = Th.Metrics.PillPadding;
+            b.Content.Padding(dot.HasValue ? Mathf.Max(0, pill.Left - 3) : pill.Left, pill.Right, pill.Top, pill.Bottom);
             b.Content.Spacing(4);
             UnityEngine.Object.Destroy(b.GetComponent<ClickFlash>());
             Image dotImg = null;
