@@ -139,7 +139,8 @@ function ctlOf(c) {
       set = c => { const n = numberOf(c.value); if (!holds(ui) && n !== null) ui.value = n; ui.disabled = !!c.disabled; };
       return finish(c, ui, set, input);
     }
-    case "text": case "time": case "inline": case "slider": case "range":
+    // a shortcut's key: its key names (RightControl+Y), set as text
+    case "text": case "time": case "inline": case "key": case "slider": case "range":
       return textCtl(c);
     default: {
       if (segmentKinds.has(c.kind) && (c.items || []).length) {

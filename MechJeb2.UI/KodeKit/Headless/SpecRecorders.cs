@@ -306,6 +306,51 @@ namespace KodeKit.Headless
             return n;
         }
 
+        /// <summary>
+        /// An inline edit: a field node on an <see cref="InlineEditModel"/> (a target of kind "InlineEdit", as drawn), which writes a
+        /// draft once when it parses (<paramref name="parses"/>, null: any text), cleaned by <paramref name="normalise"/>, and refuses
+        /// while <paramref name="enabled"/> is false or the node is off.
+        /// </summary>
+        public static SpecNode InlineEdit(IPart parent, Func<string> get, Action<string> set, Func<string, bool> parses, Func<bool> enabled,
+            Func<string, string> normalise, string label)
+        {
+            label = label ?? LabelBefore(parent);
+            CommitTarget<string> t = In(parent).Spec.Commits.Target("InlineEdit", get, set);
+            SpecNode n = Node(parent, "Field", null, t, StyleParts.Field);
+            SpecNode node = n;
+            Func<bool> on = enabled == null ? node.EnabledNowFunc : () => enabled() && node.EnabledNow;
+            var made = new InlineEditModel(get, t.Set, parses, on, normalise);
+            t.Model = n.Model = made;
+            Labelled(n, t, label);
+            AddSync(n, made.Sync);
+            return n;
+        }
+
+        /// <summary>
+        /// A shortcut's key: a field node on a <see cref="ShortcutKeyModel"/> (a target of kind "ShortcutKey" whose value is the chord's
+        /// key names), whose set binds the keys it names, as a drawn window's key capture binds the key pressed.
+        /// </summary>
+        public static SpecNode ShortcutKey(IPart parent, ShortcutKeyModel model, string label)
+        {
+            if (model == null) throw new ArgumentNullException(nameof(model));
+            label = label ?? LabelBefore(parent);
+            CommitTarget<string> t = In(parent).Spec.Commits.Target("ShortcutKey", () => model.Text, model.Commit);
+            SpecNode n = Node(parent, "Field", model, t, StyleParts.Field);
+            t.Model = model;
+            Labelled(n, t, label);
+            return n;
+        }
+
+        /// <summary>
+        /// A table: its <see cref="TableModel"/> (columns, rows, cells, selection, sort and hide), named by its label. Its owner syncs
+        /// the model, as it does for a drawn table's grid.
+        /// </summary>
+        public static SpecNode Table(IPart parent, TableModel model)
+        {
+            if (model == null) throw new ArgumentNullException(nameof(model));
+            return Node(parent, SpecKinds.Table, model, text: model.Label);
+        }
+
         /// <summary>A slider from <paramref name="min"/> to <paramref name="max"/>: a <see cref="SliderModel"/>.</summary>
         public static SpecNode Slider(IPart parent, Func<float> get, Action<float> set, float min, float max, string label, ScaleKind scale,
             out SliderModel model)

@@ -291,6 +291,36 @@ namespace KodeKit
             IsHeadlessWindow ? Button(RootPart, text, onClick) : PartOf(TitleButton(text, onClick));
 
         /// <summary>
+        /// <see cref="IconButton(IPart, UnityEngine.Sprite, Action)"/> in a drawn window; in a headless one, whose buttons have no picture,
+        /// a button named by <paramref name="name"/> (a text or a '#key').
+        /// </summary>
+        public static IPart IconButtonPart(IPart parent, UnityEngine.Sprite icon, string name, Action onClick) =>
+            InHeadless(parent) ? Button(parent, name, onClick) : IconButton(parent, icon, onClick);
+
+        /// <summary>
+        /// <see cref="TitleIcon"/> in a drawn window; in a headless one, which has no title bar, a button named by
+        /// <paramref name="tooltip"/> (a text or a '#key') where it is called in the root, as <see cref="TitleButtonPart"/>.
+        /// </summary>
+        public IPart TitleIconPart(UnityEngine.Sprite icon, string tooltip, Action onClick) =>
+            IsHeadlessWindow ? Button(RootPart, tooltip, onClick) : PartOf(TitleIcon(icon, tooltip, onClick));
+
+        /// <summary>
+        /// A table on <paramref name="model"/>: drawn, its <see cref="TableGrid"/> (<paramref name="grid"/>; the owner calls its
+        /// <see cref="TableGrid.Draw"/> after a model sync); headless, the model's node alone, which the page draws, and
+        /// <paramref name="grid"/> null. Returns the table's part.
+        /// </summary>
+        public static IPart TableGridPart(IPart parent, TableModel model, out TableGrid grid)
+        {
+            if (InHeadless(parent))
+            {
+                grid = null;
+                return SpecRecorders.Table(parent, model);
+            }
+            grid = new TableGrid(UI(parent), model);
+            return PartOf(grid.Root);
+        }
+
+        /// <summary>
         /// Runs <paramref name="relocalize"/> after a language switch relocalizes a drawn window (<see cref="WindowBehaviour.AddRelocalize"/>);
         /// nothing in a headless window, which its host builds again for the new language.
         /// </summary>
@@ -404,6 +434,13 @@ namespace KodeKit
         public static IPart AlignRight(IPart label)
         {
             if (!InHeadless(label)) TextOf(label).alignment = TMPro.TextAlignmentOptions.Right;
+            return label;
+        }
+
+        /// <summary>A label part's text centred in its cell (a title over a list); its look only, so nothing in a headless window.</summary>
+        public static IPart AlignCenter(IPart label)
+        {
+            if (!InHeadless(label)) TextOf(label).alignment = TMPro.TextAlignmentOptions.Center;
             return label;
         }
 

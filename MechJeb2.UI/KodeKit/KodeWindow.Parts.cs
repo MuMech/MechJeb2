@@ -180,10 +180,13 @@ namespace KodeKit
             InHeadless(parent) ? MeterHeadless(parent, label, model, template) : Meter(UI(parent), label, model, template);
 
         /// <summary>ActionBar on a part: see the <see cref="UIObject"/> overload.</summary>
-        public static ActionBarRow ActionBar(IPart parent) => ActionBar(UIOf(parent, "ActionBar"));
+        public static ActionBarRow ActionBar(IPart parent) => InHeadless(parent) ? ActionBarHeadless(parent, null) : ActionBar(UI(parent));
 
-        /// <summary>ActionBar on a part: see the <see cref="UIObject"/> overload.</summary>
-        public static ActionBarRow ActionBar(IPart parent, KodeWindow window) => ActionBar(UIOf(parent, "ActionBar"), window);
+        /// <summary>
+        /// ActionBar on a part: see the <see cref="UIObject"/> overload. In a headless window the bar's buttons are parts only: add them
+        /// with <see cref="ActionBarRow.DangerPart"/>, <see cref="ActionBarRow.NormalPart"/> and <see cref="ActionBarRow.PrimaryPart"/>.
+        /// </summary>
+        public static ActionBarRow ActionBar(IPart parent, KodeWindow window) => InHeadless(parent) ? ActionBarHeadless(parent, window) : ActionBar(UI(parent), window);
 
         /// <summary>UniformGrid on a part: see the <see cref="UIObject"/> overload.</summary>
         public static IPart UniformGrid(IPart parent, int columns, float spacing = 2) =>

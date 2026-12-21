@@ -213,6 +213,62 @@ namespace MechJebLibTest.KodeKitTests
         }
 
         [Fact]
+        public void AnInlineEditWritesADraftThatParsesAndRefusesWhileItIsOff()
+        {
+            WindowSpec spec = Headless(out _);
+            string value = "3";
+            bool on = true;
+            SpecNode n = SpecRecorders.InlineEdit(spec.Root, () => value, s => value = s, s => int.TryParse(s, out _), () => on, s => s.Trim(), "Count");
+            Assert.Equal("Field", n.Kind);
+            Assert.Equal("InlineEdit", n.Target.Kind);
+            Assert.IsType<InlineEditModel>(n.Model);
+            Assert.Same(n.Model, n.Target.Model);
+            Assert.Equal("Count", n.Target.Label);
+
+            Assert.Null(ControlActions.Run(n.Target, "set", new[] { " 7 " }));
+            Assert.Equal("7", value);
+            ControlActions.Run(n.Target, "set", new[] { "x" });
+            Assert.Equal("7", value);
+            on = false;
+            spec.Sync();
+            ControlActions.Run(n.Target, "set", new[] { "9" });
+            Assert.Equal("7", value);
+        }
+
+        [Fact]
+        public void ATableIsItsModelsNodeNamedByItsLabel()
+        {
+            WindowSpec spec = Headless(out _);
+            var m = new TableModel(() => 2, (int row, int key, CharBuffer into, ref string unit) => into.AppendInt(row)) { Label = "Stages" };
+            SpecNode n = SpecRecorders.Table(spec.Root, m);
+            Assert.Equal(SpecKinds.Table, n.Kind);
+            Assert.Same(m, n.Model);
+            Assert.Equal("Stages", n.Text);
+            Assert.Throws<ArgumentNullException>(() => SpecRecorders.Table(spec.Root, null));
+        }
+
+        [Fact]
+        public void AShortcutsKeyIsAFieldOnItsModelWhoseSetIsOneCommit()
+        {
+            WindowSpec spec = Headless(out CommitPath path);
+            var actions = new ActionRegistry();
+            actions.Add(new UiAction("window:Ascent", UiActionKind.ToggleWindow, () => "Ascent Guidance", () => { }));
+            var map = new ShortcutMap(actions, () => false, () => false);
+            var key = new ShortcutKeyModel(map, "window:Ascent", k => k == 121 ? "Y" : k == ShortcutKeys.RightControl ? "RightControl" : k.ToString(),
+                s => s == "Y" ? 121 : s == "RightControl" ? ShortcutKeys.RightControl : -1);
+            SpecNode n = SpecRecorders.ShortcutKey(spec.Root, key, "Ascent Guidance");
+            Assert.Equal("Field", n.Kind);
+            Assert.Equal("ShortcutKey", n.Target.Kind);
+            Assert.Same(key, n.Model);
+            Assert.Equal("Ascent Guidance", n.Target.Label);
+            int commits = 0;
+            path.Committed += _ => commits++;
+            Assert.Null(ControlActions.Run(n.Target, "set", new[] { "RightControl+Y" }));
+            Assert.Equal("RightControl+Y", key.Text);
+            Assert.Equal(1, commits);
+        }
+
+        [Fact]
         public void ItsSyncsRunInOrderAndOneThatThrowsIsReportedOnceWhileTheOthersRun()
         {
             WindowSpec spec = Headless(out _);

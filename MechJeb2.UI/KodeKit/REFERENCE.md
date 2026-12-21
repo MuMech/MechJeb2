@@ -517,7 +517,7 @@ Agent: none (no `IAgentControl`).
 |---|---|---|---|---|---|
 | `window` | Window | no | — | — | Grabbed |
 
-Agent surfaces with no parts of their own (no sample): `ListEdits`.
+Agent surfaces with no parts of their own (no sample): `ListEdits`, `ShortcutKeyModel`.
 
 ## Style parts
 

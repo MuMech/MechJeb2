@@ -2662,8 +2662,15 @@ optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, 
   fails), `VisibleText` (the text in its cell), `TargetOf` (a control's commit target), `TitleButtonPart` (a title-bar button; a
   button heading the description when headless), `SwitchTooltip`, `Named`, `ShownOf`/`OpenOf` (whether a part is shown or a
   section open, read each frame), `IsLastIn`, and the looks only (nothing headless): `AlignRight`, `ToneTexts`, `ObjectName`,
-  `Flexible`, `Attention(IPart, …)`, `Badge(IPart, …)`. `UndoButtons` turns undo on with no title icons in a headless window (the
-  bridge undoes by source). A picture (a path, a graph) is a look: a view leaves it out of its headless build. Syncs are per window (`WindowSpec.AddSync`, `Sync()`; a failing one is reported once,
+  `Flexible`, `Attention(IPart, …)`, `Badge(IPart, …)`, `AlignCenter`. `UndoButtons` turns undo on with no title icons in a headless window (the
+  bridge undoes by source). More part forms: `TitleIconPart` (a title icon; a button named by its tooltip when headless),
+  `IconButtonPart` (a button named by its text when headless), `TableGridPart` (a `TableGrid` drawn, the `TableModel`'s node
+  headless: `SpecRecorders.Table`), `PropertyGrid.InlineEdit` (an `InlineEditModel` headless: `SpecRecorders.InlineEdit`), and
+  `ActionBar(IPart, window)`, whose `DangerPart`/`NormalPart`/`PrimaryPart` add its buttons either way (a headless bar's
+  `ToolbarModel` reads their nodes; its `UIButton` methods throw). A gesture with no headless form gets a model with an act: a
+  shortcut's key capture is a `ShortcutKeyModel` (`SpecRecorders.ShortcutKey`, kind `key`: `set` takes key names,
+  `RightControl+Y`, and `clear`); a dragged list is its `ListEdits` (`select`, `move`, `add`) on a `List` node. A picture (a path,
+  a graph, a porkchop plot) is a look: a view leaves it out of its headless build, with what picks on it. Syncs are per window (`WindowSpec.AddSync`, `Sync()`; a failing one is reported once,
   `SyncFailed`), run by the host for open headless windows only, with no allocation per frame.
   The bridge (`UiAgent`) lists a headless window with `"headless": true`, its controls from its shown nodes (targets through
   `ControlActions`, buttons through `ButtonModel.Activate`, folds through `FoldModel.Toggle`, read-outs, meters), and its layout
@@ -3034,6 +3041,7 @@ Tests: `MechJebLibTest/KodeKitTests/`.
 | `GraphReadoutModel.cs` | `GraphReadoutModel` | a graph's values under the pointer | `LineGraph.EnableReadout` |
 | `PreviewModel.cs` | `PreviewModel<T>` | a hovered entry previews its effect | the planner's ghost orbit |
 | `ShortcutMap.cs`, `ActionRegistry.cs` | `ShortcutMap`, `ActionRegistry`, `UiAction` | opt-in keys for windows and actions; `HintOf` the keys bound to an action as text | `Shortcuts` (`HintOf`), the menus' and the palette's hints, tooltips' hint line |
+| `ShortcutKeyModel.cs` | `ShortcutKeyModel` | one action's key set by key names (`RightControl+Y`) and cleared, under the map's rules | `SpecRecorders.ShortcutKey`, a headless Keyboard shortcuts window |
 | `PaletteModel.cs` | `PaletteModel`, `PaletteCommand` | type to find and run a window or a command (a command's `Hint`) | `CommandPalette` |
 | `MenuModel.cs` | `MenuModel`, `MenuEntry` | a pointer-only menu: opt-in submenus with a grace path, radio entries, hints | `ContextMenus`, `Menubar`, `SplitButton` (`MenuPopup`) |
 | `MenubarModel.cs`, `SplitButtonModel.cs`, `PopoverModel.cs` | `MenubarModel`, `SplitButtonModel`, `PopoverModel` | triggers that open a menu each and move it on hover; a main action and an arrow menu; a panel under a trigger | `Menubar`, `SplitButton`, `Popover` |
