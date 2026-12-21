@@ -132,6 +132,9 @@ namespace MuMech.UI
                 return Answer(m, id);
             }
 
+            foreach (DisplayModule m in c.GetDisplayModules(MechJebModuleMenu.DisplayOrder.instance))
+                if (IdOf(m) == id && !m.Enabled && KodeView.CanBeWebOnlyFor(m))
+                    return Err(id + " is closed: open it first");
             return Err("no window " + id + " that can be shown in the page only");
         }
     }
