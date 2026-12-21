@@ -26,6 +26,7 @@ namespace KodeKit
         /// <param name="deselectable">Single only: a press on the item that is on turns it off.</param>
         /// <param name="loop">The model's arrow moves wrap at the ends of a row (for the bridge and tests).</param>
         /// <param name="label">The group's name (a '#key' or a text; null: the label right before it in its row).</param>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Layout ToggleGroup(UIObject parent, string[] items, out Headless.ToggleGroupModel model, bool multiple = false, bool deselectable = false,
             ToggleGroupStyle style = ToggleGroupStyle.Joined, int columns = 0, bool loop = false, string label = null)
         {
@@ -92,6 +93,7 @@ namespace KodeKit
         /// the model it draws (<see cref="Headless.ChoiceModel.Columns"/> is the columns: the model's arrows move by cell, for the agent
         /// bridge and the tests; the view routes no key).
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Layout SelectionGrid(UIObject parent, string[] items, Func<int> get, Action<int> set, int columns, out Headless.ChoiceModel model,
             int padding = 0, string label = null)
         {

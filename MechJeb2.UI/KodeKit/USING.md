@@ -129,6 +129,7 @@ for the flight scene:
 
 ```csharp
 using KodeKit;
+using KodeKit.Headless;
 using KodeUI;
 using UnityEngine;
 
@@ -148,15 +149,17 @@ public class MyWindows : MonoBehaviour
         window = new KodeWindow(canvas, "My mod", 300, Vector2.zero);
         window.Behaviour.ScreenTopLeft = new Vector2(300, 110);
 
-        Layout row = KodeWindow.Row(window.Root);
+        // the window's parts (IPart): each factory takes the part it builds in and returns its widget's part
+        IPart root = KodeWindow.PartOf(window.Root);
+        IPart row = KodeWindow.Row(root);
         KodeWindow.Label(row, "Note");
-        EditFields.Field(window, row, () => note, s => note = s, 160, kind: FieldKind.Text);
+        EditFields.Field(window, KodeWindow.UI(row), () => note, s => note = s, 160, kind: FieldKind.Text);
 
-        row = KodeWindow.Row(window.Root);
+        row = KodeWindow.Row(root);
         KodeWindow.Label(row, "Body");
-        new ComboBox(window, row, () => body, v => body = v, () => new[] { "Kerbin", "Mun", "Minmus" }, true, null, "Body");
+        new ComboBox(window, KodeWindow.UI(row), () => body, v => body = v, () => new[] { "Kerbin", "Mun", "Minmus" }, true, null, "Body");
 
-        row = KodeWindow.Row(window.Root);
+        row = KodeWindow.Row(root);
         KodeWindow.Button(row, "Ask", () => Dialogs.Confirm(window.Root.gameObject, "My mod", "Really?", null, () => Debug.Log("yes"), false));
     }
 
@@ -268,3 +271,49 @@ value and what it does. Copy `Localization/KodeKit-*.cfg` again and put your pre
 Change KodeKit in MechJeb2, by a pull request to https://github.com/MuMech/MechJeb2, rather than in your copy: a fix or a widget
 made there reaches every copy at its next update, and your copy stays a plain copy you can replace. Keep anything specific to
 your mod in your own files, never in `KodeKit/`.
+
+## 9. Changes
+
+Every change that breaks a copy's views gets a dated line here: what changed, and what to do. Read it at each update (step 8).
+
+- **2026-12-21: the factories take and return parts.**
+  - **What changed.** Each `KodeWindow` factory that took a `UIObject parent` and returned a uGUI object (`Layout`, `UIText`, `UIButton`, `LayoutPanel`, `Toggle`, `Slider`…) has an overload that takes an `IPart` parent and returns an `IPart`. An `IPart` is a node of the window's description (`KodeKit.Headless.WindowSpec`), which both the game and the agent bridge's page read.
+  - **The old overloads.** They stay for one release, marked `[Obsolete("use the IPart overload; see USING Changes")]`. They still work: your build only shows warning CS0618 where you call them. They will be removed in the release after.
+  - **What to do.** Port your views as in the example below. Where your code still needs a uGUI object, take it from the part.
+  - **How long it takes.** A view changes only its types and a few calls, and builds the same window.
+
+| Old | New |
+|---|---|
+| `Layout row = KodeWindow.Row(window.Root);` | `IPart root = KodeWindow.PartOf(window.Root); IPart row = KodeWindow.Row(root);` |
+| `UIText t = KodeWindow.Label(row, "…");` | `IPart t = KodeWindow.Label(row, "…");` |
+| `UIButton b = KodeWindow.Button(row, "…", onClick);` | `IPart b = KodeWindow.Button(row, "…", onClick);` |
+| `w.Visible(x.gameObject, () => …);` | `w.Visible(part, () => …);` (a section part hides its header and body) |
+| `Tooltips.Add(x.gameObject, "…");` | `KodeWindow.Tooltip(part, "…");` |
+| `w.ToneText(label, …)`, `w.Wrap(label)`, `KodeWindow.WrapToWidth(label)`, `KodeWindow.SetText(label, …)` | the same calls with the label's part |
+| a helper of yours that takes a `UIObject` | pass `KodeWindow.UI(part)`: the uGUI object the part's children go in |
+| a uGUI object a factory gave you, used as a part | `KodeWindow.PartOf(obj)` |
+| `label.tmpText`, `button.gameObject` | `KodeWindow.TextOf(part)`, `KodeWindow.ObjectOf(part)`, read once when you build |
+| a lazy builder `Action<Layout> b` (`Section`, `LazyPanel`) | unchanged; inside, `IPart p = KodeWindow.PartOf(b);` |
+
+Porting a view, before:
+
+```csharp
+Layout box = KodeWindow.Panel(w.Root);
+UIText status = w.BoundLabel(box, () => autopilot.Status, true);
+UIButton stop = KodeWindow.Button(box, "Stop", autopilot.Stop);
+w.Visible(stop.gameObject, () => autopilot.Running);
+Tooltips.Add(stop.gameObject, "Stops the autopilot");
+```
+
+after:
+
+```csharp
+IPart box = KodeWindow.Panel(KodeWindow.PartOf(w.Root));
+IPart status = w.BoundLabel(box, () => autopilot.Status, true);
+IPart stop = KodeWindow.Button(box, "Stop", autopilot.Stop);
+w.Visible(stop, () => autopilot.Running);
+KodeWindow.Tooltip(stop, "Stops the autopilot");
+```
+
+Content that has no part keeps the old overloads until the next change: a popover's panel (it has no window to record in), a virtual list's rows, and the content of a `ScrollList`. Wrap those calls in `#pragma warning disable CS0618` / `restore`, with the reason, as MechJeb's own views do.
+

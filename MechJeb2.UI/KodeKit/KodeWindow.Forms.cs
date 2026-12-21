@@ -1,3 +1,5 @@
+// KodeKit's own uGUI factories build on each other: their [Obsolete] (for other mods' views) is not for KodeKit itself
+#pragma warning disable CS0618
 using System;
 using KodeUI;
 using TMPro;
@@ -15,6 +17,7 @@ namespace KodeKit
         /// write a draft that shows, with an error line under each field, until the footer's Apply
         /// (<see cref="FormView.Footer"/>) writes them all as one change. The model is on the window's commit path (one undo step per Apply).
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public FormView Form(UIObject parent, out Headless.FormModel model, string label = null)
         {
             model = new Headless.FormModel(Commits);

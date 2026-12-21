@@ -1,3 +1,5 @@
+// KodeKit's own uGUI factories build on each other: their [Obsolete] (for other mods' views) is not for KodeKit itself
+#pragma warning disable CS0618
 using System;
 using System.Collections.Generic;
 using KodeKit.Headless;
@@ -19,6 +21,7 @@ namespace KodeKit
         /// entry, and usable alone. Each chip is one <see cref="StyledPart"/> (<see cref="StyleParts.Kbd"/>) over a label that is no
         /// layout driver, in the row's own height.
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public static Layout KbdChip(UIObject parent, string text)
         {
             Layout row = parent.Add<Layout>("Kbd");
@@ -60,6 +63,7 @@ namespace KodeKit
         /// While a menu is open, resting the pointer on another trigger moves it there. Pointer only: the arrows are not routed (they
         /// would be KSP's camera keys while the window is only hovered).
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public MenubarView Menubar(UIObject parent, out Headless.MenubarModel model, string label = null)
         {
             string shown = label ?? LabelBefore(parent);
@@ -88,6 +92,7 @@ namespace KodeKit
         /// under the two. The main part shows the default entry's label and runs it; with <paramref name="remembersLast"/> an entry
         /// picked from the menu becomes the default.
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Layout SplitButton(UIObject parent, IEnumerable<MenuEntry> entries, out Headless.SplitButtonModel model, bool remembersLast = false,
             int defaultIndex = 0, string label = null)
         {

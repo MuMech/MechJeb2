@@ -139,11 +139,13 @@ namespace KodeKit
         /// <see cref="LabelBefore"/>). The keys are the model's (<see cref="Headless.RangeSliderModel.Key(Headless.PartKey, Headless.ChangeSource)"/>),
         /// for a host that routes them through a keyboard scope: the slider is pointer-only in game, as <see cref="Slider"/> is.
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public RangeSliderView RangeSlider(UIObject parent, Func<Headless.FloatRange> get, Action<Headless.FloatRange> set, float min, float max,
             float step = 0, float minGap = 0, string label = null, Headless.ScaleKind scale = Headless.ScaleKind.Linear, Func<bool> enabled = null) =>
             RangeSlider(parent, get, set, min, max, step, minGap, label, scale, out _, enabled);
 
         /// <summary><see cref="RangeSlider(UIObject, Func{Headless.FloatRange}, Action{Headless.FloatRange}, float, float, float, float, string, Headless.ScaleKind, Func{bool})"/> that also gives the model it draws.</summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public RangeSliderView RangeSlider(UIObject parent, Func<Headless.FloatRange> get, Action<Headless.FloatRange> set, float min, float max,
             float step, float minGap, string label, Headless.ScaleKind scale, out Headless.RangeSliderModel model, Func<bool> enabled = null)
         {

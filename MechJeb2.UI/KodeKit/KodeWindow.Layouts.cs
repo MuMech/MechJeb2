@@ -1,3 +1,5 @@
+// KodeKit's own uGUI factories build on each other: their [Obsolete] (for other mods' views) is not for KodeKit itself
+#pragma warning disable CS0618
 using System;
 using KodeUI;
 using TMPro;
@@ -58,6 +60,7 @@ namespace KodeKit
         /// A section header: small, upper case, in the theme's header colour. Hidden when <see cref="ShowHeaders"/> is off
         /// (the setting "Section headers"), unless <paramref name="always"/>.
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public static UIText Header(UIObject parent, string text, bool always = false)
         {
             // labels that become headers often end in a colon ("Mode:"); a header doesn't need it
@@ -85,6 +88,7 @@ namespace KodeKit
         }
 
         /// <summary>A hairline across the parent, in the theme's rule colour.</summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public static Image Rule(UIObject parent)
         {
             GameObject go = Child(parent.transform, "Rule", typeof(Image), typeof(LayoutElement));
@@ -101,6 +105,7 @@ namespace KodeKit
         // ---- buttons with a role ----
 
         /// <summary>A button whose look says what it does: the main action, a destructive one, or a selected choice.</summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public static UIButton Button(UIObject parent, string text, Action onClick, ButtonRole role, bool flexible = false) =>
             Role(Button(parent, text, onClick, flexible), role);
 
@@ -152,6 +157,7 @@ namespace KodeKit
         /// An on/off switch: a pill track in the accent colour when on, with a knob that moves across. <paramref name="label"/> names it
         /// (a '#key' or a text; null: the label right before it in its row, <see cref="LabelBefore"/>).
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Toggle Switch(UIObject parent, Func<bool> get, Action<bool> set, string label = null)
         {
             label = label ?? LabelBefore(parent);
@@ -217,6 +223,7 @@ namespace KodeKit
         /// A click on a third of the track moves the knob there. The right position is "on", in the accent colour.
         /// </summary>
         /// <param name="label">Its name (a '#key' or a text; null: the label right before it in its row).</param>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Button Switch3(UIObject parent, string[] names, Func<int> get, Action<int> set, string label = null)
         {
             label = label ?? LabelBefore(parent);
@@ -292,6 +299,7 @@ namespace KodeKit
         }
 
         /// <summary>A switch on the left and its label (a click on the label flips it too).</summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Toggle SwitchRow(UIObject parent, string text, Func<bool> get, Action<bool> set) => SwitchToggle(parent, text, get, set, null);
 
         /// <summary>
@@ -350,6 +358,7 @@ namespace KodeKit
         /// returns, remembered per window and title for the session. With the "Section headers" setting off there is no
         /// header, and the panel always shows.
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Layout Group(UIObject parent, string title, bool open = true)
         {
             if (ShowHeaders) return FoldSection(parent, title, open, Root.name + "/" + title, false, null, SpecKinds.Group);
@@ -456,10 +465,12 @@ namespace KodeKit
         /// rest (modes, settings, values).
         /// </summary>
         /// <param name="label">The choice's name (a '#key' or a text; null: the label right before it in its row, <see cref="LabelBefore"/>).</param>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Layout Segmented(UIObject parent, string[] items, Func<int> get, Action<int> set, ChoiceStyle style = ChoiceStyle.Joined, string label = null) =>
             Segmented(parent, items, get, set, style, out _, label);
 
         /// <summary>A <see cref="Segmented"/> that also hands out the model it draws (Tabs shows its pages from it).</summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Layout Segmented(UIObject parent, string[] items, Func<int> get, Action<int> set, ChoiceStyle style, out Headless.ChoiceModel model,
             string label = null) => SegmentedCore(parent, items, get, set, style, out model, out _, label);
 
@@ -468,6 +479,7 @@ namespace KodeKit
         /// <paramref name="attention"/> is true for a tab, its text takes the warn tone (<see cref="Headless.StyleParts.TabAttention"/>),
         /// as a page with something to fix. Read at every sync. Tabs only: the other styles have no attention look.
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Layout Segmented(UIObject parent, string[] items, Func<int> get, Action<int> set, ChoiceStyle style, Func<int, bool> attention,
             string label = null)
         {
@@ -578,6 +590,7 @@ namespace KodeKit
         /// once (a <see cref="Segmented"/> "Step" row). <paramref name="label"/> names it (a '#key' or a text; null: the label right before
         /// it in its row, <see cref="LabelBefore"/>).
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Layout Stepper(UIObject parent, Func<string> text, Action<string> setText, Action<double> add, Func<double> step, float width,
             Func<bool> valid = null, bool repeat = false, string label = null) =>
             Stepper(parent, text, setText, add, step, width, valid, repeat, label, out _);
@@ -587,6 +600,7 @@ namespace KodeKit
         /// also gives the model it draws. The opt-in extras, <c>.Scrub()</c>, <c>.Wheel()</c> and <c>.Percent()</c>
         /// (<see cref="StepperViews"/>), are called on what this returns; none is on unless asked for.
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Layout Stepper(UIObject parent, Func<string> text, Action<string> setText, Action<double> add, Func<double> step, float width,
             Func<bool> valid, bool repeat, string label, out Headless.StepperModel model) =>
             Stepper(parent, text, setText, add, step, width, valid, repeat, label, null, null, out model);
@@ -734,6 +748,7 @@ namespace KodeKit
         /// An on/off chip: a pill with an optional colour dot and a label, filled when on, outlined and dim when off
         /// (recorder series, Delta-V options). Put several in a <see cref="FlowWrap"/>.
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public UIButton Chip(UIObject parent, string text, Func<bool> get, Action<bool> set, Color? dot = null)
         {
             Headless.CommitTarget<bool> target = Target("Chip", get, set, text);
@@ -800,6 +815,7 @@ namespace KodeKit
         /// A small upper-case pill of text in a tone's colour ("LIMITING", "ON"), as tall as its text and a pixel above and below it,
         /// the text centred. Show it with <see cref="Visible"/>.
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public LayoutPanel Badge(UIObject parent, string text, Tone tone)
         {
             const float pad = 1;
@@ -846,6 +862,7 @@ namespace KodeKit
         /// rows added to it. At the bottom (added last) it says who is in control; at the top it lists what is wrong.
         /// The tone is read every frame.
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Layout StatusBar(UIObject parent, Func<Tone> tone)
         {
             LayoutPanel p = parent.Add<LayoutPanel>("StatusBar");
@@ -974,6 +991,7 @@ namespace KodeKit
         /// <paramref name="template"/> is the widest value text expected, which sizes its cell. Several meters one under the other
         /// line up their bars in a grid: <see cref="PropertyGrid.Meter"/>.
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public MeterHandle Meter(UIObject parent, string label, Headless.GaugeModel model, string template = "000 % high")
         {
             Layout row = parent.Add<Layout>("Meter");
@@ -1161,9 +1179,11 @@ namespace KodeKit
             }
         }
 
+        [Obsolete("use the IPart overload; see USING Changes")]
         public static ActionBarRow ActionBar(UIObject parent) => ActionBar(parent, null);
 
         /// <summary>The action bar of <paramref name="window"/>: its model follows the buttons from the window's sync.</summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public static ActionBarRow ActionBar(UIObject parent, KodeWindow window)
         {
             ActionBarRow bar = ActionBarLayout(parent);
@@ -1191,6 +1211,7 @@ namespace KodeKit
         // ---- grids ----
 
         /// <summary>Rows of <paramref name="columns"/> cells, all the same size (<see cref="UniformGridLayout"/>).</summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public static Layout UniformGrid(UIObject parent, int columns, float spacing = 2)
         {
             Layout g = parent.Add<Layout>("UniformGrid");
@@ -1204,6 +1225,7 @@ namespace KodeKit
         }
 
         /// <summary>Children left to right, wrapping at the window's width (<see cref="FlowLayout"/>).</summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public static Layout FlowWrap(UIObject parent, float spacing = 4)
         {
             Layout g = parent.Add<Layout>("FlowWrap");
@@ -1235,6 +1257,7 @@ namespace KodeKit
         /// Up to eight cells around a centre, all the same size (the SmartASS navball cross, the landing nudge pad).
         /// <paramref name="cell"/>: the smallest cell size (0: the widgets' own).
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public static CompassGrid Compass(UIObject parent, float cell = 0)
         {
             Layout grid = UniformGrid(parent, 3);
@@ -1429,6 +1452,7 @@ namespace KodeKit
             }
         }
 
+        [Obsolete("use the IPart overload; see USING Changes")]
         public PropertyGrid Properties(UIObject parent)
         {
             Layout table = parent.Add<Layout>("PropertyGrid");
@@ -1449,14 +1473,17 @@ namespace KodeKit
         /// pages. Without get/set the window keeps the selection itself. The tabs are a <see cref="Headless.ChoiceModel"/> (tab
         /// items); the pages follow its shown entry, so a pick shows its page in the same frame.
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Layout[] Tabs(UIObject parent, string[] titles, Func<int> get = null, Action<int> set = null, string label = null) =>
             Tabs(parent, titles, get, set, out _, label);
 
         /// <summary>A <see cref="Tabs"/> that also hands out its model.</summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Layout[] Tabs(UIObject parent, string[] titles, Func<int> get, Action<int> set, out Headless.ChoiceModel model, string label = null) =>
             Tabs(parent, titles, get, set, out _, out model, label);
 
         /// <summary>A <see cref="Tabs"/> that also hands out its <see cref="Headless.TabPanelModel"/> (the shown page and the parts).</summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Layout[] Tabs(UIObject parent, string[] titles, Func<int> get, Action<int> set, out Headless.TabPanelModel tabs, out Headless.ChoiceModel model,
             string label = null)
         {
@@ -1501,10 +1528,12 @@ namespace KodeKit
         /// <see cref="Headless.ChoiceModel"/> of options (nothing selected is allowed): a click picks through it, and its shown
         /// entry marks the row.
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Layout MasterDetail(UIObject parent, float listWidth, float height, int count, Func<int, string> name, Func<int, string> group,
             Func<int> get, Action<int> set) => MasterDetail(parent, listWidth, height, count, name, group, get, set, out _);
 
         /// <summary>A <see cref="MasterDetail"/> that also hands out its list's model.</summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Layout MasterDetail(UIObject parent, float listWidth, float height, int count, Func<int, string> name, Func<int, string> group,
             Func<int> get, Action<int> set, out Headless.ChoiceModel model)
         {
@@ -1525,6 +1554,7 @@ namespace KodeKit
         /// <paramref name="load"/> gives saved sizes under <paramref name="id"/> (<paramref name="save"/> is told each drag). Hands out
         /// the list's model and the split's. Returns the details panel.
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Layout MasterDetail(UIObject parent, float listWidth, float height, int count, Func<int, string> name, Func<int, string> group,
             Func<int> get, Action<int> set, out Headless.ChoiceModel model, out Headless.SplitModel split, float minList = 80, float minDetail = 120,
             string id = null, Func<string, float[]> load = null, Action<string, float[], Headless.ChangeSource, Headless.ChangeReason> save = null)

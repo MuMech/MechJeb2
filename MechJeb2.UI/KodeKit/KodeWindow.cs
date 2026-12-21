@@ -1,3 +1,5 @@
+// KodeKit's own uGUI factories build on each other: their [Obsolete] (for other mods' views) is not for KodeKit itself
+#pragma warning disable CS0618
 using System;
 using System.Collections.Generic;
 using KodeUI;
@@ -524,6 +526,7 @@ namespace KodeKit
         /// GUILayout.HorizontalSlider: a flexible-width slider bound to a value. <paramref name="label"/> names it (a '#key' or a text; null:
         /// the label right before it in its row, <see cref="LabelBefore"/>).
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Slider Slider(UIObject parent, Func<float> get, Action<float> set, float min = 0, float max = 1, string label = null) =>
             Slider(parent, get, set, min, max, label, Headless.ScaleKind.Linear, out _);
 
@@ -532,6 +535,7 @@ namespace KodeKit
         /// its own, so the first one's signature stays as it was). A <see cref="Headless.ScaleKind.Log"/> scale spaces the values by
         /// ratio along the track (min must be above 0).
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Slider Slider(UIObject parent, Func<float> get, Action<float> set, float min, float max, string label, Headless.ScaleKind scale) =>
             Slider(parent, get, set, min, max, label, scale, out _);
 
@@ -539,6 +543,7 @@ namespace KodeKit
         /// <see cref="Slider(UIObject, Func{float}, Action{float}, float, float, string, Headless.ScaleKind)"/> that also gives the
         /// model it draws. A <see cref="Headless.ScaleKind.Log"/> scale spaces the values by ratio along the track (min must be above 0).
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Slider Slider(UIObject parent, Func<float> get, Action<float> set, float min, float max, string label, Headless.ScaleKind scale,
             out Headless.SliderModel model)
         {
@@ -634,6 +639,7 @@ namespace KodeKit
         // ---- panels and lists ----
 
         /// <summary>A vertical group that fills the width (GUILayout.BeginVertical): rows stacked, each as wide as the panel.</summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public static Layout Panel(UIObject parent)
         {
             Layout l = parent.Add<Layout>("Panel");
@@ -655,6 +661,7 @@ namespace KodeKit
         /// it, the list takes what width the window gives. Give the rows a width that doesn't change with what is shown, or the
         /// window follows it.
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public static ScrollView ScrollList(UIObject parent, float height, out Layout content, int spacing = 0, bool fitWidth = false)
         {
             ScrollView sv = parent.Add<ScrollView>("Scroll");
@@ -715,6 +722,7 @@ namespace KodeKit
         // ---- lists ----
 
         /// <summary>A dark backdrop for a vertical list of rows (ListRow), like IMGUI's scroll views.</summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public static Layout ListBox(UIObject parent)
         {
             LayoutPanel box = parent.Add<LayoutPanel>("List");
@@ -734,12 +742,14 @@ namespace KodeKit
         /// A flat, left-aligned clickable row for lists (item pickers, help topics): no button frame, a hover highlight
         /// and a hairline separator. SetSelected marks the selected row (yellow text and a bar on the left).
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public static UIButton ListRow(UIObject parent, string text, Action onClick) => ListRow(parent, text, onClick, out _);
 
         /// <summary>What a list row with no text is called: "Empty row".</summary>
         internal const string EmptyRowLabelKey = KodeKitHost.LocPrefix + "Label_EmptyRow";
 
         /// <summary>A <see cref="ListRow(UIObject, string, Action)"/> and its <see cref="Headless.ButtonModel"/> (its click, its selected state).</summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public static UIButton ListRow(UIObject parent, string text, Action onClick, out Headless.ButtonModel model)
         {
             UIButton b = parent.Add<UIButton>("ListRow");
@@ -790,6 +800,7 @@ namespace KodeKit
         }
 
         /// <summary>A flat clickable column header (stage stats): dim text that brightens on hover, no button frame.</summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public static UIButton HeaderButton(UIObject parent, string text, Action onClick)
         {
             UIButton b = ListRow(parent, text, onClick);
@@ -835,6 +846,7 @@ namespace KodeKit
         /// it shows rather than with the window: a window with many alternative panels (the planner's operations, the
         /// attitude controllers) then builds only the one in view when it opens.
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Layout LazyPanel(UIObject parent, Func<bool> visible, Action<Layout> build)
         {
             Layout panel = Panel(parent);
@@ -844,6 +856,7 @@ namespace KodeKit
         }
 
         /// <summary>A collapsible section whose contents are made the first time it is open (a folded section costs nothing until then).</summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Layout Section(UIObject parent, string title, bool open, Action<Layout> build, string key = null)
         {
             Layout content = SectionCore(parent, title, open, key ?? title, true);
@@ -856,6 +869,7 @@ namespace KodeKit
         /// is inside, read while it is folded. The line takes the header's width after the title, never more, and is cut with
         /// "…"; a click on it folds or unfolds as one on the title does. The getter is called every frame: return cached strings.
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Layout Section(UIObject parent, string title, bool open, Action<Layout> build, string key, Func<string> summary)
         {
             Layout content = FoldSection(parent, title, open, key ?? title, true, summary);
@@ -907,12 +921,14 @@ namespace KodeKit
         /// A collapsible section: a header row ("-"/"+" and the title) and a content panel it shows or hides. Returns the
         /// content panel. The open/closed state is remembered per key for the session (key defaults to the title).
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Layout Section(UIObject parent, string title, bool open = true, string key = null) => SectionCore(parent, title, open, key ?? title, false);
 
         // lazy: a folded section starts inactive and its contents are made when it opens; else they are made now, open
         Layout SectionCore(UIObject parent, string title, bool open, string key, bool lazy) => FoldSection(parent, title, open, key, lazy);
 
         /// <summary>A static text that wraps to the window width (help texts, long descriptions).</summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public static UIText Paragraph(UIObject parent, string text)
         {
             UIText t = WrapToWidth(Label(parent, text, true));
@@ -981,6 +997,7 @@ namespace KodeKit
 
         // ---- layout ----
 
+        [Obsolete("use the IPart overload; see USING Changes")]
         public static Layout Row(UIObject parent)
         {
             Layout row = parent.Add<Layout>("Row");
@@ -991,6 +1008,7 @@ namespace KodeKit
             return row;
         }
 
+        [Obsolete("use the IPart overload; see USING Changes")]
         public static LayoutPanel Box(UIObject parent)
         {
             LayoutPanel box = parent.Add<LayoutPanel>("Box");
@@ -1002,6 +1020,7 @@ namespace KodeKit
             return box;
         }
 
+        [Obsolete("use the IPart overload; see USING Changes")]
         public static void FlexibleSpace(UIObject parent)
         {
             UIEmpty e = parent.Add<UIEmpty>();
@@ -1009,6 +1028,7 @@ namespace KodeKit
             RecordIn(parent, e.gameObject, SpecKinds.Space);
         }
 
+        [Obsolete("use the IPart overload; see USING Changes")]
         public static void Space(UIObject parent, float w)
         {
             UIEmpty e = parent.Add<UIEmpty>();
@@ -1018,6 +1038,7 @@ namespace KodeKit
 
         // ---- widgets ----
 
+        [Obsolete("use the IPart overload; see USING Changes")]
         public static UIText Label(UIObject parent, string text, bool flexible = false)
         {
             UIText t = parent.Add<UIText>();
@@ -1042,6 +1063,7 @@ namespace KodeKit
         /// A layout cell of fixed height (and fixed or flexible width) whose child text does not drive layout.
         /// Size it from a template string as wide as the widest expected value; it re-sizes on theme change.
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public static UIText LiveLabel(UIObject parent, string template, bool flexible) => IsolatedLabel(parent, template, flexible);
 
         const string LiveCellName = "LiveCell";
@@ -1093,6 +1115,7 @@ namespace KodeKit
         /// A label that changes, in a cell sized from <paramref name="template"/> (the longest text it shows), so the text
         /// never drives the layout. The getter is called every frame: return cached strings.
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public UIText BoundLabel(UIObject parent, string template, Func<string> value, bool flexible = false)
         {
             UIText t = LiveLabel(parent, template, flexible);
@@ -1108,6 +1131,7 @@ namespace KodeKit
             return t;
         }
 
+        [Obsolete("use the IPart overload; see USING Changes")]
         public UIText BoundLabel(UIObject parent, Func<string> value, bool flexible = false)
         {
             // a fixed-size box with no layout group: a text change stops LayoutRebuilder.MarkLayoutForRebuild at the
@@ -1168,10 +1192,12 @@ namespace KodeKit
             return s;
         }
 
+        [Obsolete("use the IPart overload; see USING Changes")]
         public static UIButton Button(UIObject parent, string text, Action onClick, bool flexible = false) =>
             Button(parent, text, onClick, flexible, out _);
 
         /// <summary>A <see cref="Button(UIObject, string, Action, bool)"/> and its <see cref="Headless.ButtonModel"/> (its click and its part).</summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public static UIButton Button(UIObject parent, string text, Action onClick, bool flexible, out Headless.ButtonModel model)
         {
             UIButton b = parent.Add<UIButton>();
@@ -1255,6 +1281,7 @@ namespace KodeKit
         }
 
         /// <summary>A button showing only a sprite (e.g. <see cref="Sprites.Arrow"/>), sized like a one-character button.</summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public static UIButton IconButton(UIObject parent, Sprite icon, Action onClick)
         {
             UIButton b = Button(parent, "", onClick);
@@ -1303,9 +1330,11 @@ namespace KodeKit
             return row;
         }
 
+        [Obsolete("use the IPart overload; see USING Changes")]
         public static UIButton RepeatButton(UIObject parent, string text, Action action) => RepeatButton(parent, text, action, out _);
 
         /// <summary>A <see cref="RepeatButton(UIObject, string, Action)"/> and its model: its <see cref="Headless.ButtonModel.Hold"/> is the hold-repeat, its part Pressed while held.</summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public static UIButton RepeatButton(UIObject parent, string text, Action action, out Headless.ButtonModel model)
         {
             UIButton b = Button(parent, text, () => { }, false, out model);
@@ -1330,10 +1359,12 @@ namespace KodeKit
         }
 
         /// <summary>A toggle whose label colour follows a state (MechJeb's Green/Yellow/RedToggle styles).</summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Toggle Toggle(UIObject parent, string text, Func<bool> get, Action<bool> set, Func<Tone> tone) =>
             ToneLabel(Toggle(parent, text, get, set), tone);
 
         /// <summary>A checkbox whose label colour follows a state.</summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Toggle CheckBox(UIObject parent, string text, Func<bool> get, Action<bool> set, Func<Tone> tone) =>
             ToneLabel(CheckBox(parent, text, get, set), tone);
 
@@ -1347,11 +1378,13 @@ namespace KodeKit
         public static TMP_Text LabelOf(Toggle toggle) => toggle.transform.parent.GetComponentInChildren<ToggleLabelClick>().GetComponent<TMP_Text>();
 
         /// <summary>A switch and its label. The label flips it too.</summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Toggle Toggle(UIObject parent, string text, Func<bool> get, Action<bool> set, Func<bool> green = null) =>
             SwitchToggle(parent, text, get, set, green);
 
         /// <summary>A checkbox and its label (the menu's window list keeps checkboxes; <see cref="Toggle(UIObject, string, Func{bool}, Action{bool}, Func{bool})"/> is a switch).</summary>
         /// <param name="name">Its name when <paramref name="text"/> is empty (a check box in a table's cell; null: the label right before it).</param>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Toggle CheckBox(UIObject parent, string text, Func<bool> get, Action<bool> set, Func<bool> green = null, string name = null) =>
             CheckBox(parent, text, get, set, green, name, false);
 
@@ -1361,6 +1394,7 @@ namespace KodeKit
         /// in a row that doesn't stretch. Its changes are view state, not a setting: its commits neither save the window's settings nor
         /// go on its undo stack. No key or modifier is read: a click toggles it.
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Toggle SelectBox(UIObject parent, Func<bool> get, Action<bool> set, string name, string text = null) =>
             CheckBox(parent, text, get, set, null, name, true);
 
@@ -1425,10 +1459,12 @@ namespace KodeKit
         /// [&lt;] label [&gt;]: steps through <paramref name="count"/> entries, wrapping around. <paramref name="name"/> names the control
         /// (a '#key' or a text; null: the label right before it, <see cref="LabelBefore"/>); <paramref name="label"/> is the entry shown.
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public void ArrowSelector(UIObject parent, Func<int> get, Action<int> set, int count, Func<string> label, string name = null) =>
             ArrowCore(parent, get, set, count, null, label, name);
 
         /// <summary>ArrowSelector over a list whose length changes (e.g. maneuver nodes).</summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public void ArrowSelector(UIObject parent, Func<int> get, Action<int> set, Func<int> count, Func<string> label, string name = null) =>
             ArrowCore(parent, get, set, 0, count ?? throw new ArgumentNullException(nameof(count)), label, name);
 
@@ -1461,6 +1497,7 @@ namespace KodeKit
         /// <summary>GUILayout.SelectionGrid with one row: a button per item, the selected one tinted green (<see cref="Segmented"/> is the joined control).</summary>
         /// <param name="padding">0: normal buttons; else like <see cref="Padded"/>.</param>
         /// <param name="label">The choice's name (a '#key' or a text; null: the label right before it in its row).</param>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public void SelectionGrid(UIObject parent, string[] items, Func<int> get, Action<int> set, int padding = 0, string label = null) =>
             SelectionGrid(parent, items, get, set, out _, padding, label);
 
@@ -1468,6 +1505,7 @@ namespace KodeKit
         /// <see cref="SelectionGrid(UIObject, string[], Func{int}, Action{int}, int, string)"/> with the model it draws, for a caller that
         /// sets its <see cref="Headless.ChoiceModel.EnabledWhen"/> or reads it.
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public void SelectionGrid(UIObject parent, string[] items, Func<int> get, Action<int> set, out Headless.ChoiceModel model,
             int padding = 0, string label = null)
         {
