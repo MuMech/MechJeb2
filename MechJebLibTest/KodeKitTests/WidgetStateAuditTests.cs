@@ -76,7 +76,8 @@ namespace MechJebLibTest.KodeKitTests
         }
 
         private const string ThemeTransition = "the theme's own transition on the button", FieldText = "EditField's text in the bad tone",
-            ThemeTransitionBox = "the theme's own transition on the box", ThemeTransitionField = "the theme's own transition on the field";
+            ThemeTransitionBox = "the theme's own transition on the box", ThemeTransitionField = "the theme's own transition on the field",
+            FieldLooks = "the theme's own transition on the field; its frame shows Focus, its text part Invalid";
 
         private static Site S(string widget, string part, Ch ch, StyleFlags own, StyleFlags raised, StyleFlags mask, string source, bool control = false) =>
             new Site { Widget = widget, Part = part, Channels = ch, Own = own, Raised = raised, Mask = mask, Control = control, Source = source };
@@ -125,10 +126,10 @@ namespace MechJebLibTest.KodeKitTests
             S("Toggle group (Chips)", StyleParts.Chip, IT, Selectable, O | D | L, All, "KodeWindow.Choices.cs ToggleGroup", true),
             S("Chip", StyleParts.Chip, IT, Selectable, O | D, All, "KodeWindow.Layouts.cs Chip (binder without its control)"),
 
-            // a stepper: its field (the field's Invalid is EditField's text colour) and its two buttons; the stepper's binder paints no
-            // part, it writes the three controls' interactable from the model's Disabled, which their Selectables give their parts
-            S("Stepper field", StyleParts.StepperField, Img, Selectable, I, N, "KodeWindow.Layouts.cs Stepper: field").Shows(I, FieldText),
-            S("Stepper button", StyleParts.StepperButton, IT, Selectable, N, N, "KodeWindow.Layouts.cs StepButton"),
+            // a stepper: its field (the field's Invalid is its text part's, from the field's own model) and its two buttons; the
+            // stepper's binder paints the three parts and writes their controls' interactable from the model's Disabled
+            S("Stepper field", StyleParts.StepperField, Img, Selectable, D | I, All, "KodeWindow.Layouts.cs Stepper: field", true).Shows(I, FieldText),
+            S("Stepper button", StyleParts.StepperButton, IT, Selectable, D, All, "KodeWindow.Layouts.cs StepButton", true),
 
             // title-bar buttons
             S("Title icon", StyleParts.TitleIcon, IT, Selectable, N, N, "KodeWindow.Layouts.cs TitleButton"),
@@ -150,8 +151,11 @@ namespace MechJebLibTest.KodeKitTests
             S("Breadcrumb more", StyleParts.Crumb, IT, Selectable, D | L, All | L, "Breadcrumb.cs: the … crumb (Expanded as Highlighted)", true),
 
             // the focus frame: an edit field's (Set) and a dialog stop's (mask Focus; Confirm's Disabled through its button)
-            S("Edit field", StyleParts.Field, Ch.Alpha, Selectable, N, N, "EditField.cs: StyledPart.Fade").Shows(H | P, ThemeTransitionField),
-            S("Edit field", StyleParts.FocusFrame, Img, N, F, F, "EditField.cs: frame.Set(Focus)"),
+            // an edit field: its model's Focus and Invalid (mask F | I; Disabled is the field's own) paint its fade part, its text part
+            // (Invalid: the bad tone) and its frame (Focus), made the first time the model is focused
+            S("Edit field", StyleParts.Field, Ch.Alpha, Selectable, F | I, F | I, "EditField.cs: StyledPart.Fade, BindField").Shows(H | P | F | I, FieldLooks),
+            S("Edit field", StyleParts.FieldText, Txt, N, F | I, F | I, "EditField.cs BindField: the field's text"),
+            S("Edit field", StyleParts.FocusFrame, Img, N, F | I, F | I, "EditField.cs BindField: the frame (Focus)"),
             S("Dialog button", StyleParts.FocusFrame, Img, N, F | D, F, "Dialog.cs: stop frames (mask Focus), Confirm's interactable", true),
             S("Dialog button", StyleParts.ButtonPrimary, IT, Selectable, N, N, "Dialog.cs: the stop's button"),
             S("Dialog input", StyleParts.FocusFrame, Img, N, F | I, F, "Dialog.cs: the input's frame (mask Focus; Invalid is EditField's text colour)").Shows(I, FieldText),
@@ -173,7 +177,13 @@ namespace MechJebLibTest.KodeKitTests
             S("Range thumb", StyleParts.RangeThumb, Img, Pointer, L, All, "KodeWindow.Numbers.cs RangeSlider: thumbs"),
 
             // a slider: its handle painted as a range thumb from the slider's root (the whole slider takes the pointer), the root fading it all
-            S("Slider", StyleParts.Slider, Img, Selectable, N, N, "KodeWindow.cs Slider: the handle, StyledPart.Add on the root"),
+            S("Slider", StyleParts.Slider, Img, Selectable, D, All, "KodeWindow.cs Slider: the handle, StyledPart.Add on the root (binder without its control)"),
+
+            // a folding section's chevron: right while folded, down while open (Expanded as Highlighted)
+            S("Fold section", StyleParts.FoldHeader, Img, N, L, All | L, "KodeWindow.Layouts.cs FoldSection: chevron"),
+
+            // an action bar's buttons: Disabled read from each button (no control), painted on its role part by emphasis
+            S("Action bar button", StyleParts.ButtonPrimary, IT, Selectable, D, All, "KodeWindow.Layouts.cs ActionBarRow (BindRows)"),
 
             // feedback
             S("Busy meter", StyleParts.BusyBar, Img, N, B, B, "KodeWindow.Feedback.cs BusyMeter: driver Set(Busy)"),
@@ -414,6 +424,8 @@ namespace MechJebLibTest.KodeKitTests
         /// </summary>
         private static readonly string[] ByDesign =
         {
+            "invisible: Action bar button: Focus over rest",
+            "invisible: Stepper field: Focus over Invalid",
             "invisible: Breadcrumb crumb: Focus over On",
             "invisible: Breadcrumb crumb: Focus over rest",
             "invisible: Breadcrumb more: Focus over Highlighted",
@@ -561,17 +573,17 @@ namespace MechJebLibTest.KodeKitTests
             { "ComboBox.cs", 7 },
             { "CommandPalette.cs", 2 },
             { "Dialog.cs", 2 },
-            { "EditField.cs", 2 },
+            { "EditField.cs", 4 },
             { "FilePicker.cs", 1 },
             { "Graphs.cs", 1 },
             { "KodeWindow.Choices.cs", 1 },
             { "KodeWindow.Feedback.cs", 7 },
             { "KodeWindow.Forms.cs", 1 },
-            { "KodeWindow.Layouts.cs", 12 },
+            { "KodeWindow.Layouts.cs", 15 },
             { "KodeWindow.MenuWidgets.cs", 6 },
             { "KodeWindow.Numbers.cs", 3 },
             { "KodeWindow.Split.cs", 2 },
-            { "KodeWindow.cs", 6 },
+            { "KodeWindow.cs", 7 },
             { "MenuPopup.cs", 2 },
             { "NodeCanvas.cs", 6 },
             // the binder's own bind: it adds the part a slot declares (PartSlot.Style), whose looks are its widget's sites above

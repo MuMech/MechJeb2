@@ -84,7 +84,15 @@ namespace KodeKit.Headless
             this.mask = mask | expandedAs;
             this.look = look ?? StyleStates.From;
             model.PartsChanged += Repaint;
+            if (!painting.TryGetValue(model, out _)) painting.Add(model, this);
         }
+
+        // the models some binder paints, held weakly: a model gone with its window drops out
+        static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IPartProps, PartBinder> painting =
+            new System.Runtime.CompilerServices.ConditionalWeakTable<IPartProps, PartBinder>();
+
+        /// <summary>Whether a binder was made for <paramref name="model"/> (a view's check that every model it made is painted).</summary>
+        public static bool Paints(IPartProps model) => model != null && painting.TryGetValue(model, out _);
 
         // a part's flags as style flags: the model's, and Expanded as the flag the view asked for
         StyleFlags Style(PartFlags f)

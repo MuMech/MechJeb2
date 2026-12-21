@@ -97,7 +97,10 @@ namespace KodeKit.Headless
         /// <summary>The slot of the panel.</summary>
         public const int PanelSlot = 1;
 
-        static readonly PartSlot[] Slots = { new PartSlot("header", PartRole.Button), new PartSlot("panel", PartRole.Region) };
+        /// <summary>The slot of the header.</summary>
+        public const int HeaderSlot = 0;
+
+        static readonly PartSlot[] Slots = { new PartSlot("header", PartRole.Button, style: StyleParts.FoldHeader), new PartSlot("panel", PartRole.Region) };
         readonly PartsClock clock = new PartsClock();
 
         /// <summary>Moves at every change of the open state.</summary>

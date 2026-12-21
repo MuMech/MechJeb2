@@ -250,8 +250,8 @@ namespace KodeKit.Headless
         bool Select(int i, ChangeSource source, ChangeReason reason)
         {
             if (i < 0 || i >= Count) return false;
-            // a press on an entry hides the keys' cursor; a key's pick keeps it
-            if (reason == ChangeReason.ItemPress) ShowCursor(false);
+            // a press on an entry or on an arrow selector's arrow hides the keys' cursor; a key's pick keeps it
+            if (reason == ChangeReason.ItemPress || reason == ChangeReason.Step) ShowCursor(false);
             if (!Enabled) return false;
             if (Allow != null && !Allow(i, source)) return false;
             nav.Reset(i);
@@ -272,8 +272,8 @@ namespace KodeKit.Headless
         }
 
         /// <summary>
-        /// Moves the pick by <paramref name="delta"/> entries from the value the model holds now (an arrow selector's [&lt;] or [&gt;]:
-        /// an item press): the held value is clamped into the entries first, then the target wraps past either end, or stops at it
+        /// Moves the pick by <paramref name="delta"/> entries from the value the model holds now (an arrow selector's [&lt;] or [&gt;],
+        /// recorded with reason <see cref="ChangeReason.Step"/>, as a combo's arrows are): the held value is clamped into the entries first, then the target wraps past either end, or stops at it
         /// when <paramref name="wrap"/> is false. The setter runs even when the target is the entry already picked (a one-entry list,
         /// or the end of a clamped step), as a click on an entry does. False, with nothing called, with no entries, while disabled or
         /// when <see cref="Allow"/> refuses.
@@ -285,7 +285,7 @@ namespace KodeKit.Headless
             int at = Math.Max(0, Math.Min(n - 1, get()));
             int to = at + delta;
             to = wrap ? ((to % n) + n) % n : Math.Max(0, Math.Min(n - 1, to));
-            return Select(to, source, ChangeReason.ItemPress);
+            return Select(to, source, ChangeReason.Step);
         }
 
         /// <summary>

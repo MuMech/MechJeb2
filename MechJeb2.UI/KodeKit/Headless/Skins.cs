@@ -165,6 +165,15 @@ namespace KodeKit.Headless
         /// </summary>
         public const string Field = "field";
 
+        /// <summary>
+        /// A text field's text: the theme's field text, the bad tone while the field's text is refused (Invalid), painted from the field's
+        /// part flags.
+        /// </summary>
+        public const string FieldText = "field-text";
+
+        /// <summary>A folding section's chevron: the header colour, pointing right while folded and down while open (Highlighted: the binder paints Expanded as it).</summary>
+        public const string FoldHeader = "fold-header";
+
         /// <summary>A node canvas's background.</summary>
         public const string CanvasArea = "canvas-area";
 
@@ -183,7 +192,8 @@ namespace KodeKit.Headless
             Button, ButtonNormal, ButtonPrimary, ButtonDanger, ButtonSelected, Switch, SwitchKnob, Segment, Tab, TabAttention, TabLine, Pill, StepperField,
             StepperButton, Chip, TitleIcon, TitleClose, TitleBox, ListRow, HeaderButton, TreeBranch, FocusFrame, ComboRow, PaletteRow, PaletteBar,
             RangeThumb, RangeSlider, Slider, ComboChip, ComboCheck, Kbd, HoldFill, ListStatus, MenuEntry, MenuBar, BusyBar, Spinner, Pip, PipFill, Swatch, SplitHandle,
-            TreeCheck, TreeCheckTick, TreeCheckDash, Crumb, CheckBox, Field, ComboCaret, CanvasArea, CanvasNode, CanvasPort, CanvasLink
+            TreeCheck, TreeCheckTick, TreeCheckDash, Crumb, CheckBox, Field, FieldText, FoldHeader, ComboCaret, CanvasArea, CanvasNode, CanvasPort,
+            CanvasLink
         };
     }
 
@@ -212,10 +222,13 @@ namespace KodeKit.Headless
         public const string RoleNormalHover = "role.normal-hover", RoleNormalPress = "role.normal-press", RoleDangerHover = "role.danger-hover",
             RoleDangerPress = "role.danger-press";
 
+        /// <summary>A chevron pointing down (an open section) and the same one pointing right (a folded one).</summary>
+        public const string ChevronDown = "chevron-down", ChevronRight = "chevron-right";
+
         public static readonly string[] All =
         {
             Pill, PillOutline, Rounded, Frame, RoleNormal, RolePrimary, RoleDanger, RoleSelected, RoleNormalHover, RoleNormalPress, RoleDangerHover,
-            RoleDangerPress
+            RoleDangerPress, ChevronDown, ChevronRight
         };
     }
 
@@ -236,6 +249,12 @@ namespace KodeKit.Headless
         /// <summary>The fill (its Image colour) and text of a button by role.</summary>
         public StyleColor NormalFill, NormalText, PrimaryFill, PrimaryText, DangerFill, DangerText, SelectedFill, SelectedText;
 
+        /// <summary>A text field's text (the theme's field text; MechJeb's skins give the text colour).</summary>
+        public StyleColor FieldText;
+
+        /// <summary>The bad tone (the theme's: a refused field's text).</summary>
+        public StyleColor Bad = Skins.BadText;
+
         public SkinPalette Copy(string name)
         {
             var p = (SkinPalette)MemberwiseClone();
@@ -249,7 +268,7 @@ namespace KodeKit.Headless
             StyleColor white = StyleColor.White;
             return new SkinPalette
             {
-                Name = name, Text = text, Dim = dim, Header = dim, Accent = accent, AccentText = accentText,
+                Name = name, Text = text, Dim = dim, Header = dim, Accent = accent, AccentText = accentText, FieldText = text,
                 NormalFill = white, NormalText = buttonText,
                 PrimaryFill = white *new StyleColor(0.62f, 0.8f, 1f), PrimaryText = buttonText,
                 DangerFill = white * new StyleColor(1f, 0.6f, 0.55f), DangerText = buttonText,
@@ -264,7 +283,7 @@ namespace KodeKit.Headless
             StyleColor white = StyleColor.White;
             return new SkinPalette
             {
-                Name = name, Text = text, Dim = dim, Header = dim, Accent = accent, AccentText = accentText,
+                Name = name, Text = text, Dim = dim, Header = dim, Accent = accent, AccentText = accentText, FieldText = text,
                 NormalFill = white, NormalText = buttonText,
                 PrimaryFill = white,PrimaryText = accentText,
                 DangerFill = white, DangerText = dangerText,
@@ -456,6 +475,12 @@ namespace KodeKit.Headless
             // a check box and a text field keep the theme's look and pointer states; they fade whole while disabled, as a plain button
             Fades(s, StyleParts.CheckBox);
             Fades(s, StyleParts.Field);
+            // a field's text: the theme's field text, the bad tone while its text is refused
+            s.Rule(StyleParts.FieldText).Text(p.FieldText);
+            s.Rule(StyleParts.FieldText, StyleFlags.Invalid).Text(p.Bad);
+            // a folding section's chevron: the header colour, pointing down while the section is open
+            s.Rule(StyleParts.FoldHeader).Sprite(SpriteIds.ChevronRight).Fill(p.Header);
+            s.Rule(StyleParts.FoldHeader, StyleFlags.Highlighted).Sprite(SpriteIds.ChevronDown);
 
             // a joined segmented bar: clear cells with a white wash under the pointer; the chosen one in the selected role's look
             s.Rule(StyleParts.Segment).Sprite(null).Fill(white).Text(p.Text);

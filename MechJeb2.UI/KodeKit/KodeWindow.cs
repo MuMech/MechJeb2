@@ -371,6 +371,46 @@ namespace KodeKit
 
         HashSet<Action> failed; // the syncs that threw, so each is logged once
 
+        // the models made since the last sync that a binder must paint, with the factory that made each (debug builds only)
+        List<KeyValuePair<Headless.IPartProps, string>> expected;
+
+        /// <summary>
+        /// A debug build's check that a factory's model is painted through a <see cref="Headless.PartBinder"/>: at the next
+        /// <see cref="Sync"/>, a model no binder was made for is logged once, naming the factory (Spike 274 reads that line). A
+        /// factory whose model's view paints no flag (describe-only) doesn't call it.
+        /// </summary>
+        [System.Diagnostics.Conditional("DEBUG")]
+        internal void ExpectBound(Headless.IPartProps model, string factory)
+        {
+            if (model == null) return;
+            if (expected == null) expected = new List<KeyValuePair<Headless.IPartProps, string>>();
+            expected.Add(new KeyValuePair<Headless.IPartProps, string>(model, factory));
+        }
+
+        // how many of the window's commit targets were looked at: the model of each widget made on one (most of them) is expected to be
+        // painted, with the target's kind as the factory
+        int checkedTargets;
+
+        void ExpectTargetsBound()
+        {
+            IReadOnlyList<Headless.CommitTarget> all = Commits.Targets;
+            for (int i = checkedTargets; i < all.Count; i++)
+                if (all[i].Model is Headless.IPartProps m)
+                    ExpectBound(m, all[i].Kind);
+            checkedTargets = all.Count;
+        }
+
+        /// <summary>The prefix of the line <see cref="ExpectBound"/> logs.</summary>
+        internal const string UnboundModelLog = "model never bound";
+
+        void CheckBound()
+        {
+            foreach (KeyValuePair<Headless.IPartProps, string> e in expected)
+                if (!Headless.PartBinder.Paints(e.Key))
+                    KodeLog.Warning($"{UnboundModelLog}: {e.Value} made a {e.Key.GetType().Name} in window \"{Root.name}\" that no binder paints");
+            expected = null;
+        }
+
         /// <summary>
         /// Runs the per-frame updates. One that throws is logged the first time and the others still run, so a broken
         /// readout does not freeze the rest of the window. It is still called every frame: it recovers when its cause
@@ -378,6 +418,10 @@ namespace KodeKit
         /// </summary>
         public void Sync()
         {
+#if DEBUG
+            if (Commits.Targets.Count != checkedTargets) ExpectTargetsBound();
+#endif
+            if (expected != null) CheckBound();
             for (int i = 0; i < syncs.Count; i++)
             {
                 try
@@ -575,7 +619,9 @@ namespace KodeKit
             // takes the pointer, and a part on the handle would take the press from the slider. The root's part also fades the whole
             // slider while it is disabled
             Image handleImage = slider.handleRect.GetComponent<Image>();
-            StyledPart.Add(go, Headless.StyleParts.Slider, handleImage, slider);
+            StyledPart sliderPart = StyledPart.Add(go, Headless.StyleParts.Slider, handleImage, slider);
+            // the model's flags on that part; its disabled look comes from the slider (a CanvasGroup above it), so no control is bound
+            new Headless.PartBinder(made).Bind(0, 0, sliderPart, (Selectable)null);
             syncs.Add(() => made.Sync());
             return slider;
         }

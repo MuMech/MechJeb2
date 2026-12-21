@@ -26,7 +26,8 @@ namespace KodeKit
                 NormalFill = C(normal.Tint), NormalText = C(normal.TextColor),
                 PrimaryFill = C(primary.Tint), PrimaryText = C(primary.TextColor),
                 DangerFill = C(danger.Tint), DangerText = C(danger.TextColor),
-                SelectedFill = C(selected.Tint), SelectedText = C(selected.TextColor)
+                SelectedFill = C(selected.Tint), SelectedText = C(selected.TextColor),
+                FieldText = C(th.Field.TextColor), Bad = C(th.Bad)
             };
         }
 
@@ -63,10 +64,48 @@ namespace KodeKit
                 case SpriteIds.RoleNormalPress: return PressOf(th.Role(ButtonRole.Normal));
                 case SpriteIds.RoleDangerHover: return HoverOf(th.Role(ButtonRole.Danger));
                 case SpriteIds.RoleDangerPress: return PressOf(th.Role(ButtonRole.Danger));
+                case SpriteIds.ChevronDown: return Sprites.ChevronDown;
+                case SpriteIds.ChevronRight: return ChevronRight;
                 default:
                     KodeLog.Warning("style sheet " + th.Name + ": no sprite " + id);
                     return null;
             }
+        }
+
+        static Sprite chevronRight;
+
+        /// <summary>
+        /// KodeUI's <see cref="Sprites.ChevronDown"/> turned a quarter turn anticlockwise, pointing right: the same shape drawn on the
+        /// same 32 px grid (a quarter turn maps its pixel centres onto each other), so it shows as the down chevron turned by its object.
+        /// </summary>
+        static Sprite ChevronRight
+        {
+            get
+            {
+                if (chevronRight != null) return chevronRight;
+                const int n = 32;
+                var tex = new Texture2D(n, n, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+                var px = new Color32[n * n];
+                for (int y = 0; y < n; y++)
+                for (int x = 0; x < n; x++)
+                {
+                    // the quarter turn takes the down chevron's point (u, v) to (1 - v, u): this pixel shows its point (y, 1 - x)
+                    var p = new Vector2((y + 0.5f) / n, 1 - (x + 0.5f) / n);
+                    float d = Mathf.Min(Segment(p, new Vector2(0.2f, 0.64f), new Vector2(0.5f, 0.34f)), Segment(p, new Vector2(0.5f, 0.34f), new Vector2(0.8f, 0.64f))) -
+                              0.13f / 2;
+                    px[y * n + x] = new Color(1, 1, 1, Mathf.Clamp01(0.5f - d * n));
+                }
+                tex.SetPixels32(px);
+                tex.Apply(false, true);
+                return chevronRight = Sprite.Create(tex, new Rect(0, 0, n, n), new Vector2(0.5f, 0.5f), 100);
+            }
+        }
+
+        static float Segment(Vector2 p, Vector2 a, Vector2 b)
+        {
+            Vector2 ab = b - a;
+            float t = Mathf.Clamp01(Vector2.Dot(p - a, ab) / ab.sqrMagnitude);
+            return (p - (a + t * ab)).magnitude;
         }
 
         // a role's sprite under the pointer and pressed, as uGUI's sprite swap shows them: its own, or the one before it

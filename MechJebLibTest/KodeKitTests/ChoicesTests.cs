@@ -5,6 +5,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using KodeKit.Headless;
 using Xunit;
 
@@ -193,12 +194,25 @@ namespace MechJebLibTest.KodeKitTests
         }
 
         [Fact]
-        public void AStepIsAnItemPressWithTheSourceItWasGiven()
+        public void AStepIsRecordedWithTheReasonStepAndTheSourceItWasGiven()
         {
             (ChoiceModel c, _, _, _) = Arrow(3, 0);
             c.Step(1, true, ChangeSource.Agent);
             Assert.Equal(ChangeSource.Agent, c.LastSource);
+            Assert.Equal(ChangeReason.Step, c.LastReason);
+            // a press on an entry is still an item press
+            c.Select(0, ChangeSource.Pointer);
             Assert.Equal(ChangeReason.ItemPress, c.LastReason);
+        }
+
+        [Fact]
+        public void AStepHidesTheKeysCursorAsAPressDoes()
+        {
+            (ChoiceModel c, _, _, _) = Arrow(3, 0);
+            c.Key(ChoiceModel.ItemSlot, 0, PartKey.Right, ChangeSource.Keyboard);
+            Assert.True(c.CursorShown);
+            c.Step(1, true, ChangeSource.Pointer);
+            Assert.False(c.CursorShown);
         }
 
         [Fact]
@@ -262,7 +276,7 @@ namespace MechJebLibTest.KodeKitTests
         }
 
         [Fact]
-        public void AChipAGridPressAndAStepAreCommitsWithTheReasonItemPress()
+        public void AChipAndAGridPressAreCommitsWithTheReasonItemPressAndAStepWithTheReasonStep()
         {
             var h = new Host();
             bool on = false;
@@ -277,11 +291,8 @@ namespace MechJebLibTest.KodeKitTests
             choice.Press(ChoiceModel.ItemSlot, 2, ChangeSource.Pointer);
             choice.Step(1, true, ChangeSource.Pointer);
             Assert.Equal(3, h.Settled.Count);
-            foreach (Commit c in h.Settled)
-            {
-                Assert.Equal(ChangeSource.Pointer, c.Source);
-                Assert.Equal(ChangeReason.ItemPress, c.Reason);
-            }
+            foreach (Commit c in h.Settled) Assert.Equal(ChangeSource.Pointer, c.Source);
+            Assert.Equal(new[] { ChangeReason.ItemPress, ChangeReason.ItemPress, ChangeReason.Step }, h.Settled.Select(c => c.Reason).ToArray());
         }
 
         [Fact]

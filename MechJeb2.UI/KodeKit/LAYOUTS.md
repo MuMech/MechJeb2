@@ -114,7 +114,9 @@ combinations per part.
   rows; a tree's branch row in the header colour), `focus-frame` (a field's and a dialog button's keyboard focus), `combo-row` (a drop-down's entry: its fill mixed
   toward the accent: 30 % on the entry that is the value now (On), 60 % while Highlighted, 85 % while both; On also has the selected row's text, and Highlighted the plain button's hover sprite; the skin's button keeps its pointer states), `list-row.palette` and
   `palette-bar` (a palette's result: Highlighted as a selected row with its bar, at 45 % with all it holds while Disabled),
-  `check-box` and `field` (a check box's box and a text field: their fade only, below), `combo-caret` (a drop-down button's caret: the
+  `check-box` and `field` (a check box's box and a text field: their fade only, below), `field-text` (a text field's text: the
+  theme's field text, the bad tone while Invalid), `fold-header` (a folding section's chevron: right folded, down open, in the
+  header colour), `combo-caret` (a drop-down button's caret: the
   text colour, the bad tone while Invalid, its list failed). A
   '.' refines a part (`button.primary` takes `button`'s rules first); a '-' names a part of its own. `segmented`,
   `segmented-pill`, `chip` and `crumb` have a Highlighted look of their own (a stronger wash on a clear cell, a grey one step
@@ -2794,12 +2796,33 @@ bridge all read that declaration. `IPartProps` (`PartProps.cs`, beside `IDescrib
   turns off keeps that. A part whose disabled look comes from a CanvasGroup on a parent is bound without its Selectable.
 - A repaint allocates nothing.
 
-What is bound: the switch's track (and Switch3's, by the right position's part), the chip's pill, the segmented choice's and
-tabs' cells, a list row's On state (its `ButtonModel`), the drop-down's rows (built and virtual), the palette's results, the
-dialog's focus frames and Confirm, and the context menu's disabled entries. The other `IPartProps` models are read by the
-pattern checks and the bridge, and their views draw their state directly. `TableModel`, `TimelineModel`, `ViewportModel`,
-`RangeModel`, `GaugeModel` and `ToastQueue` are `IDescribeParts` only: they describe their parts in a `Describe` of their
-own.
+**Every model whose view paints a state is painted through a binder; no view sets a state look by hand.** Besides the
+switches, chips, choices, toggle groups, list rows, drop-downs, palette, dialog, menus, split buttons, popovers, breadcrumb,
+pips, pending buttons, hold buttons, forms, colour swatches, canvas, tree and file picker:
+
+- A text field (`EditFields.Field`, and the fields of a stepper, a number field, a time field, an inline edit and a dialog's
+  prompt) binds the field slot of its model (the number or time model its commit target hands out, else the text field's)
+  with the mask Focus | Invalid: its fade part, its `field-text` part (the theme's field text, `SkinPalette.Bad` while
+  Invalid) and its `focus-frame` (shown while Focus, made the first time the model is focused). Disabled stays the field's:
+  its fade follows the input and the CanvasGroups above it. An inline edit colours its own text (its read-out has a colour of
+  its own), so it gets no `field-text` part.
+- A slider binds its `slider` part (no control: its disabled look comes from the slider and the groups above it).
+- A folding section binds its chevron as `fold-header` with Expanded as Highlighted: `chevron-right` folded, `chevron-down`
+  open, in the header colour. The view sets only its size.
+- A stepper binds its three parts (`stepper-button`, `stepper-field`, `stepper-button`) and their controls' interactable.
+- An action bar binds its shown buttons by emphasis (`BindRows`; no control: the model reads Disabled from the buttons).
+
+Describe-only, since no view paints one of their flags: `StatusModel` (a tone text's and a status bar's colour is one of six
+tones, which the eight style flags can't carry: it stays the view's until the style contract gives tones a place, remedy
+phase 3), `TooltipModel` (Expanded shows the tooltip, a visibility, not a look), `ScrollAreaModel` (no flags),
+`TabPanelModel` (its tabs are the choice's, bound with it; the panel has no flags), `WindowFrameModel`, `ResizeModel` (Grabbed
+has no look) and `InputLockModel` (On has no look). `TableModel`, `TimelineModel`, `ViewportModel`, `RangeModel`,
+`GaugeModel` and `ToastQueue` are `IDescribeParts` only: they describe their parts in a `Describe` of their own.
+
+A debug build checks it: at the next `Sync`, a model on one of the window's commit targets (and a folding section's) that no
+binder was made for (`PartBinder.Paints`) is logged once, "model never bound: <factory> made a <type> …" (Spike 274 reads
+that line, none expected). A new factory whose model is on a commit target needs nothing more; one whose model isn't calls
+`ExpectBound(model, factory)`.
 
 ### Describing the parts (IDescribeParts, [NotAWidget], Patterns.Check)
 

@@ -334,8 +334,6 @@ namespace KodeKit
             open = fold.IsOpen;
             Layout header = Row(parent);
             GameObject chevGo = Child(header.transform, "Chevron", typeof(Image), typeof(LayoutElement));
-            var chevron = chevGo.GetComponent<Image>();
-            chevron.sprite = Sprites.ChevronDown;
             var cle = chevGo.GetComponent<LayoutElement>();
             UIText label = Header(header, title, true);
             UIText summaryText = null;
@@ -349,31 +347,28 @@ namespace KodeKit
             Layout content = Panel(parent);
             content.gameObject.SetActive(open || !lazy);
 
-            void Look(Theme th)
-            {
-                cle.minWidth = cle.preferredWidth = cle.minHeight = cle.preferredHeight = Mathf.Round(th.FontSize * 0.75f);
-                chevron.color = th.Header;
-                chevGo.transform.localRotation = Quaternion.Euler(0, 0, fold.IsOpen ? 0 : 90);
-            }
+            // the chevron's size; its sprite (right: folded, down: open) and colour are its part's, painted from the header's Expanded
+            Styled(chevGo, th => cle.minWidth = cle.preferredWidth = cle.minHeight = cle.preferredHeight = Mathf.Round(th.FontSize * 0.75f));
+            StyledPart chevron = StyledPart.Add(chevGo, Headless.StyleParts.FoldHeader, chevGo.GetComponent<Image>());
+            new Headless.PartBinder(fold, expandedAs: Headless.StyleFlags.Highlighted).Bind(Headless.FoldModel.HeaderSlot, 0, chevron);
+            ExpectBound(fold, "FoldSection");
 
-            // the view follows the model: the panel and the chevron show what it says
+            // the view follows the model: the panel shows what it says
             fold.Changed += (o, source) =>
             {
                 content.gameObject.SetActive(o);
-                Look(Th);
                 ReportFold(header, title, o, source);
             };
 
             void Flip() => fold.Toggle(Pointer);
 
-            Styled(chevGo, Look);
             // for a host that folds sections (the agent bridge): view state, no commit
             Disclosure d = header.gameObject.AddComponent<Disclosure>();
             d.Title = title;
             d.Content = content.gameObject;
             d.Model = fold;
             d.Flip = Flip;
-            if (!open && !lazy) FoldInFirstSync(content, fold, () => Look(Th));
+            if (!open && !lazy) FoldInFirstSync(content, fold, null);
             label.tmpText.raycastTarget = true;
             label.gameObject.AddComponent<ClickHandler>().Click = Flip;
             chevGo.AddComponent<ClickHandler>().Click = Flip;
@@ -569,7 +564,7 @@ namespace KodeKit
             LabelTarget(target, rowLabel);
             // its parts' version follows a change from outside (the text no longer parses, an owner turned it off)
             syncs.Add(() => made.Sync());
-            UIButton dec = StepButton(box, "-", () => made.PressButton(-1, Modifiers(), Pointer), repeat, target);
+            UIButton dec = StepButton(box, "-", () => made.PressButton(-1, Modifiers(), Pointer), repeat, target, out StyledPart decPart);
             // its field is a text field written as typed, through the stepper's rules (Allow, the source); it shows the stepper's text,
             // which is the model's own unless the stepper shows a percentage
             Headless.TextFieldModel fieldModel = null;
@@ -581,7 +576,7 @@ namespace KodeKit
             // a number centred between - and + (FieldKind.Centred), in the middle of the stepper's box, which is taller than the text
             EditFields.SetAlignment(field.textComponent, TextAlignmentOptions.Center);
             EditFields.SetAlignment((TMP_Text)field.placeholder, TextAlignmentOptions.Center);
-            UIButton inc = StepButton(box, "+", () => made.PressButton(1, Modifiers(), Pointer), repeat, target);
+            UIButton inc = StepButton(box, "+", () => made.PressButton(1, Modifiers(), Pointer), repeat, target, out StyledPart incPart);
             // while the field has the keyboard (and KodeKit's keyboard lock: these keys don't reach KSP), Up/Down nudge
             field.gameObject.AddComponent<StepperKeys>().Init(made, field, () => made.Text);
             box.gameObject.AddComponent<StepperHandle>().Init(made, field);
@@ -589,13 +584,13 @@ namespace KodeKit
             Image fieldBg = field.GetComponent<Image>();
             Styled(box.gameObject, th => th.Field.ApplyImage(box.BackGround));
             // the field draws on the stepper's background
-            Part(field, fieldBg, Headless.StyleParts.StepperField);
-            // the buttons' and the field's interactable from the model's Disabled (an owner turned it off); each one's own part fades
-            // it from there, and the field's own model writes its Invalid
+            StyledPart fieldPart = Part(field, fieldBg, Headless.StyleParts.StepperField);
+            // each part's flags from the model, and the buttons' and the field's interactable from its Disabled (an owner turned it off);
+            // each part fades from there. The field's text takes its bad tone from the field's own model (EditFields.Field)
             var binder = new Headless.PartBinder(made);
-            binder.Bind(Headless.StepperModel.DecSlot, 0, (StyledPart)null, dec.GetComponent<Button>());
-            binder.Bind(Headless.StepperModel.FieldSlot, 0, (StyledPart)null, field);
-            binder.Bind(Headless.StepperModel.IncSlot, 0, (StyledPart)null, inc.GetComponent<Button>());
+            binder.Bind(Headless.StepperModel.DecSlot, 0, decPart, dec.GetComponent<Button>());
+            binder.Bind(Headless.StepperModel.FieldSlot, 0, fieldPart, field);
+            binder.Bind(Headless.StepperModel.IncSlot, 0, incPart, inc.GetComponent<Button>());
             return box;
         }
 
@@ -661,7 +656,7 @@ namespace KodeKit
         }
 
         // a flat − or + at least a row high and wide: the 15 px "-" buttons of IMGUI are too small to hit
-        static UIButton StepButton(UIObject parent, string text, Action onClick, bool repeat, Headless.CommitTarget target)
+        static UIButton StepButton(UIObject parent, string text, Action onClick, bool repeat, Headless.CommitTarget target, out StyledPart part)
         {
             UIButton b = repeat ? RepeatButton(parent, text, onClick) : Button(parent, text, onClick);
             // a hold is one commit
@@ -670,7 +665,7 @@ namespace KodeKit
             var le = b.GetComponent<LayoutElement>();
             TMP_Text label = b.GetComponentInChildren<TMP_Text>();
             Styled(b.gameObject, th => le.minWidth = th.RowHeight);
-            Part(b.GetComponent<Button>(), b.GetComponent<Image>(), Headless.StyleParts.StepperButton, new[] { label });
+            part = Part(b.GetComponent<Button>(), b.GetComponent<Image>(), Headless.StyleParts.StepperButton, new[] { label });
             return b;
         }
 
@@ -1038,10 +1033,35 @@ namespace KodeKit
             /// <summary>The bar's parts: its buttons with their emphasis, label, enabled state and visibility, read from the buttons.</summary>
             public readonly Headless.ToolbarModel Model = new Headless.ToolbarModel();
 
+            // the buttons in the order added, with their emphasis and the part each one is painted with (null: none)
+            readonly System.Collections.Generic.List<Headless.ToolbarEmphasis> emphases = new System.Collections.Generic.List<Headless.ToolbarEmphasis>();
+            readonly System.Collections.Generic.List<GameObject> buttons = new System.Collections.Generic.List<GameObject>();
+            readonly System.Collections.Generic.List<StyledPart> parts = new System.Collections.Generic.List<StyledPart>();
+
             internal ActionBarRow(Layout left, Layout right)
             {
                 Left = left;
                 Right = right;
+                // each button's part from the model's flags (Disabled, read from the button itself, so no control is bound): an item is
+                // a button among the shown ones of its emphasis, as the model counts them
+                var binder = new Headless.PartBinder(Model);
+                for (int slot = 1; slot <= 3; slot++)
+                {
+                    var emphasis = (Headless.ToolbarEmphasis)(slot - 1);
+                    binder.BindRows(slot, k => PartAt(emphasis, k));
+                }
+            }
+
+            // the part of the shown button at a position among the shown ones of an emphasis (null: none)
+            StyledPart PartAt(Headless.ToolbarEmphasis emphasis, int item)
+            {
+                int n = 0;
+                for (int i = 0; i < buttons.Count; i++)
+                {
+                    if (emphases[i] != emphasis || buttons[i] == null || !buttons[i].activeInHierarchy) continue;
+                    if (n++ == item) return parts[i];
+                }
+                return null;
             }
 
             public UIButton Danger(string text, Action onClick) => Added(Button(Left, text, onClick, ButtonRole.Danger), Headless.ToolbarEmphasis.Danger);
@@ -1060,6 +1080,9 @@ namespace KodeKit
                     {
                         if (button != null) button.onClick.Invoke();
                     });
+                emphases.Add(emphasis);
+                buttons.Add(go);
+                parts.Add(go.GetComponent<StyledPart>());
                 return b;
             }
         }

@@ -39,7 +39,7 @@ namespace MechJebLibTest.KodeKitTests
             StyleParts.ButtonSelected, StyleParts.TitleIcon, StyleParts.TitleClose, StyleParts.TitleBox, StyleParts.HeaderButton, StyleParts.TreeBranch,
             StyleParts.SwitchKnob, StyleParts.TabAttention, StyleParts.TabLine, StyleParts.PaletteBar, StyleParts.ComboCheck, StyleParts.MenuBar,
             StyleParts.Pip, StyleParts.Spinner, StyleParts.TreeCheck, StyleParts.TreeCheckTick, StyleParts.TreeCheckDash, StyleParts.Kbd,
-            StyleParts.BusyBar
+            StyleParts.BusyBar, StyleParts.FieldText
         };
 
         [Fact]
@@ -83,7 +83,7 @@ ColorModel: picker=~ area=~ hue=~ swatch=~ bar=~ preset=swatch recent=swatch
 ComboModel: button=combo-caret filter=~ list=~ row=combo-row chip=combo-chip status=list-status
 DialogModel: dialog=~ stop=focus-frame
 FilePickerModel: tree=~ node=list-row path=~ confirm=button
-FoldModel: header=~ panel=~
+FoldModel: header=fold-header panel=~
 FormModel: form=~ error=~ apply=button revert=button defaults=button
 InlineEditModel: readout=~ field=field
 InputLockModel: input-lock=~
