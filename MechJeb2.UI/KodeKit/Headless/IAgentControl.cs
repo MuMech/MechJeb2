@@ -30,7 +30,8 @@ namespace KodeKit.Headless
 
         /// <summary>
         /// Writes what the bridge lists into <paramref name="into"/>, which comes reset (no kind, label, value, items, actions, range or
-        /// error; enabled): the kind, the label as the model holds it, the value as text, the entries, the actions it takes now, the
+        /// error; enabled), or, for a node kind's model (<see cref="AgentKinds.Register(string, SpecNeeds)"/>), filled with what the
+        /// node gives (its kind, its text as the label, its value), which stays where the model leaves the field empty: the kind, the label as the model holds it, the value as text, the entries, the actions it takes now, the
         /// range and whether its text is invalid. Enabled and the form error are the caller's (the root part's Disabled, the field's form).
         /// </summary>
         void Read(CommitTarget target, ControlInfo into);

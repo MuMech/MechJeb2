@@ -2006,7 +2006,7 @@ namespace KodeKit.Agent
                 // what needs the real widget (a click through uGUI, typing into its TMP field): its kind's input act, when it takes the step
                 if (c.Kind != null && inputs.TryGetValue(c.Kind, out InputAct input) && input(c, action, args, out string error)) return error;
                 if (c.Target != null) return ControlActions.Run(c.Target, action, args);
-                if (c.Model != null && c.Model.Run(null, action, args, Agent, out string refusal)) return refusal;
+                if (c.Model != null && ControlActions.RunModel(c.Model, action, args, out string refusal)) return refusal;
                 return c.Kind == "readout" ? "a read-out has no action" : "a " + c.Kind + " has no action \"" + action + "\"";
             }
         }
@@ -2041,9 +2041,13 @@ namespace KodeKit.Agent
         public static void RegisterInput(string kind, InputAct act)
         {
             if (string.IsNullOrEmpty(kind)) throw new ArgumentException("a kind needs a name", nameof(kind));
+            if (builtInInputs.Contains(kind)) throw new ArgumentException("\"" + kind + "\" is one of KodeKit's own kinds", nameof(kind));
             if (act == null) inputs.Remove(kind);
             else inputs[kind] = act;
         }
+
+        // KodeKit's own kinds, which a mod's act may not replace or remove
+        static readonly HashSet<string> builtInInputs = new HashSet<string>(inputs.Keys);
 
         // a uGUI button: pressed through the event system, as the pointer (a headless window's: its ButtonModel)
         static bool PressInput(Control c, string action, string[] args, out string error)
@@ -2079,7 +2083,8 @@ namespace KodeKit.Agent
         // a scroll list whose view is gone
         static bool ScrollInput(Control c, string action, string[] args, out string error)
         {
-            error = action == "scroll" && c.Scroll == null ? "the list is gone" : null;
+            // a mod's model of that kind on a commit target is the target's to run
+            error = c.Target == null && action == "scroll" && c.Scroll == null ? "the list is gone" : null;
             return error != null;
         }
 
@@ -2100,12 +2105,16 @@ namespace KodeKit.Agent
 
         static bool PaletteInput(Control c, string action, string[] args, out string error)
         {
+            error = null;
+            if (c.Target != null) return false; // a mod's model of that kind on a commit target
             error = Palette(action, args);
             return true;
         }
 
         static bool MenuInput(Control c, string action, string[] args, out string error)
         {
+            error = null;
+            if (c.Target != null) return false; // a mod's model of that kind on a commit target
             error = Menu(c, action, args);
             return true;
         }

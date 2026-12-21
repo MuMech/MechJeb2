@@ -181,6 +181,23 @@ namespace KodeKit.Headless
 
         const ChangeSource Agent = ChangeSource.Agent;
 
+        /// <summary>
+        /// Runs <paramref name="action"/> on a model with no commit target (a node kind's, <see cref="AgentKinds.Register(string, SpecNeeds)"/>,
+        /// or a control the bridge lists from its model), after the refusal <see cref="Run"/> gives every control first: a set
+        /// with no value (a model's set reads its first argument). False: the model doesn't take the action, and the caller answers.
+        /// </summary>
+        public static bool RunModel(IAgentControl model, string action, string[] args, out string refusal)
+        {
+            args = args ?? new string[0];
+            if (action == "set" && args.Length < 1)
+            {
+                refusal = "set takes a value";
+                return true;
+            }
+            using (CommitPath.As(Agent))
+                return model.Run(null, action, args, Agent, out refusal);
+        }
+
         // an action the model doesn't take (or a target with no model): a plain value's flip, set and select, else the refusal
         static string Plain(CommitTarget t, ControlInfo info, string action, string[] args)
         {

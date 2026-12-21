@@ -239,6 +239,7 @@ namespace MechJebLibTest.KodeKitTests
         // a dial with a level from 0 to 10, turned by "set <n>"
         private sealed class Dial : IAgentControl
         {
+            public bool Unnamed;
             public int Level;
             public ChangeSource Source;
 
@@ -247,7 +248,7 @@ namespace MechJebLibTest.KodeKitTests
             public void Read(CommitTarget target, ControlInfo into)
             {
                 into.Kind = "dial";
-                into.Label = "Dial";
+                into.Label = Unnamed ? null : "Dial";
                 into.Value = Level.ToString(CultureInfo.InvariantCulture);
                 into.Range = "0..10";
                 into.Actions = new[] { "set" };
@@ -313,6 +314,14 @@ namespace MechJebLibTest.KodeKitTests
                 Assert.Null(AgentKinds.Act(n, "set", new[] { "9" }));
                 Assert.Equal(9, dial.Level);
                 Assert.Equal("a agent-test-model-dial has no action \"zap\"", AgentKinds.Act(n, "zap", new string[0]));
+                // a set with no value is refused before the model reads its argument
+                Assert.Equal("set takes a value", AgentKinds.Act(n, "set", new string[0]));
+                // a model with no label of its own keeps the node's text as the label
+                dial.Unnamed = true;
+                n.Text = "Volume";
+                info = new ControlInfo { Label = "Volume" };
+                Assert.True(AgentKinds.Describe(n, info));
+                Assert.Equal("Volume", info.Label);
             }
             finally
             {

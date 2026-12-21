@@ -58,14 +58,17 @@ namespace KodeKit.Headless
         static void DescribeModel(SpecNode node, ControlInfo into)
         {
             if (!(node.Model is IAgentControl model)) return;
-            string kind = into.Kind;
+            // what the node gives (its kind, its text as the label, its value) stays where the model gives none
+            string kind = into.Kind, label = into.Label, value = into.Value;
             model.Read(null, into);
             if (into.Kind == null) into.Kind = kind;
+            if (string.IsNullOrEmpty(into.Label)) into.Label = label;
+            if (into.Value == null) into.Value = value;
         }
 
         static string ActOnModel(SpecNode node, string action, string[] args)
         {
-            if (node.Model is IAgentControl model && model.Run(null, action, args, ChangeSource.Agent, out string refusal)) return refusal;
+            if (node.Model is IAgentControl model && ControlActions.RunModel(model, action, args, out string refusal)) return refusal;
             return "a " + node.Kind + " has no action \"" + action + "\"";
         }
 
