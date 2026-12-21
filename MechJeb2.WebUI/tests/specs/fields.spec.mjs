@@ -1,5 +1,6 @@
 // G22: a committed field shows the game's value (clamped) though it keeps the focus; the windows' places are kept by id; the page
-// keeps its windows under the header; a failed /icons is tried again. L3: a refused pick shows the game's value.
+// keeps its windows under the header; a failed /icons is tried again. L3: a refused pick shows the game's value. P2-3: a poll on its
+// way during an act doesn't show the value from before it.
 import { test, expect, open, windowBox, win, ctl } from "../fixtures.mjs";
 
 test.describe("G22: a committed field shows what the game made of it", () => {
@@ -107,5 +108,56 @@ test.describe("L3: a refused pick", () => {
     await bridge.nextPoll(2);
     await expect(target.locator("ui-select-value")).toHaveText("Kerbal X");
     expect(await target.evaluate(e => e.value)).toBe("0");
+  });
+});
+
+// P2-3 (review-fable-four, pass 2): a poll already on its way when the person acts answers with the value from before the act; it
+// must not show that old value for one poll before the game's answer
+test.describe("P2-3: a poll on its way during an act", () => {
+  // the element's value, read each frame, as the list of its changes
+  const watch = locator => locator.evaluate(e => {
+    const seen = [e.value];
+    window.__seen = seen;
+    const tick = () => { if (e.value !== seen.at(-1)) seen.push(e.value); requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+  });
+  const seen = page => page.evaluate(() => window.__seen);
+
+  // holds the next poll, waits until the page has asked for it (it carries the value from before the act), and gives its release
+  const pollOnItsWay = async bridge => {
+    const release = bridge.holdNextSnapshot();
+    await bridge.nextPoll(1);
+    return release;
+  };
+
+  test("doesn't show the old item after a pick", async ({ page, bridge, pageErrors }) => {
+    await open(page, bridge, pageErrors);
+    const target = page.locator('ui-select[aria-label="Target"]');
+    await watch(target);
+    await target.locator("button").click();
+    const release = await pollOnItsWay(bridge);
+    await page.getByRole("option", { name: "Station" }).click();
+    await expect.poll(() => bridge.control("w1.c1").value).toBe("Station");
+    const acts = bridge.acts.length;
+    release();
+    await bridge.nextPoll(3);
+    expect(bridge.acts.length).toBe(acts);
+    await expect(target.locator("ui-select-value")).toHaveText("Station");
+    expect(await seen(page)).toEqual(["0", "2"]);
+  });
+
+  test("doesn't show the old text after a commit", async ({ page, bridge, pageErrors }) => {
+    await open(page, bridge, pageErrors);
+    const name = page.locator('input[aria-label="Name"]');
+    await watch(name);
+    await name.click();
+    await name.fill("xyz");
+    const release = await pollOnItsWay(bridge);
+    await page.keyboard.press("Enter");
+    await expect.poll(() => bridge.control("w1.c2").value).toBe("xyz");
+    release();
+    await bridge.nextPoll(3);
+    await expect(name).toHaveValue("xyz");
+    expect(await seen(page)).toEqual(["abc", "xyz"]);
   });
 });

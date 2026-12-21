@@ -1,7 +1,7 @@
 // A mock of MechJeb's agent bridge for the WebUI page's tests: serves web/ and fake /snapshot, /act, /theme, /icons, /windows
 // routes in the bridge's JSON shapes (UiAgent.cs, WebMenu.cs). Each test starts its own (port 0), sets its windows, and changes
 // them while the page polls: a control's value or items (a diff), a control added or removed (the window comes "full"), a dialog
-// queue, the game down (503) or a snapshot the page can't draw.
+// queue, the game down (503), a snapshot the page can't draw, or one held on its way.
 // cli.mjs runs one by hand for looking at the page in a browser.
 import http from "node:http";
 import fs from "node:fs";
@@ -45,6 +45,7 @@ const PRIVATE = new Set(["changedAt", "maxLength", "clamp", "cycle", "refuse", "
 export async function createBridge({ root, token = "test", prefix = "", windows = [testWindow()], host = "127.0.0.1", port = 0 } = {}) {
   root = path.resolve(root);
   let seq = 0;
+  let held = null; // holdNextSnapshot's gate
   const b = {
     token, prefix,
     session: "mock-" + Date.now() + "-" + Math.random().toString(36).slice(2),
@@ -98,6 +99,16 @@ export async function createBridge({ root, token = "test", prefix = "", windows 
         if (i >= 0) { w.controls.splice(i, 1); w.structureAt = seq + 1; }
       }
     },
+    /**
+     * Holds the next snapshot: written when the page asks for it, sent only once the returned function is called (a poll on its way
+     * while the person acts, which answers with what the game showed before the act).
+     */
+    holdNextSnapshot() {
+      let release;
+      held = new Promise(r => { release = r; });
+      return () => release();
+    },
+
     /** Sends the window whole at the next poll, its controls unchanged (a fold opened elsewhere, the language switched). */
     rebuild(winRef) { b.window(winRef).structureAt = seq + 1; },
 
@@ -240,7 +251,9 @@ export async function createBridge({ root, token = "test", prefix = "", windows 
           b.polls.push({ at: Date.now(), since });
           if (b.down === "network") return req.socket.destroy();
           if (b.down) return json(res, err("the game is loading a scene"), 503);
-          return json(res, snapshot(since, u.searchParams.get("layout") === "true"));
+          const snap = snapshot(since, u.searchParams.get("layout") === "true");
+          if (held) { const gate = held; held = null; await gate; }
+          return json(res, snap);
         }
         if (p === "/act") {
           const steps = JSON.parse(await body(req)).steps;

@@ -1,5 +1,5 @@
 // A window that comes whole is built again: what the person was doing stays (G8); a control whose items change is drawn again (G9).
-// Also M1, N1, N2, L2 and L4 of review-fable-four.
+// Also M1, N1, N2, L2 and L4 of review-fable-four, and P2-1 and P2-2 of its second pass.
 import { test, expect, open, windowBox, rebuilt, win, ctl } from "../fixtures.mjs";
 
 const rowAppears = (bridge, n = 1) => () => bridge.addControl("w1", ctl("w1.r" + n, "readout", "Speed " + n, "12 m/s"), 0);
@@ -202,5 +202,69 @@ test.describe("L4: a drag through a rebuild", () => {
     await page.reload();
     await expect(page.locator("#conn")).toHaveText("live");
     expect(await windowBox(page, "Test").evaluate(e => [e.offsetLeft, e.offsetTop])).toEqual(at);
+  });
+});
+
+// P2-1 (review-fable-four, pass 2): a window that leaves the page while one of its fields has the focus, typed in, sends nothing (the
+// browser blurs the field on its way out): the control is gone with it, and the game's refusal would show for nothing
+test.describe("P2-1: a window gone while its field is typed in", () => {
+  const goneWhileTyped = async (page, bridge, label) => {
+    await page.locator(`input[aria-label="${label}"]`).click();
+    await page.keyboard.press("ControlOrMeta+A");
+    await page.keyboard.type("57");
+    const acts = bridge.acts.length;
+    bridge.removeWindow("w1");
+    await expect(windowBox(page, "Test")).toHaveCount(0);
+    await bridge.nextPoll(2);
+    expect(bridge.acts.slice(acts)).toEqual([]);
+    await expect(page.locator("#acterr")).toBeHidden();
+  };
+
+  test("a text field sends nothing", async ({ page, bridge, pageErrors }) => {
+    await open(page, bridge, pageErrors);
+    await goneWhileTyped(page, bridge, "Name");
+  });
+
+  test("a number field sends nothing", async ({ page, bridge, pageErrors }) => {
+    await open(page, bridge, pageErrors);
+    await goneWhileTyped(page, bridge, "Altitude");
+  });
+});
+
+// P2-2 (review-fable-four, pass 2): a window built again mid-drag keeps the pointer captured, and a drag whose button was let go
+// outside the page (its release not seen) ends at the next move, rather than the window following the pointer
+test.describe("P2-2: a drag through a rebuild, let go outside the page", () => {
+  const dragThroughRebuild = async (page, bridge) => {
+    const head = windowBox(page, "Test").locator(".head");
+    const b0 = await head.boundingBox();
+    await page.mouse.move(b0.x + 40, b0.y + b0.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(b0.x + 140, b0.y + 120, { steps: 4 });
+    await rebuilt(page, "Test", rowAppears(bridge));
+    return head;
+  };
+  const at = page => windowBox(page, "Test").evaluate(e => [e.offsetLeft, e.offsetTop]);
+
+  test("the new head has the pointer captured", async ({ page, bridge, pageErrors }) => {
+    await open(page, bridge, pageErrors);
+    const head = await dragThroughRebuild(page, bridge);
+    expect(await head.evaluate(e => e.hasPointerCapture(1))).toBe(true);
+    await page.mouse.up();
+  });
+
+  test("a move with the button up ends the drag", async ({ page, bridge, pageErrors }) => {
+    await open(page, bridge, pageErrors);
+    const head = await dragThroughRebuild(page, bridge);
+    // the button let go outside the page: no pointerup reaches it, then the pointer comes back with no button down (made by hand:
+    // Playwright's mouse sends its release to the page even outside it)
+    await head.evaluate(e => { try { e.releasePointerCapture(1); } catch { /* none */ } });
+    await page.evaluate(() => window.dispatchEvent(new PointerEvent("pointermove", { pointerId: 1, buttons: 0, clientX: 300, clientY: 300, bubbles: true })));
+    const end = await at(page);
+    await expect(head).not.toHaveClass(/dragging/);
+    // the place where the drag ended is kept, and a move that follows doesn't take the window along
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem("mechjeb-window-places") || "{}").TestWin)).toEqual(end);
+    await page.evaluate(() => window.dispatchEvent(new PointerEvent("pointermove", { pointerId: 1, buttons: 1, clientX: 500, clientY: 400, bubbles: true })));
+    expect(await at(page)).toEqual(end);
+    await page.mouse.up();
   });
 });

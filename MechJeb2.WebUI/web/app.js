@@ -49,6 +49,8 @@ if (!tokenFromHash()) {
 // view: the window's elements, made again (null) when its list changes; box: its element on the page.
 const windows = new Map(); // ref -> { head, order: [ref], controls: Map(ref -> control), view, box }
 let since = 0, session = null, timer = null, inFlight = false, dialogShown = null, themeShown = null, failures = 0, lastPageError = null;
+// the polls asked for so far, and the number of the one whose snapshot is being drawn
+let pollsAsked = 0, pollDrawn = 0;
 
 const el = (tag, attrs, ...kids) => {
   const e = document.createElement(tag);
@@ -72,7 +74,8 @@ function actError(text) {
   if (text) actErrTimer = setTimeout(() => actError(null), ACT_ERROR_MS);
 }
 
-// Sends steps to /act; a refusal shows beside the status line. The next poll shows what the game made of it.
+// Sends steps to /act; a refusal shows beside the status line. The next poll shows what the game made of it. Resolves to the number
+// of the last poll asked for before the game's answer came: the snapshots of that poll and older ones may predate the act.
 async function act(steps) {
   try {
     const r = await fetch("/act", {
@@ -80,23 +83,47 @@ async function act(steps) {
       headers: { "Content-Type": "application/json", "X-Agent-Token": token },
       body: JSON.stringify({ steps: steps.map(s => (s.args ? { ...s, args: s.args.map(String) } : s)) }),
     });
-    if (r.status === 403) { stop("the token was refused"); return; }
+    if (r.status === 403) { stop("the token was refused"); return pollsAsked; }
     const j = await r.json();
     actError(j.error ? j.error.message || String(j.error) : null);
   } catch (e) {
     actError("the act did not reach the game");
   }
+  const answered = pollsAsked;
   poll();
+  return answered;
 }
-const actOn = (c, action, args) => act([{ ref: c.ref, action, args }]);
+
+// The controls acted on, by ref: a snapshot asked for before the game answered the control's act (one already on its way when the
+// person picked an item, or typed and left a field) shows the value from before it, so it doesn't write over what the person did;
+// the next one does. { waiting: acts not answered yet, upTo: the last poll asked for before the last answer }
+const acted = new Map();
+const actOn = (c, action, args) => {
+  const a = acted.get(c.ref) || { waiting: 0, upTo: 0 };
+  acted.set(c.ref, a);
+  a.waiting++;
+  return act([{ ref: c.ref, action, args }]).then(n => { a.waiting--; a.upTo = Math.max(a.upTo, n); });
+};
+function olderThanAct(ref) {
+  const a = acted.get(ref);
+  if (!a) return false;
+  if (a.waiting > 0 || pollDrawn <= a.upTo) return true;
+  acted.delete(ref);
+  return false;
+}
 
 // "grid" is listed by the bridge with no items (a selection grid's entries aren't named): drawn as its value until it has some
 const segmentKinds = new Set(["choice", "tabs", "cycle", "switch3", "grid"]);
 const fieldKinds = new Set(["number", "stepper", "text", "time", "inline"]);
 const numberOf = v => (v != null && v !== "" && isFinite(+v) ? +v : null);
 const holds = e => e.contains(document.activeElement);
-// a window's box being replaced by its rebuild (render): the fields that leave with it commit nothing
-let replacing = false;
+// a window's box leaving the page, replaced by its rebuild (render) or with its window gone (apply): the fields that leave with it
+// commit nothing (blur and the browser's change fire on the way out)
+let leaving = false;
+function leave(run) {
+  leaving = true;
+  try { run(); } finally { leaving = false; }
+}
 const sameItems = (a, b) => (a || []).length === (b || []).length && (a || []).every((x, i) => x === b[i]);
 
 // An item is chosen by its index ("#n"), never by its text: two items may share one (two vessels of one name). The index shown
@@ -186,8 +213,8 @@ function ctlOf(c) {
       let committed = false;
       input.addEventListener("input", () => { committed = false; input.dataset.typed = ""; });
       ui.addEventListener("valuecommit", e => {
-        // taken out of the page by a rebuild: its text goes to the new field (restoreInput), not to the game
-        if (replacing) return;
+        // taken out of the page: by a rebuild its text goes to the new field (restoreInput); with its window, nowhere
+        if (leaving) return;
         delete input.dataset.typed;
         if (e.detail.value != null) { committed = true; actOn(c, "set", [e.detail.value]); }
       });
@@ -272,7 +299,7 @@ function textCtl(c) {
     actOn(c, "set", [input.value]);
   };
   input.addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing) commit(); });
-  input.addEventListener("blur", () => { if (!replacing) commit(); });
+  input.addEventListener("blur", () => { if (!leaving) commit(); });
   // a value set through the field's api (an agent's setValue) is whole at once: the game gets it now
   ui.addEventListener("valuechange", e => { if (e.detail.reason === "imperative") actOn(c, "set", [e.detail.value]); });
   return finish(c, ui, c => {
@@ -293,10 +320,14 @@ function finish(c, ui, set, named) {
   if (c.width) ui.style.setProperty("--w", c.width + "px");
   if (fieldKinds.has(c.kind) && numberOf(c.value) !== null) ui.classList.add("num");
   if (c.id === "Close") ui.classList.add("close");
+  let drawn = false;
   return {
     el: ui, err, kind: c.kind, items: c.items || null,
     update: c => {
-      set(c);
+      // a snapshot from before the person's act leaves the value shown (the next one brings the game's answer); a control just
+      // built shows it all the same, as it shows nothing yet
+      if (!drawn || !olderThanAct(c.ref)) set(c);
+      drawn = true;
       (named || ui).setAttribute("aria-label", c.label || iconText(c));
       ui.title = c.error || c.description || "";
       ui.classList.toggle("disabled", !!c.disabled);
@@ -380,7 +411,7 @@ function apply(snap) {
       if (x && x.el && (x.kind !== c.kind || !sameItems(x.items, c.items))) held.view = null;
     }
   }
-  for (const ref of [...windows.keys()]) if (!listed.has(ref)) { const h = windows.get(ref); if (h.box) h.box.remove(); windows.delete(ref); }
+  for (const ref of [...windows.keys()]) if (!listed.has(ref)) { const h = windows.get(ref); if (h.box) leave(() => h.box.remove()); windows.delete(ref); }
   render();
   showDialog(snap.dialog);
 }
@@ -553,10 +584,11 @@ function render() {
       const keep = heldInput(held.box && held.oldView);
       const v = build(held);
       if (held.box) {
-        keepPlace(main, held.box, v.box);
         // the focused field leaves the page here (blur and the browser's change come first): its text goes to the new field, not to the game
-        replacing = true;
-        try { held.box.replaceWith(v.box); } finally { replacing = false; }
+        const old = held.box;
+        leave(() => old.replaceWith(v.box));
+        // after the new box is in the page: a drag going on captures the pointer on its head
+        keepPlace(main, old, v.box);
       }
       held.box = v.box;
       held.view = held.oldView = v;
@@ -651,6 +683,7 @@ async function loadTheme(version) {
 async function poll() {
   if (inFlight || !token) return;
   inFlight = true;
+  const asked = ++pollsAsked;
   let j = null;
   try {
     // every request tells the game a client is still there (a question asked in the page only waits for one)
@@ -668,6 +701,7 @@ async function poll() {
   try {
     if (j.error) { status(String(j.error.message || j.error), "bad"); failures++; return; }
     failures = 0;
+    pollDrawn = asked;
     apply(j);
     status("live", "ok");
     lastPageError = null;

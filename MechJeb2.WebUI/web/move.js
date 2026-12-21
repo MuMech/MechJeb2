@@ -62,7 +62,10 @@ export function placeWindows(main, fresh) {
   fitMain(main);
 }
 
-/** A window drawn again (it came whole from the bridge): the new box takes the old one's place and order, and its drag if one goes on. */
+/**
+ * A window drawn again (it came whole from the bridge), its new box in the page already: the new box takes the old one's place and
+ * order, and its drag if one goes on, with the pointer captured on its new head (the old head's capture left the page with it).
+ */
 export function keepPlace(main, from, to) {
   to.dataset.place = from.dataset.place;
   to.style.left = from.style.left;
@@ -71,12 +74,16 @@ export function keepPlace(main, from, to) {
   draggable(main, to);
   if (drag && drag.box === from) {
     drag.box = to;
-    to.querySelector(".head")?.classList.add("dragging");
+    const head = to.querySelector(".head");
+    head?.classList.add("dragging");
+    // the pointer already up (its release not seen yet): the next move ends the drag
+    try { head?.setPointerCapture(drag.id); } catch { /* not down any more */ }
   }
 }
 
 // the drag going on: its box (a window drawn again mid-drag hands it to its new box, keepPlace) and the pointer's offset in it. The
-// pointer is followed on the page's window, so a head that leaves the page doesn't end the drag
+// pointer is followed on the page's window, so a head that leaves the page doesn't end the drag; a move with no button down (the
+// button let go outside the page while the pointer was not captured) ends it
 let drag = null;
 
 function draggable(main, box) {
@@ -86,11 +93,16 @@ function draggable(main, box) {
     box.style.zIndex = String(top++);
     if (e.button !== 0 || drag || e.target.closest("button, ui-button, input, ui-toggle")) return;
     e.preventDefault();
-    // captured too, so the drag goes on past the page's edge; the capture ends with the head if the window is drawn again
+    // captured too, so the drag goes on past the page's edge and its release is seen there; a window drawn again captures it on its
+    // new head (keepPlace)
     head.setPointerCapture(e.pointerId);
     drag = { box, id: e.pointerId, x0: e.clientX - box.offsetLeft, y0: e.clientY - box.offsetTop };
     head.classList.add("dragging");
-    const move = m => { if (drag && m.pointerId === drag.id) moveTo(drag.box, m.clientX - drag.x0, m.clientY - drag.y0); };
+    const move = m => {
+      if (!drag || m.pointerId !== drag.id) return;
+      if (m.buttons === 0) end(m);
+      else moveTo(drag.box, m.clientX - drag.x0, m.clientY - drag.y0);
+    };
     const end = m => {
       if (!drag || m.pointerId !== drag.id) return;
       const b = drag.box;
