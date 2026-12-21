@@ -58,7 +58,10 @@ namespace KodeUI
 					if (style == null) {
 						style = new Style ();
 					}
-					style.Load (styleNode);
+					// Reads the skin node, not styleNode, so a default Style block is ignored, as upstream does. Reading
+					// styleNode lets another mod's unnamed skin set the padding and spacing of every KodeKit layout (Spike 270:
+					// 52 of 53 windows grow); it waits for remedy phase 8, which keeps KodeKit's elements apart from foreign skins.
+					style.Load (node);
 					defaultStyle = style;
 				} else {
 					styles[name] = new Style (styleNode);
