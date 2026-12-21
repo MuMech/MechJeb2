@@ -31,8 +31,7 @@ namespace KodeKit
     /// the node and everything under it. <see cref="Reorder"/> lets a drag on a row move it among its siblings
     /// (<see cref="TreeReorder{T}"/> through <see cref="ListDrag.ForReorder"/>: the rows of other parents are walls).</item>
     /// </list>
-    /// KodeUI's <c>TreeView</c> (a copy of KodeUI's sources, unused by MechJeb) is not this tree's view: it builds a row per item,
-    /// takes its look from KodeUI skin styles that KodeKit's themes don't set, and KodeUI compiles alone, without KodeKit's models.
+    /// KodeUI has no tree widget: it compiles alone, without KodeKit's models.
     /// </summary>
     public sealed class TreeList<T>
     {

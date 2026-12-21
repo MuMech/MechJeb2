@@ -3090,8 +3090,7 @@ KSP (the hover lock keeps it), so a key or a modifier held over a widget also fl
   ran while hidden would be lost unseen.
 - **Copy and Copy table as Markdown are two buttons**, not a format choice: each is one click, and neither hides a state that
   changes the other.
-- **KodeUI has no tree widget:** its `TreeView` built a row per item and took its look from KodeUI's skin, and KodeUI compiles
-  alone (it can't use `KodeKit.Headless`); it was removed. `TreeList` draws a `TreeCollection` on a `VirtualList`.
+- **KodeUI has no tree widget:** KodeUI compiles alone (it can't use `KodeKit.Headless`), so the tree is KodeKit's. `TreeList` draws a `TreeCollection` on a `VirtualList`.
 - **Off by default:** a new bar, meter or preview in a flight window ships behind a setting, so no window changes for a
   player who doesn't turn it on (the meters, the planner preview).
 

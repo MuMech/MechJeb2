@@ -101,8 +101,8 @@ namespace KodeKit
     }
 
     /// <summary>
-    /// A window's root. Not KodeUI's Window: that adds a Titlebar which moves the window itself, bypassing KodeKit's clamp,
-    /// window lock and position save. KodeKit windows have their own title row and drag through DragHandle only.
+    /// A window's root. KodeKit windows have their own title row and drag through DragHandle only, which keeps the clamp,
+    /// the window lock and the position save.
     /// </summary>
     public class KodeRootWindow : LayoutPanel
     {
