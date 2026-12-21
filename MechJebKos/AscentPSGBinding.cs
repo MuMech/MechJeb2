@@ -55,9 +55,13 @@ namespace MuMech.MechJebKos
 
             // --- guidance tuning ---
             AddSuffix("PITCHSTARTHEIGHT", new SetSuffix<ScalarValue>(() => AscentSettings.PitchStartHeight.Val,
-                value => AscentSettings.PitchStartHeight.Val = value, "Height (m) at which the initial pitch-over starts."));
+                value => AscentSettings.PitchStartHeight.Val = value, "Height (m) of the vertical rise off the pad, before the pitch-over."));
+            AddSuffix("CLOSEDLOOPTHRESHOLD", new SetSuffix<ScalarValue>(() => Core.PSGSimulation.ClosedLoopThreshold.Val,
+                value => Core.PSGSimulation.ClosedLoopThreshold.Val = value,
+                "Dynamic pressure (Pa), past max Q, where closed-loop guidance takes over from the zero-lift gravity turn (100 or more)."));
             AddSuffix("PITCHRATE", new SetSuffix<ScalarValue>(() => AscentSettings.PitchRate.Val,
-                value => AscentSettings.PitchRate.Val = value, "Initial pitch-over rate in degrees/second."));
+                value => AscentSettings.PitchRate.Val = value,
+                "Unused: PSG plans its own pitch-over, from PITCHSTARTHEIGHT. Kept so older scripts still run."));
             AddSuffix("CD", new SetSuffix<ScalarValue>(() => Core.PSGSimulation.Cd.Val,
                 value => Core.PSGSimulation.Cd.Val = value, "Drag coefficient used by the guidance model."));
             AddSuffix("AREF", new SetSuffix<ScalarValue>(() => Core.PSGSimulation.Aref.Val,
@@ -95,7 +99,7 @@ namespace MuMech.MechJebKos
             AddSuffix("GUIDANCESTATUS", new Suffix<StringValue>(() => Core.PSGAutopilot.GuidanceStatus,
                 "PSG guidance status: ENABLED (no solution yet), INITIALIZED (a solution, holding on the pad for the countdown), BURNING (from ignition on the pad), COASTING, TERMINAL_STAGING (staging off a cut stage), TERMINAL, TERMINAL_RCS or FINISHED. STATE gives the autopilot's own states."));
             AddSuffix("STATE", new Suffix<StringValue>(() => Core.PSGAutopilot.State.ToString(),
-                "PSG ascent autopilot state: PRELAUNCH, VERTICAL_ASCENT, PITCH_PROGRAM, BURNING, JETTISON, COASTING, TERMINAL, TERMINAL_RCS or FINISHED (use HASSOLUTION to wait for a solution)."));
+                "PSG ascent autopilot state: PRELAUNCH, VERTICAL_ASCENT, PITCHOVER, GRAVITY_TURN, BURNING, JETTISON, COASTING, TERMINAL, TERMINAL_RCS or FINISHED (use HASSOLUTION to wait for a solution)."));
             AddSuffix("VGO", new Suffix<ScalarValue>(() => Core.PSGAutopilot.Vgo,
                 "Velocity-to-go of the current guidance solution in m/s."));
             AddSuffix("TGO", new Suffix<ScalarValue>(() => Core.PSGAutopilot.Tgo,

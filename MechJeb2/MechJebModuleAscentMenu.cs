@@ -306,8 +306,8 @@ namespace MuMech
             if (mjPhase < Core.StageStats.VacStats.Count)
                 stageDeltaV = Core.StageStats.VacStats[mjPhase].DeltaV;
 
-            // a coast during a stage splits it into two burns of the same MJ phase, so subtract every burn of this stage up to and
-            // including this one to show what is left after it
+            // a coast during a stage splits it into two burns of the same MJ phase, and so do the rise, the pitchover and the
+            // gravity turn, so subtract every burn of this stage up to and including this one to show what is left after it
             double usedDV = 0;
             for (int i = 0; i <= psgPhase; i++)
                 if (!solution.CoastPhase(i) && solution.MJPhase(i) == mjPhase)
@@ -318,7 +318,16 @@ namespace MuMech
             // eliminate some of the noise
             if (Math.Abs(excessDV) < 2.5) excessDV = 0;
 
-            return $"burn: {kspStage} {solution.Tgo(t, psgPhase):F1}s {solution.DV(t, psgPhase):F1}m/s ({excessDV:F1}m/s)";
+            return $"{BurnName(solution.Phases[psgPhase])}: {kspStage} {solution.Tgo(t, psgPhase):F1}s {solution.DV(t, psgPhase):F1}m/s ({excessDV:F1}m/s)";
+        }
+
+        // what the burn is, for its line
+        private static string BurnName(Phase phase)
+        {
+            if (phase.Rise) return "rise";
+            if (phase.Pitchover) return "pitchover";
+            if (phase.ZeroLift) return "gravity turn";
+            return phase.Unguided ? "unguided" : "guided";
         }
 
         public override string GetName() => CachedLocalizer.Instance.MechJebAscentTitle; //"Ascent Guidance"

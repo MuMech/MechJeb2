@@ -25,6 +25,44 @@ namespace MechJebLibTest.PSGTests
                .Initial(new V3(365592.912061998, -475862.737003702, -1017.92554628857), new V3(138.749920001822, 106.593409136045, 5.05460467277035E-06),
                     new V3(0.608250428397881, -0.793743408918215, -0.00172494351863861), 0, 3531600000000, R_BODY);
 
+        // the Mainsail Tin Can's stage, with a small upper stage after it or alone: a pad start in an atmosphere flies the
+        // zero-lift gravity turn either way (AscentBuilder.ZeroLift)
+        private static Ascent.AscentBuilder TinCanBuilder(bool atmosphere, bool upper = true)
+        {
+            Ascent.AscentBuilder builder = Ascent.Builder()
+               .AddStage(79699.9986022711, 15700.0014199451, 1500000.09246676, 310.000018173591, 1, 1);
+
+            if (upper)
+                builder.AddStage(15000, 5000, 100000, 340, 0, 0);
+
+            builder.Initial(new V3(365592.912061998, -475862.737003702, -1017.92554628857), new V3(138.749920001822, 106.593409136045, 5.05460467277035E-06),
+                    new V3(0.608250428397881, -0.793743408918215, -0.00172494351863861), 0, 3531600000000, R_BODY)
+               .SetTarget(700000, 700000, 700000, 0, 0, 0, 0, false, false, false);
+
+            if (atmosphere)
+                builder.AerodynamicConstants(0.5, 19.6, 1.22497705725583, 6797.80562531277, new V3(0, 0, 0.000291570900559802));
+
+            return builder;
+        }
+
+        // guidance takes over from the zero-lift gravity turn at qGuidance, which has no default, and which is unused without
+        // the gravity turn.  Zero is accepted, for the solve to fail on.
+        [Fact]
+        public void TheGravityTurnNeedsQGuidance()
+        {
+            Assert.Throws<ArgumentException>(() => TinCanBuilder(true).PadStart(100).Build());
+            Assert.Throws<ArgumentException>(() => TinCanBuilder(true, false).PadStart(100).Build());
+            Assert.Throws<ArgumentException>(() => TinCanBuilder(false).PadStart(100, true).Build());
+            Assert.Throws<ArgumentException>(() => TinCanBuilder(true).PadStart(100, qGuidance: double.NaN));
+
+            TinCanBuilder(true).PadStart(100, qGuidance: 2500).Build();
+            TinCanBuilder(true, false).PadStart(100, qGuidance: 2500).Build();
+            TinCanBuilder(true).PadStart(100, qGuidance: 0).Build();
+            TinCanBuilder(true).PadStart(100, false, 2500).Build();
+            TinCanBuilder(false).PadStart(100, qGuidance: 2500).Build();
+            TinCanBuilder(false).PadStart(100).Build();
+        }
+
         [Fact]
         public void ValidTargetsBuild()
         {

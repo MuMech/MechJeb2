@@ -22,9 +22,10 @@ namespace MuMech.UI
     /// on the plot's right, in its colour, and the Shared scales switch sits between them. Three lines per quantity, which the
     /// legend under the plot draws: the Solution guidance flies now (bright, solid), the one the vessel lifted off with (dashed,
     /// hidden while it is the current one) and what the vessel flew (dark). Vertical marks: the current Solution's phase
-    /// boundaries, its interpolant nodes' edges, its collocation points (where the optimizer enforces the Qα and Q limits),
-    /// and the vessel's MET. Zoom narrows the visible span, which the scrollbar moves; the wheel over the plot zooms about the
-    /// pointer, a drag pans, a double-click goes back to the Zoom setting's span; the corner grip resizes the window and the plot.
+    /// boundaries, its interpolant nodes' edges, its collocation points and the vessel's MET. Zoom narrows the visible span,
+    /// which the scrollbar moves; the wheel over the plot zooms about the pointer, a drag pans, a double-click goes back to the
+    /// Zoom setting's span; the corner grip resizes the window and the plot. The plans' dynamic pressure is their model
+    /// atmosphere's and the flown one the game's; Qα is a percentage of the Qα limit as it is set now, not shown without one.
     /// </summary>
     [KodeViewFor(typeof(MechJebModulePSGSolutionGraph))]
     public class PSGSolutionGraphView : KodeView
@@ -59,40 +60,43 @@ namespace MuMech.UI
 
         // ---- data sources (no allocation) ----
 
+        // series k of a trace, scaled as the module says now (Qα follows its limit's setting)
         sealed class TraceSeries : IGraphSource, ISamples
         {
             readonly Func<SolutionTrace> trace;
+            readonly MechJebModulePSGSolutionGraph g;
+            readonly int k;
             readonly Column column;
-            readonly double factor;
 
-            public TraceSeries(Func<SolutionTrace> trace, SeriesInfo info)
+            public TraceSeries(Func<SolutionTrace> trace, MechJebModulePSGSolutionGraph g, int k)
             {
                 this.trace = trace;
-                column = info.Column;
-                factor = info.Factor;
+                this.g = g;
+                this.k = k;
+                column = Infos[k].Column;
             }
 
             public int Count => trace().Count;
             public double X(int i) => trace()[Column.MET, i];
-            public double Y(int i) => trace()[column, i] * factor;
+            public double Y(int i) => trace()[column, i] * g.Factor(k);
         }
 
         sealed class FlownSeries : IGraphSource, ISamples
         {
             readonly PSGSolutionGraphView v;
+            readonly int k;
             readonly FlownColumn column;
-            readonly double factor;
 
-            public FlownSeries(PSGSolutionGraphView v, FlownColumn column, double factor)
+            public FlownSeries(PSGSolutionGraphView v, int k)
             {
                 this.v = v;
-                this.column = column;
-                this.factor = factor;
+                this.k = k;
+                column = Infos[k].Flown.Value;
             }
 
             public int Count => v.Flown.Count;
             public double X(int i) => v.Flown[FlownColumn.MET, i];
-            public double Y(int i) => v.Flown[column, i] * factor;
+            public double Y(int i) => v.Flown[column, i] * v.g.Factor(k);
         }
 
         sealed class Markers : IGraphSource
@@ -139,6 +143,7 @@ namespace MuMech.UI
         float lastRefreshTime;
         int lastMask = -1, lastZoom = -1, lastScaleIdx = -1, lastRightIdx = -2, lastSampled = -1, lastPadSampled = -1, lastFlownCount = -1;
         bool lastFlown, lastCurrent, lastPad, lastNodes, lastKnots, lastShared;
+        double lastQAlphaLimit = double.NaN;
         double span = 1;
 
         static int LabelsFor(int height) => Mathf.Clamp(height / 24 + 1, 3, 11);
@@ -154,8 +159,11 @@ namespace MuMech.UI
                 return;
             }
 
+            // the Qα series and its peaks are percentages of the limit as it is set now
+            bool limitChanged = !g.QAlphaLimit.Equals(lastQAlphaLimit);
+            lastQAlphaLimit = g.QAlphaLimit;
             bool planChanged = g.Refresh() || g.Sampled != lastSampled || g.PadSampled != lastPadSampled;
-            if (planChanged) Summarize();
+            if (planChanged || limitChanged) Summarize();
 
             now.Met = g.Vessel != null ? g.VesselState.MET : double.NaN;
 
@@ -164,16 +172,16 @@ namespace MuMech.UI
             if (graph.RightLabels.gameObject.activeSelf != rightIdx >= 0)
                 graph.RightLabels.gameObject.SetActive(rightIdx >= 0);
 
-            int mask = g.DisplayedMask;
+            int mask = g.ShownMask;
             bool shownChanged = g.ShowFlown != lastFlown || g.ShowCurrent != lastCurrent || g.ShowPad != lastPad ||
                                 g.SharedScales != lastShared;
-            bool force = planChanged || mask != lastMask || g.Zoom != lastZoom || g.ScaleIdx != lastScaleIdx || rightIdx != lastRightIdx ||
-                         shownChanged || g.ShowNodes != lastNodes || g.ShowKnots != lastKnots || graph.ViewMoved;
+            bool force = planChanged || limitChanged || mask != lastMask || g.Zoom != lastZoom || g.ScaleIdx != lastScaleIdx ||
+                         rightIdx != lastRightIdx || shownChanged || g.ShowNodes != lastNodes || g.ShowKnots != lastKnots || graph.ViewMoved;
             // LineGraph rebuilds one mesh per frame after a Refresh: don't refresh again before it has gone through them all
             bool due = Time.frameCount - lastRefreshFrame >= graph.Series.Count + 2 && Time.unscaledTime - lastRefreshTime >= 0.5f;
             if (!force && !due) return;
 
-            bool rangesStale = planChanged || Flown.Count != lastFlownCount || shownChanged || mask != lastMask;
+            bool rangesStale = planChanged || limitChanged || Flown.Count != lastFlownCount || shownChanged || mask != lastMask;
             lastSampled = g.Sampled;
             lastPadSampled = g.PadSampled;
             lastMask = mask;
@@ -277,13 +285,22 @@ namespace MuMech.UI
             for (int i = 0; i < Infos.Length; i++)
             {
                 SeriesInfo info = Infos[i];
+                // a series that can't be plotted (Qα without a limit) has no range, and none to share
+                if (!g.Available(i))
+                {
+                    yMin[i] = groupMin[i] = 0;
+                    yMax[i] = groupMax[i] = 1;
+                    continue;
+                }
+
+                double factor = g.Factor(i);
                 double lo = double.PositiveInfinity, hi = double.NegativeInfinity;
                 foreach (SolutionTrace trace in traces)
                 {
                     if (trace.Count == 0 || (trace == Plan ? !g.ShowCurrent : !g.ShowPad)) continue;
                     (double tMin, double tMax) = trace.Range(info.Column);
-                    lo = Math.Min(lo, tMin * info.Factor);
-                    hi = Math.Max(hi, tMax * info.Factor);
+                    lo = Math.Min(lo, tMin * factor);
+                    hi = Math.Max(hi, tMax * factor);
                 }
 
                 if (g.ShowFlown && info.Flown.HasValue)
@@ -291,7 +308,7 @@ namespace MuMech.UI
                     FlownColumn c = info.Flown.Value;
                     for (int k = 0; k < Flown.Count; k++)
                     {
-                        double y = Flown[c, k] * info.Factor;
+                        double y = Flown[c, k] * factor;
                         if (double.IsNaN(y) || double.IsInfinity(y)) continue;
                         if (y < lo) lo = y;
                         if (y > hi) hi = y;
@@ -317,14 +334,14 @@ namespace MuMech.UI
             for (int i = 0; i < Infos.Length; i++)
             {
                 int group = Infos[i].Group;
-                if (group == 0) continue;
+                if (group == 0 || !g.Available(i)) continue;
                 bool anyShown = false;
                 for (int k = 0; k < Infos.Length; k++)
                     anyShown |= Infos[k].Group == group && g.Displayed(k);
                 double lo = double.PositiveInfinity, hi = double.NegativeInfinity;
                 for (int k = 0; k < Infos.Length; k++)
                 {
-                    if (Infos[k].Group != group || (anyShown && !g.Displayed(k))) continue;
+                    if (Infos[k].Group != group || !g.Available(k) || (anyShown && !g.Displayed(k))) continue;
                     lo = Math.Min(lo, groupMin[k]);
                     hi = Math.Max(hi, groupMax[k]);
                 }
@@ -407,27 +424,22 @@ namespace MuMech.UI
             summaryText = string.Join("\n", lines);
         }
 
-        static string Peaks(SolutionTrace t)
+        string Peaks(SolutionTrace t)
         {
             if (!t.Aero.Atmosphere) return Localizer.Format("#MechJeb_NewUI_PsgGraphNoAtmosphere"); //no atmosphere in the plan
-            int qa = ArgMax(t, Column.Q_ALPHA_FRACTION), q = ArgMax(t, Column.Q_FRACTION), aoa = ArgMax(t, Column.AOA);
             var parts = new List<string>();
-            if (t.Aero.HasQAlphaLimit) //max Qα <<1>> % of limit at MET <<2>> s
-                parts.Add(Localizer.Format("#MechJeb_NewUI_PsgGraphMaxQAlpha", (t[Column.Q_ALPHA_FRACTION, qa] * 100).ToString("F1"), t[Column.MET, qa].ToString("F0")));
-            if (t.Aero.HasQLimit) //max Q <<1>> % at MET <<2>> s
-                parts.Add(Localizer.Format("#MechJeb_NewUI_PsgGraphMaxQ", (t[Column.Q_FRACTION, q] * 100).ToString("F1"), t[Column.MET, q].ToString("F0")));
-            //max AoA <<1>>° at MET <<2>> s
-            parts.Add(Localizer.Format("#MechJeb_NewUI_PsgGraphMaxAoA", t[Column.AOA, aoa].ToString("F1"), t[Column.MET, aoa].ToString("F0")));
-            return string.Join(", ", parts);
-        }
+            (double q, double qMet) = g.Peak(t, MechJebModulePSGSolutionGraph.Q_SERIES);
+            parts.Add(Localizer.Format("#MechJeb_NewUI_PsgGraphMaxQ", q.ToString("F1"), qMet.ToString("F0"))); //max Q <<1>> kPa at MET <<2>> s
+            if (g.Available(MechJebModulePSGSolutionGraph.QALPHA_SERIES))
+            {
+                (double qa, double qaMet) = g.Peak(t, MechJebModulePSGSolutionGraph.QALPHA_SERIES);
+                //max Qα <<1>> % of limit at MET <<2>> s
+                parts.Add(Localizer.Format("#MechJeb_NewUI_PsgGraphMaxQAlpha", qa.ToString("F1"), qaMet.ToString("F0")));
+            }
 
-        static int ArgMax(SolutionTrace t, Column c)
-        {
-            int best = 0;
-            for (int i = 1; i < t.Count; i++)
-                if (t[c, i] > t[c, best])
-                    best = i;
-            return best;
+            (double aoa, double aoaMet) = g.Peak(t, MechJebModulePSGSolutionGraph.AOA_SERIES);
+            parts.Add(Localizer.Format("#MechJeb_NewUI_PsgGraphMaxAoA", aoa.ToString("F1"), aoaMet.ToString("F0"))); //max AoA <<1>>° at MET <<2>> s
+            return string.Join(", ", parts);
         }
 
         // ---- building ----
@@ -464,7 +476,9 @@ namespace MuMech.UI
             for (int i = 0; i < Infos.Length; i++)
             {
                 int k = i;
-                w.Chip(chips, Infos[i].Label, () => g.Displayed(k), v => g.SetDisplayed(k, v), Infos[i].Color);
+                UIButton chip = w.Chip(chips, Infos[i].Label, () => g.Displayed(k), v => g.SetDisplayed(k, v), Infos[i].Color);
+                // Qα only with a limit to be a percentage of
+                w.Visible(chip.gameObject, () => g.Available(k));
             }
 
             BuildPlot(w, r);
@@ -520,7 +534,7 @@ namespace MuMech.UI
                 int k = i;
                 SeriesInfo info = Infos[i];
                 padLines[i] = Graphs.Fill<DashedLineGraphic>(graph.Plot, "Pad" + i);
-                padLines[i].Source = new WindowedSource(new TraceSeries(() => g.PadPlan, info));
+                padLines[i].Source = new WindowedSource(new TraceSeries(() => g.PadPlan, g, k));
                 padLines[i].color = PadShade(info.Color);
                 padLines[i].raycastTarget = false;
                 padLines[i].Thickness = PadThickness;
@@ -531,12 +545,11 @@ namespace MuMech.UI
             {
                 int k = i;
                 SeriesInfo info = Infos[i];
-                flownLines[i] = graph.AddSeries(info.Flown.HasValue ? new FlownSeries(this, info.Flown.Value, info.Factor) : null,
-                    FlownShade(info.Color));
+                flownLines[i] = graph.AddSeries(info.Flown.HasValue ? new FlownSeries(this, k) : null, FlownShade(info.Color));
                 flownLines[i].Thickness = FlownThickness;
                 w.Visible(flownLines[i].gameObject, () => g.ShowFlown && g.Displayed(k));
 
-                planLines[i] = graph.AddSeries(new TraceSeries(() => g.Plan, info), info.Color);
+                planLines[i] = graph.AddSeries(new TraceSeries(() => g.Plan, g, k), info.Color);
                 planLines[i].Thickness = PlanThickness;
                 w.Visible(planLines[i].gameObject, () => g.ShowCurrent && g.Displayed(k));
             }
@@ -561,16 +574,16 @@ namespace MuMech.UI
                 SeriesInfo info = Infos[i];
                 SplitLabel(info.Label, out string name, out string unit);
                 Action<CharBuffer, double> format = ValueFormat(unit);
-                readout.AddRow(new TraceSeries(() => g.Plan, info), name, format, () => g.ShowCurrent && g.Displayed(k), info.Color);
-                readout.AddRow(new TraceSeries(() => g.PadPlan, info), name + " (pad)", format,
+                readout.AddRow(new TraceSeries(() => g.Plan, g, k), name, format, () => g.ShowCurrent && g.Displayed(k), info.Color);
+                readout.AddRow(new TraceSeries(() => g.PadPlan, g, k), name + " (pad)", format,
                     () => g.ShowPad && g.Displayed(k) && !g.PlanIsPad, PadShade(info.Color));
                 if (info.Flown.HasValue)
-                    readout.AddRow(new FlownSeries(this, info.Flown.Value, info.Factor), name + " (flown)", format,
+                    readout.AddRow(new FlownSeries(this, k), name + " (flown)", format,
                         () => g.ShowFlown && g.Displayed(k) && Flown.Count > 0, FlownShade(info.Color));
             }
         }
 
-        // "Altitude m" → "Altitude", "m"; "Qα % of limit" → "Qα", "% of limit"
+        // "Altitude m" → "Altitude", "m"; "Throttle %" → "Throttle", "%"
         internal static void SplitLabel(string label, out string name, out string unit)
         {
             int at = label.IndexOf(" %", StringComparison.Ordinal);
@@ -598,6 +611,8 @@ namespace MuMech.UI
                     return (b, v) => b.Append(v / 1000, 3).Append(" t");
                 case "°":
                     return (b, v) => b.Append(v, 1).Append('°');
+                case "kPa":
+                    return (b, v) => b.Append(v, 2).Append(" kPa");
                 case "":
                     return (b, v) => b.AppendSI(v, 4);
                 default:
@@ -702,7 +717,7 @@ namespace MuMech.UI
 
         string[] ScaleNames()
         {
-            int mask = g.DisplayedMask;
+            int mask = g.ShownMask;
             if (mask == scaleNamesMask) return scaleNames;
             scaleNamesMask = mask;
 
