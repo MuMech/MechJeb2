@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using KodeKit.Headless;
 using KodeUI;
 using TMPro;
@@ -101,6 +102,51 @@ namespace KodeKit
             return label;
         }
 
+        /// <summary>Every text in a part (a property grid's row: its label, value and unit) in a fixed tone.</summary>
+        public static void ToneTexts(IPart part, Tone tone)
+        {
+            if (part == null || InHeadless(part)) return;
+            foreach (UIText t in ObjectOf(part).GetComponentsInChildren<UIText>(true)) ToneText(t, tone);
+        }
+
+        /// <summary>
+        /// Whether <paramref name="child"/> is the last part in <paramref name="parent"/> now (nothing was added after it): a drawn one's
+        /// object is the last child of the parent's object, a headless one's node the last child of the parent's body.
+        /// </summary>
+        public static bool IsLastIn(IPart child, IPart parent)
+        {
+            if (InHeadless(parent))
+            {
+                IReadOnlyList<SpecNode> children = parent.Node.Body.Children;
+                return children.Count > 0 && children[children.Count - 1] == child.Node;
+            }
+            return ObjectOf(child).transform.GetSiblingIndex() == UI(parent).transform.childCount - 1;
+        }
+
+        /// <summary>A drawn part's object name (for a test or a log; the agent bridge names controls through <see cref="NameButton(IPart, string)"/>); nothing in a headless window.</summary>
+        public static IPart ObjectName(IPart part, string name)
+        {
+            if (!InHeadless(part)) ObjectOf(part).name = name;
+            return part;
+        }
+
+        /// <summary>
+        /// The commit target of a control part (a stepper, a field, a toggle): a headless node's, or the one the drawn control
+        /// registered (<see cref="CommitPath.Find"/>); null when it has none.
+        /// </summary>
+        public CommitTarget TargetOf(IPart control)
+        {
+            if (control == null) return null;
+            return InHeadless(control) ? control.Node.Target : Commits.Find(UI(control));
+        }
+
+        /// <summary>Whether a part takes the extra width and height of its parent's layout (<see cref="UIObject.FlexibleLayout"/>).</summary>
+        public static IPart Flexible(IPart part, bool width, bool height)
+        {
+            if (!InHeadless(part)) UI(part).FlexibleLayout(width, height);
+            return part;
+        }
+
         /// <summary>A part's preferred width (a help text's column); its look only, so nothing in a headless window.</summary>
         public static IPart PreferredWidth(IPart part, float width)
         {
@@ -124,6 +170,17 @@ namespace KodeKit
             if (!InHeadless(part)) return Tooltips.Add(ObjectOf(part), textOrKey);
             part.Node.ReadsTip(() => Loc(textOrKey));
             return null;
+        }
+
+        /// <summary>
+        /// A tooltip on a switch row's switch (<paramref name="onLabel"/>: on its label), where the player points at it; a headless
+        /// node's tip (null returned).
+        /// </summary>
+        public static TooltipTrigger SwitchTooltip(IPart row, string textOrKey, bool onLabel = false)
+        {
+            if (InHeadless(row)) return Tooltip(row, textOrKey);
+            UnityEngine.UI.Toggle t = ObjectOf(row).GetComponentInChildren<UnityEngine.UI.Toggle>(true);
+            return Tooltips.Add(onLabel ? LabelOf(t).gameObject : t.gameObject, textOrKey);
         }
 
         /// <summary>A tooltip on a part whose text changes (<see cref="Tooltips.Add(GameObject, Func{string})"/>); a headless node's tip.</summary>

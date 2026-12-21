@@ -73,6 +73,7 @@ namespace MechJebLibTest.KodeKitTests
             n["status"] = SpecRecorders.Status(body, () => v.Tone, out _);
             SpecRecorders.Label(n["status"], "#Status_text");
             n["meter"] = SpecRecorders.Meter(body, "#Fuel", new GaugeModel(() => 0.25));
+            n["pips"] = SpecRecorders.Pips(body, new PipsModel(() => v.Speed, () => 5, true) { Label = "#Steps" });
             n["section"] = SpecRecorders.Fold(root, SpecKinds.Section, "#Section", new Disclosure<string>(remembersClosed: true), "Test window/#Section",
                 false, out fold);
             n["inside"] = SpecRecorders.Label(n["section"], "#Inside");
@@ -103,6 +104,10 @@ namespace MechJebLibTest.KodeKitTests
             Assert.IsType<ButtonModel>(n["button"].Model);
             Assert.IsType<StatusModel>(n["status"].Model);
             Assert.IsType<FoldModel>(n["section"].Model);
+            // pips: a model and no target, named by the model's label
+            Assert.IsType<PipsModel>(n["pips"].Model);
+            Assert.Null(n["pips"].Target);
+            Assert.Equal("#Steps", n["pips"].Text);
             // each control is a target on the window's path, of its factory's kind, named by its label
             foreach (string k in new[] { "switch", "check", "choice", "stepper", "field", "number", "slider", "combo" })
             {
@@ -218,8 +223,11 @@ namespace MechJebLibTest.KodeKitTests
             AssertionExtensions.ShouldNotAllocate(() => spec.Sync());
             // the models follow the values the syncs read
             v.On = true;
+            v.Nudge(-1.5);
             spec.Sync();
             Assert.True(((ToggleModel)n["switch"].Model).On);
+            Assert.Equal(1.5, ((PipsModel)n["pips"].Model).Value);
+            Assert.Equal(5, ((PipsModel)n["pips"].Model).Count);
         }
 
         [Fact]

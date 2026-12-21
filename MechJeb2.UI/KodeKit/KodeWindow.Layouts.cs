@@ -347,6 +347,23 @@ namespace KodeKit
             return control;
         }
 
+        /// <summary>
+        /// <see cref="Named{T}"/> on a control's part (its node's target), in a drawn or a headless window: for a control built with no
+        /// label of its own (a switch alone in a grid cell). Returns the part.
+        /// </summary>
+        public IPart Named(IPart part, string label)
+        {
+            SpecNode n = part.Node;
+            if (InHeadless(part))
+            {
+                SpecRecorders.Labelled(n, n.Target, label);
+                return part;
+            }
+            LabelTarget(n.Target, label);
+            if (n.Target != null && string.IsNullOrEmpty(n.Text)) n.Text = n.Target.Label;
+            return part;
+        }
+
         static void LabelFlips(UIText label, Toggle t)
         {
             label.tmpText.raycastTarget = true;
@@ -1353,6 +1370,9 @@ namespace KodeKit
                 return row;
             }
 
+            /// <summary>An empty row as a part, in a drawn or a headless window: add its cells in column order with the IPart factories.</summary>
+            public IPart RowPart() => IsHeadless ? HeadlessRow() : PartOf(Row());
+
             // an empty cell keeps its column: a node, so the row's cells are its nodes
             static void Empty(UIObject row)
             {
@@ -1440,6 +1460,13 @@ namespace KodeKit
                 return t;
             }
 
+            /// <summary><see cref="Note"/> as a part, its label's, in a drawn or a headless window (<see cref="LastRow"/> is its row).</summary>
+            public IPart NotePart(string text)
+            {
+                if (!IsHeadless) return PartOf(Note(text));
+                return SpecRecorders.Label(HeadlessRow(), text);
+            }
+
             /// <summary>
             /// label [field] unit, no switch. <paramref name="kind"/>: what the field holds (<see cref="EditFields.Align"/>);
             /// <paramref name="range"/>: a number field's range (<see cref="EditFields.Field"/>).
@@ -1472,7 +1499,21 @@ namespace KodeKit
                 Func<string, bool> parses = null, Func<bool> enabled = null, Func<Color?> readOutColor = null, Func<string, string> normalise = null,
                 FieldKind kind = FieldKind.Number)
             {
-                if (IsHeadless) throw SpecRecorders.Unsupported("PropertyGrid.InlineEdit");
+                if (IsHeadless)
+                {
+                    // a field whose text is written only when it parses, as the inline edit writes on its edit's end; it refuses while off
+                    IPart r = HeadlessRow();
+                    SpecRecorders.Container(r, SpecKinds.Space);
+                    SpecRecorders.Label(r, label);
+                    SpecNode field = SpecRecorders.Field(r, text, s =>
+                    {
+                        if (parses != null && !parses(s)) return;
+                        setText(s);
+                    }, null, label, null);
+                    if (enabled != null) field.EnableWhen(enabled);
+                    SpecRecorders.Label(r, unit ?? "");
+                    return null;
+                }
                 Layout row = Row();
                 Empty(row);
                 Label(row, label);
@@ -1530,6 +1571,13 @@ namespace KodeKit
                     shown = v;
                     Apply();
                 });
+            }
+
+            /// <summary><see cref="Dim(GameObject, GameObject, Func{bool})"/> on parts (a cell's part, or null); a fade is a drawn cell's look only.</summary>
+            public void Dim(IPart a, IPart b, Func<bool> dim)
+            {
+                if (IsHeadless || a == null || InHeadless(a)) return;
+                Dim(ObjectOf(a), b == null ? null : ObjectOf(b), dim);
             }
 
             // the part's group when the cell has a part (one writer for both fades), else a group of the dim's own

@@ -22,7 +22,7 @@ namespace KodeKit.Headless
     /// by a sync), <see cref="Badge"/>.</item>
     /// <item>Controls: <see cref="Button"/>, <see cref="Toggle"/>, <see cref="Choice"/>, <see cref="Stepper"/>, <see cref="Field"/>,
     /// <see cref="Slider"/>, <see cref="Combo"/>, <see cref="Fold"/> (a section or a group, its body shown while open), <see cref="Meter"/>,
-    /// <see cref="Status"/>. Each control's model takes input only while its node's <see cref="SpecNode.EnabledNow"/> holds.</item>
+    /// <see cref="Pips"/>, <see cref="Status"/>. Each control's model takes input only while its node's <see cref="SpecNode.EnabledNow"/> holds.</item>
     /// </list>
     /// A mod's kind drawn with <c>KodeWindow.Draw</c> in a headless window needs a recorder here (<see cref="Register"/>), beside its uGUI
     /// renderer. Main thread.
@@ -360,6 +360,19 @@ namespace KodeKit.Headless
             if (model == null) throw new ArgumentNullException(nameof(model));
             if (model.Label == null) model.Label = label;
             SpecNode n = Node(parent, SpecKinds.Meter, model, text: label);
+            SpecNode node = n;
+            n.Spec.AddSync(() =>
+            {
+                if (node.Shown) model.Sync();
+            });
+            return n;
+        }
+
+        /// <summary>A row of pips: its <see cref="PipsModel"/>, synced each frame while shown, as <see cref="Meter"/>.</summary>
+        public static SpecNode Pips(IPart parent, PipsModel model)
+        {
+            if (model == null) throw new ArgumentNullException(nameof(model));
+            SpecNode n = Node(parent, SpecKinds.Pips, model, text: model.Label);
             SpecNode node = n;
             n.Spec.AddSync(() =>
             {

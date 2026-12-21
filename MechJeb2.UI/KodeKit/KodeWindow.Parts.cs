@@ -53,13 +53,14 @@ namespace KodeKit
 
         /// <summary>Pips on a part: see the <see cref="UIObject"/> overload.</summary>
         public IPart Pips(IPart parent, Headless.PipsModel model) =>
-            SpecRenderers.Replaced(SpecKinds.Pips) && DrawnBy(parent, SpecKinds.Pips, new SpecArgs { Pips = model }, null, out IPart d) ? d
+            InHeadless(parent) ? Headless.SpecRecorders.Pips(parent, model)
+            : SpecRenderers.Replaced(SpecKinds.Pips) && DrawnBy(parent, SpecKinds.Pips, new SpecArgs { Pips = model }, null, out IPart d) ? d
             : PartOf(Pips(UIOf(parent, "Pips"), model));
 
         /// <summary>Pips on a part: see the <see cref="UIObject"/> overload.</summary>
         public IPart Pips(IPart parent, Func<double> value, int count, out Headless.PipsModel model, bool halves = false, string label = null)
         {
-            if (!SpecRenderers.Replaced(SpecKinds.Pips)) return PartOf(Pips(UIOf(parent, "Pips"), value, count, out model, halves, label));
+            if (!InHeadless(parent) && !SpecRenderers.Replaced(SpecKinds.Pips)) return PartOf(Pips(UIOf(parent, "Pips"), value, count, out model, halves, label));
             model = PipsModelOf(value, count, halves, label);
             return Pips(parent, model);
         }

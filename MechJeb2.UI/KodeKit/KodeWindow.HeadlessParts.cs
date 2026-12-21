@@ -232,6 +232,20 @@ namespace KodeKit
             return section;
         }
 
+        /// <summary>
+        /// <see cref="SectionPart(IPart, string, bool, Action{IPart}, string)"/> with a <paramref name="summary"/> beside the title (read
+        /// each frame: return cached strings), as <see cref="Section(UIObject, string, bool, Action{Layout}, string, Func{string})"/>: in a
+        /// headless window a read-out node in the section's header, outside its body.
+        /// </summary>
+        public IPart SectionPart(IPart parent, string title, bool open, Action<IPart> build, string key, Func<string> summary)
+        {
+            if (!InHeadless(parent)) return Section(parent, title, open, l => build(PartOf(l)), key, summary);
+            IPart section = SectionHeadless(parent, title, open, key);
+            if (summary != null) section.Node.Add(SpecKinds.Readout).ReadsValue(summary);
+            BuildHeadlessWhenShown(section, build);
+            return section;
+        }
+
         // builds now if shown, else in the first sync where it is, in its own scope (as BuildWhenShown)
         void BuildHeadlessWhenShown(IPart part, Action<IPart> build)
         {
@@ -269,6 +283,12 @@ namespace KodeKit
 
         // ---- handles on button parts ----
 
+        /// <summary>
+        /// <see cref="TitleButton"/> in a drawn window; in a headless one, which has no title bar, a button where it is called in the
+        /// root (call it first and it heads the window's description).
+        /// </summary>
+        public IPart TitleButtonPart(string text, Action onClick) =>
+            IsHeadlessWindow ? Button(RootPart, text, onClick) : PartOf(TitleButton(text, onClick));
         /// <summary>A button part's padding (<see cref="Padded(UIButton, int)"/>); its look only, so nothing in a headless window.</summary>
         public static IPart Padded(IPart button, int padding = 8)
         {
@@ -327,6 +347,114 @@ namespace KodeKit
                 shown = on;
                 group.interactable = group.blocksRaycasts = on;
             });
+        }
+
+        /// <summary>
+        /// A control that takes input only while <paramref name="enabled"/> holds, in its skin's disabled look otherwise: a drawn part's
+        /// <c>Selectable</c> (<paramref name="control"/>, else the first one in the part), a headless part's node (its models refuse
+        /// input). Unlike <see cref="EnableWhen"/>, a drawn part gets no <c>CanvasGroup</c>: only that control changes. Pass a row as
+        /// <paramref name="part"/> with the control in it when the control's own part isn't at hand (a field).
+        /// </summary>
+        public void Interactable(IPart part, Func<bool> enabled, UnityEngine.UI.Selectable control = null)
+        {
+            if (part == null) throw new ArgumentNullException(nameof(part));
+            if (enabled == null) throw new ArgumentNullException(nameof(enabled));
+            if (InHeadless(part))
+            {
+                part.Node.EnableWhen(enabled);
+                return;
+            }
+            UnityEngine.UI.Selectable s = control != null ? control : ObjectOf(part).GetComponentInChildren<UnityEngine.UI.Selectable>(true);
+            if (s == null) throw new ArgumentException("no Selectable in the part", nameof(part));
+            s.interactable = enabled();
+            AddSync(() =>
+            {
+                bool e = enabled();
+                if (s.interactable != e) s.interactable = e;
+            });
+        }
+
+        /// <summary>
+        /// <see cref="Interactable"/> on every button in <paramref name="part"/> (a drop-down's row, which holds three buttons while it is
+        /// drawn as an arrow selector); a headless part's node.
+        /// </summary>
+        public void InteractableAll(IPart part, Func<bool> enabled)
+        {
+            if (part == null) throw new ArgumentNullException(nameof(part));
+            if (InHeadless(part))
+            {
+                part.Node.EnableWhen(enabled);
+                return;
+            }
+            foreach (UIButton b in ObjectOf(part).GetComponentsInChildren<UIButton>(true))
+                Interactable(part, enabled, b.GetComponent<UnityEngine.UI.Button>());
+        }
+
+        /// <summary>A label part's text flush right in its cell (a read-out's value); its look only, so nothing in a headless window.</summary>
+        public static IPart AlignRight(IPart label)
+        {
+            if (!InHeadless(label)) TextOf(label).alignment = TMPro.TextAlignmentOptions.Right;
+            return label;
+        }
+
+        /// <summary>
+        /// Shows a label part's text only while <paramref name="visible"/> holds, its cell keeping its place in a drawn window (a live or
+        /// bound label's text inside its fixed cell); in a headless window, the label's node.
+        /// </summary>
+        public void VisibleText(IPart label, Func<bool> visible)
+        {
+            if (label == null) throw new ArgumentNullException(nameof(label));
+            if (InHeadless(label)) label.Node.AddVisible(visible);
+            else Visible(TextOf(label).gameObject, visible);
+        }
+
+        /// <summary>Whether a part is shown now, read each frame: a drawn one's object is active in the hierarchy, a headless one's node is shown.</summary>
+        public static Func<bool> ShownOf(IPart part)
+        {
+            if (part == null) throw new ArgumentNullException(nameof(part));
+            if (InHeadless(part))
+            {
+                SpecNode n = part.Node;
+                return () => n.Shown;
+            }
+            UnityEngine.GameObject go = ObjectOf(part);
+            return () => go.activeInHierarchy;
+        }
+
+        /// <summary>
+        /// Whether a section or group part is open now, read each frame: a drawn one's body is active, a headless one's fold is open.
+        /// </summary>
+        public static Func<bool> OpenOf(IPart section)
+        {
+            if (section == null) throw new ArgumentNullException(nameof(section));
+            if (InHeadless(section))
+            {
+                SpecNode n = section.Node;
+                if (n.Model is FoldModel fold) return () => fold.IsOpen;
+                SpecNode body = n.Body;
+                return () => body.VisibleNow;
+            }
+            UnityEngine.GameObject go = UI(section).gameObject;
+            return () => go.activeSelf;
+        }
+
+        /// <summary>
+        /// A drop-down on a part (<see cref="ComboBox"/>): in a drawn window the combo, handed out as <paramref name="box"/> for its
+        /// options; in a headless one its node, with a <see cref="ComboModel"/> on <paramref name="entries"/>, and <paramref name="box"/>
+        /// null. <paramref name="enabled"/>: the combo takes input only while it holds (<see cref="ComboBox.Enabled"/>).
+        /// </summary>
+        public IPart Combo(IPart parent, Func<int> get, Action<int> set, Func<string[]> entries, out ComboBox box, string name = null,
+            Func<bool> enabled = null, bool flexible = true, Func<int, UnityEngine.Color> dots = null)
+        {
+            if (InHeadless(parent))
+            {
+                box = null;
+                SpecNode n = SpecRecorders.Combo(parent, get, set, entries, name, out _);
+                if (enabled != null) n.EnableWhen(enabled);
+                return n;
+            }
+            box = new ComboBox(this, UI(parent), get, set, entries, flexible, dots, name) { Enabled = enabled };
+            return PartOf(box.Button);
         }
 
         /// <summary>A button part whose text follows <paramref name="text"/> (read each frame: return cached strings).</summary>

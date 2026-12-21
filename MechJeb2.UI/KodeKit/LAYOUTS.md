@@ -2656,7 +2656,14 @@ optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, 
   (`SpecRecorders.Unsupported`). A mod's kind records through `SpecRecorders.Register(kind, recorder)`. Buttons keep a
   `ButtonModel` and folding headers a `FoldModel` on their node; `window.EnableWhen(part, cond)` dims a part when drawn and refuses
   its targets when headless; `LiveText` gives a `CharText` with no TMP object; `LazyPanelPart`/`SectionPart` build their contents
-  when first shown either way. Syncs are per window (`WindowSpec.AddSync`, `Sync()`; a failing one is reported once,
+  when first shown either way. The handles a view used on a uGUI object have part forms that do the same when drawn and keep
+  what matters headless: `Combo` (a drop-down, with its `ComboBox` out when drawn), `Pips`, `PropertyGrid.RowPart`, `NotePart`,
+  `Dim(IPart, IPart, cond)` and a headless `InlineEdit`, `Interactable`/`InteractableAll` (a control refused while a condition
+  fails), `VisibleText` (the text in its cell), `TargetOf` (a control's commit target), `TitleButtonPart` (a title-bar button; a
+  button heading the description when headless), `SwitchTooltip`, `Named`, `ShownOf`/`OpenOf` (whether a part is shown or a
+  section open, read each frame), `IsLastIn`, and the looks only (nothing headless): `AlignRight`, `ToneTexts`, `ObjectName`,
+  `Flexible`, `Attention(IPart, …)`, `Badge(IPart, …)`. `UndoButtons` turns undo on with no title icons in a headless window (the
+  bridge undoes by source). A picture (a path, a graph) is a look: a view leaves it out of its headless build. Syncs are per window (`WindowSpec.AddSync`, `Sync()`; a failing one is reported once,
   `SyncFailed`), run by the host for open headless windows only, with no allocation per frame.
   The bridge (`UiAgent`) lists a headless window with `"headless": true`, its controls from its shown nodes (targets through
   `ControlActions`, buttons through `ButtonModel.Activate`, folds through `FoldModel.Toggle`, read-outs, meters), and its layout
