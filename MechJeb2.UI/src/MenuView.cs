@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using KodeKit;
+using KodeKit.Headless;
 using KodeUI;
 using TMPro;
 using UnityEngine;
@@ -101,7 +102,7 @@ namespace MuMech.UI
 
         protected override void BuildContents(KodeWindow w)
         {
-            UIObject r = w.Root;
+            IPart r = KodeWindow.PartOf(w.Root);
             // IMGUI's menu window is titled "MechJeb <version>", without a close button; the menu places itself, so no dragging
             w.TitleText.Text("MechJeb " + Core.version);
             w.CloseButton.gameObject.SetActive(false);
@@ -111,17 +112,18 @@ namespace MuMech.UI
             nextCheck = Time.unscaledTime + 0.5f;
 
             // the small button at the top left of the panel that closes it when the big button is hidden
-            UIButton close = KodeWindow.Button(r, "", menu.ShowHideWindow);
+            IPart close = KodeWindow.Button(r, "", menu.ShowHideWindow);
+            UIButton closeButton = KodeWindow.ObjectOf(close).GetComponent<UIButton>();
             // Unity lays a child out unless all its layout elements ignore layout: KodeWindow.Button already added one
-            close.GetComponent<LayoutElement>().ignoreLayout = true;
-            RectTransform cr = close.rectTransform;
+            closeButton.GetComponent<LayoutElement>().ignoreLayout = true;
+            RectTransform cr = closeButton.rectTransform;
             cr.anchorMin = cr.anchorMax = cr.pivot = new Vector2(0, 1);
             cr.anchoredPosition = new Vector2(2, -2);
             cr.sizeDelta = new Vector2(16, 16);
-            w.Visible(close.gameObject, () => menu.HideMenuButton);
+            w.Visible(close, () => menu.HideMenuButton);
 
-            // columns of toggles, the online manual button ends the last one
-            Layout columns = r.Add<Layout>("Columns");
+            // columns of toggles, the online manual button ends the last one (a uGUI object of the view's own: no factory records it)
+            Layout columns = KodeWindow.UI(r).Add<Layout>("Columns");
             columns.Horizontal().ControlChildSize(true, true).ChildForceExpand(true, false).Spacing(4).ChildAlignment(TextAnchor.UpperLeft);
             columns.FlexibleLayout(true, false);
             columns.Finish();
@@ -132,16 +134,17 @@ namespace MuMech.UI
         }
 
         /// <summary>The locked-modules note and the "MechJeb" button on the screen edge.</summary>
-        void BuildEdge(KodeWindow w, UIObject r)
+        void BuildEdge(KodeWindow w, IPart r)
         {
-            UIText locked = GuidanceUi.Wrapped(r, "#MechJeb_ModuleAreLocked"); //"Some modules are disabled until you unlock the proper node in the R&D tree or upgrade the tracking station."
-            w.Visible(locked.gameObject, () => Core.someModuleAreLocked);
+            IPart locked = KodeWindow.PartOf(GuidanceUi.Wrapped(KodeWindow.UI(r), "#MechJeb_ModuleAreLocked")); //"Some modules are disabled until you unlock the proper node in the R&D tree or upgrade the tracking station."
+            w.Visible(locked, () => Core.someModuleAreLocked);
 
             // the "MechJeb" button on the edge, "DevJeb #<build>" on a dev build
             // "▲ MechJeb ▲": the arrows are sprites, KSP's fonts have no ▲▼
             string label = ButtonLabel(Core.version);
             buttonWidth = label == "MechJeb" ? 100 : 140;
-            button = KodeWindow.Button(r, label, menu.ShowHideWindow);
+            IPart edge = KodeWindow.Button(r, label, menu.ShowHideWindow);
+            button = KodeWindow.ObjectOf(edge).GetComponent<UIButton>();
             button.Content.Spacing(4);
             arrowBefore = KodeWindow.AddIcon(button, Sprites.Arrow(Sprites.Direction.Up), true);
             arrowAfter = KodeWindow.AddIcon(button, Sprites.Arrow(Sprites.Direction.Up), false);
@@ -151,7 +154,7 @@ namespace MuMech.UI
             buttonRect = button.rectTransform;
             buttonRect.anchorMin = buttonRect.anchorMax = buttonRect.pivot = new Vector2(0.5f, 0.5f);
             buttonRect.sizeDelta = new Vector2(buttonWidth, ButtonHeight); // like the text inside, it scales with the canvas
-            w.Visible(button.gameObject, () => !menu.HideMenuButton);
+            w.Visible(edge, () => !menu.HideMenuButton);
         }
 
         // ---- the windows grouped by task ----
@@ -218,7 +221,7 @@ namespace MuMech.UI
             int step = Math.Max(Mathf.CeilToInt((float)rows / menu.columns), largest);
             while (ColumnsFor(groups, header, step) > Math.Max(menu.columns, 1)) step++;
 
-            Layout column = KodeWindow.Panel(columns);
+            IPart column = KodeWindow.PartOf(KodeWindow.Panel(columns));
             int inColumn = 0;
             for (int g = 0; g < groups.Length; g++)
             {
@@ -227,7 +230,7 @@ namespace MuMech.UI
                 // the whole group in the next column when it doesn't fit in this one
                 if (inColumn > 0 && inColumn + size > step)
                 {
-                    column = KodeWindow.Panel(columns);
+                    column = KodeWindow.PartOf(KodeWindow.Panel(columns));
                     inColumn = 0;
                 }
 
@@ -235,16 +238,16 @@ namespace MuMech.UI
                 foreach (DisplayModule module in groups[g])
                 {
                     DisplayModule m = module;
-                    Toggle box = w.CheckBox(column, m.GetName(), () => m.Enabled, v => m.Enabled = v, () => ModuleTone(m)); // checkboxes, as proposal 10A
+                    IPart box = w.CheckBox(column, m.GetName(), () => m.Enabled, v => m.Enabled = v, () => ModuleTone(m)); // checkboxes, as proposal 10A
                     ShortcutLabel(w, box, m);
                 }
 
                 inColumn += size;
             }
             // the command palette: type to find a window, an autopilot or a node command (a shortcut can open it too, none by default)
-            UIButton palette = KodeWindow.Button(column, "#MechJeb_NewUI_PaletteMenu", PaletteCommands.Open); //Command palette…
-            palette.gameObject.name = "PaletteButton";
-            Tooltips.Add(palette.gameObject, "#MechJeb_NewUI_PaletteMenu_tooltip");
+            IPart palette = KodeWindow.Button(column, "#MechJeb_NewUI_PaletteMenu", PaletteCommands.Open); //Command palette…
+            KodeWindow.ObjectOf(palette).name = "PaletteButton";
+            KodeWindow.Tooltip(palette, "#MechJeb_NewUI_PaletteMenu_tooltip");
             KodeWindow.Button(column, "#MechJeb_OnlineManualbutton", () => Application.OpenURL("https://github.com/MuMech/MechJeb2/wiki")); //"Online Manual"
         }
 
@@ -252,16 +255,16 @@ namespace MuMech.UI
         /// The window's keyboard shortcut after its entry, dimmed, when one is bound (Settings > Shortcuts); in the Bad colour when
         /// KSP now reads one of its keys, with the reason in its tooltip.
         /// </summary>
-        static void ShortcutLabel(KodeWindow w, Toggle box, DisplayModule m)
+        static void ShortcutLabel(KodeWindow w, IPart row, DisplayModule m)
         {
             KodeKit.Headless.ShortcutBinding b = KodeKit.Shortcuts.Map.Find(WindowShortcuts.IdOf(m));
             if (b == null) return;
-            UIObject row = box.transform.parent.GetComponent<UIObject>();
+            // the check box's part: its row
             if (row == null) return;
-            UIText chord = KodeWindow.Label(row, KodeKit.Shortcuts.Show(b.Chord));
-            chord.tmpText.raycastTarget = true;
+            IPart chord = KodeWindow.Label(row, KodeKit.Shortcuts.Show(b.Chord));
+            KodeWindow.TextOf(chord).raycastTarget = true;
             w.ToneText(chord, () => b.Live.Ok ? KodeWindow.Tone.Dim : KodeWindow.Tone.Bad);
-            Tooltips.Add(chord.gameObject, () => b.Live.Ok
+            KodeWindow.Tooltip(chord, () => b.Live.Ok
                 ? KSP.Localization.Localizer.Format("#MechJeb_NewUI_ShortcutMenuTip")
                 : KSP.Localization.Localizer.Format("#MechJeb_NewUI_ShortcutConflict", KodeKit.Shortcuts.Describe(b.Live, b.Chord)));
         }
@@ -343,15 +346,16 @@ namespace MuMech.UI
         /// </summary>
         public static void BuildMenuPosition(KodeWindow w, UIObject parent, MechJebModuleMenu menu)
         {
-            Layout row = KodeWindow.Row(parent);
+            IPart row = KodeWindow.PartOf(KodeWindow.Row(parent));
             KodeWindow.Label(row, "#MechJeb_MenuPos"); //Pos:
-            MiscViewKit.BoundButton(w, row, () => sideNames[(int)menu.windowSide], menu.CycleSide, null, true);
+            MiscViewKit.BoundButton(w, KodeWindow.UI(row), () => sideNames[(int)menu.windowSide], menu.CycleSide, null, true);
             KodeWindow.Label(row, "#MechJeb_MenuCol"); //Col
             KodeWindow.Button(row, "-", () => menu.SetColumns(menu.columns - 1));
-            UIText count = w.BoundLabel(row, "99", () => InfoText.Int(menu.columns));
+            IPart count = w.BoundLabel(row, "99", () => InfoText.Int(menu.columns));
             // a label's cell leaves room for longer text, which two digits don't need: just wide enough, centred between the buttons
-            count.tmpText.alignment = TextAlignmentOptions.Center;
-            GameObject cell = KodeWindow.CellOf(count);
+            KodeWindow.TextOf(count).alignment = TextAlignmentOptions.Center;
+            // the part is the label's cell
+            GameObject cell = KodeWindow.ObjectOf(count);
             var size = cell.GetComponent<LayoutElement>();
             KodeWindow.Styled(cell, th => size.preferredWidth = TextMeasure.Measure("99", th).x + 2);
             KodeWindow.Button(row, "+", () => menu.SetColumns(menu.columns + 1));
