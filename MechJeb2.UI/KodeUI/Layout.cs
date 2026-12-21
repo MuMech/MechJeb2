@@ -6,30 +6,10 @@ namespace KodeUI
     public class Layout : UIObject
     {
         public LayoutGroup layoutGroup { get; private set; }
-    
-        protected override string GetStylePath(bool isParent=false)
-        {
-            if (isParent) {
-                return GetParentStylePath ();
-            } else {
-                return base.GetStylePath(isParent);
-            }
-        }
 
         public override void CreateUI()
         {
             Pivot(PivotPresets.TopLeft);
-        }
-
-        public override void Style()
-        {
-            // a Layout made without Vertical/Horizontal/Grid has no layout group (KodeKit's joined segmented bar adds its own)
-            if (layoutGroup != null && style.padding is RectOffset ro) {
-                layoutGroup.padding = ro;
-            }
-            if (layoutGroup is HorizontalOrVerticalLayoutGroup lg && style.spacing is float s) {
-                lg.spacing = s;
-            }
         }
 
         public Layout VertiLink()

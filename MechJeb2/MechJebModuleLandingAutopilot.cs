@@ -151,6 +151,9 @@ namespace MuMech
         /// <summary>An entry other than the steep, retrograde one the landing has always flown.</summary>
         public bool HasEntryProfile => CustomEntryPeriapsis || !EntryAttitudeIsDefault;
 
+        /// <summary>Whether the vessel's body has an atmosphere, where the entry profile applies.</summary>
+        internal bool BodyHasAtmosphere => Core.vessel != null && Core.vessel.mainBody != null && Core.vessel.mainBody.atmosphere;
+
         /// <summary>The periapsis radius the deorbit burns aim for.</summary>
         public double EntryPeriapsisRadius() => CustomEntryPeriapsis ? MainBody.Radius + EntryPeriapsis.Val : 0.9 * MainBody.Radius;
 

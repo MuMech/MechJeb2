@@ -27,7 +27,7 @@ namespace MuMech.UI
     /// Zoom setting's span; the corner grip resizes the window and the plot. The plans' dynamic pressure is their model
     /// atmosphere's and the flown one the game's; Qα is a percentage of the Qα limit as it is set now, not shown without one.
     /// </summary>
-    [KodeViewFor(typeof(MechJebModulePSGSolutionGraph))]
+    [KodeViewFor(typeof(MechJebModulePSGSolutionGraph), Headless = true)]
     public class PSGSolutionGraphView : KodeView
     {
         readonly MechJebModulePSGSolutionGraph g;
@@ -151,6 +151,17 @@ namespace MuMech.UI
         protected override void BeforeSync()
         {
             g.ClampSettings();
+            if (graph == null)
+            {
+                // a headless window: the peaks follow the plan and the Qα limit (the plot is the drawn window's)
+                bool changed = !g.QAlphaLimit.Equals(lastQAlphaLimit);
+                lastQAlphaLimit = g.QAlphaLimit;
+                if (g.Refresh() || g.Sampled != lastSampled || g.PadSampled != lastPadSampled) changed = true;
+                lastSampled = g.Sampled;
+                lastPadSampled = g.PadSampled;
+                if (changed) Summarize();
+                return;
+            }
             ApplySize();
             // a new height needs another number of Y labels: rebuild once the drag is over
             if (!grip.Dragging && LabelsFor(g.PlotHeight) != builtLabels)
@@ -409,7 +420,7 @@ namespace MuMech.UI
         // - and +: the next power of 2 below or above the magnification shown, about the vessel's MET or the view's middle
         void ZoomStep(int d)
         {
-            double log = Math.Log(graph.View.Magnification, 2);
+            double log = graph == null ? g.Zoom : Math.Log(graph.View.Magnification, 2);
             int z = d > 0 ? (int)Math.Floor(log + 1e-6) + 1 : (int)Math.Ceiling(log - 1e-6) - 1;
             g.Zoom = Mathf.Clamp(z, 0, MechJebModulePSGSolutionGraph.MAX_ZOOM);
             lastZoom = -1;
@@ -446,8 +457,13 @@ namespace MuMech.UI
 
         protected override void BuildContents(KodeWindow w)
         {
-            IPart r = KodeWindow.PartOf(w.Root);
+            IPart r = w.RootPart;
             g.ClampSettings();
+            if (w.IsHeadlessWindow)
+            {
+                BuildHeadless(w, r);
+                return;
+            }
             lastSampled = lastPadSampled = lastMask = lastZoom = lastScaleIdx = lastFlownCount = -1;
             lastRightIdx = -2;
             shownWidth = shownPlotHeight = -1;
@@ -490,6 +506,50 @@ namespace MuMech.UI
             rootSize = w.Root.GetComponent<LayoutElement>() ?? w.Root.gameObject.AddComponent<LayoutElement>();
             grip = ResizeGrip.Add(w, Resized, ResizeDone);
             ApplySize();
+        }
+
+        // A window with no uGUI: the status and CSV, the zoom in steps of 2 and Hold, the series' chips, the Y labels' drop-downs and
+        // Shared scales, the legend's switches and the peaks. The plot, its lines and marks and its hover read-out are a picture, the
+        // drawn window's alone (as the Ascent Path Editor's path), and so are the view's span text and the resize grip.
+        void BuildHeadless(KodeWindow w, IPart r)
+        {
+            graph = null;
+            IPart top = KodeWindow.Row(r);
+            w.BoundLabel(top, StatusText, true);
+            KodeWindow.Button(top, "#MechJeb_NewUI_PsgGraphCsv", () => g.ExportCsv()); //CSV
+
+            IPart options = KodeWindow.Row(r);
+            KodeWindow.Label(options, "#MechJeb_NewUI_PsgGraphZoom"); //Zoom
+            Nudge(w, options, "×256.0", ZoomText, () => ZoomStep(-1), () => ZoomStep(1));
+            w.Toggle(options, "#MechJeb_NewUI_PsgGraphHold", () => g.Hold, v => g.Hold = v); //Hold
+
+            IPart chips = KodeWindow.FlowWrap(KodeWindow.Row(r), 4);
+            for (int i = 0; i < Infos.Length; i++)
+            {
+                int k = i;
+                IPart chip = w.Chip(chips, Infos[i].Label, () => g.Displayed(k), v => g.SetDisplayed(k, v), Infos[i].Color);
+                w.Visible(chip, () => g.Available(k));
+            }
+
+            IPart axisRow = KodeWindow.Row(r);
+            IPart leftPick = w.Combo(axisRow, ScalePosition, i => g.ScaleIdx = scaleSeries[i], ScaleNames, out _, "#MechJeb_NewUI_Label_LeftScale"); //Left scale
+            w.Visible(leftPick, () => ScaleNames().Length > 0);
+            w.SwitchRow(axisRow, "#MechJeb_Flightrecord_checkbox32", () => g.SharedScales, v => g.SharedScales = v); //Shared scales
+            IPart rightPick = w.Combo(axisRow, RightPosition, i => g.RightScaleIdx = i == 0 ? -1 : scaleSeries[i - 1], RightNames, out _,
+                "#MechJeb_NewUI_Label_RightScale"); //Right scale
+            w.Visible(rightPick, () => ScaleNames().Length > 0);
+
+            IPart lines = KodeWindow.FlowWrap(KodeWindow.Row(r), 10);
+            w.Toggle(lines, "#MechJeb_NewUI_PsgGraphCurrent", () => g.ShowCurrent, v => g.ShowCurrent = v); //Current solution
+            w.Toggle(lines, "#MechJeb_NewUI_PsgGraphPad", () => g.ShowPad, v => g.ShowPad = v); //Pad solution (the one it lifted off with)
+            w.Toggle(lines, "#MechJeb_NewUI_PsgGraphFlown", () => g.ShowFlown, v => g.ShowFlown = v); //Flown
+            IPart marks = KodeWindow.FlowWrap(KodeWindow.Row(r), 10);
+            w.Toggle(marks, "#MechJeb_NewUI_PsgGraphPhases", () => g.ShowPhases, v => g.ShowPhases = v); //Phase start/end
+            w.Toggle(marks, "#MechJeb_NewUI_PsgGraphNodes", () => g.ShowNodes, v => g.ShowNodes = v); //Node edge
+            w.Toggle(marks, "#MechJeb_NewUI_PsgGraphKnots", () => g.ShowKnots, v => g.ShowKnots = v); //Collocation point
+
+            w.BoundLabel(r, () => summaryText, true);
+            Summarize();
         }
 
         void BuildPlot(KodeWindow w, IPart r)
@@ -703,11 +763,15 @@ namespace MuMech.UI
         static void Nudge(KodeWindow w, IPart parent, string template, Func<string> value, Action minus, Action plus)
         {
             IPart row = KodeWindow.Row(parent);
-            KodeWindow.UI(row).FlexibleLayout(0f, 0f);
-            KodeWindow.ObjectOf(row).GetComponent<Layout>().Spacing(1);
+            bool drawn = !KodeWindow.InHeadless(row);
+            if (drawn)
+            {
+                KodeWindow.UI(row).FlexibleLayout(0f, 0f);
+                KodeWindow.ObjectOf(row).GetComponent<Layout>().Spacing(1);
+            }
             KodeWindow.Button(row, "-", minus);
             IPart t = w.BoundLabel(row, template, value);
-            KodeWindow.TextOf(t).alignment = TextAlignmentOptions.Center;
+            if (drawn) KodeWindow.TextOf(t).alignment = TextAlignmentOptions.Center;
             KodeWindow.Button(row, "+", plus);
         }
 

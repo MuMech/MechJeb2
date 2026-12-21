@@ -10,7 +10,7 @@ namespace MuMech.UI
     /// <summary>
     /// MechJebModuleSettings ("Settings") in KodeKit. Shown in flight and in the editor.
     /// </summary>
-    [KodeViewFor(typeof(MechJebModuleSettings))]
+    [KodeViewFor(typeof(MechJebModuleSettings), Headless = true)]
     public class SettingsView : KodeView
     {
         readonly MechJebModuleSettings settings;
@@ -30,7 +30,7 @@ namespace MuMech.UI
         // four groups: how the windows look, how they behave, the menu, and the two flight options; the restore button last
         protected override void BuildContents(KodeWindow w)
         {
-            IPart r = KodeWindow.PartOf(w.Root);
+            IPart r = w.RootPart;
             MechJebModuleCustomWindowEditor editor = Core.GetComputerModule<MechJebModuleCustomWindowEditor>();
             MechJebModuleMenu menu = Core.GetComputerModule<MechJebModuleMenu>();
 
@@ -47,13 +47,13 @@ namespace MuMech.UI
                     Changed();
                 });
                 // ReSharper disable once CompareOfFloatsByEqualityOperator
-                w.BindRole(KodeWindow.ObjectOf(b).GetComponent<UIButton>(), () => settings.UIScale.Val == preset ? ButtonRole.Selected : ButtonRole.Normal);
+                w.BindRole(b, () => settings.UIScale.Val == preset ? ButtonRole.Selected : ButtonRole.Normal);
             }
             // the typed scale reaches the setting when the edit ends: applied per keystroke, "1.5" would rescale every window at
             // the "1" (the number model writes at the end, and a scale out of its range not at all)
             NumberRange scaleRange = EditUi.Range(settings.UIScale);
             scaleRange.WriteAtEnd = true;
-            EditFields.Field(w, KodeWindow.UI(scale), () => settings.UIScale.Text, s =>
+            EditFields.Field(w, scale, () => settings.UIScale.Text, s =>
             {
                 settings.UIScale.Text = s;
                 Changed();
@@ -63,11 +63,11 @@ namespace MuMech.UI
             IPart skin = KodeWindow.Row(look);
             KodeWindow.Label(skin, "#MechJeb_NewUI_Skin");
             string[] skins = Locs("#MechJeb_NewUI_SkinClassic", "#MechJeb_NewUI_SkinFlat", "#MechJeb_NewUI_SkinGlass", "#MechJeb_NewUI_SkinZTheme");
-            new ComboBox(w, KodeWindow.UI(skin), () => settings.UiSkin, i =>
+            w.Combo(skin, () => settings.UiSkin, i =>
             {
                 settings.UiSkin = i;
                 Changed();
-            }, () => skins);
+            }, () => skins, out _);
 
             // the new UI's window opacity (KodeHost applies it to the theme)
             IPart opacity = KodeWindow.Row(look);
@@ -80,7 +80,7 @@ namespace MuMech.UI
             int shownPct = -1;
             string pctText = "";
             // the part is the label's cell, which holds its width
-            KodeWindow.ObjectOf(w.BoundLabel(opacity, () =>
+            KodeWindow.PreferredWidth(w.BoundLabel(opacity, () =>
             {
                 int pct = Mathf.RoundToInt(settings.UiOpacity * 100);
                 if (pct != shownPct)
@@ -89,7 +89,7 @@ namespace MuMech.UI
                     pctText = pct + "%";
                 }
                 return pctText;
-            })).GetComponent<UnityEngine.UI.LayoutElement>().preferredWidth = 40;
+            }), 40);
 
             w.Toggle(look, "#MechJeb_NewUI_Compact", () => settings.UiCompact, v =>
             {
@@ -116,27 +116,27 @@ namespace MuMech.UI
                 settings.ShowAdvancedWindowSettings = v;
                 Changed();
             });
-            Tooltips.Add(SwitchOf(refresh), "#MechJeb_NewUI_ShowRefreshRate_tooltip");
+            KodeWindow.SwitchTooltip(refresh, "#MechJeb_NewUI_ShowRefreshRate_tooltip");
             IPart snap = w.Toggle(windows, "#MechJeb_NewUI_SnapWindows", () => settings.UiSnapWindows, v => //Snap windows to edges
             {
                 settings.UiSnapWindows = v;
                 Changed();
             });
-            Tooltips.Add(SwitchOf(snap), "#MechJeb_NewUI_SnapWindows_tooltip");
+            KodeWindow.SwitchTooltip(snap, "#MechJeb_NewUI_SnapWindows_tooltip");
             // off by default: a hovered planner operation draws its ghost orbit on the map (no node is placed)
             IPart preview = w.Toggle(windows, "#MechJeb_NewUI_PlannerPreview", () => settings.UiPlannerPreview, v => //Preview maneuvers on the map
             {
                 settings.UiPlannerPreview = v;
                 Changed();
             });
-            Tooltips.Add(SwitchOf(preview), "#MechJeb_NewUI_PlannerPreview_tooltip");
+            KodeWindow.SwitchTooltip(preview, "#MechJeb_NewUI_PlannerPreview_tooltip");
             // off by default: Utilities draws the throttle and the acceleration as meters against their limits (display only)
             IPart meters = w.Toggle(windows, "#MechJeb_NewUI_ShowMeters", () => settings.UiMeters, v => //Show throttle and acceleration meters
             {
                 settings.UiMeters = v;
                 Changed();
             });
-            Tooltips.Add(SwitchOf(meters), "#MechJeb_NewUI_ShowMeters_tooltip");
+            KodeWindow.SwitchTooltip(meters, "#MechJeb_NewUI_ShowMeters_tooltip");
 
             RoverUi.ToggleRow(w, windows, editor, "Toggle:Settings.HideBrakeOnEject");
 
@@ -152,7 +152,7 @@ namespace MuMech.UI
             float shownTime = -1;
             string timeText = "";
             // the part is the label's cell, which holds its width
-            KodeWindow.ObjectOf(w.BoundLabel(anim, () =>
+            KodeWindow.PreferredWidth(w.BoundLabel(anim, () =>
             {
                 if (settings.MenuAnimationTime != shownTime)
                 {
@@ -160,7 +160,7 @@ namespace MuMech.UI
                     timeText = shownTime.ToString("0.00") + " s";
                 }
                 return timeText;
-            })).GetComponent<UnityEngine.UI.LayoutElement>().preferredWidth = 40;
+            }), 40);
             KodeWindow.Tooltip(anim, "#MechJeb_MenuAnimationTime_tooltip");
 
 
@@ -214,9 +214,6 @@ namespace MuMech.UI
                         Toasts.Show("#MechJeb_NewUI_Toast_DefaultsRestored", ToastSeverity.Warning);
                     }), true);
         }
-
-        // a switch row's switch, where its tooltip goes (the part is the row)
-        static GameObject SwitchOf(IPart row) => KodeWindow.ObjectOf(row).GetComponentInChildren<UnityEngine.UI.Toggle>(true).gameObject;
 
         static string[] Locs(params string[] keys)
         {

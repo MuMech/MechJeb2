@@ -162,7 +162,7 @@ namespace KodeKit
         // a fade-only part that also paints this image's fill (PaintFill): nothing else of the image is written
         Image fillImage;
         // the part's own colours (data, not a state): the fill multiplied by OwnFill, the text OwnText instead of its rules'
-        Color? ownFill, ownText;
+        Color? ownFill, ownText, textBefore;
         Selectable selectable;
         TMP_Text[] labels;
         Image[] icons;
@@ -340,8 +340,12 @@ namespace KodeKit
             {
                 if (value == ownText) return;
                 ownText = value;
-                if (table == null || !(look.SetsText || value.HasValue)) return;
-                Color c = ownText ?? Styling.C(look.Text);
+                if (table == null || !(look.SetsText || value.HasValue || textBefore.HasValue)) return;
+                // with no text rule, the colour the texts had before the first own one is what a clear puts back
+                if (value.HasValue && !look.SetsText && !textBefore.HasValue)
+                    textBefore = labels.Length > 0 ? labels[0].color : icons.Length > 0 ? icons[0].color : (Color?)null;
+                Color c = ownText ?? (look.SetsText || !textBefore.HasValue ? Styling.C(look.Text) : textBefore.Value);
+                if (!value.HasValue) textBefore = null;
                 for (int k = 0; k < labels.Length; k++) labels[k].color = c;
                 for (int k = 0; k < icons.Length; k++) icons[k].color = c;
             }

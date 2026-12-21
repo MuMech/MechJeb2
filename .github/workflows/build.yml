@@ -195,6 +195,44 @@ jobs:
           path: ${{ runner.temp }}/package
           if-no-files-found: error
 
+  # The WebUI page's browser tests (MechJeb2.WebUI/tests: Playwright and Chromium against a mock of the agent bridge). A job of
+  # its own, beside the .NET build, so a failure here is the page's. Not run for a release (workflow_call).
+  webui-tests:
+    if: ${{ github.event_name == 'pull_request' || github.event_name == 'push' || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: MechJeb2.WebUI/tests
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: MechJeb2.WebUI/tests/package-lock.json
+
+      - name: Install
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Test
+        run: npm test
+
+      # each failed test's trace (npx playwright show-trace <zip>) and its page as it was
+      - name: Upload the failures
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: webui-test-results
+          path: MechJeb2.WebUI/tests/test-results
+          retention-days: 14
+          if-no-files-found: ignore
+
   # Publishes every dev build as a public pre-release (dev-<AssemblyFileVersion>-<build>) and keeps the most recent ones.
   # No concurrency group: a group holds one pending job, and the next job to queue cancels it, even when the pending job
   # is the newer commit's (queue: max avoids that, but act refuses it: nektos/act#6095). So these jobs can overlap and

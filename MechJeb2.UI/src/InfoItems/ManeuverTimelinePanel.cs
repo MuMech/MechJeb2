@@ -37,7 +37,9 @@ namespace MuMech.UI
         /// <summary>The panel shown in a window (for tests: by the strip's root).</summary>
         public static readonly List<ManeuverTimelinePanel> Shown = new List<ManeuverTimelinePanel>();
 
-        public TimelineModel Model => timeline.Model;
+        readonly TimelineModel timelineModel;
+
+        public TimelineModel Model => timelineModel;
         public Timeline Strip => timeline;
 
         /// <summary>The line under the strip.</summary>
@@ -48,16 +50,22 @@ namespace MuMech.UI
             this.executor = executor;
             var view = new ViewportModel(0, 1) { AutoFollow = false, ResetFollows = false, MinSpan = 1 };
             var model = new TimelineModel(view) { LaneCount = 2 };
+            timelineModel = model;
             IPart row = KodeWindow.Row(parent);
-            timeline = new Timeline(w, KodeWindow.UI(row), model, 360)
-            {
-                LabelText = Label,
-                ItemColor = it => colors[it.Kind]
-            };
+            // the strip is a picture: a headless window keeps its model on a canvas node, as drawn, and the line under it
+            bool headless = KodeWindow.InHeadless(row);
+            if (headless) SpecRecorders.Container(row, SpecKinds.Canvas).Model = model;
+            else
+                timeline = new Timeline(w, KodeWindow.UI(row), model, 360)
+                {
+                    LabelText = Label,
+                    ItemColor = it => colors[it.Kind]
+                };
             IPart line = w.BoundLabel(parent, "Node 9 in 999d 99h 99m 99s: Δv 9999.9 m/s, burn 99h 99m 99s", () => readout, true);
             KodeWindow.ToneText(line, KodeWindow.Tone.Dim);
             w.AddSync(Sync);
-            w.Behaviour.AddRelocalize(() => readoutVersion = -1);
+            w.OnRelocalize(() => readoutVersion = -1);
+            if (headless) return;
             Shown.Add(this);
             timeline.Strip.gameObject.AddComponent<Forget>().Panel = this;
         }
@@ -84,7 +92,7 @@ namespace MuMech.UI
         {
             Vessel v = Vessel;
             double now = Planetarium.GetUniversalTime();
-            TimelineModel model = timeline.Model;
+            TimelineModel model = timelineModel;
             bool changed = ReadNodes(v);
             // the burns follow the stages: once a second
             if (changed || Time.unscaledTime - burnsTime >= 1)
@@ -162,7 +170,7 @@ namespace MuMech.UI
 
         void Rebuild(double now)
         {
-            TimelineModel model = timeline.Model;
+            TimelineModel model = timelineModel;
             model.BeginUpdate();
             for (int i = 0; i < nodeUT.Count; i++)
             {
@@ -177,7 +185,7 @@ namespace MuMech.UI
         // from now (or the first burn) to the last burn's end, a twentieth of that on each side; a minute ahead without a node
         void SetData(double now)
         {
-            TimelineModel model = timeline.Model;
+            TimelineModel model = timelineModel;
             double min = now, max = now + 60;
             if (model.Count > 0)
             {
@@ -191,7 +199,7 @@ namespace MuMech.UI
 
         void UpdateReadout(double now)
         {
-            TimelineModel model = timeline.Model;
+            TimelineModel model = timelineModel;
             TimelineItem sel = model.Selected;
             if (sel == null && model.Count > 0) sel = model.Ordered(0);
             int node = sel == null ? -1 : sel.Kind == KindNode ? sel.Id - NodeId : sel.Id - BurnId;

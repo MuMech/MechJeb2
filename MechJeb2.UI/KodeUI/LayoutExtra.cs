@@ -72,12 +72,8 @@ namespace KodeUI {
 			image = separator.gameObject.AddComponent<Image>();
 		}
 
-		public override void Style()
-		{
-			image.sprite = style.sprite;
-			image.color = style.color ?? UnityEngine.Color.white;
-			image.type = style.type ?? UnityEngine.UI.Image.Type.Simple;
-		}
+		/// <summary>The separator's image: its sprite, colour and type are the caller's.</summary>
+		public Image Image { get { return image; } }
 
 		public HorizontalSep SpaceAbove(float space)
 		{

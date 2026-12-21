@@ -5,6 +5,8 @@ layer built on KodeUI. MechJeb's own windows have no IMGUI drawing code, so each
 only draws another mod's windows; another mod's info item shows as its name only, and another mod's maneuver operation
 gets a note that its settings can't be shown (their IMGUI methods aren't run inside the new windows).
 
+Generated from the code: [KodeKit/REFERENCE.md](KodeKit/REFERENCE.md) (each model's slots, flags and agent surface).
+
 ## How a view is wired
 
 1. Create `src/<Name>View.cs`: a class deriving from `KodeView`, marked `[KodeViewFor(typeof(MechJebModuleX))]`,
@@ -195,7 +197,8 @@ KodeKit widgets draw models in `KodeKit/Headless/` that hold their behaviour wit
 colour picker, and so on), tested in MechJebLibTest. A view rarely makes one itself: it gets one from the widget (an
 overload with an `out` model, a commit target's `Model`, `ScrollAreaView.ModelOf`, `bar.Model`) or passes one in where the
 widget asks (`TableModel`, `GaugeModel`, `PreviewModel`, `TreeCollection`, `TimelineModel`, `SelectionSet`). A new widget, or
-new behaviour on an existing one, goes in a model there first: the rules (C# 7.3, no Unity type, `IPartProps` or
+new behaviour on an existing one, goes in a model there first: the rules (C# 8 with no default interface members or
+`Index`/`Range`, which net48 can't take, no Unity type, `IPartProps` or
 `[NotAWidget]`, events for notifications, its tests and the test-side registrations) and an index of every model are in
 `KodeKit/LAYOUTS.md`, "The headless pattern". The models share one shape ("The common shape" there): a view that repaints on a
 change subscribes to `ValueChanged` (old, new, source and reason), reads `Enabled`, `ReadOnly`, `Invalid` and `Highlight`, and
@@ -261,20 +264,13 @@ dotnet build MechJeb2.sln -c Debug -p:KspDir= -p:KspData='<KSP>\KSP_x64_Data'
 On Linux and macOS `MechJeb2/copy_build.sh` always copies, to `KspDir` or Steam's folder. A worktree has no
 `Directory.Build.props.user`: copy it from the main checkout, or pass the properties.
 
-The tests, the headless models' included, copy nothing: `dotnet test MechJebLibTest/MechJebLibTest.csproj` (the build compiles
-`KodeKit/Headless` at C# 7.3 too, `Tools/HeadlessCSharp73`). `KodeUI/` is a copy of the sources of
-https://github.com/sarbian/KodeUI (MIT, see `KodeUI/LICENSE.md`), without the UTF-8 BOMs its files have, which CI rejects.
+The tests, the headless models' included, copy nothing: `dotnet test MechJebLibTest/MechJebLibTest.csproj`.
 KodeKit and KodeUI are shared with other mods as source: a value that must differ between two mods' copies (a text key, a
 launch argument, an overlay order) goes in `src/KodeKitHost.cs`, never in `KodeKit/` (LAYOUTS, "Another mod's copy").
 
-**MechJeb's copy of KodeUI differs from upstream on purpose** (KodeUI `master` 318be46 with sarbian/KodeUI#3). Its defects
-are fixed here only, and nothing goes upstream for now. When copying a newer KodeUI over, keep these changes:
-
-| File | Change in MechJeb's copy |
-|---|---|
-| `KodeUI/UIObject.cs` | `ScaleW`/`ScaleH` assign the new scale (upstream discards it); `CalcSizeDelta`, used by `Width`/`Height`, subtracts `parent * (anchorMax - anchorMin)`; the unused `layoutPosition` property and its `LayoutPosition` enum are removed |
-| `KodeUI/Titlebar.cs` | `preferredWidth` and `minWidth` return `preferredSize.x` (upstream returns the height) |
-| `KodeUI/Skin.cs` | Only a comment: `Load` still reads a default `Style` block from the skin node, so the block is ignored, as upstream. Reading the block lets another mod's unnamed skin enlarge every KodeKit window; that fix waits for remedy phase 8 |
-| `KodeUI/Layout.cs` | `Style()` sets a style's padding only when the layout has a layout group: KodeKit's joined segmented bar is a `LayoutPanel` with none, which threw when a default style had a `padding` |
-| `KodeUI/LayoutDebug.cs` | `LogValues` uses interpolated strings |
-| `KodeUI/SpriteLoader.cs` | `GetSprite` returns the loaded sprite itself, with no log, instead of a new copy per call that nothing destroyed: no caller may change or destroy a sprite it gets |
+**`KodeUI/` is MechJeb's own element and layout layer**, maintained here, with no upstream sync. It started as a copy of
+https://github.com/sarbian/KodeUI `master` 318be46 with sarbian/KodeUI#3 (MIT, see `KodeUI/LICENSE.md`), without the UTF-8
+BOMs, which CI rejects; the files changed or removed since are in this repository's git history. Change KodeUI here, never
+upstream; KodeKit's consumers copy it together with `KodeKit/` (USING, step 1). It creates uGUI elements from code, lays them
+out, and loads sprites and images, and writes no look (no skin, no style, uGUI's and TextMeshPro's own defaults); KodeKit owns
+every widget with behaviour and every look (its theme, `StyleSheet` and `StyledPart`).

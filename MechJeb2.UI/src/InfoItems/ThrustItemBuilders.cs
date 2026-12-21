@@ -19,7 +19,7 @@ namespace MuMech.UI
             IPart row = KodeWindow.Row(parent);
             // the toggle's part is its row: the tooltip goes on its label, found from the toggle
             IPart toggle = w.Toggle(row, key, get, set, tone);
-            Tooltips.Add(KodeWindow.LabelOf(KodeWindow.ObjectOf(toggle).GetComponentInChildren<UnityEngine.UI.Toggle>(true)).gameObject, tooltipKey);
+            KodeWindow.SwitchTooltip(toggle, tooltipKey, true);
             EditUi.Field(w, row, () => ed, width, label: key);
             KodeWindow.Label(row, unit);
         }

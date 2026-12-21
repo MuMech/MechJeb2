@@ -18,6 +18,15 @@ namespace MechJebLibTest.KodeKitTests
     [Collection("SpecKinds")]
     public class SpecRecordersTests
     {
+        // USING.md step 6 lists the kinds Draw builds headless: a recorder added or taken off changes that list
+        [Fact]
+        public void TheDrawnKindsWithARecorderAreTheOnesUsingLists()
+        {
+            string[] listed = { SpecKinds.Label, SpecKinds.Header, SpecKinds.Paragraph, SpecKinds.Rule, SpecKinds.Row, SpecKinds.Panel, SpecKinds.Box,
+                                SpecKinds.Readout, SpecKinds.Button, "Switch", "CheckBox", "Field" };
+            Assert.Equal(listed.OrderBy(k => k, StringComparer.Ordinal), SpecKinds.Drawn.Where(SpecRecorders.Has).OrderBy(k => k, StringComparer.Ordinal));
+        }
+
         static WindowSpec Headless(out CommitPath path)
         {
             path = new CommitPath("Test window");
@@ -73,6 +82,7 @@ namespace MechJebLibTest.KodeKitTests
             n["status"] = SpecRecorders.Status(body, () => v.Tone, out _);
             SpecRecorders.Label(n["status"], "#Status_text");
             n["meter"] = SpecRecorders.Meter(body, "#Fuel", new GaugeModel(() => 0.25));
+            n["pips"] = SpecRecorders.Pips(body, new PipsModel(() => v.Speed, () => 5, true) { Label = "#Steps" });
             n["section"] = SpecRecorders.Fold(root, SpecKinds.Section, "#Section", new Disclosure<string>(remembersClosed: true), "Test window/#Section",
                 false, out fold);
             n["inside"] = SpecRecorders.Label(n["section"], "#Inside");
@@ -103,6 +113,10 @@ namespace MechJebLibTest.KodeKitTests
             Assert.IsType<ButtonModel>(n["button"].Model);
             Assert.IsType<StatusModel>(n["status"].Model);
             Assert.IsType<FoldModel>(n["section"].Model);
+            // pips: a model and no target, named by the model's label
+            Assert.IsType<PipsModel>(n["pips"].Model);
+            Assert.Null(n["pips"].Target);
+            Assert.Equal("#Steps", n["pips"].Text);
             // each control is a target on the window's path, of its factory's kind, named by its label
             foreach (string k in new[] { "switch", "check", "choice", "stepper", "field", "number", "slider", "combo" })
             {
@@ -192,6 +206,78 @@ namespace MechJebLibTest.KodeKitTests
         }
 
         [Fact]
+        public void AControlGivenNoLabelTakesTheTextRightBeforeItAsADrawnWindowDoes()
+        {
+            WindowSpec spec = Headless(out _);
+            SpecRecorders.Header(spec.Root, "#Mode", true);
+            SpecNode afterHeader = SpecRecorders.Choice(spec.Root, "Segmented", new[] { "#A", "#B" }, () => 0, _ => { }, null, PartRole.Radio,
+                null, out _);
+            SpecRecorders.Label(spec.Root, "Speed:");
+            SpecNode afterLabel = SpecRecorders.Toggle(spec.Root, "Switch", null, () => false, _ => { }, null);
+            SpecRecorders.Container(spec.Root, SpecKinds.Space);
+            SpecNode afterSpace = SpecRecorders.Toggle(spec.Root, "Switch", null, () => false, _ => { }, null);
+            Assert.Equal("#Mode", afterHeader.Target.Label);
+            Assert.Equal("Speed", afterLabel.Target.Label);
+            Assert.Null(afterSpace.Target.Label);
+        }
+
+        [Fact]
+        public void AnInlineEditWritesADraftThatParsesAndRefusesWhileItIsOff()
+        {
+            WindowSpec spec = Headless(out _);
+            string value = "3";
+            bool on = true;
+            SpecNode n = SpecRecorders.InlineEdit(spec.Root, () => value, s => value = s, s => int.TryParse(s, out _), () => on, s => s.Trim(), "Count");
+            Assert.Equal("Field", n.Kind);
+            Assert.Equal("InlineEdit", n.Target.Kind);
+            Assert.IsType<InlineEditModel>(n.Model);
+            Assert.Same(n.Model, n.Target.Model);
+            Assert.Equal("Count", n.Target.Label);
+
+            Assert.Null(ControlActions.Run(n.Target, "set", new[] { " 7 " }));
+            Assert.Equal("7", value);
+            ControlActions.Run(n.Target, "set", new[] { "x" });
+            Assert.Equal("7", value);
+            on = false;
+            spec.Sync();
+            ControlActions.Run(n.Target, "set", new[] { "9" });
+            Assert.Equal("7", value);
+        }
+
+        [Fact]
+        public void ATableIsItsModelsNodeNamedByItsLabel()
+        {
+            WindowSpec spec = Headless(out _);
+            var m = new TableModel(() => 2, (int row, int key, CharBuffer into, ref string unit) => into.AppendInt(row)) { Label = "Stages" };
+            SpecNode n = SpecRecorders.Table(spec.Root, m);
+            Assert.Equal(SpecKinds.Table, n.Kind);
+            Assert.Same(m, n.Model);
+            Assert.Equal("Stages", n.Text);
+            Assert.Throws<ArgumentNullException>(() => SpecRecorders.Table(spec.Root, null));
+        }
+
+        [Fact]
+        public void AShortcutsKeyIsAFieldOnItsModelWhoseSetIsOneCommit()
+        {
+            WindowSpec spec = Headless(out CommitPath path);
+            var actions = new ActionRegistry();
+            actions.Add(new UiAction("window:Ascent", UiActionKind.ToggleWindow, () => "Ascent Guidance", () => { }));
+            var map = new ShortcutMap(actions, () => false, () => false);
+            var key = new ShortcutKeyModel(map, "window:Ascent", k => k == 121 ? "Y" : k == ShortcutKeys.RightControl ? "RightControl" : k.ToString(),
+                s => s == "Y" ? 121 : s == "RightControl" ? ShortcutKeys.RightControl : -1);
+            SpecNode n = SpecRecorders.ShortcutKey(spec.Root, key, "Ascent Guidance");
+            Assert.Equal("Field", n.Kind);
+            Assert.Equal("ShortcutKey", n.Target.Kind);
+            Assert.Same(key, n.Model);
+            Assert.Equal("Ascent Guidance", n.Target.Label);
+            int commits = 0;
+            path.Committed += _ => commits++;
+            Assert.Null(ControlActions.Run(n.Target, "set", new[] { "RightControl+Y" }));
+            Assert.Equal("RightControl+Y", key.Text);
+            Assert.Equal(1, commits);
+        }
+
+        [Fact]
         public void ItsSyncsRunInOrderAndOneThatThrowsIsReportedOnceWhileTheOthersRun()
         {
             WindowSpec spec = Headless(out _);
@@ -218,8 +304,11 @@ namespace MechJebLibTest.KodeKitTests
             AssertionExtensions.ShouldNotAllocate(() => spec.Sync());
             // the models follow the values the syncs read
             v.On = true;
+            v.Nudge(-1.5);
             spec.Sync();
             Assert.True(((ToggleModel)n["switch"].Model).On);
+            Assert.Equal(1.5, ((PipsModel)n["pips"].Model).Value);
+            Assert.Equal(5, ((PipsModel)n["pips"].Model).Count);
         }
 
         [Fact]
@@ -309,6 +398,32 @@ namespace MechJebLibTest.KodeKitTests
             // every control is placed once, by its ref
             for (int k = 0; k < i; k++) Assert.Equal(1, CountOf(json, "\"w1.c" + k + "\""));
             Assert.NotNull(n["section"]);
+        }
+
+        [Fact]
+        public void DrawInAHeadlessWindowRecordsTheNodeThroughItsKindsRecorder()
+        {
+            WindowSpec spec = Headless(out _);
+            int clicks = 0;
+            SpecNode b = SpecRecorders.Draw(spec.Root, SpecKinds.Button, (Action)(() => clicks++), "#Go", null, null);
+            Assert.Equal(SpecKinds.Button, b.Kind);
+            Assert.Null(b.View);
+            Assert.IsType<ButtonModel>(b.Model);
+            ((ButtonModel)b.Model).Activate(ChangeSource.Agent);
+            Assert.Equal(1, clicks);
+            SpecNode r = SpecRecorders.Draw(spec.Root, SpecKinds.Readout, null, null, null, () => "42");
+            Assert.Equal("42", r.Value());
+        }
+
+        [Fact]
+        public void DrawOfAKindWithNoRecorderIsUnsupportedAndLeavesNoNode()
+        {
+            WindowSpec spec = Headless(out _);
+            int before = spec.Root.Children.Count;
+            Assert.Throws<NotSupportedException>(() => SpecRecorders.Draw(spec.Root, "NoSuchKind", null, null, null, null));
+            // a recorder that throws takes its node out again
+            Assert.Throws<ArgumentException>(() => SpecRecorders.Draw(spec.Root, SpecKinds.Readout, null, null, null, null));
+            Assert.Equal(before, spec.Root.Children.Count);
         }
 
         static int CountOf(string s, string part)

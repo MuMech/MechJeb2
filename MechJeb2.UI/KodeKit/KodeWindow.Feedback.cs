@@ -256,7 +256,7 @@ namespace KodeKit
             if (label != null)
             {
                 m.Label = ShownLabel(label);
-                Behaviour.AddRelocalize(() => m.Label = ShownLabel(label));
+                OnRelocalize(() => m.Label = ShownLabel(label));
             }
             return m;
         }

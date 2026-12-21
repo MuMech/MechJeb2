@@ -12,7 +12,7 @@ namespace MuMech.UI
     /// The active controller's own settings are built natively (AttitudeControllerPanels), one panel per controller.
     /// The window is grouped in collapsible sections (new UI only): Controller, Numbers, Debug arrows.
     /// </summary>
-    [KodeViewFor(typeof(MechJebModuleAttitudeAdjustment))]
+    [KodeViewFor(typeof(MechJebModuleAttitudeAdjustment), Headless = true)]
     public class AttitudeAdjustmentView : KodeView
     {
         readonly MechJebModuleAttitudeAdjustment adj;
@@ -34,10 +34,8 @@ namespace MuMech.UI
         {
             IPart row = KodeWindow.Row(parent);
             KodeWindow.Label(row, labelKey, true);
-            IPart value = KodeWindow.LiveLabel(row, template, false);
-            TMPro.TMP_Text valueText = KodeWindow.TextOf(value);
-            valueText.alignment = TMPro.TextAlignmentOptions.Right;
-            var text = new CharText(valueText);
+            CharText text = KodeWindow.LiveText(row, template, false, out IPart value);
+            KodeWindow.AlignRight(value);
             w.AddSync(() =>
             {
                 if (!adj.showInfos || adj.Vessel == null) return;
@@ -54,17 +52,17 @@ namespace MuMech.UI
             {
                 if (!AttitudeControllerPanels.Builders.TryGetValue(ControllerTypes[i], out var build)) continue;
                 int index = i;
-                w.LazyPanel(panels, () => Attitude.ActiveController == index, panel => build(w, KodeWindow.PartOf(panel), Attitude));
+                w.LazyPanelPart(panels, () => Attitude.ActiveController == index, panel => build(w, panel, Attitude));
             }
         }
 
         // adj.showInfos (persisted, shared with IMGUI) follows the "Numbers" section's fold
         void FollowSection(KodeWindow w, IPart infos)
         {
-            GameObject body = KodeWindow.UI(infos).gameObject;
+            Func<bool> isOpen = KodeWindow.OpenOf(infos);
             w.AddSync(() =>
             {
-                bool open = body.activeSelf;
+                bool open = isOpen();
                 if (adj.showInfos != open) adj.showInfos = open;
             });
         }
@@ -95,7 +93,7 @@ namespace MuMech.UI
         // The controller as one choice, switches, and the numbers as an X, Y, Z grid
         protected override void BuildContents(KodeWindow w)
         {
-            IPart r = KodeWindow.PartOf(w.Root);
+            IPart r = w.RootPart;
 
             w.SwitchRow(r, "#MechJeb_AttitudeAdjust_checkbox1", () => Attitude.RCSAuto, v => Attitude.RCSAuto = v); //RCS auto mode
 
@@ -124,15 +122,14 @@ namespace MuMech.UI
             MechJebModuleDebugArrows arrows = adj.Core.GetComputerModule<MechJebModuleDebugArrows>();
             if (arrows == null) return;
 
-            w.Section(r, "#MechJeb_NewUI_SectionDebugArrows", false, b =>
+            w.SectionPart(r, "#MechJeb_NewUI_SectionDebugArrows", false, debug =>
             {
-                IPart debug = KodeWindow.PartOf(b);
                 KodeWindow.PropertyGrid sizes = w.Properties(debug);
                 sizes.FlexibleColumn = 0;
-                IPart length = KodeWindow.PartOf(sizes.Row());
+                IPart length = sizes.RowPart();
                 KodeWindow.Label(length, "#MechJeb_AttitudeAdjust_Label9"); //Arrows length
                 EditUi.Field(w, length, () => arrows.arrowsLength, 50);
-                IPart radius = KodeWindow.PartOf(sizes.Row());
+                IPart radius = sizes.RowPart();
                 KodeWindow.Label(radius, "#MechJeb_AttitudeAdjust_Label10"); //Radius of Sphere
                 EditUi.Field(w, radius, () => arrows.comSphereRadius, 50);
 

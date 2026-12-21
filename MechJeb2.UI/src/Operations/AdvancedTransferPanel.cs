@@ -46,7 +46,7 @@ namespace MuMech.UI
             KodeWindow w = c.W;
             MechJebModuleManeuverPlanner planner = c.Planner;
 
-            new ComboBox(w, KodeWindow.UI(c.Panel), () => op.ModeIndex, i => op.ModeIndex = i, () => OperationAdvancedTransfer.ModeNames, name: "#MechJeb_NewUI_Label_Mode"); //Mode
+            w.Combo(c.Panel, () => op.ModeIndex, i => op.ModeIndex = i, () => OperationAdvancedTransfer.ModeNames, out _, "#MechJeb_NewUI_Label_Mode"); //Mode
 
             // Limited time
             IPart limited = KodeWindow.Panel(c.Panel);
@@ -59,33 +59,47 @@ namespace MuMech.UI
             IPart porkchop = KodeWindow.Panel(c.Panel);
             w.Visible(porkchop, () => op.IsPorkchopMode && op.HasWorker);
 
-            // while the plot computes: a box of the plot's size with the progress
-            IPart progress = KodeWindow.Box(porkchop);
-            var progressSize = KodeWindow.ObjectOf(progress).AddComponent<UnityEngine.UI.LayoutElement>();
-            progressSize.minWidth = progressSize.preferredWidth = OperationAdvancedTransfer.PLOT_WIDTH;
-            progressSize.minHeight = progressSize.preferredHeight = OperationAdvancedTransfer.PLOT_HEIGHT;
-            IPart progressText = w.BoundLabel(progress, op.ComputingText, true);
-            KodeWindow.TextOf(progressText).alignment = TextAlignmentOptions.Center;
-            w.Visible(progress, () => !op.PlotReady);
-
-            var plot = new PlotView(KodeWindow.UI(porkchop), op.NativeTexture);
-            plot.Clicked = (x, y) => op.NativeSelected = new[] { x, y };
-            plot.ZoomBox = (x0, x1, y0, y1) =>
-            {
-                if (planner.Vessel == null) return;
-                planner.GetOrbitAndUT(out _, out double ut);
-                op.ViewZoom(x0, x1, y0, y1, ut);
-            };
-            w.Visible(plot.Image.transform.parent.gameObject, () => op.PlotReady);
-            PickArea pick = plot.Image.GetComponent<PickArea>();
-
             var readout = new Readout();
-            w.AddSync(() =>
+            if (KodeWindow.InHeadless(porkchop))
             {
-                if (!op.IsPorkchopMode || !op.HasWorker) return;
-                // the hovered point wins over the selected one; HoveredPoint is stale once the pointer left
-                readout.Refresh(op, pick.Hovered && plot.HoveredPoint != null ? plot.HoveredPoint : op.NativeSelected);
-            });
+                // the porkchop plot is a picture, picked and zoomed with the pointer: a headless window has the progress, the readout of
+                // the point selected and the buttons that select one (as the Ascent Path Editor's path, it is the drawn window's)
+                IPart plotProgress = w.BoundLabel(porkchop, op.ComputingText, true);
+                w.Visible(plotProgress, () => !op.PlotReady);
+                w.AddSync(() =>
+                {
+                    if (op.IsPorkchopMode && op.HasWorker) readout.Refresh(op, op.NativeSelected);
+                });
+            }
+            else
+            {
+                // while the plot computes: a box of the plot's size with the progress
+                IPart progress = KodeWindow.Box(porkchop);
+                var progressSize = KodeWindow.ObjectOf(progress).AddComponent<UnityEngine.UI.LayoutElement>();
+                progressSize.minWidth = progressSize.preferredWidth = OperationAdvancedTransfer.PLOT_WIDTH;
+                progressSize.minHeight = progressSize.preferredHeight = OperationAdvancedTransfer.PLOT_HEIGHT;
+                IPart progressText = w.BoundLabel(progress, op.ComputingText, true);
+                KodeWindow.TextOf(progressText).alignment = TextAlignmentOptions.Center;
+                w.Visible(progress, () => !op.PlotReady);
+
+                var plot = new PlotView(KodeWindow.UI(porkchop), op.NativeTexture);
+                plot.Clicked = (x, y) => op.NativeSelected = new[] { x, y };
+                plot.ZoomBox = (x0, x1, y0, y1) =>
+                {
+                    if (planner.Vessel == null) return;
+                    planner.GetOrbitAndUT(out _, out double ut);
+                    op.ViewZoom(x0, x1, y0, y1, ut);
+                };
+                w.Visible(plot.Image.transform.parent.gameObject, () => op.PlotReady);
+                PickArea pick = plot.Image.GetComponent<PickArea>();
+
+                w.AddSync(() =>
+                {
+                    if (!op.IsPorkchopMode || !op.HasWorker) return;
+                    // the hovered point wins over the selected one; HoveredPoint is stale once the pointer left
+                    readout.Refresh(op, pick.Hovered && plot.HoveredPoint != null ? plot.HoveredPoint : op.NativeSelected);
+                });
+            }
 
             IPart dvRow = KodeWindow.Row(porkchop);
             w.BoundLabel(dvRow, () => readout.Dv, true);

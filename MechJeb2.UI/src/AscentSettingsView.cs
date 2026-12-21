@@ -11,7 +11,7 @@ namespace MuMech.UI
     /// The thrust limiter rows and the autostage settings are the ones of the Utilities window, bound to the ascent's own
     /// values (AscentSettings.ThrustLimits, StagingRules, Autowarp), which apply while an ascent autopilot is engaged.
     /// </summary>
-    [KodeViewFor(typeof(MechJebModuleAscentSettingsMenu))]
+    [KodeViewFor(typeof(MechJebModuleAscentSettingsMenu), Headless = true)]
     public class AscentSettingsView : KodeView
     {
         readonly MechJebModuleAscentSettingsMenu menu;
@@ -80,7 +80,7 @@ namespace MuMech.UI
         // About 25 options in five folding groups, each a property grid with the switches on the left
         protected override void BuildContents(KodeWindow w)
         {
-            IPart r = KodeWindow.PartOf(w.Root);
+            IPart r = w.RootPart;
 
             IPart g = w.Group(r, "#MechJeb_NewUI_ThrottleLimits"); //Throttle limits
             OptionRows.ThrustLimits(w, g, Thrust, Settings.ThrustLimits, OwnValuesApply, () => psg, false);
@@ -100,11 +100,11 @@ namespace MuMech.UI
             // [switch] Limit AoA to [max] ° (x.x°): the unit cell shows the current limit
             IPart aoa = OptionRows.Switch(steer, "#MechJeb_Ascent_checkbox3", () => Classic.LimitAoA, v => Classic.LimitAoA = v,
                 tone: () => Settings.LimitingAoA ? Tone.Good : Tone.Normal); //Limit AoA to
-            TMPro.TMP_InputField maxAoA = EditFields.Field(w, KodeWindow.UI(aoa), () => Classic.MaxAoA.Text, s => Classic.MaxAoA.Text = s, 50,
+            TMPro.TMP_InputField maxAoA = EditFields.Field(w, aoa, () => Classic.MaxAoA.Text, s => Classic.MaxAoA.Text = s, 50,
                 () => Classic.MaxAoA.IsParsed, range: EditUi.Range(Classic.MaxAoA));
             IPart current = w.BoundLabel(aoa, "° (99.9°)", CurrentMaxAoA);
             // the part is the label's cell
-            steer.Dim(maxAoA.gameObject, KodeWindow.ObjectOf(current), () => !Classic.LimitAoA);
+            steer.Dim(KodeWindow.PartOf(maxAoA), current, () => !Classic.LimitAoA);
             IPart fadeout = OptionRows.Field(steer, "#MechJeb_Ascent_label24", Classic.AOALimitFadeoutPressure, "Pa", 60); //Dynamic Pressure Fadeout
             w.Visible(aoa, () => !psg);
             w.Visible(fadeout, () => !psg && Classic.LimitAoA);
@@ -119,7 +119,7 @@ namespace MuMech.UI
             // and the dynamic pressure past max Q where closed-loop guidance takes over from the gravity turn
             IPart qaRow = OptionRows.Field(steer, "#MechJeb_Ascent_label17", Psgs.LimitQa, "Pa-rad", 60); //Qα limit
             KodeWindow.Tooltip(qaRow, "#MechJeb_NewUI_PsgQaLimit_tooltip");
-            w.Attention(KodeWindow.ObjectOf(qaRow).GetComponent<Layout>(), () => PsgAttention.QaClamped(Core));
+            w.Attention(qaRow, () => PsgAttention.QaClamped(Core));
             IPart pitchStart = OptionRows.Field(steer, "#MechJeb_Ascent_label13", Settings.PitchStartHeight, "m", 50); //Vertical rise
             KodeWindow.Tooltip(pitchStart, "#MechJeb_NewUI_PsgPitchStart_tooltip");
             IPart closedLoop = OptionRows.Field(steer, "#MechJeb_NewUI_PsgClosedLoopThreshold", Psgs.ClosedLoopThreshold, "Pa", 60); //Closed loop threshold
@@ -142,23 +142,25 @@ namespace MuMech.UI
             OptionRows.Switch(aero, "#MechJeb_NewUI_PsgAutoAero", () => Psgs.AutoAero, v => Psgs.AutoAero = v); //Cd and Aref from the vessel
             IPart cdField = OptionRows.Field(aero, "Cd", Psgs.Cd, "", 50);
             IPart arefField = OptionRows.Field(aero, "Aref", Psgs.Aref, "m²", 50);
-            w.Attention(KodeWindow.ObjectOf(arefField).GetComponent<Layout>(), () => PsgAttention.ArefUnset(Core));
+            w.Attention(arefField, () => PsgAttention.ArefUnset(Core));
             w.Visible(cdField, () => !Psgs.AutoAero);
             w.Visible(arefField, () => !Psgs.AutoAero);
             // sized from templates: the values are still empty when the window is made under Classic or with the switch off
-            IPart cdValue = KodeWindow.PartOf(aero.Value("Cd", () => aeroCd, null, "0.000"));
-            IPart arefValue = KodeWindow.PartOf(aero.Value("Aref", () => aeroAref, "m²", "000.000"));
+            aero.Value("Cd", () => aeroCd, null, "0.000");
+            IPart cdValue = aero.LastRow;
+            aero.Value("Aref", () => aeroAref, "m²", "000.000");
+            IPart arefValue = aero.LastRow;
             w.Visible(cdValue, () => Psgs.AutoAero);
             w.Visible(arefValue, () => Psgs.AutoAero);
             KodeWindow.Tooltip(cdField, "#MechJeb_NewUI_PsgCd_tooltip");
             KodeWindow.Tooltip(cdValue, "#MechJeb_NewUI_PsgCd_tooltip");
             KodeWindow.Tooltip(arefField, "#MechJeb_NewUI_PsgAref_tooltip");
             KodeWindow.Tooltip(arefValue, "#MechJeb_NewUI_PsgAref_tooltip");
-            IPart arefNote = KodeWindow.PartOf(aero.Note(ArefNote));
+            IPart arefNote = aero.NotePart(ArefNote);
             KodeWindow.ToneText(arefNote, Tone.Caution);
             KodeWindow.WrapToWidth(arefNote);
             // the note's row, which holds the note across the grid
-            w.Visible(KodeWindow.PartOf(KodeWindow.ObjectOf(arefNote).transform.parent), () => PsgAttention.ArefUnset(Core));
+            w.Visible(aero.LastRow, () => PsgAttention.ArefUnset(Core));
 
             g = w.Group(r, "#MechJeb_NewUI_Autostage"); //Autostage
             w.SwitchRow(g, "#MechJeb_Ascent_checkbox5", () => Settings.Autostage, v => Settings.Autostage = v); //Autostage

@@ -43,14 +43,16 @@ namespace MuMech.UI
         public static IPart WrappedLive(KodeWindow w, IPart parent, Func<string> text)
         {
             IPart part = GuidanceUi.Wrapped(parent, " ");
-            TMP_Text t = KodeWindow.TextOf(part);
+            // a headless window's paragraph is its node's text
+            TMP_Text t = KodeWindow.InHeadless(part) ? null : KodeWindow.TextOf(part);
             string shown = null;
             w.AddSync(() =>
             {
                 string s = text() ?? "";
                 if (shown != null && s == shown) return;
                 shown = s;
-                t.text = s.Length == 0 ? " " : s; // not through SetText: the string may start with '#'
+                if (t == null) part.Node.Text = s.Length == 0 ? " " : s;
+                else t.text = s.Length == 0 ? " " : s; // not through SetText: the string may start with '#'
             });
             return part;
         }
@@ -59,18 +61,26 @@ namespace MuMech.UI
         public static CharText WrappedChars(IPart parent, out IPart label)
         {
             label = GuidanceUi.Wrapped(parent, " ");
-            return new CharText(KodeWindow.TextOf(label));
+            if (!KodeWindow.InHeadless(label)) return new CharText(KodeWindow.TextOf(label));
+            // a headless paragraph reads the buffer's characters
+            var chars = new CharText(null);
+            label.Node.ReadsChars(chars.Chars);
+            return chars;
         }
 
-        /// <summary>A vertical group that does not stretch its children (a column of a table); a uGUI object of its own, recorded as a column.</summary>
-        public static Layout Column(IPart parent, bool flexible)
+        /// <summary>
+        /// A vertical group that does not stretch its children (a column of a table): a uGUI object of its own, recorded as a column;
+        /// in a headless window, a column node.
+        /// </summary>
+        public static IPart Column(IPart parent, bool flexible)
         {
+            if (KodeWindow.InHeadless(parent)) return SpecRecorders.Container(parent, SpecKinds.Column);
             Layout l = KodeWindow.UI(parent).Add<Layout>("Column");
             l.Vertical().ControlChildSize(true, true).ChildForceExpand(false, false).Spacing(0);
             if (flexible) l.FlexibleLayout(true, false);
             l.Finish();
-            KodeWindow.RecordIn(KodeWindow.UI(parent), l.gameObject, KodeKit.Headless.SpecKinds.Column);
-            return l;
+            KodeWindow.RecordIn(KodeWindow.UI(parent), l.gameObject, SpecKinds.Column);
+            return KodeWindow.PartOf(l);
         }
     }
 
@@ -83,14 +93,17 @@ namespace MuMech.UI
     {
         sealed class Row
         {
+            // drawn: the row's object and its name's text; headless: the row's node and its name's node
             public GameObject Root;
             public TMP_Text Name;
+            public IPart NamePart;
             public CharText Value;
             public string NameShown;
         }
 
         readonly IPart container;
-        readonly GameObject containerObject;
+        readonly Func<bool> shown;
+        readonly bool headless;
         readonly string template;
         readonly List<Row> rows = new List<Row>();
         int used;
@@ -98,12 +111,13 @@ namespace MuMech.UI
         public LabelValueRows(IPart container, string valueTemplate)
         {
             this.container = container;
-            containerObject = KodeWindow.ObjectOf(container);
+            headless = KodeWindow.InHeadless(container);
+            shown = KodeWindow.ShownOf(container);
             template = valueTemplate;
         }
 
         /// <summary>False while the container is hidden: rows are only created under an active parent (TMP needs its Awake).</summary>
-        public bool CanBuild => containerObject.activeInHierarchy;
+        public bool CanBuild => shown();
 
         public void Begin() => used = 0;
 
@@ -114,7 +128,8 @@ namespace MuMech.UI
             if (!ReferenceEquals(name, r.NameShown))
             {
                 r.NameShown = name;
-                r.Name.text = name;
+                if (headless) r.NamePart.Node.Text = name;
+                else r.Name.text = name;
             }
 
             return r.Value.Clear();
@@ -123,6 +138,13 @@ namespace MuMech.UI
         Row Create()
         {
             IPart root = KodeWindow.Row(container);
+            if (headless)
+            {
+                // a pooled row is shown while it is in use
+                int index = rows.Count;
+                root.Node.AddVisible(() => index < used);
+                return new Row { NamePart = KodeWindow.Label(root, " ", true), Value = KodeWindow.LiveText(root, template, false) };
+            }
             var r = new Row { Root = KodeWindow.ObjectOf(root) };
             r.Name = KodeWindow.TextOf(KodeWindow.Label(root, " ", true));
             TMP_Text value = KodeWindow.TextOf(KodeWindow.LiveLabel(root, template, false));
@@ -136,8 +158,11 @@ namespace MuMech.UI
             for (int i = 0; i < rows.Count; i++)
             {
                 bool on = i < used;
-                GameObject go = rows[i].Root;
-                if (go.activeSelf != on) go.SetActive(on);
+                if (!headless)
+                {
+                    GameObject go = rows[i].Root;
+                    if (go.activeSelf != on) go.SetActive(on);
+                }
                 if (on) rows[i].Value.Commit();
             }
         }

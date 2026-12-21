@@ -16,7 +16,7 @@ namespace MuMech.UI
     /// MechJebModuleLandingGuidance ("Landing Guidance") in KodeKit, including the
     /// landing prediction block of DrawGUITogglePredictions (LandingPredictionsBlock, shared with the custom windows).
     /// </summary>
-    [KodeViewFor(typeof(MechJebModuleLandingGuidance))]
+    [KodeViewFor(typeof(MechJebModuleLandingGuidance), Headless = true)]
     public class LandingGuidanceView : KodeView
     {
         readonly MechJebModuleLandingGuidance guidance;
@@ -98,15 +98,16 @@ namespace MuMech.UI
         }
 
         /// <summary>ASL, ground slope and biome of the target, filled every frame without allocating; returns the labels.</summary>
-        UIText[] TargetReadouts(KodeWindow w, IPart target)
+        IPart[] TargetReadouts(KodeWindow w, IPart target)
         {
             IPart asl = KodeWindow.Row(target);
-            UIText height = GuidanceUi.Live(w, asl, "ASL: -1.234 km", true, ct => ct.Append("ASL: ").AppendSI(TargetAsl()).Append('m'),
+            IPart height = GuidanceUi.LivePart(w, asl, "ASL: -1.234 km", true, ct => ct.Append("ASL: ").AppendSI(TargetAsl()).Append('m'),
                 () => HasPositionTarget);
-            UIText slope = GuidanceUi.Live(w, asl, "88.8°", false, ct => ct.Append(Core.Target.TargetSlope, 1).Append('°'), () => HasPositionTarget);
-            // on the label inside its cell, as before the parts (the part is the cell)
-            Tooltips.Add(slope.gameObject, "#MechJeb_NewUI_TargetSlope_tooltip"); //Steepest slope of the ground at the target.
-            UIText biome = GuidanceUi.Live(w, asl, "Shores of the Northern Sea", true, ct => ct.Append(TargetBiome()), () => HasPositionTarget);
+            IPart slope = GuidanceUi.LivePart(w, asl, "88.8°", false, ct => ct.Append(Core.Target.TargetSlope, 1).Append('°'), () => HasPositionTarget);
+            // on the label inside its cell (the part is the cell); a headless read-out's own tip
+            if (KodeWindow.InHeadless(slope)) KodeWindow.Tooltip(slope, "#MechJeb_NewUI_TargetSlope_tooltip");
+            else Tooltips.Add(KodeWindow.TextOf(slope).gameObject, "#MechJeb_NewUI_TargetSlope_tooltip"); //Steepest slope of the ground at the target.
+            IPart biome = GuidanceUi.LivePart(w, asl, "Shores of the Northern Sea", true, ct => ct.Append(TargetBiome()), () => HasPositionTarget);
             return new[] { height, slope, biome };
         }
 
@@ -121,16 +122,15 @@ namespace MuMech.UI
             // Clear target, except while the landing autopilot flies to it
             IPart clear = KodeWindow.Button(r, "#MechJeb_LandingGuidance_buttonClear", () => Core.Target.Unset(), flexible); //Clear target
             w.Visible(clear, () => HasPositionTarget);
-            GuidanceUi.Enable(w, ButtonOf(clear), () => Core.Landing == null || !Core.Landing.Enabled);
+            GuidanceUi.Enable(w, clear, () => Core.Landing == null || !Core.Landing.Enabled);
         }
-
-        static UIButton ButtonOf(IPart part) => KodeWindow.ObjectOf(part).GetComponent<UIButton>();
 
         /// <summary>The landing sites list and its "Set" button (shown when there are sites).</summary>
         void SiteRow(KodeWindow w, IPart r)
         {
             IPart siteRow = KodeWindow.Row(r);
-            new ComboBox(w, KodeWindow.UI(siteRow), () => guidance._landingSiteIdx, i => guidance._landingSiteIdx = i, SiteNames, name: "#MechJeb_NewUI_Label_LandingSite") { Filter = true }; //Landing site // typeable once long (a pack's sites)
+            w.Combo(siteRow, () => guidance._landingSiteIdx, i => guidance._landingSiteIdx = i, SiteNames, out ComboBox sites, "#MechJeb_NewUI_Label_LandingSite"); //Landing site
+            if (sites != null) sites.Filter = true; // typeable once long (a pack's sites)
             IPart set = KodeWindow.Button(siteRow, "#MechJeb_NewUI_SetSite", guidance.SetTargetToChosenSite); //Set
             KodeWindow.Tooltip(set, "#MechJeb_NewUI_SetSite_tooltip"); //Make the chosen landing site the target.
             w.Visible(siteRow, () => SiteNames().Length > 0);
@@ -143,12 +143,12 @@ namespace MuMech.UI
             w.Visible(abort, () => Core.Landing != null && Core.Landing.Enabled);
             IPart land = KodeWindow.Row(p);
             w.Visible(land, () => Core.Landing != null && !Core.Landing.Enabled);
-            UIButton atTarget = ButtonOf(KodeWindow.Button(land, "#MechJeb_LandingGuidance_button4", () => Core.Landing.LandAtPositionTarget(guidance),
-                true)); //Land at target
+            IPart atTarget = KodeWindow.Button(land, "#MechJeb_LandingGuidance_button4", () => Core.Landing.LandAtPositionTarget(guidance),
+                true); //Land at target
             // the main action's colour only while it can be pressed: a disabled button is grey whatever its role
             w.BindRole(atTarget, () => CanLandAtTarget ? ButtonRole.Primary : ButtonRole.Normal);
             GuidanceUi.Enable(w, atTarget, () => CanLandAtTarget);
-            UIButton somewhere = ButtonOf(KodeWindow.Button(land, "#MechJeb_LandingGuidance_button5", () => Core.Landing.LandUntargeted(guidance), true)); //Land somewhere
+            IPart somewhere = KodeWindow.Button(land, "#MechJeb_LandingGuidance_button5", () => Core.Landing.LandUntargeted(guidance), true); //Land somewhere
             GuidanceUi.Enable(w, somewhere, () => !LandedOrSplashed);
 
             // why a land button is off
@@ -156,7 +156,7 @@ namespace MuMech.UI
             IPart reason = KodeWindow.WrapToWidth(w.BoundLabel(p, () => LandedOrSplashed ? landed : noTarget, true));
             KodeWindow.ToneText(reason, KodeWindow.Tone.Dim);
             // the label inside its cell, not the cell: the cell keeps its place while the label is hidden
-            w.Visible(KodeWindow.TextOf(reason).gameObject, () => Core.Landing != null && !Core.Landing.Enabled && (LandedOrSplashed || !HasPositionTarget));
+            w.VisibleText(reason, () => Core.Landing != null && !Core.Landing.Enabled && (LandedOrSplashed || !HasPositionTarget));
         }
 
         bool CanLandAtTarget => HasPositionTarget && !LandedOrSplashed;
@@ -178,7 +178,7 @@ namespace MuMech.UI
             {
                 var phase = (MechJebModuleLandingAutopilot.LandingPhase)(i + 1);
                 IPart t = KodeWindow.Label(strip, phaseKeys[i], true);
-                KodeWindow.TextOf(t).alignment = TextAlignmentOptions.Center;
+                if (!KodeWindow.InHeadless(t)) KodeWindow.TextOf(t).alignment = TextAlignmentOptions.Center;
                 w.ToneText(t, () =>
                 {
                     MechJebModuleLandingAutopilot.LandingPhase now = Core.Landing?.Phase ?? MechJebModuleLandingAutopilot.LandingPhase.None;
@@ -194,7 +194,7 @@ namespace MuMech.UI
         // D-M-S fields with the hemisphere as a choice, one nudge pad, the options in a property grid
         protected override void BuildContents(KodeWindow w)
         {
-            IPart r = KodeWindow.PartOf(w.Root);
+            IPart r = w.RootPart;
 
             KodeWindow.Header(r, "#MechJeb_NewUI_LandingTarget"); //Target
             SiteRow(w, r);
@@ -210,7 +210,32 @@ namespace MuMech.UI
             AngleFields(w, angles, "Lat", () => Core.Target.targetLatitude, EditableAngle.Direction.NS);
             AngleFields(w, angles, "Lon", () => Core.Target.targetLongitude, EditableAngle.Direction.EW);
 
-            // the four 10 m nudges as one pad, the step in its centre (in the uGUI slots: a compass slot is not a part)
+            NudgePad(coords);
+
+            foreach (IPart t in TargetReadouts(w, target)) KodeWindow.ToneText(t, KodeWindow.Tone.Dim);
+
+            KodeWindow.Header(r, "#MechJeb_NewUI_Prediction"); //Prediction
+            new LandingPredictionsBlock(w, r, guidance);
+
+            IPart autopilot = KodeWindow.Panel(r);
+            w.Visible(autopilot, () => Core.Landing != null);
+            Autopilot(w, autopilot);
+        }
+
+        // the four 10 m nudges as one pad, the step in its centre (in the uGUI slots: a compass slot is not a part); in a headless
+        // window, which has no places, four buttons in a row named by their direction
+        void NudgePad(IPart coords)
+        {
+            if (KodeWindow.InHeadless(coords))
+            {
+                IPart nudges = KodeWindow.Row(coords);
+                KodeWindow.Tooltip(KodeWindow.Button(nudges, "N", () => Move(true, 10)), "#MechJeb_NewUI_NudgeNorth_tooltip");
+                KodeWindow.Tooltip(KodeWindow.Button(nudges, "W", () => Move(false, -10)), "#MechJeb_NewUI_NudgeWest_tooltip");
+                KodeWindow.Label(nudges, "10m");
+                KodeWindow.Tooltip(KodeWindow.Button(nudges, "E", () => Move(false, 10)), "#MechJeb_NewUI_NudgeEast_tooltip");
+                KodeWindow.Tooltip(KodeWindow.Button(nudges, "S", () => Move(true, -10)), "#MechJeb_NewUI_NudgeSouth_tooltip");
+                return;
+            }
             KodeWindow.CompassGrid pad = KodeWindow.Compass(coords, 20);
             pad.Grid.FlexibleLayout(0f, 0f); // 0, not -1: the grid itself asks for flexible width
 #pragma warning disable CS0618 // a compass slot is not a part
@@ -225,21 +250,12 @@ namespace MuMech.UI
             Tooltips.Add(KodeWindow.IconButton(pad[Dir.S], Sprites.Arrow(Sprites.Direction.Down), () => Move(true, -10)).gameObject,
                 "#MechJeb_NewUI_NudgeSouth_tooltip");
 #pragma warning restore CS0618
-
-            foreach (UIText t in TargetReadouts(w, target)) KodeWindow.ToneText(t, KodeWindow.Tone.Dim);
-
-            KodeWindow.Header(r, "#MechJeb_NewUI_Prediction"); //Prediction
-            new LandingPredictionsBlock(w, r, guidance);
-
-            IPart autopilot = KodeWindow.Panel(r);
-            w.Visible(autopilot, () => Core.Landing != null);
-            Autopilot(w, autopilot);
         }
 
         /// <summary>Lat [d] ° [m] ' [s] " [N|S]: the hemisphere is a two-way choice, not a button that flips.</summary>
         static void AngleFields(KodeWindow w, KodeWindow.PropertyGrid g, string label, Func<EditableAngle> angle, EditableAngle.Direction direction)
         {
-            IPart row = KodeWindow.PartOf(g.Row());
+            IPart row = g.RowPart();
             KodeWindow.Label(row, label);
             OpUi.AngleRow(w, row, angle, direction, false, label);
         }
@@ -257,13 +273,13 @@ namespace MuMech.UI
                 if (Core.Landing != null) Core.Landing.DeployGears = v;
             });
             IPart gears = StageField(g, "#MechJeb_NewUI_GearStageLimit", () => Core.Landing?.LimitGearsStage); //Lowest gear stage: gear of lower stages stays stowed
-            g.Dim(KodeWindow.ObjectOf(gears), null, () => Core.Landing == null || !Core.Landing.DeployGears);
+            g.Dim(gears, null, () => Core.Landing == null || !Core.Landing.DeployGears);
             g.Switch("#MechJeb_LandingGuidance_checkbox3", () => Core.Landing != null && Core.Landing.DeployChutes, v => //Deploy Parachutes
             {
                 if (Core.Landing != null) Core.Landing.DeployChutes = v;
             });
             IPart chutes = StageField(g, "#MechJeb_NewUI_ChuteStageLimit", () => Core.Landing?.LimitChutesStage); //Lowest parachute stage: chutes of lower stages stay packed
-            g.Dim(KodeWindow.ObjectOf(chutes), null, () => Core.Landing == null || !Core.Landing.DeployChutes);
+            g.Dim(chutes, null, () => Core.Landing == null || !Core.Landing.DeployChutes);
             g.Switch("#MechJeb_LandingGuidance_jettison", () => Core.Landing != null && Core.Landing.JettisonBeforeEntry, v => //Jettison stage before entry
             {
                 if (Core.Landing != null) Core.Landing.JettisonBeforeEntry = v;
@@ -300,53 +316,61 @@ namespace MuMech.UI
 
             // Classic: the landing brakes and lands itself
             KodeWindow.PropertyGrid classic = w.Properties(p);
-            classic.Dim(KodeWindow.ObjectOf(mode), null, () => Core.Landing == null || !Core.Landing.HoverslamBrakingAvailable);
+            classic.Dim(mode, null, () => Core.Landing == null || !Core.Landing.HoverslamBrakingAvailable);
             classic.Switch("#MechJeb_LandingGuidance_checkbox1", () => Core.Landing != null && Core.Landing.Autowarp, v => //Auto-warp
             {
                 if (Core.Landing != null) Core.Landing.Autowarp = v;
             });
             EditUi.Grid(classic, "#MechJeb_LandingGuidance_label3", () => Core.Landing?.TouchdownSpeed, "m/s", 50); //Touchdown speed:
-            IPart keepDescending = KodeWindow.PartOf(classic.Switch("#MechJeb_NewUI_KeepDescending", () => Core.Landing != null && Core.Landing.KeepDescending, v => //Keep descending
+            classic.Switch("#MechJeb_NewUI_KeepDescending", () => Core.Landing != null && Core.Landing.KeepDescending, v => //Keep descending
             {
                 if (Core.Landing != null) Core.Landing.KeepDescending = v;
-            }));
+            });
+            IPart keepDescending = classic.LastRow;
             KodeWindow.Tooltip(keepDescending, "#MechJeb_NewUI_KeepDescending_tooltip");
             // faded where the landing brakes in an atmosphere
-            classic.Dim(KodeWindow.ObjectOf(keepDescending), null, () => Core.Landing == null || !Core.Landing.KeepDescendingAvailable);
-            w.Visible(KodeWindow.PartOf(classic.Table), () => Core.Landing == null || !Core.Landing.UseHoverslamBraking);
+            classic.Dim(keepDescending, null, () => Core.Landing == null || !Core.Landing.KeepDescendingAvailable);
+            w.Visible(classic.Part, () => Core.Landing == null || !Core.Landing.UseHoverslamBraking);
 
             // Hoverslam: the hoverslam autopilot's settings, the same rows as its own window
             KodeWindow.PropertyGrid hoverslam = w.Properties(p);
             OptionRows.HoverslamSettings(hoverslam, () => Core.Landing?.HoverslamAutopilot, () => Core.Hoverslam);
-            w.Visible(KodeWindow.PartOf(hoverslam.Table), () => Core.Landing != null && Core.Landing.UseHoverslamBraking);
+            w.Visible(hoverslam.Part, () => Core.Landing != null && Core.Landing.UseHoverslamBraking);
         }
 
-        static IPart StageField(KodeWindow.PropertyGrid g, string key, Func<EditableInt> ed) => KodeWindow.PartOf(EditUi.Grid(g, key, ed, null, 50));
+        static IPart StageField(KodeWindow.PropertyGrid g, string key, Func<EditableInt> ed)
+        {
+            EditUi.Grid(g, key, ed, null, 50);
+            return g.LastRow;
+        }
 
         // the entry profile, on a body with an atmosphere: the deorbit's periapsis, the entry angle it gives, and the attitude
         // through the air (nose first or heat shield first, at an angle of attack)
         void EntryRows(KodeWindow w, KodeWindow.PropertyGrid g, MechJebModuleLandingAutopilot l)
         {
-            Func<bool> atmosphere = () => Core.vessel != null && Core.vessel.mainBody != null && Core.vessel.mainBody.atmosphere;
+            Func<bool> atmosphere = () => l.BodyHasAtmosphere;
 
             IPart pe = OptionRows.Switch(g, "#MechJeb_NewUI_EntryPeriapsis", () => l.CustomEntryPeriapsis, v => l.CustomEntryPeriapsis = v, //Entry periapsis
                 l.EntryPeriapsis, "km", 60);
             KodeWindow.Tooltip(pe, "#MechJeb_NewUI_EntryPeriapsis_tooltip");
             w.Visible(pe, atmosphere);
 
-            IPart angle = KodeWindow.PartOf(g.Value("#MechJeb_NewUI_EntryAngle", Memo.Of(() => Math.Round(l.EntryAngle(), 1), //Entry angle
-                a => double.IsNaN(a) ? "-" : a.ToString("F1") + "°"), null, "-00.0°"));
-            foreach (UIText t in KodeWindow.ObjectOf(angle).GetComponentsInChildren<UIText>(true)) KodeWindow.ToneText(t, KodeWindow.Tone.Dim);
+            g.Value("#MechJeb_NewUI_EntryAngle", Memo.Of(() => Math.Round(l.EntryAngle(), 1), //Entry angle
+                a => double.IsNaN(a) ? "-" : a.ToString("F1") + "°"), null, "-00.0°");
+            IPart angle = g.LastRow;
+            KodeWindow.ToneTexts(angle, KodeWindow.Tone.Dim);
             KodeWindow.Tooltip(angle, "#MechJeb_NewUI_EntryAngle_tooltip");
             w.Visible(angle, atmosphere);
 
-            IPart noseFirst = KodeWindow.PartOf(g.Switch("#MechJeb_NewUI_EntryNoseFirst", () => l.EntryPrograde, v => l.EntryPrograde = v)); //Enter nose first
+            g.Switch("#MechJeb_NewUI_EntryNoseFirst", () => l.EntryPrograde, v => l.EntryPrograde = v); //Enter nose first
+            IPart noseFirst = g.LastRow;
             KodeWindow.Tooltip(noseFirst, "#MechJeb_NewUI_EntryNoseFirst_tooltip");
             w.Visible(noseFirst, atmosphere);
 
             // each attitude keeps its own angle: the field shows the one of the attitude chosen now
-            IPart aoa = KodeWindow.PartOf(g.Field(KodeWindow.Loc("#MechJeb_NewUI_EntryAoA"), () => l.EntryAoA.Text, s => l.EntryAoA.Text = s, 50, "°", //Angle of attack
-                () => l.EntryAoA.IsParsed));
+            g.Field(KodeWindow.Loc("#MechJeb_NewUI_EntryAoA"), () => l.EntryAoA.Text, s => l.EntryAoA.Text = s, 50, "°", //Angle of attack
+                () => l.EntryAoA.IsParsed);
+            IPart aoa = g.LastRow;
             KodeWindow.Tooltip(aoa, "#MechJeb_NewUI_EntryAoA_tooltip");
             w.Visible(aoa, atmosphere);
         }

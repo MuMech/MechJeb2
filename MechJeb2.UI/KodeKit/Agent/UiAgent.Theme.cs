@@ -10,10 +10,28 @@ namespace KodeKit.Agent
     {
         // ---- the theme, for a client that draws the windows in the skin's look (/theme) ----
 
-        // the answer for the theme it was written for, kept until a skin switch (Theme.Version) or another theme
+        // the answer for the theme it was written for, kept until the theme's stamp changes or another theme is set
         static string themeJson;
         static Theme themeWritten;
         static int themeVersionWritten = -1;
+
+        // the times the current theme's window tint was set in place and then left for TintSettle seconds: a host's opacity slider
+        // sets it with no new theme (a new theme brings its own tint and its own Version). While the slider is dragged the count stays,
+        // so a client fetches /theme once, after the drag, not at each poll
+        const double TintSettle = 0.5;
+        static readonly SteadyChanges<Color> tintChanges = new SteadyChanges<Color>(TintSettle);
+
+        /// <summary>
+        /// The theme's stamp, "theme" in every snapshot and in /theme: <see cref="Theme.Version"/> (a skin switch, a rule added or removed)
+        /// plus the times the current theme's window tint was set in place (a host's opacity slider) and then left for half a second.
+        /// A client fetches /theme again when it changes.
+        /// </summary>
+        static int ThemeStamp()
+        {
+            Theme th = Theme.Current;
+            if (th != null && th.Window != null) tintChanges.Observe(th, th.Window.Tint, Time.realtimeSinceStartup);
+            return Theme.Version + tintChanges.Count;
+        }
 
         // the images written so far in this answer, by sprite and colour
         static readonly Dictionary<string, int> themeImageIndex = new Dictionary<string, int>();
@@ -32,17 +50,18 @@ namespace KodeKit.Agent
         /// with its text colour; "rules", the skin's style sheet in order, each rule's part, its flags (<see cref="StyleFlags"/>: need and
         /// not) and the look it resolves to in that state; "images", each image a PNG (base64) of a sprite times its colour (the element's
         /// tint, the rule's fill times its tint), with its size and 9-slice border ("slice": top right bottom left, as CSS's border-image-slice).
-        /// "theme" is <see cref="Theme.Version"/>, also in every snapshot: a client fetches this again when it changes.
+        /// "theme" is <see cref="ThemeStamp"/>, also in every snapshot: a client fetches this again when it changes.
         /// </summary>
         public static string ThemeAnswer()
         {
             Theme th = Theme.Current;
             if (th == null) return Error("no theme is set yet");
-            if (themeJson != null && themeWritten == th && themeVersionWritten == Theme.Version) return themeJson;
+            int stamp = ThemeStamp();
+            if (themeJson != null && themeWritten == th && themeVersionWritten == stamp) return themeJson;
             themeImageIndex.Clear();
             themeImages.Clear();
             var j = new JsonWriter(64 * 1024);
-            j.Open().Prop("version", Version).Prop("theme", Theme.Version).Prop("name", th.Name ?? "")
+            j.Open().Prop("version", Version).Prop("theme", stamp).Prop("name", th.Name ?? "")
                 .Prop("font", th.Font != null ? th.Font.name : "LiberationSans SDF").Prop("fontSize", th.FontSize)
                 .Prop("lineHeight", th.LineHeight).Prop("rowHeight", th.RowHeight).Prop("padding", th.Padding).Prop("spacing", th.Spacing)
                 .Prop("headerUpper", th.HeaderUpper).Prop("headerScale", th.HeaderScale);
@@ -101,7 +120,7 @@ namespace KodeKit.Agent
             themeImageIndex.Clear();
             themeJson = j.ToString();
             themeWritten = th;
-            themeVersionWritten = Theme.Version;
+            themeVersionWritten = stamp;
             return themeJson;
         }
 

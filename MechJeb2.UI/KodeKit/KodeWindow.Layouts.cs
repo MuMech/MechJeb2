@@ -347,6 +347,23 @@ namespace KodeKit
             return control;
         }
 
+        /// <summary>
+        /// <see cref="Named{T}"/> on a control's part (its node's target), in a drawn or a headless window: for a control built with no
+        /// label of its own (a switch alone in a grid cell). Returns the part.
+        /// </summary>
+        public IPart Named(IPart part, string label)
+        {
+            SpecNode n = part.Node;
+            if (InHeadless(part))
+            {
+                SpecRecorders.Labelled(n, n.Target, label);
+                return part;
+            }
+            LabelTarget(n.Target, label);
+            if (n.Target != null && string.IsNullOrEmpty(n.Text)) n.Text = n.Target.Label;
+            return part;
+        }
+
         static void LabelFlips(UIText label, Toggle t)
         {
             label.tmpText.raycastTarget = true;
@@ -1160,9 +1177,60 @@ namespace KodeKit
                 return null;
             }
 
-            public UIButton Danger(string text, Action onClick) => Added(Button(Left, text, onClick, ButtonRole.Danger), Headless.ToolbarEmphasis.Danger);
-            public UIButton Normal(string text, Action onClick) => Added(Button(Right, text, onClick, ButtonRole.Normal), Headless.ToolbarEmphasis.Normal);
-            public UIButton Primary(string text, Action onClick) => Added(Button(Right, text, onClick, ButtonRole.Primary), Headless.ToolbarEmphasis.Primary);
+            // a headless window's bar: its two button rows' parts (Left and Right are null, and so is the binder: the bar has no look)
+            readonly IPart leftPart, rightPart;
+
+            internal ActionBarRow(IPart left, IPart right)
+            {
+                leftPart = left;
+                rightPart = right;
+            }
+
+            /// <summary>Whether the bar is a headless window's: its buttons are parts only (<see cref="DangerPart"/>…).</summary>
+            public bool IsHeadless => leftPart != null;
+
+            public UIButton Danger(string text, Action onClick) => Added(Button(Drawn(Left), text, onClick, ButtonRole.Danger), Headless.ToolbarEmphasis.Danger);
+            public UIButton Normal(string text, Action onClick) => Added(Button(Drawn(Right), text, onClick, ButtonRole.Normal), Headless.ToolbarEmphasis.Normal);
+            public UIButton Primary(string text, Action onClick) => Added(Button(Drawn(Right), text, onClick, ButtonRole.Primary), Headless.ToolbarEmphasis.Primary);
+
+            // a uGUI button needs a drawn bar: a headless one has its parts only
+            Layout Drawn(Layout row) => IsHeadless ? throw SpecRecorders.Unsupported("ActionBarRow's UIButton") : row;
+
+            /// <summary><see cref="Danger"/> as a part, in a drawn or a headless window's bar.</summary>
+            public IPart DangerPart(string text, Action onClick) =>
+                IsHeadless ? AddedPart(leftPart, text, onClick, ButtonRole.Danger, Headless.ToolbarEmphasis.Danger) : PartOf(Danger(text, onClick));
+
+            /// <summary><see cref="Normal"/> as a part, in a drawn or a headless window's bar.</summary>
+            public IPart NormalPart(string text, Action onClick) =>
+                IsHeadless ? AddedPart(rightPart, text, onClick, ButtonRole.Normal, Headless.ToolbarEmphasis.Normal) : PartOf(Normal(text, onClick));
+
+            /// <summary><see cref="Primary"/> as a part, in a drawn or a headless window's bar.</summary>
+            public IPart PrimaryPart(string text, Action onClick) =>
+                IsHeadless ? AddedPart(rightPart, text, onClick, ButtonRole.Primary, Headless.ToolbarEmphasis.Primary) : PartOf(Primary(text, onClick));
+
+            // a headless button: the model reads its node (its text, enabled and shown as the description has them) and clicks it
+            // through the node's enabled state, as a drawn bar reads and invokes its button
+            IPart AddedPart(IPart row, string text, Action onClick, ButtonRole role, Headless.ToolbarEmphasis emphasis)
+            {
+                IPart b = Button(row, text, onClick, role);
+                SpecNode n = b.Node;
+                // its text localized when it changes only: the bar's sync reads every label each frame
+                string key = null, shown = "";
+                Model.Add(emphasis, () =>
+                {
+                    if (!ReferenceEquals(n.Text, key))
+                    {
+                        key = n.Text;
+                        shown = Loc(key ?? "");
+                    }
+                    return shown;
+                }, () => n.EnabledNow, () => n.Shown, () =>
+                {
+                    if (n.EnabledNow) onClick?.Invoke();
+                });
+                Model.Sync();
+                return b;
+            }
 
             // the model reads the button itself, so whatever else enables, hides or relabels it stays the truth
             UIButton Added(UIButton b, Headless.ToolbarEmphasis emphasis)
@@ -1194,6 +1262,17 @@ namespace KodeKit
         public static ActionBarRow ActionBar(UIObject parent, KodeWindow window)
         {
             ActionBarRow bar = ActionBarLayout(parent);
+            if (window != null) window.AddSync(() => bar.Model.Sync());
+            return bar;
+        }
+
+        // a headless window's bar: a rule, then the bar's node (its model) holding its two button rows
+        static ActionBarRow ActionBarHeadless(IPart parent, KodeWindow window)
+        {
+            SpecRecorders.Container(parent, SpecKinds.Rule);
+            SpecNode node = SpecRecorders.Container(parent, SpecKinds.Bar);
+            var bar = new ActionBarRow(SpecRecorders.Container(node, SpecKinds.Row), SpecRecorders.Container(node, SpecKinds.Row));
+            node.Model = bar.Model;
             if (window != null) window.AddSync(() => bar.Model.Sync());
             return bar;
         }
@@ -1353,6 +1432,9 @@ namespace KodeKit
                 return row;
             }
 
+            /// <summary>An empty row as a part, in a drawn or a headless window: add its cells in column order with the IPart factories.</summary>
+            public IPart RowPart() => IsHeadless ? HeadlessRow() : PartOf(Row());
+
             // an empty cell keeps its column: a node, so the row's cells are its nodes
             static void Empty(UIObject row)
             {
@@ -1440,6 +1522,13 @@ namespace KodeKit
                 return t;
             }
 
+            /// <summary><see cref="Note"/> as a part, its label's, in a drawn or a headless window (<see cref="LastRow"/> is its row).</summary>
+            public IPart NotePart(string text)
+            {
+                if (!IsHeadless) return PartOf(Note(text));
+                return SpecRecorders.Label(HeadlessRow(), text);
+            }
+
             /// <summary>
             /// label [field] unit, no switch. <paramref name="kind"/>: what the field holds (<see cref="EditFields.Align"/>);
             /// <paramref name="range"/>: a number field's range (<see cref="EditFields.Field"/>).
@@ -1472,7 +1561,16 @@ namespace KodeKit
                 Func<string, bool> parses = null, Func<bool> enabled = null, Func<Color?> readOutColor = null, Func<string, string> normalise = null,
                 FieldKind kind = FieldKind.Number)
             {
-                if (IsHeadless) throw SpecRecorders.Unsupported("PropertyGrid.InlineEdit");
+                if (IsHeadless)
+                {
+                    // the field on an InlineEditModel, as drawn; the read-out's colour is a look (LastRow is the row)
+                    IPart r = HeadlessRow();
+                    SpecRecorders.Container(r, SpecKinds.Space);
+                    SpecRecorders.Label(r, label);
+                    SpecRecorders.InlineEdit(r, text, setText, parses, enabled, normalise, label);
+                    SpecRecorders.Label(r, unit ?? "");
+                    return null;
+                }
                 Layout row = Row();
                 Empty(row);
                 Label(row, label);
@@ -1530,6 +1628,13 @@ namespace KodeKit
                     shown = v;
                     Apply();
                 });
+            }
+
+            /// <summary><see cref="Dim(GameObject, GameObject, Func{bool})"/> on parts (a cell's part, or null); a fade is a drawn cell's look only.</summary>
+            public void Dim(IPart a, IPart b, Func<bool> dim)
+            {
+                if (IsHeadless || a == null || InHeadless(a)) return;
+                Dim(ObjectOf(a), b == null ? null : ObjectOf(b), dim);
             }
 
             // the part's group when the cell has a part (one writer for both fades), else a group of the dim's own

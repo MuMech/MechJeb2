@@ -53,13 +53,14 @@ namespace KodeKit
 
         /// <summary>Pips on a part: see the <see cref="UIObject"/> overload.</summary>
         public IPart Pips(IPart parent, Headless.PipsModel model) =>
-            SpecRenderers.Replaced(SpecKinds.Pips) && DrawnBy(parent, SpecKinds.Pips, new SpecArgs { Pips = model }, null, out IPart d) ? d
+            InHeadless(parent) ? Headless.SpecRecorders.Pips(parent, model)
+            : SpecRenderers.Replaced(SpecKinds.Pips) && DrawnBy(parent, SpecKinds.Pips, new SpecArgs { Pips = model }, null, out IPart d) ? d
             : PartOf(Pips(UIOf(parent, "Pips"), model));
 
         /// <summary>Pips on a part: see the <see cref="UIObject"/> overload.</summary>
         public IPart Pips(IPart parent, Func<double> value, int count, out Headless.PipsModel model, bool halves = false, string label = null)
         {
-            if (!SpecRenderers.Replaced(SpecKinds.Pips)) return PartOf(Pips(UIOf(parent, "Pips"), value, count, out model, halves, label));
+            if (!InHeadless(parent) && !SpecRenderers.Replaced(SpecKinds.Pips)) return PartOf(Pips(UIOf(parent, "Pips"), value, count, out model, halves, label));
             model = PipsModelOf(value, count, halves, label);
             return Pips(parent, model);
         }
@@ -159,7 +160,9 @@ namespace KodeKit
 
         /// <summary>Chip on a part: see the <see cref="UIObject"/> overload.</summary>
         public IPart Chip(IPart parent, string text, Func<bool> get, Action<bool> set, Color? dot = null) =>
-            SpecRenderers.Replaced("Chip") && DrawnBy(parent, "Chip", new SpecArgs { Bool = ValueBinding.Of(get, set), Dot = dot }, text, out IPart d, StyleParts.Chip) ? d
+            // headless: a chip's toggle (its dot is its look)
+            InHeadless(parent) ? SpecRecorders.Toggle(parent, "Chip", text, get, set, StyleParts.Chip)
+            : SpecRenderers.Replaced("Chip") && DrawnBy(parent, "Chip", new SpecArgs { Bool = ValueBinding.Of(get, set), Dot = dot }, text, out IPart d, StyleParts.Chip) ? d
             : PartOf(Chip(UIOf(parent, "Chip"), text, get, set, dot));
 
         /// <summary>Badge on a part: see the <see cref="UIObject"/> overload.</summary>
@@ -179,10 +182,13 @@ namespace KodeKit
             InHeadless(parent) ? MeterHeadless(parent, label, model, template) : Meter(UI(parent), label, model, template);
 
         /// <summary>ActionBar on a part: see the <see cref="UIObject"/> overload.</summary>
-        public static ActionBarRow ActionBar(IPart parent) => ActionBar(UIOf(parent, "ActionBar"));
+        public static ActionBarRow ActionBar(IPart parent) => InHeadless(parent) ? ActionBarHeadless(parent, null) : ActionBar(UI(parent));
 
-        /// <summary>ActionBar on a part: see the <see cref="UIObject"/> overload.</summary>
-        public static ActionBarRow ActionBar(IPart parent, KodeWindow window) => ActionBar(UIOf(parent, "ActionBar"), window);
+        /// <summary>
+        /// ActionBar on a part: see the <see cref="UIObject"/> overload. In a headless window the bar's buttons are parts only: add them
+        /// with <see cref="ActionBarRow.DangerPart"/>, <see cref="ActionBarRow.NormalPart"/> and <see cref="ActionBarRow.PrimaryPart"/>.
+        /// </summary>
+        public static ActionBarRow ActionBar(IPart parent, KodeWindow window) => InHeadless(parent) ? ActionBarHeadless(parent, window) : ActionBar(UI(parent), window);
 
         /// <summary>UniformGrid on a part: see the <see cref="UIObject"/> overload.</summary>
         public static IPart UniformGrid(IPart parent, int columns, float spacing = 2) =>

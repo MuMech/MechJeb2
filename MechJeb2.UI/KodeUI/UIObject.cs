@@ -93,17 +93,11 @@ namespace KodeUI
         private ToggleGroup _toggleGroup;
         public ToggleGroup toggleGroup { get { return _toggleGroup; } }
     
+        /// <summary>
+        /// Builds the element's components. It sets no look (no sprite, colour, transition, font size or alignment): an element
+        /// comes out with uGUI's and TextMeshPro's own defaults, and the layer above (KodeKit's theme) gives it its look.
+        /// </summary>
         public abstract void CreateUI();
-
-        public abstract void Style();
-
-        public Style style { get; private set; }
-        private Skin _skin;
-        public Skin skin
-        {
-            get { return _skin; }
-            set { _skin = value; SetupStyle(); }
-        }
 
         public T Add<T>(string id = null) where T : UIObject
         {
@@ -121,26 +115,6 @@ namespace KodeUI
             return child;
         }
 
-        public void SetupStyle()
-        {
-            Skin skin = GetSkin ();
-            string stylePath = GetStylePath ();
-            style = skin[stylePath];
-            //Debug.Log($"[UIObject] SetupStyle {stylePath} {skin.ContainsStyle(stylePath)}");
-        }
-
-        public UIObject SetSkin(string skinName)
-        {
-            skin = Skin.GetSkin(skinName);
-            return this;
-        }
-
-        public UIObject SetSkin(Skin skin)
-        {
-            this.skin = skin;
-            return this;
-        }
-
         protected UIObject GetParent()
         {
             if (rectTransform.parent) {
@@ -150,44 +124,11 @@ namespace KodeUI
             return null;
         }
 
-        protected string GetParentStylePath()
-        {
-            if (skin == null) {
-                UIObject parent = GetParent ();
-                if (parent != null) {
-                    return parent.GetStylePath(true);
-                }
-            }
-            return "";
-        }
-
-        protected virtual string GetStylePath(bool isParent=false)
-        {
-            string path = GetParentStylePath ();
-            if (path.Length > 0) {
-                path = path + ".";
-            }
-            return path + gameObject.name;
-        }
-
+        /// <summary>Ends this element's part of a fluent chain: returns its parent element (itself at the top).</summary>
         public UIObject Finish()
         {
-            Style();
-
             UIObject parent = GetParent ();
             return parent != null ? parent : this;
-        }
-
-        protected Skin GetSkin()
-        {
-            if (skin != null) {
-                return skin;
-            }
-            UIObject parent = GetParent ();
-            if (parent != null) {
-                return parent.GetSkin();
-            }
-            return Skin.defaultSkin;
         }
 
         public Vector2 GetParentSize ()
@@ -399,36 +340,6 @@ namespace KodeUI
         public UIObject BlocksRaycasts(bool state)
         {
             CanvasGroup.blocksRaycasts = state;
-            return this;
-        }
-
-        public UIObject Transition(Selectable.Transition transition)
-        {
-            style.transition = transition;
-            return this;
-        }
-
-        public UIObject StateColors(ColorBlock colors)
-        {
-            style.stateColors = colors;
-            return this;
-        }
-
-        public UIObject StateSprites(SpriteState sprites)
-        {
-            style.stateSprites = sprites;
-            return this;
-        }
-
-        public UIObject Color (Color color)
-        {
-            style.color = color;
-            return this;
-        }
-
-        public UIObject Sprite (Sprite sprite)
-        {
-            style.sprite = sprite;
             return this;
         }
 

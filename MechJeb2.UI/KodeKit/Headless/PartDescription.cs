@@ -1,6 +1,4 @@
-#if !CSHARP_7_3
 #nullable disable
-#endif
 using System.Collections.Generic;
 
 namespace KodeKit.Headless

@@ -13,7 +13,7 @@ namespace MuMech.UI
     /// The path picture is native: the atmosphere texture in a RawImage with the planned path and the flown trajectory as line meshes,
     /// rebuilt only when the path parameters or the recorded history change.
     /// </summary>
-    [KodeViewFor(typeof(MechJebModuleAscentClassicPathMenu))]
+    [KodeViewFor(typeof(MechJebModuleAscentClassicPathMenu), Headless = true)]
     public class AscentClassicPathView : KodeView
     {
         readonly MechJebModuleAscentClassicPathMenu menu;
@@ -69,7 +69,7 @@ namespace MuMech.UI
 
         protected override void BuildContents(KodeWindow w)
         {
-            IPart r = KodeWindow.PartOf(w.Root);
+            IPart r = w.RootPart;
 
             // Automatic | Manual: the turn from the two sliders, or from the three fields
             IPart mode = KodeWindow.Row(r);
@@ -122,7 +122,7 @@ namespace MuMech.UI
         {
             IPart row = KodeWindow.Row(parent);
             KodeWindow.Label(row, key, true);
-            KodeWindow.TextOf(w.BoundLabel(row, value)).alignment = TMPro.TextAlignmentOptions.Right;
+            KodeWindow.AlignRight(w.BoundLabel(row, value));
         }
 
         // the texture's own size, as GUILayout.Box(texture) shows it; the height sets the meters-per-pixel scale
@@ -160,6 +160,8 @@ namespace MuMech.UI
         // the picture: atmosphere texture, planned path (red), flown trajectory (white)
         void BuildPathPicture(KodeWindow w, IPart parent)
         {
+            // a picture is a look: a headless window (the web page) shows the rows above it only
+            if (w.IsHeadlessWindow) return;
             RectTransform surface = Graphs.Surface(KodeWindow.UI(parent), PictureWidth, PictureHeight, "PathPicture");
             surface.gameObject.AddComponent<UnityEngine.UI.RectMask2D>();
             var atmosphere = Graphs.Fill<UnityEngine.UI.RawImage>(surface, "Atmosphere");

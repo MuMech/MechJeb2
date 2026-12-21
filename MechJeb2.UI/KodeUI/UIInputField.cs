@@ -97,13 +97,6 @@ namespace KodeUI
 			}
 		}
 
-		public override void Style()
-		{
-			background.sprite = style.sprite;
-			background.color = style.color ?? UnityEngine.Color.white;
-			background.type = style.type ?? Image.Type.Sliced;
-		}
-
 		public UIInputField CaretBlinkRate (float rate)
 		{
 			inputField.caretBlinkRate = rate;

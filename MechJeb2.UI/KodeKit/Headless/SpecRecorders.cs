@@ -1,3 +1,4 @@
+#nullable disable
 using System;
 using System.Collections.Generic;
 
@@ -22,7 +23,7 @@ namespace KodeKit.Headless
     /// by a sync), <see cref="Badge"/>.</item>
     /// <item>Controls: <see cref="Button"/>, <see cref="Toggle"/>, <see cref="Choice"/>, <see cref="Stepper"/>, <see cref="Field"/>,
     /// <see cref="Slider"/>, <see cref="Combo"/>, <see cref="Fold"/> (a section or a group, its body shown while open), <see cref="Meter"/>,
-    /// <see cref="Status"/>. Each control's model takes input only while its node's <see cref="SpecNode.EnabledNow"/> holds.</item>
+    /// <see cref="Pips"/>, <see cref="Status"/>. Each control's model takes input only while its node's <see cref="SpecNode.EnabledNow"/> holds.</item>
     /// </list>
     /// A mod's kind drawn with <c>KodeWindow.Draw</c> in a headless window needs a recorder here (<see cref="Register"/>), beside its uGUI
     /// renderer. Main thread.
@@ -148,7 +149,8 @@ namespace KodeKit.Headless
 
         /// <summary>
         /// The label a control about to be added to <paramref name="parent"/> takes when its factory is given none: the text of the label
-        /// right before it (its last child), as KodeKit's <c>LabelBefore</c> reads it in a drawn window; null when the last child is no label.
+        /// right before it (its last child: a label, a header or a paragraph, any text a drawn window holds as a plain text), as KodeKit's
+        /// <c>LabelBefore</c> reads it in a drawn window; null when the last child is no such text.
         /// </summary>
         public static string LabelBefore(IPart parent)
         {
@@ -156,7 +158,8 @@ namespace KodeKit.Headless
             IReadOnlyList<SpecNode> c = parent.Node.Body.Children;
             if (c.Count == 0) return null;
             SpecNode last = c[c.Count - 1];
-            if (last.Kind != SpecKinds.Label || string.IsNullOrEmpty(last.Text)) return null;
+            if (last.Kind != SpecKinds.Label && last.Kind != SpecKinds.Header && last.Kind != SpecKinds.Paragraph || string.IsNullOrEmpty(last.Text))
+                return null;
             string t = last.Text;
             return t.Length > 1 && t[0] == '#' ? t : t.TrimEnd(':', ' ', '\u00A0');
         }
@@ -169,6 +172,28 @@ namespace KodeKit.Headless
             n.Target = target;
             n.Part = part;
             n.Text = text ?? target?.Label;
+            return n;
+        }
+
+        /// <summary>
+        /// <c>KodeWindow.Draw</c> in a headless window: records a node of <paramref name="kind"/> in <paramref name="parent"/> with what Draw
+        /// was given, then runs the kind's recorder (<see cref="Register"/>). A kind with no recorder throws <see cref="Unsupported"/>, so
+        /// the host shows the window as a hidden uGUI one instead; a recorder that throws takes its node out again.
+        /// </summary>
+        public static SpecNode Draw(IPart parent, string kind, object model, string text, string part, Func<string> value)
+        {
+            SpecRecorder record = Of(kind) ?? throw Unsupported("Draw(\"" + kind + "\")");
+            SpecNode n = Node(parent, kind, model, part: part, text: text);
+            if (value != null) n.ReadsValue(value);
+            try
+            {
+                record(n);
+            }
+            catch
+            {
+                n.Remove();
+                throw;
+            }
             return n;
         }
 
@@ -304,6 +329,51 @@ namespace KodeKit.Headless
             return n;
         }
 
+        /// <summary>
+        /// An inline edit: a field node on an <see cref="InlineEditModel"/> (a target of kind "InlineEdit", as drawn), which writes a
+        /// draft once when it parses (<paramref name="parses"/>, null: any text), cleaned by <paramref name="normalise"/>, and refuses
+        /// while <paramref name="enabled"/> is false or the node is off.
+        /// </summary>
+        public static SpecNode InlineEdit(IPart parent, Func<string> get, Action<string> set, Func<string, bool> parses, Func<bool> enabled,
+            Func<string, string> normalise, string label)
+        {
+            label = label ?? LabelBefore(parent);
+            CommitTarget<string> t = In(parent).Spec.Commits.Target("InlineEdit", get, set);
+            SpecNode n = Node(parent, "Field", null, t, StyleParts.Field);
+            SpecNode node = n;
+            Func<bool> on = enabled == null ? node.EnabledNowFunc : () => enabled() && node.EnabledNow;
+            var made = new InlineEditModel(get, t.Set, parses, on, normalise);
+            t.Model = n.Model = made;
+            Labelled(n, t, label);
+            AddSync(n, made.Sync);
+            return n;
+        }
+
+        /// <summary>
+        /// A shortcut's key: a field node on a <see cref="ShortcutKeyModel"/> (a target of kind "ShortcutKey" whose value is the chord's
+        /// key names), whose set binds the keys it names, as a drawn window's key capture binds the key pressed.
+        /// </summary>
+        public static SpecNode ShortcutKey(IPart parent, ShortcutKeyModel model, string label)
+        {
+            if (model == null) throw new ArgumentNullException(nameof(model));
+            label = label ?? LabelBefore(parent);
+            CommitTarget<string> t = In(parent).Spec.Commits.Target("ShortcutKey", () => model.Text, model.Commit);
+            SpecNode n = Node(parent, "Field", model, t, StyleParts.Field);
+            t.Model = model;
+            Labelled(n, t, label);
+            return n;
+        }
+
+        /// <summary>
+        /// A table: its <see cref="TableModel"/> (columns, rows, cells, selection, sort and hide), named by its label. Its owner syncs
+        /// the model, as it does for a drawn table's grid.
+        /// </summary>
+        public static SpecNode Table(IPart parent, TableModel model)
+        {
+            if (model == null) throw new ArgumentNullException(nameof(model));
+            return Node(parent, SpecKinds.Table, model, text: model.Label);
+        }
+
         /// <summary>A slider from <paramref name="min"/> to <paramref name="max"/>: a <see cref="SliderModel"/>.</summary>
         public static SpecNode Slider(IPart parent, Func<float> get, Action<float> set, float min, float max, string label, ScaleKind scale,
             out SliderModel model)
@@ -360,6 +430,19 @@ namespace KodeKit.Headless
             if (model == null) throw new ArgumentNullException(nameof(model));
             if (model.Label == null) model.Label = label;
             SpecNode n = Node(parent, SpecKinds.Meter, model, text: label);
+            SpecNode node = n;
+            n.Spec.AddSync(() =>
+            {
+                if (node.Shown) model.Sync();
+            });
+            return n;
+        }
+
+        /// <summary>A row of pips: its <see cref="PipsModel"/>, synced each frame while shown, as <see cref="Meter"/>.</summary>
+        public static SpecNode Pips(IPart parent, PipsModel model)
+        {
+            if (model == null) throw new ArgumentNullException(nameof(model));
+            SpecNode n = Node(parent, SpecKinds.Pips, model, text: model.Label);
             SpecNode node = n;
             n.Spec.AddSync(() =>
             {

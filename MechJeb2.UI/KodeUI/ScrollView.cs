@@ -93,14 +93,6 @@ namespace KodeUI
 			Content = content;
 		}
 
-		public override void Style()
-		{
-			base.Style();
-			backGround.sprite = style.sprite;
-			backGround.color = style.color ?? UnityEngine.Color.clear;
-			backGround.type = style.type ?? Image.Type.Sliced;
-		}
-
 		public ScrollView Background(Sprite sprite, Image.Type type =  Image.Type.Simple)
 		{
 			backGround.sprite = sprite;

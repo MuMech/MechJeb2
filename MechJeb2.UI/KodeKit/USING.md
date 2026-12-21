@@ -18,9 +18,9 @@ From a MechJeb2 checkout (https://github.com/MuMech/MechJeb2, branch `dev`), cop
 | `MechJeb2.UI/KodeUI/` | `KodeUI/` | KodeUI, as MechJeb uses it |
 | `Localization/KodeKit-*.cfg` | your `GameData/<YourMod>/Localization/` | KodeKit's own texts (step 3) |
 
-Take both folders from the same MechJeb2 commit: MechJeb's copy of KodeUI is the one KodeKit is tested with (KodeUI's own
-repository, https://github.com/sarbian/KodeUI, can be behind or ahead of it). Write the commit you copied from down somewhere in
-your project, so you know what to compare against later.
+Take both folders from the same MechJeb2 commit: `MechJeb2.UI/KodeUI/` is MechJeb's own element and layout layer, maintained
+in MechJeb2 with no upstream sync, and the KodeUI that KodeKit is built and tested on. Write the commit you copied from down
+somewhere in your project, so you know what to compare against later.
 
 Don't copy `MechJeb2.UI/src/`: that is MechJeb's own windows and its host, and it needs MechJeb.
 
@@ -79,8 +79,9 @@ takes a text.
 
 ## 4. The project
 
-Target .NET Framework 4.8 and C# 8, the language MechJeb builds KodeKit with (`KodeKit/Headless/` and `KodeUI/` also build at
-C# 7.3). With an SDK-style project:
+Target .NET Framework 4.8 and C# 8, the language MechJeb builds KodeKit (its `Headless/` folder included) and `KodeUI/` with.
+Code there uses no default interface members (no runtime support on net48 and Unity 2019.4's Mono) and no `Index`/`Range` (net48
+has no such types). With an SDK-style project:
 
 ```xml
 <PropertyGroup>
@@ -317,6 +318,10 @@ IPart dial = window.Draw(row, "mymod.dial", model, text: "#MyMod_Dial");
 window.Visible(dial, () => model.Enabled);
 ```
 
+- For a window shown in a web page only (headless, no uGUI object), register a recorder beside the renderer:
+  `SpecRecorders.Register("mymod.dial", SpecNeeds.Model | SpecNeeds.Text, node => { })` sets up the node `Draw` recorded (its
+  model, target, syncs) with no Unity object. Without one, `Draw` of that kind throws there and the window is kept as a hidden
+  uGUI window. `SpecRecorders.Unregister` and `Has` go with it.
 - The renderer gets the node already recorded, with the model, text, style part (`part:`) and value (`value:`) `Draw` was given,
   and returns the GameObject that stands for it. Widgets it builds with KodeKit's factories inside that object are its parts, not
   nodes of the window. Draw the widget's children into the part `Draw` returns, after it.
@@ -328,6 +333,12 @@ window.Visible(dial, () => model.Enabled);
   label. `window.Draw(row, "Switch", ValueBinding.Of(() => on, v => on = v), "#MyMod_On")` builds what `window.Switch(row, …)`
   does. A mod can't register one of these kinds; a kind with no renderer throws. The kinds a factory draws alone (a scroll list,
   a table, a meter …) are in `SpecKinds.NotDrawn`, with the reason.
+- In a headless window (one shown in a web page only, LAYOUTS.md "Headless windows"), `Draw` records the node and runs the
+  kind's recorder instead (`SpecRecorders`). Of KodeKit's kinds, only these have one: `label`, `header`, `paragraph`, `rule`,
+  `row`, `panel`, `box`, `readout`, `button`, `Switch`, `CheckBox` and `Field` (`SpecRecorders.Has(kind)` says which). `Draw` of
+  any other kind throws `NotSupportedException` (`SpecRecorders.Unsupported`) there, and the host shows that window as a hidden
+  uGUI window instead. In a view that should build headless, use the kind's factory (`window.Slider(part, …)`), which has a
+  headless form, rather than `Draw`. A kind of your own needs a recorder too: see "Your own widget on the bridge".
 - To draw one of KodeKit's kinds your way everywhere, replace its renderer: `SpecRenderers.Replace("Slider", render)`. From then
   on `Draw` and that kind's `IPart` factories (`window.Slider(part, …)`, in every view built with this copy of KodeKit: a
   replacement is your copy's, like your theme) draw its nodes with yours, from a node that carries what the factory was given (a
@@ -389,9 +400,9 @@ with the token in an `X-Agent-Token` header (LAYOUTS.md, "The agent bridge").
   field of either copy holds the keyboard, the other copy's shortcuts stay quiet.
 - **uGUI's navigation:** turned off while a drop-down or dialog has the keyboard; the copies share the value to restore through
   a hidden record under the EventSystem (`KodeKit.NavigationOff`), so it comes back whichever copy closes last.
-- **KodeUI's resources** load on first use, in each copy, with no KSPAddon. Their nodes (`KodeUI_Sprite`, `KodeUI_Image`,
-  `KodeUI_Skin`) are read from all of GameData, so every copy loads every mod's nodes by name: start the names of yours with
-  your mod's name, and never ship a skin without a name or named `default` (it merges into every copy's default skin).
+- **KodeUI's resources** load on first use, in each copy, with no KSPAddon. Their nodes (`KodeUI_Sprite`, `KodeUI_Image`)
+  are read from all of GameData, so every copy loads every mod's nodes by name: start the names of yours with your mod's name.
+  KodeUI reads no `KodeUI_Skin` node: an older copy's skin, or another mod's, changes nothing in yours.
 - **Not shared:** one Escape closes the open menus of both mods' windows, and a player can bind the same key in both mods'
   shortcut lists.
 - **Your copy can be older or newer than MechJeb's.** What two copies must agree on is above: keep your copy recent enough to
@@ -417,15 +428,16 @@ says what your mod may rely on, and lists every break. Anything not named here i
 - **`KodeKitHost`**: the six constants of step 2. A new constant is a break and gets a line in "Changes".
 - **`KodeWindow` and its parts**: the constructor, `HeadlessSpec(title)`, `Sync()`, `AddSync`, `RootPart`, and the factories'
   `IPart` overloads, which take an `IPart` parent and return an `IPart` (a node of the window's description, `WindowSpec`):
-  - layout: `Panel`, `Row`, `Box`, `Section`, `LazyPanel`, `Group`, `FlowWrap`, `UniformGrid`, `Padded`, `Space`, `FlexibleSpace`,
-    `Rule`, `MasterDetail`;
+  - layout: `Panel`, `Row`, `Box`, `Section`, `LazyPanel`, `Group`, `FlowWrap`, `UniformGrid`, `Padded`, `Rule`, `MasterDetail`;
   - texts: `Label`, `BoundLabel`, `LiveLabel`, `Paragraph`, `Header`, `StatusBar`, `Badge`, `Pips`, `KbdChip`;
   - buttons: `Button`, `BoundButton`, `IconButton`, `RepeatButton`, `SplitButton`, `HeaderButton`, `ListRow`, `Chip`;
   - values: `Switch`, `SwitchRow`, `Toggle`, `CheckBox`, `Slider`, `Stepper`, `Segmented`, `ToggleGroup`, `SelectionGrid`, `SelectBox`,
-    `ListBox`, `ArrowSelector`;
-  - the factories that return a view of their own: `ScrollList` (`ScrollView`), `ActionBar` (`ActionBarRow`), `Properties`
-    (`PropertyGrid`), `Form` (`FormView`), `Split` (`SplitView`), `Menubar` (`MenubarView`), `RangeSlider` (`RangeSliderView`),
-    `Meter`, `Breadcrumb`, `Spinner`, `Compass`, `NodeCanvas`, `LiveText`;
+    `ListBox`;
+  - the factories that take an `IPart` parent and return nothing: `Space`, `FlexibleSpace`, `ArrowSelector`;
+  - the factories that take an `IPart` parent and return a view of their own: `ScrollList` (`ScrollView`), `ActionBar`
+    (`ActionBarRow`), `Properties` (`PropertyGrid`), `Form` (`FormView`), `Split` (`SplitView`), `Menubar` (`MenubarView`),
+    `RangeSlider` (`RangeSliderView`), `Meter` (`MeterHandle`), `Breadcrumb` (`BreadcrumbView`), `Spinner` (`SpinnerView`), `Compass`
+    (`CompassGrid`), `NodeCanvas` (`NodeCanvasView`), `LiveText` (`CharText`);
   - the overloads of these that return a headless model through an `out` parameter;
   - on a part: `Visible`, `EnableWhen`, `BindRole`, `ToneText`, `SetText`, `Wrap`, `WrapToWidth`, `PreferredWidth`, `Tooltip`,
     `NameButton`, and `PartOf`, `UI`, `ObjectOf`, `TextOf` to go between a part and its uGUI object;
@@ -434,15 +446,18 @@ says what your mod may rely on, and lists every break. Anything not named here i
   after this one ("Changes", "the factories take and return parts").
 - **Overlays and input**: `Dialogs.Confirm` and `Dialogs.Show`, `Toasts.Show`, `ComboBox`, `Shortcuts`, `KeyboardScope`.
 - **`Theme`**: `Theme.Current`, `Theme.Set`, `Theme.Changed`, the preset factories (`KodeDefault`, `KspStock`, `Compact`, `Classic`,
-  `Flat`, `Glass`, `ZTheme`), the public fields of a theme (font, sizes, colours), `Theme.Metrics` (`Headless.ThemeMetrics`, the
-  widgets' paddings and proportions), and your rules: `Theme.Rules`, `AddRule` and `RemoveRule` on the `Headless.StyleSheet`, with the
-  names in `StyleParts` and the part names the models give their slots (a rename of one is a break).
+  `Flat`, `Glass`, `ZTheme`), the public fields of a theme (font, sizes, colours, the `ElementStyle` of each element),
+  `Theme.Metrics` (`Headless.ThemeMetrics`, the widgets' paddings and proportions), and your rules: `Theme.Rules`, `Theme.AddRule`
+  and `Theme.RemoveRule` (rules that take a `Headless.StyleSheet`), with the names in `StyleParts` and the part names the models
+  give their slots (a rename of one is a break).
 - **The headless models** (`KodeKit.Headless`, one file per model, indexed in LAYOUTS.md): the public members that the model's section
   in LAYOUTS.md names, and the shared shape: `Value`, `ValueChanged` with a `ChangeSource` and a `ChangeReason`, `Enabled`, `Key`.
-- **A widget of your own** (step 6): `SpecRenderers` (`Register`, `Replace`, `Restore`, `Default`), `SpecKinds` (`Drawn`,
-  `NotDrawn`, `NotRouted`, `IsBuiltIn`), `SpecArgs`, `ValueBinding`, `AgentKinds.Register`, `IAgentControl` with the `ControlInfo`
-  its `Read` fills, a commit target's `Model`, `Read` and `Write`, and a `SpecNode`'s `Kind`, `Model` and `Target` as `window.Spec`
-  gives them.
+- **A widget of your own** (step 6): `IPart`, `SpecRenderers` (`Register`, `Replace`, `Restore`, `Default`), `SpecRecorders`
+  (`Register`, `Unregister`, `Has`: its headless form), `SpecKinds` (`Drawn`,
+  `NotDrawn`, `NotRouted`, `IsBuiltIn`), `SpecNeeds`, `SpecArgs`, `ValueBinding`, `AgentKinds.Register`, `IAgentControl` with the
+  `ControlInfo` its `Read` fills, `ChangeSource` and `ChangeReason`, a commit target's (`CommitTarget`, `CommitTarget<T>`) `Model`,
+  `Read` and `Write`, and a `SpecNode`'s `Kind`, `Model` and `Target` as `window.Spec` gives them. Step 6 names `ControlInfo.Of`
+  and `ControlActions.Run` only to say how KodeKit asks your model; call neither.
 - **The agent bridge**: the `version` every answer carries (`UiAgent.Version`, 2 today), the endpoints and their JSON as LAYOUTS.md
   describes them, `UiAgent.RegisterInput`, `AgentServer.StartFromLaunch`, `Pump`, `HostGone`, `Running`, `AddRoute` and `ServeFiles`,
   and `KodeWindow.ShownInPageOnly` for a host that shows a drawn window in a web page only.
@@ -450,7 +465,8 @@ says what your mod may rely on, and lists every break. Anything not named here i
 ### Internal, even when `public`
 
 - The `Headless` helpers that KodeKit uses only for itself: `PartBinder`, `PartProps`, `PartDescription`, `CommitPath`,
-  `ControlActions`, `AgentControl`, `SpecRegistry<T>`, `SpecRecorders`, and the popup and scroll placement helpers.
+  `ControlActions`, `AgentControl`, `SpecRegistry<T>`, `SpecRecorders` (all but `Register`, `Unregister` and `Has`), and the
+  popup and scroll placement helpers.
 - Everything in `Agent/` except the protocol above (`Json` and the internals of `UiAgent`).
 - The helper classes behind a factory (`Init`, `Attach`, `OnPointer*`) and every `internal` member.
 
@@ -458,10 +474,17 @@ says what your mod may rely on, and lists every break. Anything not named here i
 
 Every later break adds a dated line at the top of this list: what changed, and what to do. Read it at each update (step 8).
 
+- **2026-12-21: `PartOf` inside a table, a list or a canvas.** `KodeWindow.PartOf` of an object inside a widget that describes its own content (a `TableGrid`'s cell, a `VirtualList`'s row, a piece of a graph, a node canvas or a timeline) returns null; it returned that widget's part, so `Visible`, `Tooltip` or `SetText` on it acted on the whole widget. `Visible`, `Tooltip`, `SwitchTooltip` and `SetText` throw `ArgumentNullException` for a null part, and a Debug build logs a warning naming the object when `PartOf` gives none. What to do: reach such a piece through its widget's model, or keep the uGUI object and its `GameObject` overloads.
+
+- **2026-12-21: headless `Draw`, the theme stamp, and small additions.** Nothing breaks. `SpecRecorders.Register`, `Unregister` and `Has` are supported (a mod's kind drawn headless, step 6), and step 6 lists the twelve KodeKit kinds `Draw` builds headless. The snapshot's and `/theme`'s `theme` number is now a stamp that also changes when the current theme's window tint is set in place (an opacity slider): a client that compared it with `Theme.Version` should only compare it with its last value. `DialogQueue.Dropped` is raised for a dialog that ended while it waited. `ActionReasonLine` (Headless) is an action's "can't run now" line, read twice a second, for a label and its visible condition alike; its `cantRun` gives the whole line for an action with no reason ("Can't run now."), which is not passed to `format`. `UndoStack.Release` and `Adopt` (with `UndoCarry`) move a window's undo entries to the same window built in another form, by control id: a host that builds a window headless for a web page and drawn for the game calls them across the switch. A served page's prefix alone (`/ui`) is redirected to `/ui/`.
+
+- **2026-12-21: more of a view builds headless.** Nothing breaks. New part forms of the uGUI handles, so a view written with them builds both ways (LAYOUTS.md, "Headless windows"): `window.Combo(IPart, …, out ComboBox)`, `Pips(IPart, …)` headless (`SpecRecorders.Pips`), `PropertyGrid.RowPart()`, `NotePart`, `Dim(IPart, IPart, cond)`, `OnRelocalize` (use it for `Behaviour.AddRelocalize`, which a headless window doesn't have), `Interactable`, `InteractableAll`, `VisibleText`, `TargetOf`, `TitleButtonPart`, `SwitchTooltip`, `Named`, `ShownOf`, `OpenOf`, `IsLastIn`, `SectionPart(…, summary)`, and the look-only `AlignRight`, `ToneTexts`, `ObjectName`, `Flexible`, `Attention(IPart, …)`, `Badge(IPart, …)`. `UndoButtons()` in a headless window turns undo on and adds no title icons. Also `TitleIconPart`, `IconButtonPart`, `TableGridPart` (`SpecRecorders.Table`), `AlignCenter`, `PropertyGrid.InlineEdit` headless (`SpecRecorders.InlineEdit`), `ActionBar(IPart, …)` headless with `ActionBarRow.DangerPart`/`NormalPart`/`PrimaryPart` (a headless bar's `Danger`/`Normal`/`Primary` throw `NotSupportedException`), and `ShortcutKeyModel` with `SpecRecorders.ShortcutKey` (a shortcut's key set by key names: agent kind `key`, acts `set` and `clear`).
+
+- **2026-12-21: `KodeKit/Headless/` builds at C# 8 like the rest.** Its C# 7.3 check (`Tools/HeadlessCSharp73`) and the `#if !CSHARP_7_3` lines around each file's `#nullable disable` are gone. A project that builds KodeKit below C# 8 no longer can (step 4 already asked for 8). Nothing else changes.
 - **2026-12-21: tones are style parts.** A tone text, a status bar and a badge are painted by the skin (`tone-text`, `button-tone-text`, `status`, `status-edge`, `badge`), each tone a variant of its part (`StyleParts.Toned(part, tone)`: `status.good`…; `StyleParts.Variants` lists them), coloured from the theme's `Good`, `Warn`, `Bad`, `Dim` and `Caution` (now also in `SkinPalette`). A theme rule on one of these names restyles that tone (`Theme.AddRule`). A text you coloured by hand from `Theme.ToneColor` can take `KodeWindow.TonePart(text, tone)` instead, and a colour of its own (data) goes in the part's `OwnText`. Nothing to change otherwise.
 - **2026-12-21: the agent bridge asks interfaces, not KodeKit's model types.** A model on a node of your own kind takes part as KodeKit's do: it implements `IAgentControl`, and `IAgentNode` for its text as shown (`ShownText`) and, when it heads a section it opens and closes, its state (`Open`: the outline nests the section's body under it). A field's model implements `IAgentField.RefusalOf` to say why it refuses a typed text. `ControlInfo.Busy` is new (a button's model sets it while pending). An arrow selector or a selection grid is a cycle or a grid by its `ChoiceModel.Listing` (`ChoiceListing.Cycle`, `Grid`), no longer by its target's widget name: a `ChoiceModel` of yours on such a target sets it. A commit target with no `IAgentControl` model is listed by its widget kind in lower case with no actions (it no longer gets cycle, grid, chip, items or colour by its widget name), and the bridge only flips or sets it when it holds a bool. `IndexChoice` is removed: give the target a `ChoiceModel` instead. In a headless window every node model is listed the same way, so a section or a meter now also takes its node's tooltip as its description, its name as its id and its `EnableWhen` condition, and one with no title is named by its tooltip or the label near it, as a button already was.
 
-- **2026-12-21: a drop-down drawn as an arrow selector steps through its model.** Nothing breaks for a view. `[<]` and `[>]` call
+- **2026-12-21: a drop-down drawn as an arrow selector steps through its model.** Nothing breaks to build; a handler on `ComboBox.Picked` now also runs for an arrow step. `[<]` and `[>]` call
   `ComboModel.Step(-1 or 1, source)`, which wraps past either end and commits with reason `Step`; they now raise `ComboBox.Picked`
   too, as a pick from the list does. The arrows are not nodes of their own: while `ComboModel.Arrows` is set (the `ComboBox` sets
   it) the agent bridge lists `next` and `previous` on the combo, which step it the same way.
@@ -471,6 +494,10 @@ Every later break adds a dated line at the top of this list: what changed, and w
   line here.
 
 - **2026-12-21: `UiAgent.ReadsSpec` is removed.** The agent bridge reads every window through its description only; the walk of the window's GameObjects it kept as an option is gone. It still reads from the objects what the description doesn't hold: a control's width, an icon button's icon, and what a node with no node inside it holds (a widget made of parts, what a canvas, a list or a table draws). A view that set `ReadsSpec = false` drops that line. `UiAgent.ActingOnHeadless` is now `ActingInPageOnly`: the window an act runs on when it is shown in a web page only, headless or drawn off the game's screen (`KodeWindow.InPageOnly`; a host sets `KodeWindow.ShownInPageOnly` for a drawn one), and a dialog it raises, with no owner or owned by it, is answered in the page only.
+
+- **2026-12-21: KodeUI writes no look; set it through the theme.** KodeUI's elements come out with uGUI's and TextMeshPro's own defaults: no sprite, colour, transition, font size (TextMeshPro's is 36) or alignment chosen by KodeUI, and `Finish()` only returns the parent. Its skin system is gone: `Skin`, `Style`, `UIObject.style`, `skin`, `SetSkin`, `Style()`, the `Color`, `Sprite`, `Transition`, `StateColors` and `StateSprites` calls on `UIObject`, and the loading of `KodeUI_Skin` nodes. A `LayoutPanel`'s background starts off and `Background(sprite)` turns it on; a `UIButton`'s content has no padding, and its text (`Text`) is at its preferred size, with TextMeshPro's alignment. KodeKit's factories and theme (`Theme.ApplyText`, `ApplyImage`, `ApplySelectable`, `StyledPart`) set what MechJeb's windows show, so a view built through them looks as before. A view of yours that adds KodeUI elements itself (`Add<UIText>`, `Add<LayoutPanel>`, `Add<UIButton>`…) sets their look through the theme: `th.ApplyText(t.tmpText)` for a text, `th.Box.ApplyImage(panel.BackGround)` for a panel, in a `KodeWindow.Styled` closure.
+
+- **2026-12-21: KodeUI's widgets that KodeKit replaces are removed.** `KodeUI/` is now MechJeb's own element and layout layer (step 1). If your views build one of these directly, use KodeKit's: `TreeView` → `TreeList` (`TreeCollection`); `UIDropdown` → `ComboBox` (`ComboModel`); `UISlider` → `KodeWindow.Slider` (`SliderModel`); `TabController` → `KodeWindow.Tabs` (`TabPanelModel`); `UIRepeatButton` → `RepeatTrigger` (`HoldRepeat`); `Window`, `Titlebar`, `Touchable`, `Draggable` and `UILayoutElement` → a `KodeWindow` (`KodeRootWindow`, with `WindowBehaviour` and `DragHandle` on `WindowFrameModel` and `ResizeModel`). MechJeb used none of them.
 
 - **2026-12-21: every widget kind KodeKit draws goes through the uGUI renderer, and a mod can replace one.** Nothing breaks: the factories build what they built. `SpecRenderers` now draws 29 kinds (`SpecKinds.Drawn`), the containers, displays and choice and value widgets too; `window.Draw` draws each from a `SpecArgs` model (a `ValueBinding` or an `Action` still reads as one). `SpecRenderers.Replace(kind, render)` and `Restore(kind)` replace the renderer of one of them, for `Draw` and for that kind's `IPart` factories in the views built with your copy of KodeKit (step 6, "Your own widget on the bridge"); inside a replacement its kind's factories build KodeKit's own, a replacement that wraps KodeKit's widget in its own object hands its node KodeKit's model and target, and `Draw` throws when a renderer returns an object outside its part. `SpecKinds.NotDrawn` lists the kinds a factory draws alone, with the reason. `SpecRegistry<T>` is the per-kind registry both renderers use (`SpecRecorders.Kinds` lists the headless one's).
 
@@ -503,7 +530,7 @@ Every later break adds a dated line at the top of this list: what changed, and w
 | `Tooltips.Add(x.gameObject, "…");` | `KodeWindow.Tooltip(part, "…");`. A toggle's part is its row: for a tooltip on the switch alone, as before, keep it on the `Toggle` (`KodeWindow.ObjectOf(part).GetComponentInChildren<Toggle>()`) |
 | `w.ToneText(label, …)`, `w.Wrap(label)`, `KodeWindow.WrapToWidth(label)`, `KodeWindow.SetText(label, …)` | the same calls with the label's part |
 | a helper of yours that takes a `UIObject` | pass `KodeWindow.UI(part)`: the uGUI object the part's children go in. Not for a `ScrollList`: its part's object is the scroll view, not its content (see below) |
-| a uGUI object a factory gave you, used as a part | `KodeWindow.PartOf(obj)` (the nearest recorded part: for a `ScrollList`'s content, the scroll list itself, so keep that content on the old overloads) |
+| a uGUI object a factory gave you, used as a part | `KodeWindow.PartOf(obj)` (the nearest recorded part: for a `ScrollList`'s content, the scroll list itself, so keep that content on the old overloads; null for an object inside a `TableGrid`, a `VirtualList` or a canvas, whose model describes it) |
 | `label.tmpText`, `button.gameObject` | `KodeWindow.TextOf(part)`, `KodeWindow.ObjectOf(part)`, read once when you build |
 | a lazy builder `Action<Layout> b` (`Section`, `LazyPanel`) | unchanged; inside, `IPart p = KodeWindow.PartOf(b);` |
 
@@ -528,5 +555,3 @@ KodeWindow.Tooltip(stop, "Stops the autopilot");
 ```
 
 Content that has no part keeps the old overloads until the next change: a popover's panel (it has no window to record in), a virtual list's rows, and the content of a `ScrollList`. Wrap those calls in `#pragma warning disable CS0618` / `restore`, with the reason, as MechJeb's own views do.
-
-- **2026-12-21**: this section is created.

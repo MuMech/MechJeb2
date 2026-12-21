@@ -1,6 +1,4 @@
-#if !CSHARP_7_3
 #nullable disable
-#endif
 
 // No Unity here: this folder is compiled into MechJeb2.UI and, on its own, into MechJebLibTest.
 namespace KodeKit.Headless

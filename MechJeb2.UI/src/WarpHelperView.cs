@@ -10,7 +10,7 @@ namespace MuMech.UI
     /// <summary>
     /// MechJebModuleWarpHelper ("Warp Helper") in KodeKit.
     /// </summary>
-    [KodeViewFor(typeof(MechJebModuleWarpHelperWindow))]
+    [KodeViewFor(typeof(MechJebModuleWarpHelperWindow), Headless = true)]
     public class WarpHelperView : KodeView
     {
         readonly MechJebModuleWarpHelper helper;
@@ -43,34 +43,23 @@ namespace MuMech.UI
             return warpingText;
         }
 
-        // the field is off while warping; its field part fades it (the skin's disabled look)
-        void LockWhileWarping(KodeWindow w, TMP_InputField field)
-        {
-            w.AddSync(() =>
-            {
-                bool on = !helper.warping;
-                if (field.interactable == on) return;
-                field.interactable = on;
-            });
-        }
+        // the field (in its row) is off while warping; its field part fades it (the skin's disabled look)
+        void LockWhileWarping(KodeWindow w, IPart row, TMP_InputField field) => w.Interactable(row, () => !helper.warping, field);
 
         protected override void BuildContents(KodeWindow w)
         {
-            IPart r = KodeWindow.PartOf(w.Root);
+            IPart r = w.RootPart;
 
             IPart warpTo = KodeWindow.Row(r);
             KodeWindow.Label(warpTo, "#MechJeb_WarpHelper_label1"); //"Warp to: "
             // a warp keeps the time it started with, so the target and what sets its time are fixed until the warp ends or is
             // aborted (the lead time is read on every tick)
-            new ComboBox(w, KodeWindow.UI(warpTo), () => (int)helper.warpTarget, i => helper.warpTarget = (MechJebModuleWarpHelper.WarpTarget)i,
-                () => MechJebModuleWarpHelper.warpTargetStrings)
-            {
-                Enabled = () => !helper.warping
-            };
+            w.Combo(warpTo, () => (int)helper.warpTarget, i => helper.warpTarget = (MechJebModuleWarpHelper.WarpTarget)i,
+                () => MechJebModuleWarpHelper.warpTargetStrings, out _, enabled: () => !helper.warping);
 
             IPart time = KodeWindow.Row(r);
             KodeWindow.Label(time, "#MechJeb_WarpHelper_label2", true); //"Warp for: "
-            LockWhileWarping(w, EditUi.Field(w, time, () => helper.timeOffset, 100).History("warp.time"));
+            LockWhileWarping(w, time, EditUi.Field(w, time, () => helper.timeOffset, 100).History("warp.time"));
             w.Visible(time, () => helper.warpTarget == MechJebModuleWarpHelper.WarpTarget.Time);
 
             // the hoverslam burn is the simulation's: the Hoverslam window's prediction switch, here where it is needed (a warp to the
@@ -89,7 +78,7 @@ namespace MuMech.UI
             w.Visible(needTarget, () => helper.warpTarget == MechJebModuleWarpHelper.WarpTarget.PhaseAngleT && !TargetExists());
             IPart phase = KodeWindow.Row(r);
             KodeWindow.Label(phase, "#MechJeb_WarpHelper_label4"); //"Phase Angle:"
-            LockWhileWarping(w, EditUi.Field(w, phase, () => helper.phaseAngle, 60));
+            LockWhileWarping(w, phase, EditUi.Field(w, phase, () => helper.phaseAngle, 60));
             KodeWindow.Label(phase, "°");
             w.Visible(phase, () => helper.warpTarget == MechJebModuleWarpHelper.WarpTarget.PhaseAngleT && TargetExists());
 

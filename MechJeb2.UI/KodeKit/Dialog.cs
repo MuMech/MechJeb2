@@ -56,6 +56,8 @@ namespace KodeKit
             var q = new DialogQueue();
             q.Opened += Open;
             q.Hidden += Hide;
+            // a page-only dialog that ended while it waited was never shown, so Hide never runs for it
+            q.Dropped += d => inPage.Remove(d);
             return q;
         }
 
@@ -136,6 +138,12 @@ namespace KodeKit
                 KodeWindow from = Agent.UiAgent.ActingInPageOnly;
                 if (d.OwnerAlive == null) d.OwnerAlive = () => Agent.AgentServer.Running && !from.IsGone;
                 inPage.Add(d);
+            }
+            // a page-only dialog also ends when no page has asked for anything for a while (its tab closed): nothing else could answer it
+            if (inPage.Contains(d))
+            {
+                Func<bool> alive = d.OwnerAlive;
+                d.OwnerAlive = () => Agent.AgentServer.PageAlive && (alive == null || alive());
             }
             // logged, and not thrown on: the dialog has ended either way (a second Show of the same dialog doesn't log twice)
             d.ActionFailed -= LogFailure;

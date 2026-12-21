@@ -1,6 +1,4 @@
-#if !CSHARP_7_3
 #nullable disable
-#endif
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -16,7 +14,7 @@ namespace KodeKit.Headless
     /// target; a model the bridge lists with no target (a table, a split, a button, a folding header) is asked with null.</item>
     /// <item>A model of another mod that implements it joins the bridge with no KodeKit edit: on a commit target as KodeKit's own, or on a
     /// node of a kind registered with <see cref="AgentKinds.Register(string, SpecNeeds)"/>.</item>
-    /// <item>The shared parsing and refusal texts are <see cref="AgentControl"/>'s (C# 7.3 has no default members).</item>
+    /// <item>The shared parsing and refusal texts are <see cref="AgentControl"/>'s (net48 and Unity's Mono have no runtime support for default interface members).</item>
     /// <item>Asked when a host reads or acts (a snapshot, a step), never per frame.</item>
     /// </list>
     /// </summary>

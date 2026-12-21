@@ -17,6 +17,8 @@ The images of the opt-in widgets (Numbers, Choices, Panels, Trees, Time field, M
 shot the same way on the launch pad, in English, each widget in a state worth seeing: a menu or a drop-down open, a sorted table, a
 checked tree, a form showing its errors. A popup is cropped with the window it opens from.
 
+Generated from the code: [REFERENCE.md](REFERENCE.md) (each model's slots, flags and agent surface, each style part's flags).
+
 ## Another mod's copy (KodeKitHost)
 
 KodeKit and KodeUI are shared as source, not as a DLL: a mod that uses them copies `KodeKit/` and `KodeUI/` into its own project
@@ -810,8 +812,7 @@ closed) and its label in the header colour, a leaf lined up with its parent's te
 the rows under it inserted or removed below it, the rows in view stay put); a click on a leaf calls `leafClick`. `Find(query)`
 or the model's `Find` then `Refresh(true)` shows a search from the top; while a search matches nothing the list has no row
 (its `EmptyLabel` shows). The list follows the model's `Version` once a frame, so an agent's `Toggle` shows. No keys fold or
-move rows (Design notes). Rows are measured at the width their indent leaves. KodeUI's own `TreeView` is not used (Design
-notes).
+move rows (Design notes). Rows are measured at the width their indent leaves. KodeUI has no tree widget (Design notes).
 
 Where: the Custom Window Editor's registry. Its category drop-down has "All" first: every info item as a tree by category
 (`MechJebModuleCustomWindowEditor.itemCategoryAll`, saved; the open branches in `itemTreeState`, kept across the view's
@@ -2628,8 +2629,10 @@ optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, 
   and colours (`#rrggbbaa`), its elements (window, button, toggle, check, field, box, tooltip, primary, danger, selected: tint, text
   and the image of each state) and its style sheet's rules in sheet order (`part`, the `StyleFlags` it needs and refuses, and the
   look `Resolve` gives: image, fill, tint, text, bold, hidden, alpha). Images are listed once each, `{w, h, slice: "T R B L", png}`:
-  the sprite times its colour, read back from the GPU through a `RenderTexture`. The answer is kept until `Theme.Version` changes,
-  and every snapshot's head carries `theme` (that version), so a client fetches it again only after a skin or scale change. The
+  the sprite times its colour, read back from the GPU through a `RenderTexture`. The answer is kept until the theme's stamp changes
+  (`Theme.Version`, plus one each time the current theme's window tint is set in place, as a host's opacity slider does, and then
+  left for half a second: a drag of the slider counts once, at its end; `SteadyChanges`), and every snapshot's head carries `theme`
+  (that stamp), so a client fetches it again only after a skin, scale or opacity change. The
   first answer costs 13 to 31 ms on the main thread (Spike 268), the next ones nothing.
 - **The wire** (protocol `version` 2 in every answer, `GET /` gives it with the launch's `session`): `GET /snapshot` (`?since=n`: the diff above; `?layout=true`: the layout above), `/theme`, `/icons`, `/query`, `/changes?since=n`, `POST /act {"steps": [...]}`, `POST /undo`; the token in
   `X-Agent-Token` (`MECHJEB_UI_AGENT_TOKEN`, at least 16 characters, or the file `PluginData/agent-token`); a request with an `Origin` header is
@@ -2637,7 +2640,8 @@ optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, 
 - **Extending it from another assembly** (a web page's DLL): `AgentServer.AddRoute(path, post, handler)` adds a path answered
   on the main thread in `Pump` under the same rules (token, method, 64 KiB body, 503 with no host); the handler returns the JSON,
   and its exception is answered as an error. `AgentServer.ServeFiles(prefix, source)` serves a page's files under a prefix
-  (`/ui`), GET only, on a worker thread with no token (they hold nothing secret); from then on, the server's own Origin is let
+  (`/ui`; the prefix alone is redirected to `/ui/`, under which the page's relative paths resolve), GET only, on a worker thread
+  with no token (they hold nothing secret); from then on, the server's own Origin is let
   through to the token check, which the page passes with the token it read from its URL's fragment. UiAgent's own paths can't be
   taken; `RemoveRoute` and `StopServingFiles` undo them. With nothing added, the server is what it was.
 - **A window shown only in the page** (MechJeb's `KodeView`, while `AgentServer.ServesPages`): the title bar's web button (id
@@ -2652,18 +2656,46 @@ optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, 
   the page only is built with no uGUI object, from the same view code. `Root` is null; `RootPart` is its root node. Each `IPart`
   factory checks `InHeadless(parent)` and records its node through `SpecRecorders` instead (the same kind, text, target, model,
   visibility and enabled conditions, `View` null); a factory with no headless form throws `NotSupportedException` naming it
-  (`SpecRecorders.Unsupported`). A mod's kind records through `SpecRecorders.Register(kind, recorder)`. Buttons keep a
+  (`SpecRecorders.Unsupported`). `KodeWindow.Draw` in a headless window records its node and runs the kind's recorder
+  (`SpecRecorders.Draw`); a mod's kind needs one, registered with `SpecRecorders.Register(kind, needs, record)` beside its uGUI
+  renderer, else Draw throws `Unsupported`. Buttons keep a
   `ButtonModel` and folding headers a `FoldModel` on their node; `window.EnableWhen(part, cond)` dims a part when drawn and refuses
   its targets when headless; `LiveText` gives a `CharText` with no TMP object; `LazyPanelPart`/`SectionPart` build their contents
-  when first shown either way. Syncs are per window (`WindowSpec.AddSync`, `Sync()`; a failing one is reported once,
+  when first shown either way. The handles a view used on a uGUI object have part forms that do the same when drawn and keep
+  what matters headless: `Combo` (a drop-down, with its `ComboBox` out when drawn), `Pips`, `PropertyGrid.RowPart`, `NotePart`,
+  `Dim(IPart, IPart, cond)`, `OnRelocalize` (a drawn window's language switch; a headless one is built again), `Interactable`/`InteractableAll` (a control refused while a condition
+  fails), `VisibleText` (the text in its cell), `TargetOf` (a control's commit target), `TitleButtonPart` (a title-bar button; a
+  button heading the description when headless), `SwitchTooltip`, `Named`, `ShownOf`/`OpenOf` (whether a part is shown or a
+  section open, read each frame), `IsLastIn`, and the looks only (nothing headless): `AlignRight`, `ToneTexts`, `ObjectName`,
+  `Flexible`, `Attention(IPart, …)`, `Badge(IPart, …)`, `AlignCenter`. `UndoButtons` turns undo on with no title icons in a headless window (the
+  bridge undoes by source). More part forms: `TitleIconPart` (a title icon; a button named by its tooltip when headless),
+  `IconButtonPart` (a button named by its text when headless), `TableGridPart` (a `TableGrid` drawn, the `TableModel`'s node
+  headless: `SpecRecorders.Table`), `PropertyGrid.InlineEdit` (an `InlineEditModel` headless: `SpecRecorders.InlineEdit`), and
+  `ActionBar(IPart, window)`, whose `DangerPart`/`NormalPart`/`PrimaryPart` add its buttons either way (a headless bar's
+  `ToolbarModel` reads their nodes; its `UIButton` methods throw; `IsHeadless` says which form it is), and `PropertyGrid.LastRow`
+  (the part of the row made last, the same drawn and headless: a row to hide or tone). A gesture with no headless form gets a model with an act: a
+  shortcut's key capture is a `ShortcutKeyModel` (`SpecRecorders.ShortcutKey`, kind `key`: `set` takes key names,
+  `RightControl+Y`, and `clear`); a dragged list is its `ListEdits` (`select`, `move`, `add`) on a `List` node. A picture (a path,
+  a graph, a porkchop plot) is a look: a view leaves it out of its headless build, with what picks on it. Syncs are per window (`WindowSpec.AddSync`, `Sync()`; a failing one is reported once,
   `SyncFailed`), run by the host for open headless windows only, with no allocation per frame.
   The bridge (`UiAgent`) lists a headless window with `"headless": true`, its controls from its shown nodes (targets through
   `ControlActions`, buttons through `ButtonModel.Activate`, folds through `FoldModel.Toggle`, read-outs, meters), and its layout
   from `SpecOutline` with no title bar, `width`, `widths` or `icons`: the page lays it out with its own CSS (`.win.headless`). A
   dialog asked by a page act with no owner (`Dialogs.Show(d, null)`, no `StyleFrom`) is answered in the page only
-  (`Dialogs.InPageOnly`): no view, no key lock, and a sticky notice in the game (`#MechJeb_NewUI_DialogInPage`) until it ends.
+  (`Dialogs.InPageOnly`): no view, no key lock, no blocker on the game's clicks, and a sticky notice in the game
+  (`#MechJeb_NewUI_DialogInPage`) until it ends. It is dismissed when no client (the page or an agent) has asked the bridge anything
+  for `AgentServer.PageTimeout` (120 s: the page polls every 5 s even in a hidden tab, which a browser may throttle to once a
+  minute); the time no host pumped (the game frozen, in the background or loading, when every request is answered 503) doesn't
+  count, and the first pump after such a gap starts the 120 s again. The dialog's control has the id `dialog:<serial>`
+  (`DialogModel.Serial`): a step that names it by that id can't answer the next dialog in the queue.
+  A headless window's controls are read node by node: a getter that throws makes that node an error read-out (logged once), not
+  the poll fail. Its buttons' ids are numbered as the drawn window's (`ControlMatch.ButtonIds`, hidden ones included), so a button
+  node keeps its id when the window moves between the game and the page (a plain button a table, list or canvas draws inside
+  its own content is no node: one sharing a name with a button node before it can shift that name's `/n` in the drawn form).
   MechJeb's host (`KodeHost`) builds a `[KodeViewFor(..., Headless = true)]` view headless while its module is `WebOnly` and a
-  page is served; a view whose headless build throws `NotSupportedException` is logged and kept as the hidden uGUI window instead.
+  page is served; a module whose headless build throws (`NotSupportedException` or any other) is logged and kept as the hidden
+  uGUI window instead, that module only. `WebOnly` is one saved flag, while `Enabled` is saved per scene: a window web-only in
+  flight and closed in the editor loses it on that editor visit, and opens on the game's screen next time.
 - **The menu's windows for the page** (MechJeb's `WebMenu`, added with `AddRoute`): `GET /windows` gives `groups` (the menu's task
   headers) and `windows` (`id`, the snapshot's window id; `name`; `group`, an index in `groups`; `open`; `webOnly`; `gameOnly` for
   a window shown on the game's screen only), the windows the game's menu lists; `POST /windows/open?id=<id>&open=true|false`
@@ -2694,9 +2726,11 @@ widget uses it, and PORTING.md says how a view uses the widgets.
   wildcard in its csproj), so such a type fails the test build. Positions are plain floats or `FrameBox` (canvas units, y up);
   keys are `PartKey` (`Key(PartKey, source)`), a scope's `ScopeKeys` and `ShortcutKeys` (as ints), mapped from `KeyCode` by
   the widget.
-- **C# 7.3:** KodeUI's language. `Tools/HeadlessCSharp73` compiles the folder alone at 7.3, and MechJebLibTest references it, so
-  every test build checks it: no switch expressions, `using var`, default interface members, ranges or `??=`. Each file opens
-  with `#if !CSHARP_7_3` / `#nullable disable` / `#endif` (the check project defines `CSHARP_7_3`; `#nullable` is C# 8).
+- **C# 8, like the rest of KodeKit,** with two things left out that net48 can't take: default interface members (net48 and
+  Unity 2019.4's Mono have no runtime support; the compiler refuses them on net48, CS8701), so a shared behaviour goes in a
+  static helper beside the interface; and `Index`/`Range` (`^1`, `a..b`), since net48 has no `System.Index` or `System.Range`
+  type (don't polyfill them). A model file opens with `#nullable disable`: MechJebLibTest, which compiles the folder, has
+  nullable on.
 - **`namespace KodeKit.Headless`;** a `<summary>` on the model with a bullet list of its rules (as `ChoiceModel`'s).
 
 ### The model and its view
@@ -2978,7 +3012,7 @@ paints), and a flip or a select runs the part's `Press`, as a click does.
 - **MechJebLibTest facts:** `MechJebLibTest/KodeKitTests/<Model>Tests.cs`, one fact per rule, named as the rule
   (`PickingTheSelectedEntryStillCallsTheSetter`). Run them with
   `dotnet test MechJebLibTest/MechJebLibTest.csproj -c Debug --no-build --filter "FullyQualifiedName~KodeKitTests"` after a
-  build (the build also runs the C# 7.3 check).
+  build.
 - **No garbage:** a fact for each per-frame or per-keystroke path wraps it in `AssertionExtensions.ShouldNotAllocate(() => …)`
   after one warm-up call (`CharBufferTests`, `TableModelTests`, `ComboModelTests`, `FuzzyTests`, `GaugeModelTests`). Only a
   path that calls `List.Sort` skips the check on Mono (`AssertionExtensions.OnMono`), with the reason beside it.
@@ -3024,6 +3058,7 @@ Tests: `MechJebLibTest/KodeKitTests/`.
 | `GraphReadoutModel.cs` | `GraphReadoutModel` | a graph's values under the pointer | `LineGraph.EnableReadout` |
 | `PreviewModel.cs` | `PreviewModel<T>` | a hovered entry previews its effect | the planner's ghost orbit |
 | `ShortcutMap.cs`, `ActionRegistry.cs` | `ShortcutMap`, `ActionRegistry`, `UiAction` | opt-in keys for windows and actions; `HintOf` the keys bound to an action as text | `Shortcuts` (`HintOf`), the menus' and the palette's hints, tooltips' hint line |
+| `ShortcutKeyModel.cs` | `ShortcutKeyModel` | one action's key set by key names (`RightControl+Y`) and cleared, under the map's rules | `SpecRecorders.ShortcutKey`, a headless Keyboard shortcuts window |
 | `PaletteModel.cs` | `PaletteModel`, `PaletteCommand` | type to find and run a window or a command (a command's `Hint`) | `CommandPalette` |
 | `MenuModel.cs` | `MenuModel`, `MenuEntry` | a pointer-only menu: opt-in submenus with a grace path, radio entries, hints | `ContextMenus`, `Menubar`, `SplitButton` (`MenuPopup`) |
 | `MenubarModel.cs`, `SplitButtonModel.cs`, `PopoverModel.cs` | `MenubarModel`, `SplitButtonModel`, `PopoverModel` | triggers that open a menu each and move it on hover; a main action and an arrow menu; a panel under a trigger | `Menubar`, `SplitButton`, `Popover` |
@@ -3089,8 +3124,7 @@ KSP (the hover lock keeps it), so a key or a modifier held over a widget also fl
   ran while hidden would be lost unseen.
 - **Copy and Copy table as Markdown are two buttons**, not a format choice: each is one click, and neither hides a state that
   changes the other.
-- **KodeUI's `TreeView` is not used:** it builds a row per item, takes its look from KodeUI skin styles KodeKit's themes don't
-  set, and KodeUI compiles alone (it can't use `KodeKit.Headless`). `TreeList` draws a `TreeCollection` on a `VirtualList`.
+- **KodeUI has no tree widget:** KodeUI compiles alone (it can't use `KodeKit.Headless`), so the tree is KodeKit's. `TreeList` draws a `TreeCollection` on a `VirtualList`.
 - **Off by default:** a new bar, meter or preview in a flight window ships behind a setting, so no window changes for a
   player who doesn't turn it on (the meters, the planner preview).
 

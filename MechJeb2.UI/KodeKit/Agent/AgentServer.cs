@@ -111,6 +111,26 @@ namespace KodeKit.Agent
         /// that pumps first can tell what the page did this frame, such as a window it opened.
         /// </summary>
         public static bool PageActedThisFrame => pageActFrame == UnityEngine.Time.frameCount;
+
+        // when a client (the page, or an agent) last asked for anything (unscaled seconds)
+        static float clientSeenAt = float.NegativeInfinity;
+
+        /// <summary>
+        /// How long the clients may go without a request before none counts as there: past a browser's throttling of a hidden tab (Chrome
+        /// wakes one once a minute after a few minutes) and an agent's pause between two calls.
+        /// </summary>
+        public const float PageTimeout = 120;
+
+        /// <summary>
+        /// A client (the page served here, or an agent) polled or acted within <see cref="PageTimeout"/>: something can still answer a
+        /// page-only dialog. The time no host pumped (the game frozen, in the background, or loading) doesn't count: no request could
+        /// reach the game then. While the pumps are late it is true; the first pump after a gap starts the timeout again.
+        /// </summary>
+        public static bool PageAlive => Running && (UnityEngine.Time.unscaledTime - clientSeenAt < PageTimeout || PumpLate);
+
+        // no host pumped for a second: the clients' requests were answered 503 and never seen
+        static bool PumpLate => System.Diagnostics.Stopwatch.GetTimestamp() - Interlocked.Read(ref lastPump) >= PumpGap;
+
         public static int Port { get; private set; }
 
         /// <summary>The token a client sends in X-Agent-Token.</summary>
@@ -433,6 +453,15 @@ namespace KodeKit.Agent
             ctx.Response.OutputStream.Close();
         }
 
+        static void Redirect(HttpListenerContext ctx, string location)
+        {
+            ctx.Response.StatusCode = 302;
+            ctx.Response.RedirectLocation = location;
+            ctx.Response.Headers["Cache-Control"] = "no-store";
+            ctx.Response.ContentLength64 = 0;
+            ctx.Response.OutputStream.Close();
+        }
+
         static string Err(string m) => new JsonWriter().Open().Prop("version", UiAgent.Version).Prop("error", m).Close().ToString();
 
         static void Serve(HttpListenerContext ctx)
@@ -449,6 +478,12 @@ namespace KodeKit.Agent
                 if (q.HttpMethod == "GET")
                 {
                     Mount m = MountFor(q.Url.AbsolutePath, out string file);
+                    if (m != null && q.Url.AbsolutePath.Length == m.Prefix.Length)
+                    {
+                        // the mount's own path (/ui): its page, under /ui/, so that the page's relative paths resolve under the mount
+                        Redirect(ctx, m.Prefix + "/" + q.Url.Query);
+                        return;
+                    }
                     if (m != null)
                     {
                         ServeFile(ctx, m, file);
@@ -574,12 +609,15 @@ namespace KodeKit.Agent
         /// <summary>Answers the waiting requests; call once a frame on the main thread (the change feed records itself, by event).</summary>
         public static void Pump()
         {
+            // after a gap with no pump, the clients get the whole timeout again from now
+            if (PumpLate) clientSeenAt = UnityEngine.Time.unscaledTime;
             Interlocked.Exchange(ref lastPump, System.Diagnostics.Stopwatch.GetTimestamp());
             hostGone = false;
             while (pending.TryDequeue(out Request r))
             {
                 if (Interlocked.CompareExchange(ref r.State, 1, 0) != 0) continue; // dropped after its timeout
                 if (r.FromPage && r.Path == "/act") pageActFrame = UnityEngine.Time.frameCount;
+                clientSeenAt = UnityEngine.Time.unscaledTime;
                 if (r.Handler != null) r.Response = HandleRoute(r);
                 else if (r.Path == "/snapshot") Snapshot(r);
                 else r.Response = UiAgent.Handle(r.Path, r.Query, r.Body);

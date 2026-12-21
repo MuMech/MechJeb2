@@ -7,9 +7,18 @@ const KEY = "mechjeb-window-places";
 const GAP = 12;
 let places = {};
 try { places = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch { places = {}; }
+// places kept by a window's ref (w12) by older pages: a ref is the launch's own, so they only piled up
+for (const k of Object.keys(places)) if (/^w\d+$/.test(k)) delete places[k];
 let top = 1;
 
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(places)); } catch { /* private mode: places last the visit */ } };
+// a window with no id or title is placed, under a key of its own for this visit, but not remembered
+let unnamed = 0;
+const remembered = id => !id.startsWith("\u0001");
+const save = () => {
+  const kept = {};
+  for (const [k, v] of Object.entries(places)) if (remembered(k)) kept[k] = v;
+  try { localStorage.setItem(KEY, JSON.stringify(kept)); } catch { /* private mode: places last the visit */ }
+};
 
 function moveTo(box, x, y) {
   box.style.left = Math.max(0, Math.round(x)) + "px";
@@ -39,6 +48,7 @@ function freeSpot(main, box) {
  * spot, which is kept too, so a reload finds every window where it was. Each is draggable by its title row.
  */
 export function placeWindows(main, fresh) {
+  fresh = fresh.map(([box, id]) => [box, id || "\u0001" + ++unnamed]);
   const kept = fresh.filter(([, id]) => places[id]), rest = fresh.filter(([, id]) => !places[id]);
   for (const [box, id] of kept) { moveTo(box, places[id][0], places[id][1]); box.dataset.place = id; }
   for (const [box, id] of rest) {
@@ -52,38 +62,62 @@ export function placeWindows(main, fresh) {
   fitMain(main);
 }
 
-/** A window drawn again (it came whole from the bridge): the new box takes the old one's place and order. */
+/**
+ * A window drawn again (it came whole from the bridge), its new box in the page already: the new box takes the old one's place and
+ * order, and its drag if one goes on, with the pointer captured on its new head (the old head's capture left the page with it).
+ */
 export function keepPlace(main, from, to) {
   to.dataset.place = from.dataset.place;
   to.style.left = from.style.left;
   to.style.top = from.style.top;
   to.style.zIndex = from.style.zIndex;
   draggable(main, to);
+  if (drag && drag.box === from) {
+    drag.box = to;
+    const head = to.querySelector(".head");
+    head?.classList.add("dragging");
+    // the pointer already up (its release not seen yet): the next move ends the drag
+    try { head?.setPointerCapture(drag.id); } catch { /* not down any more */ }
+  }
 }
+
+// the drag going on: its box (a window drawn again mid-drag hands it to its new box, keepPlace) and the pointer's offset in it. The
+// pointer is followed on the page's window, so a head that leaves the page doesn't end the drag; a move with no button down (the
+// button let go outside the page while the pointer was not captured) ends it
+let drag = null;
 
 function draggable(main, box) {
   const head = box.querySelector(".head");
   if (!head) return;
   head.addEventListener("pointerdown", e => {
     box.style.zIndex = String(top++);
-    if (e.button !== 0 || e.target.closest("button, ui-button, input, ui-toggle")) return;
+    if (e.button !== 0 || drag || e.target.closest("button, ui-button, input, ui-toggle")) return;
     e.preventDefault();
+    // captured too, so the drag goes on past the page's edge and its release is seen there; a window drawn again captures it on its
+    // new head (keepPlace)
     head.setPointerCapture(e.pointerId);
-    const x0 = e.clientX - box.offsetLeft, y0 = e.clientY - box.offsetTop;
+    drag = { box, id: e.pointerId, x0: e.clientX - box.offsetLeft, y0: e.clientY - box.offsetTop };
     head.classList.add("dragging");
-    const move = m => moveTo(box, m.clientX - x0, m.clientY - y0);
-    const end = () => {
-      head.classList.remove("dragging");
-      head.removeEventListener("pointermove", move);
-      head.removeEventListener("pointerup", end);
-      head.removeEventListener("pointercancel", end);
-      places[box.dataset.place] = [box.offsetLeft, box.offsetTop];
+    const move = m => {
+      if (!drag || m.pointerId !== drag.id) return;
+      if (m.buttons === 0) end(m);
+      else moveTo(drag.box, m.clientX - drag.x0, m.clientY - drag.y0);
+    };
+    const end = m => {
+      if (!drag || m.pointerId !== drag.id) return;
+      const b = drag.box;
+      drag = null;
+      b.querySelector(".head")?.classList.remove("dragging");
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+      places[b.dataset.place] = [b.offsetLeft, b.offsetTop];
       save();
       fitMain(main);
     };
-    head.addEventListener("pointermove", move);
-    head.addEventListener("pointerup", end);
-    head.addEventListener("pointercancel", end);
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
   });
 }
 

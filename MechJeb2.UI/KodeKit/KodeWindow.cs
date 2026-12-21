@@ -101,8 +101,8 @@ namespace KodeKit
     }
 
     /// <summary>
-    /// A window's root. Not KodeUI's Window: that adds a Titlebar which moves the window itself, bypassing KodeKit's clamp,
-    /// window lock and position save. KodeKit windows have their own title row and drag through DragHandle only.
+    /// A window's root. KodeKit windows have their own title row and drag through DragHandle only, which keeps the clamp,
+    /// the window lock and the position save.
     /// </summary>
     public class KodeRootWindow : LayoutPanel
     {
@@ -398,17 +398,28 @@ namespace KodeKit
         }
 
         // how many of the window's commit targets were looked at: the model of each widget made on one (most of them) is expected to be
-        // painted, with the target's kind as the factory
+        // painted, with the target's kind as the factory. New targets are added at the end and a removal keeps the order, so the ones
+        // looked at are the first checkedTargets; a removed one that was looked at takes one off (CountRemovedTarget)
         int checkedTargets;
+        HashSet<Headless.CommitTarget> checkedSet;
 
         void ExpectTargetsBound()
         {
             IReadOnlyList<Headless.CommitTarget> all = Commits.Targets;
+            if (checkedSet == null) checkedSet = new HashSet<Headless.CommitTarget>();
             for (int i = checkedTargets; i < all.Count; i++)
+            {
+                checkedSet.Add(all[i]);
                 if (all[i].Model is Headless.IPartProps m)
                     // a tab panel has no flags of its own: its tabs are its choice's, bound with it
                     ExpectBound(m is Headless.TabPanelModel panel ? panel.Tabs : m, all[i].Kind);
+            }
             checkedTargets = all.Count;
+        }
+
+        void CountRemovedTarget(Headless.CommitTarget t)
+        {
+            if (checkedSet != null && checkedSet.Remove(t)) checkedTargets--;
         }
 
         /// <summary>The prefix of the line <see cref="ExpectBound"/> logs.</summary>
@@ -455,6 +466,9 @@ namespace KodeKit
             Root = UIKit.CreateUI<KodeRootWindow>(canvas, title);
             Commits = new Headless.CommitPath(title, () => Time.frameCount) { Edited = () => Edited?.Invoke(), Describer = describeTarget, ShowLabel = showLabel };
             Commits.ObserverFailed += ObserverFailed;
+#if DEBUG
+            Commits.TargetRemoved += CountRemovedTarget;
+#endif
             Root.Vertical().ControlChildSize(true, true).ChildForceExpand(false, false);
             Root.PreferredSizeFitter(true, true).Anchor(AnchorPresets.TopLeft).Pivot(PivotPresets.TopLeft);
             Root.Finish();
@@ -776,6 +790,8 @@ namespace KodeKit
             b.FlexibleLayout(true, false);
             b.Finish();
             Pad(b.Content, ThemeOf(b.gameObject).Metrics.ListRowPadding);
+            // the text fills the row, less its padding
+            b.ChildText.FlexibleLayout(true, true);
             b.Content.ChildAlignment(TextAnchor.MiddleLeft);
             label = b.GetComponentInChildren<TMP_Text>();
             label.alignment = TextAlignmentOptions.Left;
@@ -1226,8 +1242,7 @@ namespace KodeKit
             if (flexible) b.FlexibleLayout(true, false);
             b.Finish();
             Pad(b.Content, ThemeOf(b.gameObject).Metrics.ButtonPadding);
-            // the text at its preferred width, not KodeUI's flexible one, so an icon stays beside it: a wide button centres the two
-            b.ChildText.FlexibleLayout(false, false);
+            // the text at its preferred width, so an icon stays beside it: a wide button centres the two
             b.Content.ChildAlignment(TextAnchor.MiddleCenter);
             label = b.GetComponentInChildren<TMP_Text>();
             label.alignment = TextAlignmentOptions.Center; // like GUILayout.Button

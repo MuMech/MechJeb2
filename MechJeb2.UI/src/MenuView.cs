@@ -371,11 +371,15 @@ namespace MuMech.UI
             KodeWindow.Button(row, "-", () => menu.SetColumns(menu.columns - 1));
             IPart count = w.BoundLabel(row, "99", () => InfoText.Int(menu.columns));
             // a label's cell leaves room for longer text, which two digits don't need: just wide enough, centred between the buttons
-            KodeWindow.TextOf(count).alignment = TextAlignmentOptions.Center;
-            // the part is the label's cell
-            GameObject cell = KodeWindow.ObjectOf(count);
-            var size = cell.GetComponent<LayoutElement>();
-            KodeWindow.Styled(cell, th => size.preferredWidth = TextMeasure.Measure("99", th).x + 2);
+            // (its look only: a headless window has none)
+            if (!KodeWindow.InHeadless(count))
+            {
+                KodeWindow.TextOf(count).alignment = TextAlignmentOptions.Center;
+                // the part is the label's cell
+                GameObject cell = KodeWindow.ObjectOf(count);
+                var size = cell.GetComponent<LayoutElement>();
+                KodeWindow.Styled(cell, th => size.preferredWidth = TextMeasure.Measure("99", th).x + 2);
+            }
             KodeWindow.Button(row, "+", () => menu.SetColumns(menu.columns + 1));
         }
     }
