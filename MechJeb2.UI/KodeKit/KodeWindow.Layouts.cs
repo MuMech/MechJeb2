@@ -658,7 +658,7 @@ namespace KodeKit
             // which is the model's own unless the stepper shows a percentage
             Headless.TextFieldModel fieldModel = null;
             TMP_InputField field = EditFields.Field(this, box, target, width, FieldKind.Centred, (begin, end) => fieldModel =
-                new Headless.TextFieldModel(() => made.Text, (s, source) => made.Type(s, source), Headless.TextCommit.AsTyped, null, valid, null, null,
+                new Headless.TextFieldModel(() => made.Text, (s, source) => made.Type(s, source), Headless.TextCommit.AsTyped, null, () => made.Valid, null, null,
                     () => { made.BeginEdit(); begin(); }, () => { end(); made.EndEdit(); }));
             // the field is the stepper's: it has the stepper's name
             LabelPart(fieldModel, target);

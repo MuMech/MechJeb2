@@ -35,11 +35,23 @@ namespace KodeKit.Headless
     /// "%", typed text is read the same way (a "%" is optional) and given to the model as the fraction; the model's own value and
     /// step stay fractions. While the field's edit is open (<see cref="BeginEdit"/>), <see cref="Text"/> is what the player typed ("49." is
     /// "49.%"), so the field isn't rewritten under the caret; it formats from the value again when the edit ends or the value changes.</item>
+    /// <item><see cref="Range"/> (opt-in, null by default): the numbers the value takes, in the model's own unit (its text's, and
+    /// <c>add</c>'s deltas). A typed number out of it is not handed over: the open edit shows it, <see cref="Invalid"/> with its
+    /// <see cref="Problem"/>, until a good text, a nudge or the edit's end. A nudge, a scrub or a wheel stops at the range's end (the
+    /// end itself written as the range's formatter's text) and does nothing there; with a range, a text that is no number takes no
+    /// step. A value out of the range at rest (set by code, or loaded) is Invalid too, checked once per text.</item>
     /// </list>
     /// </summary>
-    public sealed class StepperModel : IPartProps, IAgentControl
+    public sealed class StepperModel : IPartProps, IAgentControl, IAgentField
     {
-        // ---- the agent bridge: a stepper; set text (typed, one edit), nudge [+n|-n] [big] (its − or +, n times, each a commit) ----
+        string IAgentField.RefusalOf(string text) => ControlActions.StepperRefusal(this, text);
+
+        // ---- the agent bridge: a stepper; set text (typed, one edit, refused with why), nudge [+n|-n] [big] (its − or +, n times,
+        // each a commit; it stops at the range's end); with a Range, its bounds as the range ----
+
+        // the range's text and its formatter, both of the Range set now (null: none)
+        AgentControl.RangeText agentRange;
+        Func<double, string> agentFormat;
 
         string IAgentControl.Kind(CommitTarget target) => "stepper";
 
@@ -49,6 +61,7 @@ namespace KodeKit.Headless
             into.Label = Label;
             into.Value = Text;
             into.Invalid = !Valid;
+            if (range != null) into.Range = agentRange.Of(range.Min, range.Max, agentFormat);
             into.Actions = AgentControl.StepperActions;
         }
 
@@ -58,8 +71,7 @@ namespace KodeKit.Headless
             if (action == "set")
             {
                 string a = args[0] ?? "";
-                Type(a, source);
-                refusal = Valid ? null : $"the field does not accept \"{a}\"";
+                refusal = Type(a, source) && Valid ? null : ControlActions.StepperRefusal(this, a);
                 return true;
             }
             if (!AgentControl.IsNudge(action)) return false;
@@ -79,7 +91,7 @@ namespace KodeKit.Headless
             for (int i = 0; i < Math.Abs(n); i++)
                 if (!Nudge(Math.Sign(n), big, source))
                 {
-                    refusal = "refused";
+                    if (i == 0) refusal = "refused";
                     return true;
                 }
             return true;
@@ -160,7 +172,56 @@ namespace KodeKit.Headless
         string label, decLabel, incLabel, scrubLabel;
 
         /// <summary>The text the field shows: the model's, or with <see cref="Percent"/> its value × 100 and a "%".</summary>
-        public string Text => Percent ? PercentText() : text();
+        public string Text => refused != null && Editing ? Percent ? EditShown(refused) : refused : Percent ? PercentText() : text();
+
+        /// <summary>
+        /// Opt-in, null by default: the numbers the value takes (<see cref="NumberRange.Min"/> to <see cref="NumberRange.Max"/>, read by
+        /// its parser), in the model's unit. Its step and write-at-end settings aren't used: the stepper's step is its own.
+        /// </summary>
+        public NumberRange Range
+        {
+            get => range;
+            set
+            {
+                range = value;
+                agentRange = value == null ? null : new AgentControl.RangeText();
+                agentFormat = value == null ? (Func<double, string>)null : value.TextOf;
+                refused = checkedText = null;
+                Touch();
+            }
+        }
+
+        NumberRange range;
+
+        // a typed text the range refused, held while the edit is open, and why
+        string refused;
+        NumberProblem refusedProblem;
+
+        // the model's text last checked against the range, and what it gave
+        string checkedText;
+        NumberProblem checkedProblem;
+
+        /// <summary>
+        /// Why the field is out of its <see cref="Range"/>: the refused text the open edit holds, else the value's own text (None with no
+        /// range).
+        /// </summary>
+        public NumberProblem Problem => refused != null ? refusedProblem : AtRest();
+
+        NumberProblem AtRest()
+        {
+            if (range == null) return NumberProblem.None;
+            string v = text();
+            if ((object)v != checkedText && v != checkedText)
+            {
+                checkedText = v;
+                checkedProblem = range.Check(v, out _);
+            }
+            return checkedProblem;
+        }
+
+        /// <summary>What <see cref="Range"/> says of <paramref name="input"/> typed into the field (read as a percentage with <see cref="Percent"/>).</summary>
+        public NumberProblem Check(string input) =>
+            range == null ? NumberProblem.None : range.Check(Percent ? FromPercent(input ?? "") : input ?? "", out _);
 
         /// <summary>
         /// Whether the field's edit is open (<see cref="BeginEdit"/> to <see cref="EndEdit"/>). With <see cref="Percent"/>, the text the
@@ -177,6 +238,9 @@ namespace KodeKit.Headless
         {
             Editing = false;
             typed = typedRaw = null;
+            if (refused == null) return;
+            refused = null;
+            Touch();
         }
 
         // the text typed in the open edit as the field shows it, and the model's text it produced (a different text is a change from outside)
@@ -242,8 +306,8 @@ namespace KodeKit.Headless
             return s;
         }
 
-        /// <summary>Whether the model parsed its text (true when the model can't tell).</summary>
-        public bool Valid => valid == null || valid();
+        /// <summary>Whether the model parsed its text (true when the model can't tell), and it is in the <see cref="Range"/>.</summary>
+        public bool Valid => (valid == null || valid()) && Problem == NumberProblem.None;
 
         /// <summary>Whether the model failed to parse its text: the negation of <see cref="Valid"/>.</summary>
         public bool Invalid => !Valid;
@@ -268,28 +332,70 @@ namespace KodeKit.Headless
             return Apply(Delta(sign, big), source, ChangeReason.Step);
         }
 
-        // one add of d, when it is a usable amount and the owner allows it
+        // one add of d, when it is a usable amount and the owner allows it; with a range, stopped at its end (the end written as text)
         bool Apply(double d, ChangeSource source, ChangeReason reason)
         {
             if (d == 0 || double.IsNaN(d) || double.IsInfinity(d)) return false;
+            string end = null;
+            if (range != null)
+            {
+                if (range.Check(text(), out double now) == NumberProblem.NotANumber) return false;
+                // a number out of the range steps from the end it passed
+                double next = Clamp(Clamp(now) + d);
+                // ReSharper disable once CompareOfFloatsByEqualityOperator
+                if (next == now) return false;
+                // ReSharper disable once CompareOfFloatsByEqualityOperator
+                if (next != now + d) end = range.TextOf(next);
+                d = next - now;
+            }
             if (Allow != null && !Allow(d, source)) return false;
             Changing(source, reason, out string old);
+            refused = null;
             using (CommitPath.Because(reason))
-                add(d, source);
+                if (end != null) setText(end, source);
+                else add(d, source);
             Changed(old);
             Touch();
             return true;
         }
 
-        /// <summary>Text typed into the field: given to the model to parse (with <see cref="Percent"/>, as the fraction). True when the model took it.</summary>
+        double Clamp(double v) => v < range.Min ? range.Min : v > range.Max ? range.Max : v;
+
+        /// <summary>
+        /// Text typed into the field: given to the model to parse (with <see cref="Percent"/>, as the fraction). True when the model took
+        /// it. A number out of the <see cref="Range"/> is not given: false, and the open edit holds it.
+        /// </summary>
         public bool Type(string s, ChangeSource source)
         {
             if (!Enabled) return false;
             if (Allow != null && !Allow(double.NaN, source)) return false;
-            Changing(source, ChangeReason.Typing, out string old);
             s = s ?? "";
+            string given = Percent ? FromPercent(s) : s;
+            if (range != null)
+            {
+                NumberProblem p = range.Check(given, out _);
+                if (p == NumberProblem.BelowMin || p == NumberProblem.AboveMax)
+                {
+                    if (Editing)
+                    {
+                        refused = s;
+                        refusedProblem = p;
+                    }
+                    Touch();
+                    return false;
+                }
+                bool wasHeld = refused != null;
+                refused = null;
+                // the value's own text (a refused edit's text put back) writes nothing
+                if (string.Equals(given, text(), StringComparison.Ordinal))
+                {
+                    if (wasHeld) Touch();
+                    return true;
+                }
+            }
+            Changing(source, ChangeReason.Typing, out string old);
             using (CommitPath.Because(ChangeReason.Typing))
-                setText(Percent ? FromPercent(s) : s, source);
+                setText(given, source);
             if (Percent && Editing)
             {
                 typed = EditShown(s);

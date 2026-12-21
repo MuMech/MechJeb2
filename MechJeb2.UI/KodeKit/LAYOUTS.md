@@ -1713,6 +1713,12 @@ into the field, and a number out of the range is refused with no commit ("below 
 refusal are the formatter's text (`NumberModel.TextOf`), so they read in the unit typed: `EditUi.Range`'s formatter divides by the
 editable's `Multiplier`, and a percent stored as 0..1 lists `0..100`.
 
+**A stepper with a range:** `w.Stepper(...).Range(EditUi.Range(ed))` on the part `Stepper` returns, drawn or headless (`StepperModel.Range`, null by default). The range is in the
+stepper model's unit: its text's, and `add`'s deltas (the editable's stored value, so `ed.Val += d`). A typed number out of it is not
+handed to the model: the open edit shows it red until a good text, a nudge or the edit's end. A nudge, scrub or wheel stops at the end,
+writing the end as the range's formatter's text (no `add` that lands a hair off), and does nothing there; with a range, a text that is
+no number takes no step. The bridge's `stepper` lists the `range`, and a `set` out of it is refused naming the bound.
+
 ### Multi-line text (`EditFields.Field(...).MultiLine(lines)`)
 
 `TextFieldModel.MultiLine` (opt-in, off by default: a field is one line unless asked) makes Enter insert a line and **Ctrl+Enter** (Cmd+Enter on
