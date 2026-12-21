@@ -113,8 +113,30 @@ namespace KodeKit.Headless
     /// buttons: a press selects a node or a link, and presses a port as a click does (the first starts a link, the second ends it).</item>
     /// </list>
     /// </summary>
-    public sealed class CanvasModel : IPartProps
+    public sealed class CanvasModel : IPartProps, IAgentControl
     {
+        // ---- the agent bridge: a node canvas, the selection ("node id", "link id", or empty) as the value, its nodes and links counted in
+        // the description and listed with their ports as the items (the ids its verbs take); ControlActions.Canvas's verbs ----
+
+        string IAgentControl.Kind(CommitTarget target) => "canvas";
+
+        void IAgentControl.Read(CommitTarget target, ControlInfo into)
+        {
+            into.Kind = "canvas";
+            into.Label = AgentControl.Clean(Label ?? "");
+            into.Enabled = Enabled;
+            into.Description = Nodes.Count + " nodes, " + Links.Count + " links";
+            into.Value = ControlActions.CanvasValue(this);
+            into.Items = ControlActions.CanvasItems(this);
+            into.Actions = ControlActions.CanvasActions;
+        }
+
+        bool IAgentControl.Run(CommitTarget target, string action, string[] args, ChangeSource source, out string refusal)
+        {
+            refusal = ControlActions.Canvas(this, action, args);
+            return true;
+        }
+
         /// <summary>How many segments a link's curve has (it has one more point).</summary>
         public const int CurveSegments = 12;
 

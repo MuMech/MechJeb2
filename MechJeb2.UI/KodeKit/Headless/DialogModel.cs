@@ -43,8 +43,58 @@ namespace KodeKit.Headless
     /// <item><see cref="Version"/> changes whenever something drawn changes (the focus, the input, its validity, the result).</item>
     /// </list>
     /// </summary>
-    public sealed class DialogModel : IPartProps
+    public sealed class DialogModel : IPartProps, IAgentControl
     {
+        // ---- the agent bridge: the open dialog, its input (or its file picker's selection) as the value; confirm, cancel, other, type,
+        // and a file picker's select, open and go (ControlActions.Picker). The texts shown (title, message, buttons) are the host's to
+        // localize ----
+
+        string IAgentControl.Kind(CommitTarget target) => "dialog";
+
+        void IAgentControl.Read(CommitTarget target, ControlInfo into)
+        {
+            var actions = new List<string> { "confirm", "cancel" };
+            if (OtherText != null) actions.Add("other");
+            if (HasInput) actions.Add("type");
+            FilePickerModel picker = Subject as FilePickerModel;
+            if (picker != null) actions.AddRange(ControlActions.PickerActions);
+            into.Kind = "dialog";
+            into.Label = Title;
+            into.Description = Message;
+            into.Value = HasInput ? Input : picker?.Selected;
+            into.Actions = actions.ToArray();
+        }
+
+        bool IAgentControl.Run(CommitTarget target, string action, string[] args, ChangeSource source, out string refusal)
+        {
+            switch (action)
+            {
+                case "confirm":
+                    refusal = Press(DialogStop.Confirm, source) ? null : "the dialog can't be confirmed now" + (HasInput ? " (its input is not valid)" : "");
+                    break;
+                case "cancel":
+                    // as Escape: a message, which has no Cancel button, is dismissed (no action)
+                    refusal = Cancel(source) ? null : "the dialog can't be cancelled";
+                    break;
+                case "other":
+                    refusal = Press(DialogStop.Other, source) ? null : "the dialog has no third answer";
+                    break;
+                case "type":
+                    refusal = HasInput ? null : "the dialog has no input";
+                    if (HasInput) Input = args.Length > 0 ? args[0] ?? "" : "";
+                    break;
+                case "select":
+                case "open":
+                case "go":
+                    refusal = Subject is FilePickerModel picker ? ControlActions.Picker(picker, action, args) : "this dialog has no file picker";
+                    break;
+                default:
+                    refusal = "a dialog takes confirm, cancel, other or type" + (Subject is FilePickerModel ? ", or select, open or go in its file picker" : "");
+                    break;
+            }
+            return true;
+        }
+
         string label;
 
         /// <summary>What the dialog is called, for <see cref="IDescribeParts"/>: its title unless set.</summary>

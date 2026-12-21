@@ -32,8 +32,53 @@ namespace KodeKit.Headless
     /// <item>Disabled, it refuses every drag, key and set.</item>
     /// </list>
     /// </summary>
-    public sealed class SplitModel : IPartProps
+    public sealed class SplitModel : IPartProps, IAgentControl
     {
+        // ---- the agent bridge: a split, its panels' shares as the value ("0.3,0.7"), its panels' sizes in canvas units as the items;
+        // size <panel> <units> (the panel and its neighbour share what they held, clamped), collapse <handle> (a double-click's toggle) ----
+
+        string IAgentControl.Kind(CommitTarget target) => "split";
+
+        void IAgentControl.Read(CommitTarget target, ControlInfo into)
+        {
+            var fractions = new System.Text.StringBuilder();
+            var sizes = new string[PanelCount];
+            for (int i = 0; i < sizes.Length; i++)
+            {
+                if (i > 0) fractions.Append(',');
+                fractions.Append(Fraction(i).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
+                sizes[i] = Size(i).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + (IsCollapsed(i) ? " (collapsed)" : "");
+            }
+            into.Kind = "split";
+            into.Label = Label;
+            into.Enabled = Enabled;
+            into.Items = sizes;
+            into.Value = fractions.ToString();
+            into.Actions = AgentControl.SplitActions;
+        }
+
+        bool IAgentControl.Run(CommitTarget target, string action, string[] args, ChangeSource source, out string refusal)
+        {
+            const System.Globalization.NumberStyles Integer = System.Globalization.NumberStyles.Integer;
+            System.Globalization.CultureInfo invariant = System.Globalization.CultureInfo.InvariantCulture;
+            if (action == "size")
+            {
+                if (args.Length < 2 || !int.TryParse(args[0], Integer, invariant, out int panel) ||
+                    !float.TryParse(args[1], System.Globalization.NumberStyles.Float, invariant, out float units))
+                    refusal = "size takes a panel number and a size in canvas units";
+                else if (panel < 0 || panel >= PanelCount) refusal = "no panel " + args[0] + " (" + PanelCount + " panels)";
+                else refusal = SetSize(panel, units, source) ? null : "refused (disabled, no change, or its extent is not known yet)";
+            }
+            else if (action == "collapse")
+            {
+                if (args.Length < 1 || !int.TryParse(args[0], Integer, invariant, out int handle) || handle < 0 || handle >= HandleCount)
+                    refusal = "collapse takes a handle number (0 to " + (HandleCount - 1) + ")";
+                else refusal = ToggleCollapse(handle, source) ? null : "nothing collapses or restores next to that handle";
+            }
+            else refusal = "a split takes size or collapse";
+            return true;
+        }
+
         readonly int count;
         readonly float[] fraction, restore, min, max;
         readonly bool[] collapsible, collapsed;

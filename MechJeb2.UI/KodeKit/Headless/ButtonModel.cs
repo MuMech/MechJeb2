@@ -167,8 +167,28 @@ namespace KodeKit.Headless
     /// ends at its next repeat. Like Disabled it is read live, never kept: a change of it moves no <see cref="PartsVersion"/>.</item>
     /// </list>
     /// </summary>
-    public sealed class ButtonModel : IPartProps
+    public sealed class ButtonModel : IPartProps, IAgentControl
     {
+        // ---- the agent bridge: a button, its text as the label; press (its action, as a click runs it) ----
+
+        string IAgentControl.Kind(CommitTarget target) => "button";
+
+        void IAgentControl.Read(CommitTarget target, ControlInfo into)
+        {
+            into.Kind = "button";
+            into.Label = AgentControl.Clean(Text);
+            into.Enabled = Enabled;
+            into.Actions = AgentControl.PressActions;
+        }
+
+        bool IAgentControl.Run(CommitTarget target, string action, string[] args, ChangeSource source, out string refusal)
+        {
+            refusal = null;
+            if (action != "press") refusal = "a button takes press";
+            else Activate(source);
+            return true;
+        }
+
         readonly Action action;
         readonly Func<bool> enabled;
         readonly Func<string> text;

@@ -139,25 +139,8 @@ namespace KodeKit.Agent
                 {
                     Ref = wref + "." + n.Target.Key, Kind = info.Kind, Label = Clean(KodeWindow.ShownLabel(info.Label)), Description = info.Description,
                     Value = info.Value, Items = info.Items, Sources = info.Sources, Id = n.Target.Id, Window = w, Target = n.Target,
-                    Actions = info.Actions, Error = info.Error, Enabled = info.Enabled && n.EnabledNow
+                    Actions = info.Actions, Error = info.Error, Enabled = info.Enabled && n.EnabledNow, Range = info.Range, Invalid = info.Invalid
                 };
-                switch (n.Target.Model)
-                {
-                    case StepperModel m:
-                        t.Invalid = !m.Valid;
-                        break;
-                    case NumberModel m:
-                        t.Invalid = m.Invalid;
-                        t.Range = m.TextOf(m.Min) + ".." + m.TextOf(m.Max);
-                        break;
-                    case TextFieldModel m:
-                        t.Invalid = !m.ParsesNow();
-                        break;
-                    case SliderModel m:
-                        t.Range = m.Min.ToString("G4", System.Globalization.CultureInfo.InvariantCulture) + ".." +
-                                  m.Max.ToString("G4", System.Globalization.CultureInfo.InvariantCulture);
-                        break;
-                }
                 return t;
             }
             switch (n.Model)
@@ -170,20 +153,21 @@ namespace KodeKit.Agent
                     return new Control
                     {
                         Ref = refs.Of(w.Serial, 'b', n.Serial), Kind = "button", Label = label, Description = tip, Id = n.Name, Window = w,
-                        ButtonModel = b, Enabled = b.Enabled && n.EnabledNow, Busy = b.IsPending, Actions = new[] { "press" }
+                        ButtonModel = b, Model = b, Enabled = b.Enabled && n.EnabledNow, Busy = b.IsPending, Actions = new[] { "press" }
                     };
                 }
                 case FoldModel f:
-                    return new Control
-                    {
-                        Ref = refs.Of(w.Serial, 'd', n.Serial), Kind = "disclosure", Window = w, Fold = f, Label = NodeText(n),
-                        Value = f.IsOpen ? "open" : "closed", Actions = new[] { "expand", "collapse", "toggle" }
-                    };
+                {
+                    // the model's (open or closed, its verbs), its title the node's
+                    Control c = FromModel(f, new Control { Ref = refs.Of(w.Serial, 'd', n.Serial), Window = w, Fold = f });
+                    c.Label = NodeText(n);
+                    return c;
+                }
                 case GaugeModel g:
                     return new Control
                     {
                         Ref = refs.Of(w.Serial, 'm', n.Serial), Kind = "meter", Label = Clean(KodeWindow.ShownLabel(n.Text)) ?? g.Label, Window = w,
-                        Value = Clean(g.Describe(null, KodeWindow.ShownLabel(n.Text))), Invalid = !g.Available && !g.Busy, Actions = new string[0]
+                        Value = Clean(g.Describe(null, KodeWindow.ShownLabel(n.Text))), Invalid = !g.Available && !g.Busy, Actions = new string[0], Model = g
                     };
             }
             if (n.Kind == SpecKinds.Readout && n.Value != null)

@@ -42,8 +42,27 @@ namespace KodeKit.Headless
     /// <item>Nothing allocates.</item>
     /// </list>
     /// </summary>
-    public sealed class ScrollAreaModel : IPartProps
+    public sealed class ScrollAreaModel : IPartProps, IAgentControl
     {
+        // ---- the agent bridge: a scroll list a view named for it, its offset and the most it scrolls as the value ("25 of 300"),
+        // 0..most as the range; scroll (ControlActions.Scroll: pixels, top, bottom, to, fraction, notches; view state, no commit) ----
+
+        string IAgentControl.Kind(CommitTarget target) => "scroll";
+
+        void IAgentControl.Read(CommitTarget target, ControlInfo into)
+        {
+            into.Kind = "scroll";
+            into.Value = ControlActions.ScrollValue(this);
+            into.Range = ControlActions.ScrollRange(this);
+            into.Actions = AgentControl.ScrollActions;
+        }
+
+        bool IAgentControl.Run(CommitTarget target, string action, string[] args, ChangeSource source, out string refusal)
+        {
+            refusal = action != "scroll" ? "a scroll list takes scroll" : ControlActions.Scroll(this, args);
+            return true;
+        }
+
         /// <summary>A content taller than its viewport by less than this does not overflow (uGUI's own tolerance).</summary>
         public const float Tolerance = 0.01f;
 

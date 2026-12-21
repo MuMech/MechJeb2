@@ -23,8 +23,27 @@ namespace KodeKit.Headless
     /// panel, a region that is there only while open.</item>
     /// </list>
     /// </summary>
-    public sealed class FoldModel : IPartProps
+    public sealed class FoldModel : IPartProps, IAgentControl
     {
+        // ---- the agent bridge: a folding header (disclosure), open or closed as the value; expand, collapse, toggle ----
+
+        string IAgentControl.Kind(CommitTarget target) => "disclosure";
+
+        void IAgentControl.Read(CommitTarget target, ControlInfo into)
+        {
+            into.Kind = "disclosure";
+            into.Value = IsOpen ? "open" : "closed";
+            into.Actions = AgentControl.FoldActions;
+        }
+
+        bool IAgentControl.Run(CommitTarget target, string action, string[] args, ChangeSource source, out string refusal)
+        {
+            refusal = null;
+            if (action == "toggle" || action == "expand" && !IsOpen || action == "collapse" && IsOpen) Toggle(source);
+            else if (action != "expand" && action != "collapse") refusal = "a header takes expand, collapse or toggle";
+            return true;
+        }
+
         readonly Disclosure<string> folds;
         readonly string key;
         bool open;
