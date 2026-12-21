@@ -392,9 +392,11 @@ namespace KodeKit
             ExpectBound(fold, "FoldSection");
 
             // the view follows the model: the panel shows what it says
+            SpecNode node = null;
             fold.Changed += (o, source) =>
             {
-                content.gameObject.SetActive(o);
+                // shown open, unless the section is hidden whole (Visible on its part)
+                content.gameObject.SetActive(o && (node == null || node.VisibleNow));
                 ReportFold(header, title, o, source);
             };
 
@@ -419,10 +421,11 @@ namespace KodeKit
             // body is where its children go, shown while the fold is open
             UnrecordIn(parent, header.gameObject);
             UnrecordIn(parent, content.gameObject);
-            SpecNode node = Record(parent, header.gameObject, kind, fold, Headless.StyleParts.FoldHeader, title);
+            node = Record(parent, header.gameObject, kind, fold, Headless.StyleParts.FoldHeader, title);
             if (summaryText != null) Record(header, CellOf(summaryText), SpecKinds.Readout).ReadsValue(summary);
             SpecNode body = Record(header, content.gameObject, SpecKinds.Panel);
             body.AddVisible(() => fold.IsOpen);
+            node.Body = body;
             return content;
         }
 

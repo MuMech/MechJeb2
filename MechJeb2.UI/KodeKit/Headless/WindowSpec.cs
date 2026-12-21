@@ -171,6 +171,17 @@ namespace KodeKit.Headless
         /// <summary>The renderer's own object for it (the uGUI renderer's GameObject; null: not drawn).</summary>
         public object View { get; set; }
 
+        SpecNode body;
+
+        /// <summary>
+        /// The node its children go in: itself, or for a section the body under its header (shown while the section is open).
+        /// </summary>
+        public SpecNode Body
+        {
+            get => body ?? this;
+            set => body = value == this ? null : value;
+        }
+
         /// <summary>Whether it was removed from its window (a rebuilt section's old content).</summary>
         public bool Removed { get; private set; }
 

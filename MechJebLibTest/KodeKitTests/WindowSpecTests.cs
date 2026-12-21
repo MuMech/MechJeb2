@@ -5,7 +5,10 @@
 
 #nullable disable
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
 using KodeKit.Headless;
 using Xunit;
 
@@ -152,5 +155,56 @@ namespace MechJebLibTest.KodeKitTests
                 for (int i = 0; i < 100; i++) shown ^= label.Shown;
             });
         }
+
+        [Fact]
+        public void ASectionsChildrenGoInItsBodyAndAHiddenSectionHidesItsBody()
+        {
+            var spec = new WindowSpec("w");
+            SpecNode section = spec.Root.Add(SpecKinds.Section);
+            SpecNode body = section.Add(SpecKinds.Panel);
+            Assert.Same(section, section.Body);
+            section.Body = body;
+            Assert.Same(body, section.Body);
+            Assert.Same(body, body.Body);
+            bool open = true, shown = true;
+            body.AddVisible(() => open);
+            section.AddVisible(() => shown);
+            Assert.True(body.Shown);
+            shown = false;
+            Assert.False(body.Shown);
+            shown = true;
+            open = false;
+            Assert.False(body.Shown);
+            Assert.True(section.Shown);
+            section.Body = section;
+            Assert.Same(section, section.Body);
+        }
+
+        // KodeWindow's factories on parts (KodeWindow.Parts.cs): one per factory that takes "UIObject parent", with the same parameters
+        private static readonly Regex Factory = new Regex(@"public\s+(static\s+)?[\w.<>\[\],]+\s+([A-Z]\w*)\s*(<[^>(]*>)?\s*\(\s*(UIObject|IPart)\s+parent\b([^)]*)\)");
+
+        [Fact]
+        public void EveryFactoryOnAUIObjectHasItsOverloadOnAPart()
+        {
+            string kit = Path.Combine(UiFolder(), "KodeKit");
+            if (!Directory.Exists(kit)) return; // the sources are not next to this build
+            var onObjects = new HashSet<string>();
+            var onParts = new HashSet<string>();
+            foreach (string file in Directory.GetFiles(kit, "KodeWindow*.cs"))
+                foreach (Match m in Factory.Matches(File.ReadAllText(file)))
+                {
+                    string name = m.Groups[2].Value;
+                    if (name == "Record" || name == "RecordIn" || name == "UnrecordIn" || name == "PartIn") continue;
+                    // the rest of the parameters, without defaults: the overloads differ by them
+                    string rest = Regex.Replace(Regex.Replace(m.Groups[5].Value, @"\s*=\s*[^,]+", ""), @"\s+", " ").Trim();
+                    (m.Groups[4].Value == "IPart" ? onParts : onObjects).Add(m.Groups[1].Value + name + "(" + rest + ")");
+                }
+            Assert.NotEmpty(onObjects);
+            string[] missing = onObjects.Where(f => !onParts.Contains(f)).OrderBy(f => f).ToArray();
+            Assert.True(missing.Length == 0, "factories with no overload on a part (KodeWindow.Parts.cs): " + string.Join(", ", missing));
+        }
+
+        private static string UiFolder([CallerFilePath] string here = "") =>
+            Path.GetFullPath(Path.Combine(Path.GetDirectoryName(here), "..", "..", "MechJeb2.UI"));
     }
 }

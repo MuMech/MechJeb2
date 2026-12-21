@@ -100,7 +100,10 @@ namespace KodeKit
         }
 
         /// <summary>The window <paramref name="part"/> is built in (null: none, or a part not in a window yet).</summary>
-        public static KodeWindow WindowOf(UIObject part)
+        public static KodeWindow WindowOf(UIObject part) => part == null ? null : WindowOf(part.transform);
+
+        /// <summary>The window a transform is in (null: none, as a popup on the overlay canvas).</summary>
+        public static KodeWindow WindowOf(Transform part)
         {
             if (part == null) return null;
             WindowBehaviour b = part.GetComponentInParent<WindowBehaviour>();
