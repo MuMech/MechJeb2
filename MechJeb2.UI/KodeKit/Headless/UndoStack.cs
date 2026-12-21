@@ -91,7 +91,8 @@ namespace KodeKit.Headless
     /// same control.</item>
     /// <item>A target removed from the path (<see cref="CommitPath.Remove"/>: its row destroyed) takes its entries with it.</item>
     /// <item>The stack keeps <see cref="Capacity"/> entries, dropping the oldest. <see cref="Clear"/> forgets them all, and
-    /// <see cref="Detach"/> stops recording (the window was destroyed).</item>
+    /// <see cref="Detach"/> stops recording (the window was destroyed). <see cref="Release"/> and <see cref="Adopt"/> move the entries
+    /// to the same window built in another form, by control id.</item>
     /// <item>An undo or a redo asked while another one writes (by an observer, by a setter) is refused (<see cref="UndoResult.Busy"/>).
     /// A write that throws keeps its entry (<see cref="UndoResult.Failed"/>, the exception to <see cref="Failed"/>).</item>
     /// <item>The commit an undo writes has the source <see cref="ChangeSource.Undo"/> and, as its actor, who undid: the scope a host
@@ -359,6 +360,64 @@ namespace KodeKit.Headless
             Version++;
         }
 
+        /// <summary>
+        /// Takes every entry out of this stack, for the same window built again in another form (shown in a web page only, built
+        /// headless, or back on the game's screen): <see cref="Adopt"/> puts them on the new window's stack. This stack is left empty
+        /// and still records.
+        /// </summary>
+        public UndoCarry Release()
+        {
+            var carry = new UndoCarry(done.ToArray(), undone.ToArray());
+            Clear();
+            return carry;
+        }
+
+        /// <summary>
+        /// Puts the entries another form of this window released (<see cref="Release"/>) under this stack's entries, each moved to the
+        /// control of this path with the same <see cref="CommitTarget.Id"/> and kind. An entry whose control has no id, or isn't on this
+        /// path (not built yet, a row gone), is dropped, as is everything when this stack doesn't record. The entries keep their place
+        /// in the history.
+        /// </summary>
+        public void Adopt(UndoCarry carry)
+        {
+            if (carry == null || !attached || !recording) return;
+            int before = done.Count + undone.Count;
+            done.InsertRange(0, Moved(carry.Done));
+            undone.InsertRange(0, Moved(carry.Undone));
+            while (done.Count > Capacity) done.RemoveAt(0);
+            while (undone.Count > Capacity) undone.RemoveAt(0);
+            if (done.Count + undone.Count != before) Version++;
+        }
+
+        List<UndoEntry> Moved(UndoEntry[] entries)
+        {
+            var moved = new List<UndoEntry>(entries.Length);
+            foreach (UndoEntry e in entries)
+            {
+                CommitTarget t = Path.FindId(e.Target?.Id);
+                if (t == null || t.Removed || t.Kind != e.Target.Kind || !t.Undoable) continue;
+                Commit c = e.Commit;
+                var commit = new Commit
+                {
+                    Target = t,
+                    Old = c.Old,
+                    New = c.New,
+                    Asked = c.Asked,
+                    Source = c.Source,
+                    Actor = c.Actor,
+                    Reason = c.Reason,
+                    Count = c.Count,
+                    Tick = c.Tick,
+                    Seq = c.Seq,
+                    Before = c.Before,
+                    After = c.After,
+                    Nested = c.Nested
+                };
+                moved.Add(new UndoEntry(commit, e.Order) { state = e.state, moved = e.moved });
+            }
+            return moved;
+        }
+
         /// <summary>Stops recording and leaves the history, with the entries forgotten: the window is gone.</summary>
         public void Detach()
         {
@@ -369,6 +428,26 @@ namespace KodeKit.Headless
             history?.Remove(this);
             Clear();
         }
+    }
+
+    /// <summary>A window's undo entries on their way to the same window built in another form (<see cref="UndoStack.Release"/>).</summary>
+    [NotAWidget("data: the entries one undo stack hands to another")]
+    public sealed class UndoCarry
+    {
+        internal UndoCarry(UndoEntry[] done, UndoEntry[] undone)
+        {
+            Done = done;
+            Undone = undone;
+        }
+
+        /// <summary>The entries that could be undone, oldest first.</summary>
+        internal UndoEntry[] Done { get; }
+
+        /// <summary>The entries that could be redone, the last undone last.</summary>
+        internal UndoEntry[] Undone { get; }
+
+        /// <summary>How many entries it holds.</summary>
+        public int Count => Done.Length + Undone.Length;
     }
 
     /// <summary>

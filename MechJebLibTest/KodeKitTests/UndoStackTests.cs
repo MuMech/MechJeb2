@@ -843,5 +843,110 @@ namespace MechJebLibTest.KodeKitTests
             Assert.Equal(1, calls);
             Assert.Equal(2, others);
         }
+
+        // the same window built again in its other form (Web or Game): new path, new targets, the same ids
+        private static (Window w, CommitTarget<int> a, CommitTarget<int> b) Form(UndoHistory history, Box x, Box y)
+        {
+            var w = new Window(history);
+            return (w, w.Path.Target("Segmented", () => x.V, v => x.V = v, "#A"), w.Path.Target("Segmented", () => y.V, v => y.V = v, "#B"));
+        }
+
+        [Fact]
+        public void TheEntriesReleasedByOneFormAreUndoneAndRedoneOnTheOther()
+        {
+            var history = new UndoHistory();
+            Box x = new Box(), y = new Box();
+            (Window web, CommitTarget<int> a, CommitTarget<int> b) = Form(history, x, y);
+            a.Set(1, ChangeSource.Agent);
+            b.Set(2, ChangeSource.Agent);
+            a.Set(3, ChangeSource.Agent);
+            web.Undo.Undo();
+            Assert.Equal(1, x.V);
+
+            UndoCarry carry = web.Undo.Release();
+            web.Undo.Detach();
+            Assert.Equal(3, carry.Count);
+            (Window game, CommitTarget<int> a2, _) = Form(history, x, y);
+            game.Undo.Adopt(carry);
+
+            Assert.Equal(2, game.Undo.Done.Count);
+            Assert.Same(a2, game.Undo.Done[0].Target);
+            Assert.Equal(UndoResult.Done, history.Redo());
+            Assert.Equal(3, x.V);
+            Assert.Equal(UndoResult.Done, history.Undo());
+            Assert.Equal(UndoResult.Done, history.Undo());
+            Assert.Equal(0, y.V);
+            Assert.Equal(UndoResult.Done, game.Undo.Undo());
+            Assert.Equal(0, x.V);
+        }
+
+        [Fact]
+        public void TheReleasingFormKeepsNothingAndStillRecords()
+        {
+            var history = new UndoHistory();
+            Box x = new Box(), y = new Box();
+            (Window web, CommitTarget<int> a, _) = Form(history, x, y);
+            a.Set(1, ChangeSource.Pointer);
+
+            web.Undo.Release();
+
+            Assert.Empty(web.Undo.Done);
+            a.Set(2, ChangeSource.Pointer);
+            Assert.Single(web.Undo.Done);
+        }
+
+        [Fact]
+        public void AnEntryWhoseControlTheOtherFormLacksIsDropped()
+        {
+            var history = new UndoHistory();
+            Box x = new Box(), y = new Box();
+            (Window web, CommitTarget<int> a, CommitTarget<int> b) = Form(history, x, y);
+            CommitTarget<int> unnamed = web.Int(() => y.V, v => y.V = v);
+            a.Set(1, ChangeSource.Pointer);
+            b.Set(2, ChangeSource.Pointer);
+            unnamed.Set(4, ChangeSource.Pointer);
+            UndoCarry carry = web.Undo.Release();
+
+            // the game form has only #A
+            var game = new Window(history);
+            CommitTarget<int> a2 = game.Path.Target("Segmented", () => x.V, v => x.V = v, "#A");
+            game.Undo.Adopt(carry);
+
+            Assert.Single(game.Undo.Done);
+            Assert.Same(a2, game.Undo.Done[0].Target);
+        }
+
+        [Fact]
+        public void AStackThatDoesNotRecordAdoptsNothing()
+        {
+            var history = new UndoHistory();
+            Box x = new Box(), y = new Box();
+            (Window web, CommitTarget<int> a, _) = Form(history, x, y);
+            a.Set(1, ChangeSource.Pointer);
+            UndoCarry carry = web.Undo.Release();
+            (Window game, _, _) = Form(history, x, y);
+            game.Undo.Recording = false;
+
+            game.Undo.Adopt(carry);
+
+            Assert.Empty(game.Undo.Done);
+        }
+
+        [Fact]
+        public void AdoptedEntriesGoUnderTheNewFormsOwn()
+        {
+            var history = new UndoHistory();
+            Box x = new Box(), y = new Box();
+            (Window web, CommitTarget<int> a, _) = Form(history, x, y);
+            a.Set(1, ChangeSource.Pointer);
+            UndoCarry carry = web.Undo.Release();
+            (Window game, _, CommitTarget<int> b2) = Form(history, x, y);
+            b2.Set(5, ChangeSource.Pointer);
+
+            game.Undo.Adopt(carry);
+
+            Assert.Equal(2, game.Undo.Done.Count);
+            Assert.Same(b2, game.Undo.Next()!.Target);
+        }
     }
 }

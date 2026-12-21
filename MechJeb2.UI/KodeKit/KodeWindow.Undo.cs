@@ -20,7 +20,9 @@ namespace KodeKit
 
         /// <summary>
         /// This window's undo stack, fed by <see cref="Commits"/>. It belongs to this window instance: a rebuilt window (a language
-        /// switch, a layout change) starts with an empty one, since its commit keys and controls are new.
+        /// switch, a layout change) starts with an empty one, since its commit keys and controls are new. A host that builds the same
+        /// window in another form (headless for a web page, drawn again for the game) moves the entries across
+        /// (<see cref="Headless.UndoStack.Release"/>, <see cref="Headless.UndoStack.Adopt"/>).
         /// </summary>
         public Headless.UndoStack Undo { get; private set; }
 

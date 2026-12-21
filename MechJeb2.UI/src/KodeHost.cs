@@ -241,9 +241,12 @@ namespace MuMech.UI
                 // in the page only: a view that builds headless has no uGUI object at all; any other (or one whose headless build
                 // failed) is built as a uGUI window and kept hidden
                 bool headless = web && KodeView.BuildsHeadless(m.GetType()) && !headlessFailed.Contains(m);
+                // the undo entries of a window built again in its other form (Web or Game), for the new one
+                KodeKit.Headless.UndoCarry carry = null;
                 // a headless window not wanted, or wanted on the game's screen now: let go (it has no state on screen to keep)
                 if (v != null && v.IsHeadless && (!want || !headless))
                 {
+                    if (want && !v.RebuildRequested) carry = v.Window.Undo?.Release();
                     v.Destroy(want);
                     failedSync.Remove(v);
                     views.Remove(m);
@@ -254,6 +257,8 @@ namespace MuMech.UI
                     // first shown, or its structure changed (e.g. items added to a custom window): build it (again, in place)
                     if (v != null)
                     {
+                        // shown only in the page now: the same window, headless (a rebuild starts with an empty stack, as drawn)
+                        if (!v.RebuildRequested) carry = v.Window.Undo?.Release();
                         v.Destroy(true);
                         failedSync.Remove(v);
                         views.Remove(m);
@@ -261,6 +266,7 @@ namespace MuMech.UI
                     v = headless ? BuildHeadless(m, factory) : null;
                     // a failed headless build closed the window, unless it falls back to a hidden uGUI one
                     if (v == null && m.Enabled) v = Build(m, factory);
+                    if (carry != null) v?.Window?.Undo?.Adopt(carry);
                 }
                 if (v == null)
                 {
