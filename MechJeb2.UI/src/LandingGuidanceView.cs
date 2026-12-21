@@ -39,7 +39,7 @@ namespace MuMech.UI
         string[] SiteNames()
         {
             CelestialBody body = Body;
-            List<MechJebModuleLandingGuidance.LandingSite> all = MechJebModuleLandingGuidance.LandingSites;
+            List<MechJebLandingSites.LandingSite> all = MechJebLandingSites.Sites;
             int count = all?.Count ?? 0;
             if (body == siteBody && count == siteCount) return siteNames;
 
@@ -97,15 +97,16 @@ namespace MuMech.UI
             else guidance.MoveByMeter(ref Core.Target.targetLongitude, meters, alt, true);
         }
 
-        /// <summary>ASL and biome of the target, filled every frame without allocating; returns both labels.</summary>
+        /// <summary>ASL, ground slope and biome of the target, filled every frame without allocating; returns the labels.</summary>
         UIText[] TargetReadouts(KodeWindow w, UIObject target)
         {
             Layout asl = KodeWindow.Row(target);
-            return new[]
-            {
-                GuidanceUi.Live(w, asl, "ASL: -1.234 km", true, ct => ct.Append("ASL: ").AppendSI(TargetAsl()).Append('m'), () => HasPositionTarget),
-                GuidanceUi.Live(w, asl, "Shores of the Northern Sea", true, ct => ct.Append(TargetBiome()), () => HasPositionTarget)
-            };
+            UIText height = GuidanceUi.Live(w, asl, "ASL: -1.234 km", true, ct => ct.Append("ASL: ").AppendSI(TargetAsl()).Append('m'),
+                () => HasPositionTarget);
+            UIText slope = GuidanceUi.Live(w, asl, "88.8°", false, ct => ct.Append(Core.Target.TargetSlope, 1).Append('°'), () => HasPositionTarget);
+            Tooltips.Add(slope.gameObject, "#MechJeb_NewUI_TargetSlope_tooltip"); //Steepest slope of the ground at the target.
+            UIText biome = GuidanceUi.Live(w, asl, "Shores of the Northern Sea", true, ct => ct.Append(TargetBiome()), () => HasPositionTarget);
+            return new[] { height, slope, biome };
         }
 
         /// <summary>Pick on map, then Enter coordinates (no target yet) or Clear target, on one row.</summary>
@@ -131,9 +132,9 @@ namespace MuMech.UI
             {
                 SiteNames();
                 if (siteIndexes.Count == 0) return;
-                MechJebModuleLandingGuidance.UseRealKscSites();
-                MechJebModuleLandingGuidance.LandingSite site =
-                    MechJebModuleLandingGuidance.LandingSites[siteIndexes[Mathf.Clamp(guidance._landingSiteIdx, 0, siteIndexes.Count - 1)]];
+                MechJebLandingSites.UseRealKscSites();
+                MechJebLandingSites.LandingSite site =
+                    MechJebLandingSites.Sites[siteIndexes[Mathf.Clamp(guidance._landingSiteIdx, 0, siteIndexes.Count - 1)]];
                 Core.Target.SetPositionTarget(Body, site.Latitude, site.Longitude);
             });
             Tooltips.Add(set.gameObject, "#MechJeb_NewUI_SetSite_tooltip"); //Make the chosen landing site the target.
@@ -164,19 +165,34 @@ namespace MuMech.UI
 
         bool CanLandAtTarget => HasPositionTarget && !LandedOrSplashed;
 
-        /// <summary>Status, step and descent mode while landing; each text is made when what it shows changes.</summary>
+        static readonly string[] phaseKeys =
+        {
+            "#MechJeb_NewUI_LandingPhaseDeorbit", "#MechJeb_NewUI_LandingPhaseCoast", "#MechJeb_NewUI_LandingPhaseBrake",
+            "#MechJeb_NewUI_LandingPhaseDescend"
+        }; //Deorbit, Coast, Brake, Descend
+
+        /// <summary>
+        /// While landing: the phases as a strip (the one flown now stands out, those done plain, those to come dim) and what the
+        /// landing does now in one line. The status, step and descent speed policy, for a bug report, are in the bar's tooltip.
+        /// </summary>
         void RunningLabels(KodeWindow w, UIObject running)
         {
-            string status = Localizer.Format("#MechJeb_LandingGuidance_label6");
-            string step = Localizer.Format("#MechJeb_LandingGuidance_label7");
-            string mode = Localizer.Format("#MechJeb_LandingGuidance_label8");
-            w.Wrap(w.BoundLabel(running, Memo.Of(() => Core.Landing?.Status ?? "", s => status + s), true)); //Status:
-            w.BoundLabel(running, Memo.Of(() => Core.Landing?.CurrentStep?.GetType(), t => step + (t != null ? t.Name : "N/A")), true); //Step:
-            // UseAtmosphereToBrake walks every chute's drag cubes: only while landing, when this panel shows
-            w.BoundLabel(running, Memo.Of(() => Core.Landing != null && Core.Landing.Enabled
-                    ? (Core.Landing.DescentSpeedPolicy?.GetType(), Core.Landing.UseAtmosphereToBrake())
-                    : (null, false),
-                k => mode + (k.Item1 != null ? k.Item1.Name : "N/A") + " (" + k.Item2 + ")"), true); //Mode
+            Layout strip = KodeWindow.Row(running);
+            for (int i = 0; i < phaseKeys.Length; i++)
+            {
+                var phase = (MechJebModuleLandingAutopilot.LandingPhase)(i + 1);
+                UIText t = KodeWindow.Label(strip, phaseKeys[i], true);
+                t.tmpText.alignment = TextAlignmentOptions.Center;
+                w.ToneText(t, () =>
+                {
+                    MechJebModuleLandingAutopilot.LandingPhase now = Core.Landing?.Phase ?? MechJebModuleLandingAutopilot.LandingPhase.None;
+                    return now == phase ? KodeWindow.Tone.Good : now > phase ? KodeWindow.Tone.Normal : KodeWindow.Tone.Dim;
+                });
+            }
+
+            w.Wrap(w.BoundLabel(running, () => Core.Landing?.Detail ?? "", true));
+            // UseAtmosphereToBrake walks every chute's drag cubes: only while the tooltip shows
+            Tooltips.Add(running.gameObject, () => Core.Landing == null ? "" : Core.Landing.Status + "\n" + Core.Landing.Diagnostics);
         }
 
         // D-M-S fields with the hemisphere as a choice, one nudge pad, the options in a property grid
@@ -201,12 +217,16 @@ namespace MuMech.UI
             // the four 10 m nudges as one pad, the step in its centre
             KodeWindow.CompassGrid pad = KodeWindow.Compass(coords, 20);
             pad.Grid.FlexibleLayout(0f, 0f); // 0, not -1: the grid itself asks for flexible width
-            KodeWindow.IconButton(pad[Dir.N], Sprites.Arrow(Sprites.Direction.Up), () => Move(true, 10));
-            KodeWindow.IconButton(pad[Dir.W], Sprites.Arrow(Sprites.Direction.Left), () => Move(false, -10));
+            Tooltips.Add(KodeWindow.IconButton(pad[Dir.N], Sprites.Arrow(Sprites.Direction.Up), () => Move(true, 10)).gameObject,
+                "#MechJeb_NewUI_NudgeNorth_tooltip"); //Move the target 10 m north.
+            Tooltips.Add(KodeWindow.IconButton(pad[Dir.W], Sprites.Arrow(Sprites.Direction.Left), () => Move(false, -10)).gameObject,
+                "#MechJeb_NewUI_NudgeWest_tooltip");
             UIText step = KodeWindow.Label(pad[Dir.C], "10m");
             step.tmpText.alignment = TextAlignmentOptions.Center;
-            KodeWindow.IconButton(pad[Dir.E], Sprites.Arrow(Sprites.Direction.Right), () => Move(false, 10));
-            KodeWindow.IconButton(pad[Dir.S], Sprites.Arrow(Sprites.Direction.Down), () => Move(true, -10));
+            Tooltips.Add(KodeWindow.IconButton(pad[Dir.E], Sprites.Arrow(Sprites.Direction.Right), () => Move(false, 10)).gameObject,
+                "#MechJeb_NewUI_NudgeEast_tooltip");
+            Tooltips.Add(KodeWindow.IconButton(pad[Dir.S], Sprites.Arrow(Sprites.Direction.Down), () => Move(true, -10)).gameObject,
+                "#MechJeb_NewUI_NudgeSouth_tooltip");
 
             foreach (UIText t in TargetReadouts(w, target)) KodeWindow.ToneText(t, KodeWindow.Tone.Dim);
 
@@ -232,12 +252,8 @@ namespace MuMech.UI
 
             LandButtons(w, p, true);
 
+            // the settings both braking modes use, then the mode and its own settings under it: switching modes moves nothing above
             KodeWindow.PropertyGrid g = w.Properties(p);
-            EditUi.Grid(g, "#MechJeb_LandingGuidance_label3", () => Core.Landing?.TouchdownSpeed, "m/s", 50); //Touchdown speed:
-            g.Switch("#MechJeb_LandingGuidance_checkbox1", () => Core.Landing != null && Core.Landing.Autowarp, v => //Auto-warp
-            {
-                if (Core.Landing != null) Core.Landing.Autowarp = v;
-            });
             g.Switch("#MechJeb_LandingGuidance_checkbox2", () => Core.Landing != null && Core.Landing.DeployGears, v => //Deploy Landing Gear
             {
                 if (Core.Landing != null) Core.Landing.DeployGears = v;
@@ -264,10 +280,47 @@ namespace MuMech.UI
             if (Core.Landing != null)
                 OptionRows.MinThrottle(g, t, Core.Landing.ThrustLimits, () => ReferenceEquals(t.LimitsOverrideUser, Core.Landing), 50); //"Keep limited throttle over"
 
+            Braking(w, p);
+
             // while landing: the autopilot's state in a status bar
             Layout running = w.StatusBar(p, () => KodeWindow.Tone.Normal);
             w.Visible(running.gameObject, () => Core.Landing != null && Core.Landing.Enabled);
             RunningLabels(w, running);
+        }
+
+        // [ Classic | Hoverslam ]: the braking mode the landing flies, and that mode's settings under it. It shows the mode in use: Classic
+        // where the hoverslam can't fly (an atmosphere, or its autopilot locked), where it fades and the player's choice stays saved.
+        void Braking(KodeWindow w, UIObject p)
+        {
+            KodeWindow.Header(p, "#MechJeb_NewUI_LandingBraking"); //Braking
+            string[] modes = { KodeWindow.Loc("#MechJeb_NewUI_LandingBrakingClassic"), KodeWindow.Loc("#MechJeb_NewUI_LandingBrakingHoverslam") }; //Classic, Hoverslam
+            Layout mode = w.Segmented(p, modes, () => Core.Landing != null && Core.Landing.UseHoverslamBraking ? 1 : 0, i =>
+            {
+                if (Core.Landing != null) Core.Landing.HoverslamBraking = i == 1;
+            }, label: "#MechJeb_NewUI_LandingBraking"); //Braking
+            Tooltips.Add(mode.gameObject, "#MechJeb_NewUI_LandingBraking_tooltip");
+
+            // Classic: the landing brakes and lands itself
+            KodeWindow.PropertyGrid classic = w.Properties(p);
+            classic.Dim(mode.gameObject, null, () => Core.Landing == null || !Core.Landing.HoverslamBrakingAvailable);
+            classic.Switch("#MechJeb_LandingGuidance_checkbox1", () => Core.Landing != null && Core.Landing.Autowarp, v => //Auto-warp
+            {
+                if (Core.Landing != null) Core.Landing.Autowarp = v;
+            });
+            EditUi.Grid(classic, "#MechJeb_LandingGuidance_label3", () => Core.Landing?.TouchdownSpeed, "m/s", 50); //Touchdown speed:
+            Layout keepDescending = classic.Switch("#MechJeb_NewUI_KeepDescending", () => Core.Landing != null && Core.Landing.KeepDescending, v => //Keep descending
+            {
+                if (Core.Landing != null) Core.Landing.KeepDescending = v;
+            });
+            Tooltips.Add(keepDescending.gameObject, "#MechJeb_NewUI_KeepDescending_tooltip");
+            // faded where the landing brakes in an atmosphere
+            classic.Dim(keepDescending.gameObject, null, () => Core.Landing == null || !Core.Landing.KeepDescendingAvailable);
+            w.Visible(classic.Table.gameObject, () => Core.Landing == null || !Core.Landing.UseHoverslamBraking);
+
+            // Hoverslam: the hoverslam autopilot's settings, the same rows as its own window
+            KodeWindow.PropertyGrid hoverslam = w.Properties(p);
+            OptionRows.HoverslamSettings(hoverslam, () => Core.Landing?.HoverslamAutopilot, () => Core.Hoverslam);
+            w.Visible(hoverslam.Table.gameObject, () => Core.Landing != null && Core.Landing.UseHoverslamBraking);
         }
 
         static Layout StageField(KodeWindow.PropertyGrid g, string key, Func<EditableInt> ed) => EditUi.Grid(g, key, ed, null, 50);

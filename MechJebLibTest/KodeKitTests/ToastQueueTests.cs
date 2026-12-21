@@ -91,6 +91,53 @@ namespace MechJebLibTest.KodeKitTests
         }
 
         [Fact]
+        public void AToastPostedStickyStaysWhateverItsSeveritysDuration()
+        {
+            var q = new ToastQueue();
+            q.SetDuration(ToastSeverity.Warning, 6);
+            Toast t = q.Show("These vessels won't fit: A, B, C", ToastSeverity.Warning, 0, true);
+            Assert.True(t.Sticky);
+            q.Update(10000);
+            Assert.Single(q.Visible);
+            Assert.True(q.Dismiss(t.Id, ChangeSource.Pointer, 10000));
+            Assert.Empty(q.Visible);
+        }
+
+        [Fact]
+        public void AStickyRepeatCountsTheStickyToast()
+        {
+            var q = new ToastQueue();
+            Toast a = q.Show("x", ToastSeverity.Info, 0, true);
+            Toast b = q.Show("x", ToastSeverity.Info, 1, true);
+            Assert.Same(a, b);
+            Assert.Equal(2, a.Count);
+        }
+
+        [Fact]
+        public void AStickyRepeatOfATimedToastIsANewStickyToast()
+        {
+            var q = new ToastQueue();
+            q.SetDuration(ToastSeverity.Info, 4);
+            Toast timed = q.Show("x", ToastSeverity.Info, 0);
+            Toast sticky = q.Show("x", ToastSeverity.Info, 1, true);
+            Assert.NotSame(timed, sticky);
+            Assert.True(sticky.Sticky);
+            q.Update(100);
+            Assert.Equal(new[] { sticky }, q.Visible);
+        }
+
+        [Fact]
+        public void ATimedRepeatOfAStickyToastCountsItAndItStaysSticky()
+        {
+            var q = new ToastQueue();
+            Toast sticky = q.Show("x", ToastSeverity.Info, 0, true);
+            Assert.Same(sticky, q.Show("x", ToastSeverity.Info, 1));
+            q.Update(100);
+            Assert.Single(q.Visible);
+            Assert.True(sticky.Sticky);
+        }
+
+        [Fact]
         public void ARepeatedTextIsCountedNotStacked()
         {
             var q = new ToastQueue();

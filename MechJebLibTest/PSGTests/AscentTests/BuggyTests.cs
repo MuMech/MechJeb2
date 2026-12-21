@@ -16,6 +16,12 @@ namespace MechJebLibTest.PSGTests.AscentTests
     [ParallelTestMethods]
     public class BuggyTests
     {
+        // guidance's default pitch start height, which the PSG simulation rises to straight up from the pad before it solves
+        private const double RISE = 100;
+
+        // the dynamic pressure guidance takes over the first stage at from the zero-lift gravity turn, past max Q, in Pa
+        private const double Q_GUIDANCE = 2500;
+
         // Very short burn time suborbital rocket that had trouble with a high altitude convergence
         // Tested against N=20, eps=0
         [Fact]
@@ -324,7 +330,7 @@ namespace MechJebLibTest.PSGTests.AscentTests
         }
 
         // A Falcon 9 (with SRBs) style 3-stage rocket where every stage has a deep, fractional
-        // minThrottle (0.72 / 0.36 / 0.39) and a nonzero qAlphaMax, exercising the throttle path.
+        // minThrottle (0.72 / 0.36 / 0.39), exercising the throttle path, in an atmosphere from the pad.
         [Fact]
         public void Falcon9WithSRBSTest()
         {
@@ -338,8 +344,9 @@ namespace MechJebLibTest.PSGTests.AscentTests
 
             Ascent ascent = Ascent.Builder()
                .Initial(r0, v0, u0, t0, mu, 6371000)
+               .PadStart(RISE, qGuidance: Q_GUIDANCE)
                .SetTarget(6551000, 6551000, 6551000, incT, 0, 0, 0, false, false, false)
-               .AerodynamicConstants(0.5, 30, 1.2494765593625, 2000, 0, 7566.61914736748,
+               .AerodynamicConstants(0.5, 30, 1.2494765593625, 7566.61914736748,
                     new V3(0, 0, 7.2921151467069236E-05))
                .AddStage(1033328.31931524, 404698.49103155, 18844594.8472217, 282.998725869868, 5, 5,
                     ispCurrent: 257.600546549178, minThrottle: 0.72102981734908, allowShutdown: false)
@@ -356,13 +363,32 @@ namespace MechJebLibTest.PSGTests.AscentTests
 
             psg.PrimalFeasibility.ShouldBeZero(1e-5);
 
+            // The boosters burn out still well over Q_GUIDANCE, so the gravity turn carries on into the core stage, where
+            // guidance takes over once the dynamic pressure has fallen past max Q to it: the rise, the pitchover and the gravity
+            // turn in the booster stage, the gravity turn and guidance in the core stage, and the upper stage.
+            solution.Segments.ShouldEqual(6);
+            Assert.True(solution.Phases[1].Pitchover);
+            Assert.True(solution.Phases[2].ZeroLift && solution.Phases[3].ZeroLift && !solution.Phases[3].MassContinuity);
+            Assert.True(!solution.Phases[4].ZeroLift && solution.Phases[4].MassContinuity && !solution.Phases[5].ZeroLift);
+            solution.KSPStage(2).ShouldEqual(5);
+            solution.KSPStage(3).ShouldEqual(4);
+            solution.KSPStage(4).ShouldEqual(4);
+
+            InterpolantLayout boosterBurnout = solution.State(2, solution.EndTime(2));
+            InterpolantLayout handover = solution.State(3, solution.EndTime(3));
+            InterpolantLayout before = solution.State(3, solution.EndTime(3) - 1);
+            double qHandover = solution.Aero.DynamicPressure(handover.R, handover.V);
+            Assert.True(solution.Aero.DynamicPressure(boosterBurnout.R, boosterBurnout.V) > 4 * Q_GUIDANCE);
+            Assert.InRange(qHandover, Q_GUIDANCE * (1 - 1e-3), Q_GUIDANCE * (1 + 1e-4));
+            Assert.True(solution.Aero.DynamicPressure(before.R, before.V) > qHandover);
+
             solution.OptimizeKSPStage().ShouldEqual(1);
             solution.TerminalKSPStage().ShouldEqual(1);
             solution.TerminalMJPhase().ShouldEqual(1);
             solution.CoastKSPStage().ShouldEqual(-1);
             solution.IndexForKSPStage(5, false).ShouldEqual(0);
-            solution.IndexForKSPStage(4, false).ShouldEqual(1);
-            solution.IndexForKSPStage(1, false).ShouldEqual(2);
+            solution.IndexForKSPStage(4, false).ShouldEqual(3);
+            solution.IndexForKSPStage(1, false).ShouldEqual(5);
             solution.IndexForKSPStage(0, false).ShouldEqual(-1);
             solution.IndexForKSPStage(1, true).ShouldEqual(-1);
 
@@ -374,13 +400,14 @@ namespace MechJebLibTest.PSGTests.AscentTests
             solution.R(t0).ShouldEqual(r0, 1e-6);
             solution.V(t0).ShouldEqual(v0, 1e-6);
             solution.M(t0).ShouldEqual(m0, 1e-6);
-            solution.Vgo(t0).ShouldEqual(8620.1405495395156, 1e-3);
-            solution.U(t0).ShouldEqual(new V3(-0.57978971705636706, -0.66407516766532904, 0.47206785349321667).normalized, 1e-2);
+            solution.Vgo(t0).ShouldEqual(8639.9105323008553, 1e-3);
+            // the thrust at the pitchover's end, turned from the surface velocity by the kick, which the gravity turn starts from
+            solution.State(1, solution.EndTime(1)).U.normalized.ShouldEqual(new V3(-0.57417252790035134, -0.66804178832550809, 0.473335058130472), 1e-2);
 
             smaf.ShouldEqual(6551000.0104806134, 1e-2);
             eccf.ShouldEqual(0, 1e-1);
             incf.ShouldEqual(incT, 1e-6);
-            ClampPi(lanf + argpf + tanof).ShouldEqual(-2.1587413706373946, 1e-2);
+            ClampPi(lanf + argpf + tanof).ShouldEqual(-2.1590305952177342, 1e-2);
         }
     }
 }

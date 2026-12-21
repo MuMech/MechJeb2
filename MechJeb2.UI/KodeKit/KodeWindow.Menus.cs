@@ -65,7 +65,7 @@ namespace KodeKit
             if (CloseButton != null && CloseButton.gameObject.activeSelf)
             {
                 if (entries.Count > 0) entries.Add(MenuEntry.Separator());
-                MenuEntry close = MenuEntry.Item("#MechJeb_NewUI_Menu_Close", s => closeAction()); //Close
+                MenuEntry close = MenuEntry.Item(KodeKitHost.LocPrefix + "Menu_Close", s => closeAction()); //Close
                 close.Name = "close";
                 entries.Add(close);
             }

@@ -16,6 +16,13 @@ namespace MuMech.UI
     {
         readonly MechJebModuleNodeEditor ed;
 
+        // what each "Snap node to" point is, in the order of MechJebModuleNodeEditor.Snap
+        static readonly string[] SnapTooltips =
+        {
+            "#MechJeb_NodeEd_Snap1_tooltip", "#MechJeb_NodeEd_Snap2_tooltip", "#MechJeb_NodeEd_Snap3_tooltip", "#MechJeb_NodeEd_Snap4_tooltip",
+            "#MechJeb_NodeEd_Snap5_tooltip", "#MechJeb_NodeEd_Snap6_tooltip"
+        };
+
         public NodeEditorView(MechJebModuleNodeEditor ed) : base(ed) => this.ed = ed;
 
         protected override float MinWidth => 300;
@@ -201,7 +208,10 @@ namespace MuMech.UI
 
             Layout snap = KodeWindow.Row(edit);
             KodeWindow.Button(snap, "#MechJeb_NodeEd_button3", () => time.Apply(0, _ => ed.SnapNode(), KodeWindow.Pointer)); //"Snap node to"
-            new ComboBox(w, snap, () => (int)ed.snap, i => ed.snap = (MechJebModuleNodeEditor.Snap)i, () => ed.snapStrings, name: "#MechJeb_NodeEd_button3"); //"Snap node to"
+            var snapTo = new ComboBox(w, snap, () => (int)ed.snap, i => ed.snap = (MechJebModuleNodeEditor.Snap)i, () => ed.snapStrings, name: "#MechJeb_NodeEd_button3"); //"Snap node to"
+            // each point's card in the open list, and the chosen one's on the closed box (the Snap enum's order: Snap1..Snap6)
+            snapTo.EntryCard = (i, card) => card.Text(SnapTooltips[i]);
+            Tooltips.Add(snapTo.Button.gameObject, () => SnapTooltips[(int)ed.snap]);
 
             KodeWindow.Header(edit, "#MechJeb_NewUI_Display"); //Display
             Relativity(w, edit);

@@ -101,19 +101,27 @@ namespace MuMech.UI
     /// <summary>Widget helpers shared by the rover and waypoint windows: registry items (InfoItems) and a scroll list.</summary>
     internal static class RoverUi
     {
-        /// <summary>A button whose text changes (Alt held, state): the cell has a fixed width so the text never drives the layout.</summary>
+        /// <summary>
+        /// A button whose text changes (Alt held, state): the cell has a fixed width so the text never drives the layout. The text
+        /// is a '#key' or a literal; a key's tooltip (key + "_tooltip") follows the text shown.
+        /// </summary>
         public static UIButton DynButton(KodeWindow w, UIObject parent, Func<string> text, Action click, float width, bool flexible = false)
         {
             string shown = text();
             UIButton b = KodeWindow.Button(parent, shown, click, flexible);
             if (width > 0) b.PreferredWidth(width);
+            TMP_Text label = b.GetComponentInChildren<TMP_Text>();
+            label.raycastTarget = true;
+            Tooltips.Add(label.gameObject, () => TooltipTexts.For(shown));
             w.AddSync(() =>
             {
                 string s = text();
                 if ((object)s == shown || s == shown) return;
                 shown = s;
-                b.Text(s);
+                b.Text(KodeWindow.Loc(s));
             });
+            // after the label's own relocalize, which puts back the first text's key
+            w.Behaviour.AddRelocalize(() => b.Text(KodeWindow.Loc(shown)));
             return b;
         }
 

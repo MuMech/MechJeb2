@@ -42,15 +42,14 @@ namespace MuMech.UI
             return warpingText;
         }
 
+        // the field is off while warping; its field part fades it (the skin's disabled look)
         void LockWhileWarping(KodeWindow w, TMP_InputField field)
         {
-            CanvasGroup dim = field.gameObject.AddComponent<CanvasGroup>();
             w.AddSync(() =>
             {
                 bool on = !helper.warping;
                 if (field.interactable == on) return;
                 field.interactable = on;
-                dim.alpha = on ? 1 : ComboBox.LockedAlpha;
             });
         }
 

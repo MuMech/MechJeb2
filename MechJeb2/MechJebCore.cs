@@ -143,9 +143,7 @@ namespace MuMech
 
             if (masterMechJeb == null) return;
 
-            MechJebModuleLandingGuidance moduleLandingGuidance = masterMechJeb.GetComputerModule<MechJebModuleLandingGuidance>();
-
-            moduleLandingGuidance?.SetAndLandTargetKSC();
+            masterMechJeb.Landing?.LandAtKsc(masterMechJeb);
         }
 
         private void LandSomewhere()
@@ -154,9 +152,7 @@ namespace MuMech
 
             if (masterMechJeb == null) return;
 
-            MechJebModuleLandingGuidance moduleLandingGuidance = masterMechJeb.GetComputerModule<MechJebModuleLandingGuidance>();
-
-            moduleLandingGuidance?.LandSomewhere();
+            masterMechJeb.Landing?.LandSomewhere(masterMechJeb);
         }
 
         private void EngageSmartASSOrbitalControl(MechJebModuleSmartASS.Target smartassTarget)
@@ -416,6 +412,9 @@ namespace MuMech
             {
                 try
                 {
+                    // the RCS controller's second pool keeps it enabled until it is empty too
+                    if (module is MechJebModuleRCSController rcs)
+                        rcs.VelocityUsers.Clear();
                     module.Users.Clear();
                 }
                 catch (Exception e)
@@ -644,8 +643,7 @@ namespace MuMech
         // A core that is no longer master (its part docked behind another core's, or its MechJeb toggle turned off) gets no
         // FixedUpdate or Drive any more: what was engaged on it is disengaged through the modules' own disable paths, which
         // release the throttle, the attitude, the warp and what they set on parts. A user that is a saved setting stays: a module
-        // that is its own user (the flight recorder, smart RCS translation), and the Utilities window's Autostage toggle, which is
-        // that window as a staging user and is saved from it.
+        // that is its own user (the flight recorder, smart RCS translation, the staging controller's Autostage switch).
         private void ReleaseControl()
         {
             foreach (ComputerModule module in GetComputerModules<ComputerModule>())
@@ -654,9 +652,13 @@ namespace MuMech
                 {
                     foreach (object user in module.Users.ToArray())
                     {
-                        if (user != module && !(module == Staging && user is MechJebModuleThrustWindow))
+                        if (user != module)
                             module.Users.Remove(user);
                     }
+
+                    // the RCS translation users too (smart RCS stays its own user, its translation stops)
+                    if (module is MechJebModuleRCSController rcs)
+                        rcs.VelocityUsers.Clear();
                 }
                 catch (Exception e)
                 {

@@ -152,6 +152,8 @@ package: build ${MECHJEBFILES}
 	cp -r Localization package/MechJeb2/
 	cp build/MechJeb2.dll build/MechJebLib.dll build/MechJebLibBindings.dll build/alglib.dll build/MechJeb2.UI.dll package/MechJeb2/Plugins/
 	cp LICENSE.md README.md package/MechJeb2/
+	cp MechJeb2.UI/KodeUI/LICENSE.md package/MechJeb2/LICENSE-KodeUI.md
+	cp MechJeb2.UI/KodeKit/LICENSE.md package/MechJeb2/LICENSE-KodeKit.md
 
 %.tar.gz:
 	${TAR} zcf $@ package/MechJeb2

@@ -11,8 +11,9 @@ gets a note that its settings can't be shown (their IMGUI methods aren't run ins
    with a public constructor taking the module. `KodeHost` finds it by reflection; nothing else to register.
 2. Override `MinWidth` and `BuildContents(KodeWindow w)`,
    called **once**. Build every row there; things that come and go use `w.Visible(go, () => condition)`.
-3. Per-frame model work (selecting a node, refreshing a cache,
-   pushing settings into a controller each frame) goes in `protected override void BeforeSync()`.
+3. Per-frame work goes in `protected override void BeforeSync()`. Work on module state (selecting a node, refreshing a
+   module's cache, pushing settings into a controller) is a module member that it calls ("Keep the logic in MechJeb"); the
+   view's own checks (a rebuild against what it built, a polling throttle) stay in it.
 4. If the structure must change at runtime (a list grows), set `RebuildRequested = true`; the host rebuilds the view. A field
    being edited keeps the keyboard, its text, caret and edit across it (focus recovery, LAYOUTS.md), found again by its stable
    name or its place in the build. Fields whose number or order can change (one per list item) take a name from the view,
@@ -25,10 +26,15 @@ buttons, state in the module), `SettingsView` (registry toggles, title, skin but
 
 ## Keep the logic in MechJeb
 
-Texts are `#MechJeb_...` keys: pass the key string, and KodeKit localizes it and re-localizes on language switch. If
-a view computes something that isn't drawing, it belongs in an `internal` method on the module, where kOS and other
-views can reach it too. Make private fields/methods `internal` when the view needs them
-(`InternalsVisibleTo("MechJeb2.UI")` is set).
+Texts are `#MechJeb_...` keys: pass the key string, and KodeKit localizes it and re-localizes on language switch. A view
+builds widgets and binds them: its getters, setters, conditions and button actions read or write module members as they
+are, and comparing one member with a constant or negating it is still binding. If a view works on module or game state
+(combines members, calculates, clamps, checks a setting, does what a button does), even in one line, that belongs in an
+`internal` member on the module, where kOS and other views can reach it too. How a control behaves (what a field
+accepts, a key, a click) is a headless model's instead ("A widget's behaviour: headless models" below). The view's own
+work stays in it: formatting a value for display, a null guard that keeps a binding from throwing, a rebuild check, view
+state and display caches, mapping state to a `Tone`, a confirm dialog, undo wiring. Make private fields/methods
+`internal` when the view needs them (`InternalsVisibleTo("MechJeb2.UI")` is set).
 
 ## Widget map (KodeKit, `KodeWindow w`, parent `UIObject p`)
 
@@ -71,8 +77,9 @@ views can reach it too. Make private fields/methods `internal` when the view nee
 | an effect shown while a choice is hovered, before it is picked (the planner's ghost orbit) | `var m = new PreviewModel<int>(() => committed, k => hasPreview(k))`; `combo.EntryHovered += (k, s) => m.Hover(k, s, Time.unscaledTime)`, `combo.EntryLeft += m.Leave`, `combo.Model.Closed += m.Revert`, `combo.Picked += (k, s) => m.Commit(s)`; draw on `m.Previewed`, remove on `m.Reverted`, `m.Tick(now)` in a sync. Never call the setter or place a node for a preview; off by default behind a setting; a drawing that outlives its window, vessel or scene is wrong information (LAYOUTS.md, "Previews") |
 | a tooltip with live values or several lines (a rich tooltip) | `Tooltips.Add(gameObject, card => { card.Title(...); card.Value("#label", ct => ct.Append(...)); card.Text(...); }, key, Tooltips.BesideWindow(row))`: a hover card, its values written 4 times a second without garbage, beside the window at its scale (LAYOUTS.md, "Hover cards"); a value a card shows must be computed anyway: never enable a module or call a getter only for a card (`InfoItemCard.Computed`) |
 | a notice after a click (a copy, a delete) that has nowhere to show | `Toasts.Show("#key", ToastSeverity.Success)` (KSP's `ScreenMessages` stay for in-flight notices); after a confirmed destructive action, post it from the dialog's confirm action, once the action ran (Delete window, Restore factory defaults) |
+| a popup the player must read (an action refused and why, a long list), an IMGUI `PopupDialog` with one button | `Dialogs.Message(window.Root.gameObject, "#title", text)`: OK alone, not tied to the window (it stays when the window closes), a long text scrolls; a toast that must stay until read: `Toasts.Show(text, severity, sticky: true)` |
 | title-bar extra button | `w.TitleIcon(Sprites.Edit, "#tooltip key", action)` (an icon, also an entry of the title's context menu); `w.TitleButton("E", action)` for a text |
-| a section that folds, or a group of rows under a title | `w.Section(p, "#title", open)` (or with a build callback: built the first time it opens) and `w.Group(p, "#title")`: a `Headless.FoldModel` keeps the open state for the session (LAYOUTS.md, "Folding sections") |
+| a section that folds, or a group of rows under a title | `w.Section(p, "#title", open)` (or with a build callback: built the first time it opens; with a `summary` getter too, the header ends in one line, cut with "…", of what it holds) and `w.Group(p, "#title")`: a `Headless.FoldModel` keeps the open state for the session (LAYOUTS.md, "Folding sections") |
 | pages of one window | `Layout[] pages = w.Tabs(p, new[] { "#a", "#b" })`, or `w.Segmented(..., ChoiceStyle.Tabs)` over panels with `w.Visible` (LAYOUTS.md, "Tabs") |
 | the buttons at the bottom of a window | `KodeWindow.ActionBar(p)`: `bar.Danger`, `bar.Normal`, `bar.Primary` (LAYOUTS.md, "ActionBar") |
 | a warning or who is in control | `w.StatusBar(p, () => tone)` with labels inside it, `w.Badge(row, "AUTO", tone)` (LAYOUTS.md, "Badge and StatusBar") |
@@ -163,7 +170,7 @@ executor flies the node).
 "Names and descriptions"). A control with a label right before it in its row is named by it; one after a switch, a button, a
 cell or another field, one alone on its row, or a drop-down or segmented bar with no text before it needs a name: pass
 `label:` (`name:` for `ComboBox`, `ArrowSelector` and an empty `CheckBox`), a `'#key'` where one exists, or a new
-`#MechJeb_NewUI_Label_*` key in `en-us.cfg` and `zh-cn.cfg`. The pattern checks fail on a model without a name (in
+`#MechJeb_NewUI_Label_*` key in all five language files (en-us, es-es, fr-fr, ru, zh-cn). The pattern checks fail on a model without a name (in
 MechJebLibTest, and in game over the bridge's controls). A control's tooltip is
 its description: put a tooltip on the control or its row (`Tooltips.Add`), or add `key + "_tooltip"` for its label's key.
 
@@ -250,4 +257,6 @@ On Linux and macOS `MechJeb2/copy_build.sh` always copies, to `KspDir` or Steam'
 The tests, the headless models' included, copy nothing: `dotnet test MechJebLibTest/MechJebLibTest.csproj` (the build compiles
 `KodeKit/Headless` at C# 7.3 too, `Tools/HeadlessCSharp73`). `KodeUI/` is a copy of the sources of
 https://github.com/sarbian/KodeUI (MIT, see `KodeUI/LICENSE.md`): change KodeUI there and copy it back, without the
-UTF-8 BOMs its files have, which CI rejects.
+UTF-8 BOMs its files have, which CI rejects. KodeKit and KodeUI are shared with other mods as source: a value that must differ
+between two mods' copies (a text key, a launch argument, an overlay order) goes in `src/KodeKitHost.cs`, never in `KodeKit/`
+(LAYOUTS, "Another mod's copy").

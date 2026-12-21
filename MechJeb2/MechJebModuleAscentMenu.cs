@@ -40,6 +40,9 @@ namespace MuMech
 
         internal IAscentAutopilot                   _autopilot       => Core.Ascent;
 
+        /// <summary>Whether the Ascent window shows the steps of PSG's first solve: with PSG selected, while one runs.</summary>
+        internal bool ShowsSolveSteps => _ascentSettings.AscentType == AscentType.PSG && Core.PSGSimulation.ProgressSteps > 0;
+
         protected override bool AutopilotEngaged => Core.Ascent != null && Core.Ascent.Enabled;
 
         // aborts the timed launches and keeps the PSG plan current: this window forwards to it
@@ -164,6 +167,14 @@ namespace MuMech
         // the severity that goes with autopilotStatus, which MechJeb2.UI turns into a colour
         internal AscentStatusLevel autopilotStatusLevel;
 
+        // the Ascent window's lines under the phase strip (IAscentAutopilot.FillLines): what the phase does, the number to watch, what
+        // comes next. The status takes the first line where the autopilot has nothing for it, and the last one while it is a warning or
+        // an error, so a warning never pushes a line out. No "Autopilot status:" before it: the lines read the same either way
+        internal readonly string[] AscentLines = new string[MuMech.AscentLines.COUNT];
+
+        // which of AscentLines is the autopilot's status, which takes the status's colour, or -1
+        internal int AscentStatusLine = -1;
+
         [UsedImplicitly]
         [Persistent(pass = (int)Pass.GLOBAL)]
         public EditableInt _refreshRate = 10;
@@ -220,6 +231,23 @@ namespace MuMech
 
             autopilotStatus      = CachedLocalizer.Instance.MechJebAscentLabel35 + _autopilot.Status.Text;
             autopilotStatusLevel = _autopilot.Status.Severity;
+            _autopilot.FillLines(AscentLines);
+            AscentStatusLine = -1;
+            if (AscentLines[0] == null)
+            {
+                AscentLines[0]   = _autopilot.Status.Text;
+                AscentStatusLine = 0;
+            }
+
+            if (autopilotStatusLevel != AscentStatusLevel.NORMAL && AscentLines[0] != _autopilot.Status.Text)
+            {
+                AscentStatusLine              = AscentLines.Length - 1;
+                AscentLines[AscentStatusLine] = _autopilot.Status.Text;
+            }
+            else if (AscentLines[0] == _autopilot.Status.Text)
+            {
+                AscentStatusLine = 0;
+            }
             UpdatePhaseLines();
             Profiler.EndSample();
         }
@@ -267,8 +295,8 @@ namespace MuMech
             if (mjPhase < Core.StageStats.VacStats.Count)
                 stageDeltaV = Core.StageStats.VacStats[mjPhase].DeltaV;
 
-            // a coast during a stage splits it into two burns of the same MJ phase, so subtract every burn of this stage up to and
-            // including this one to show what is left after it
+            // a coast during a stage splits it into two burns of the same MJ phase, and so do the rise, the pitchover and the
+            // gravity turn, so subtract every burn of this stage up to and including this one to show what is left after it
             double usedDV = 0;
             for (int i = 0; i <= psgPhase; i++)
                 if (!solution.CoastPhase(i) && solution.MJPhase(i) == mjPhase)
@@ -279,7 +307,16 @@ namespace MuMech
             // eliminate some of the noise
             if (Math.Abs(excessDV) < 2.5) excessDV = 0;
 
-            return $"burn: {kspStage} {solution.Tgo(t, psgPhase):F1}s {solution.DV(t, psgPhase):F1}m/s ({excessDV:F1}m/s)";
+            return $"{BurnName(solution.Phases[psgPhase])}: {kspStage} {solution.Tgo(t, psgPhase):F1}s {solution.DV(t, psgPhase):F1}m/s ({excessDV:F1}m/s)";
+        }
+
+        // what the burn is, for its line
+        private static string BurnName(Phase phase)
+        {
+            if (phase.Rise) return "rise";
+            if (phase.Pitchover) return "pitchover";
+            if (phase.ZeroLift) return "gravity turn";
+            return phase.Unguided ? "unguided" : "guided";
         }
 
         public override string GetName() => CachedLocalizer.Instance.MechJebAscentTitle; //"Ascent Guidance"

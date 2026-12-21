@@ -39,7 +39,7 @@ namespace KodeKit
         {
             Row = row;
             Model = model;
-            binder = new PartBinder(model);
+            binder = new PartBinder(model, StyleStates.FromModel, StyleFlags.Highlighted);
             model.MoreRequested += OpenMore;
             // the model outlives the view (a file picker's, a host's): the window closing detaches both
             DestroyHook.On(row.gameObject, () =>
@@ -93,11 +93,11 @@ namespace KodeKit
         UIButton MoreAt()
         {
             if (more != null) return more;
-            more = KodeWindow.ListRow(Row, KodeWindow.Loc("#MechJeb_NewUI_BreadcrumbMore"), () => Model.Press(BreadcrumbModel.MoreSlot, 0, KodeWindow.Pointer));
+            more = KodeWindow.ListRow(Row, KodeWindow.Loc(KodeKitHost.LocPrefix + "BreadcrumbMore"), () => Model.Press(BreadcrumbModel.MoreSlot, 0, KodeWindow.Pointer));
             Style(more);
             // its id is the same in every language (the text is the localized "…")
-            KodeWindow.NameButton(more, "#MechJeb_NewUI_BreadcrumbMore");
-            Tooltips.Add(more.gameObject, "#MechJeb_NewUI_BreadcrumbMoreTip");
+            KodeWindow.NameButton(more, KodeKitHost.LocPrefix + "BreadcrumbMore");
+            Tooltips.Add(more.gameObject, KodeKitHost.LocPrefix + "BreadcrumbMoreTip");
             binder.Bind(BreadcrumbModel.MoreSlot, 0, more.GetComponent<StyledPart>(), more.GetComponent<Button>());
             menu = more.gameObject.AddComponent<ContextMenuTrigger>();
             menu.Entries = () =>
@@ -182,9 +182,9 @@ namespace KodeKit
         /// reported by <see cref="BreadcrumbModel.ValueChanged"/>. A path longer than <paramref name="maxShown"/> entries folds its middle
         /// into a "…" entry that opens a menu of the places folded. The crumbs are pointer-only in game, as a tree's rows.
         /// </summary>
-        public BreadcrumbView Breadcrumb(UIObject parent, out BreadcrumbModel model, int maxShown = 4, string label = null)
+        public BreadcrumbView Breadcrumb(UIObject parent, out BreadcrumbModel model, int maxShown = 4, string label = null, Func<bool> enabled = null)
         {
-            var made = new BreadcrumbModel(maxShown);
+            var made = new BreadcrumbModel(maxShown, enabled);
             made.Label = ShownLabel(label ?? LabelBefore(parent)) ?? Behaviour.Frame.Label;
             model = made;
             return Breadcrumb(parent, made);
@@ -194,7 +194,7 @@ namespace KodeKit
         public BreadcrumbView Breadcrumb(UIObject parent, BreadcrumbModel model)
         {
             if (string.IsNullOrEmpty(model.Label)) model.Label = Behaviour.Frame.Label;
-            model.MoreLabel = Loc("#MechJeb_NewUI_BreadcrumbMore");
+            model.MoreLabel = Loc(KodeKitHost.LocPrefix + "BreadcrumbMore");
             Layout row = Row(parent);
             row.Spacing(2);
             return new BreadcrumbView(this, row, model);

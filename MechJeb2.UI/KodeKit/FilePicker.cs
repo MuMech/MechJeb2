@@ -38,14 +38,14 @@ namespace KodeKit
         public static DialogModel Open(KodeWindow win, string root, string filter, Action<string> onPick, out FilePickerModel model,
             Func<string, IEnumerable<FileEntry>> list, string title)
         {
-            string shownTitle = title ?? "#MechJeb_NewUI_FilePickerTitle";
-            var picker = new FilePickerModel(root, list ?? Disk, filter) { Label = KodeWindow.Loc(shownTitle), ConfirmLabel = KodeWindow.Loc("#MechJeb_NewUI_OK") };
-            picker.Path.Label = KodeWindow.Loc("#MechJeb_NewUI_FilePickerPath");
+            string shownTitle = title ?? KodeKitHost.LocPrefix + "FilePickerTitle";
+            var picker = new FilePickerModel(root, list ?? Disk, filter) { Label = KodeWindow.Loc(shownTitle), ConfirmLabel = KodeWindow.Loc(KodeKitHost.LocPrefix + "OK") };
+            picker.Path.Label = KodeWindow.Loc(KodeKitHost.LocPrefix + "FilePickerPath");
             model = picker;
             var d = new DialogModel(shownTitle, null)
             {
-                ConfirmText = "#MechJeb_NewUI_OK",
-                CancelText = "#MechJeb_NewUI_Cancel",
+                ConfirmText = KodeKitHost.LocPrefix + "OK",
+                CancelText = KodeKitHost.LocPrefix + "Cancel",
                 Width = DialogWidth,
                 ConfirmWhen = () => picker.CanConfirm
             };
@@ -71,7 +71,7 @@ namespace KodeKit
         {
             w.Breadcrumb(body, picker.Path);
             var tree = new TreeList<FileEntry>(w, body, TreeHeight, picker.Tree, row => row.Node.Label, (node, row) => picker.Select(node.Key, KodeWindow.Pointer));
-            tree.List.EmptyLabel("#MechJeb_NewUI_FilePickerEmpty");
+            tree.List.EmptyLabel(KodeKitHost.LocPrefix + "FilePickerEmpty");
             // the selected file's row, from the picker's part flags: painted when it scrolls in and when the selection moves
             var binder = new PartBinder(picker, StyleFlags.On);
             binder.BindRows(FilePickerModel.NodeSlot, k => RowPart(tree, k));

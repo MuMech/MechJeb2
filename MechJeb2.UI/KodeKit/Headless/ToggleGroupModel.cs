@@ -26,7 +26,8 @@ namespace KodeKit.Headless
     /// toggles. The highlight starts on the first item that is on, or the first item.</item>
     /// <item>While <see cref="Enabled"/> is false (<see cref="EnabledWhen"/>), presses and keys do nothing.</item>
     /// <item>Its parts (<see cref="IPartProps"/>): the group (Disabled while disabled) and one item per entry (On: it is on;
-    /// Highlighted: the one the keys act on; Disabled with the group). An item is a button that is On (a toggle button, as a chip
+    /// Highlighted: the one the keys act on, from a key until a press, a <see cref="Set"/> or a change from outside hides the cursor;
+    /// Disabled with the group). An item is a button that is On (a toggle button, as a chip
     /// is: a single group may have none on, which a radio group may not); a press on an item toggles it.</item>
     /// <item>A key or a press allocates nothing once the selection's key list has grown to the items' count.</item>
     /// </list>
@@ -135,6 +136,19 @@ namespace KodeKit.Headless
         public int Highlight => nav.Highlight;
 
         /// <summary>
+        /// Whether the keys' cursor is drawn (the <see cref="Highlight"/> item is Highlighted): from a key on the group until a press, a
+        /// <see cref="Set"/> or a change made to the <see cref="Selection"/> from outside hides it. <see cref="Highlight"/> stays where it is.
+        /// </summary>
+        public bool CursorShown { get; private set; }
+
+        void ShowCursor(bool shown)
+        {
+            if (CursorShown == shown) return;
+            CursorShown = shown;
+            Touch();
+        }
+
+        /// <summary>
         /// Turns <paramref name="item"/> on or off as the group's rules say (see the summary). True when the selection changed; false
         /// outside the items, while disabled, or when the press changes nothing.
         /// </summary>
@@ -142,7 +156,10 @@ namespace KodeKit.Headless
 
         bool Toggle(int item, ChangeSource source, ChangeReason reason)
         {
-            if (item < 0 || item >= Count || !Enabled) return false;
+            if (item < 0 || item >= Count) return false;
+            // a press hides the keys' cursor; Space or Enter keeps it
+            if (reason == ChangeReason.ItemPress) ShowCursor(false);
+            if (!Enabled) return false;
             bool on = IsOn(item);
             if (!multiple && on && !deselectable) return false;
             int before = Begin(source, reason);
@@ -177,6 +194,7 @@ namespace KodeKit.Headless
         {
             if (items == null) throw new ArgumentNullException(nameof(items));
             if (!Enabled) return false;
+            ShowCursor(false);
             int n = Count;
             var keep = new List<int>(items.Count);
             for (int i = 0; i < items.Count; i++)
@@ -230,7 +248,8 @@ namespace KodeKit.Headless
                 dirty = true;
                 return;
             }
-            // a change made from outside: the program's
+            // a change made from outside: the program's, which hides the keys' cursor
+            CursorShown = false;
             Touch();
             ValueChanged?.Invoke();
         }
@@ -259,6 +278,7 @@ namespace KodeKit.Headless
                 case PartKey.Enter:
                 case PartKey.Space:
                     if (at < 0) return false;
+                    ShowCursor(true);
                     Toggle(at, source, ChangeReason.Enter);
                     return true;
                 case PartKey.Left:
@@ -272,8 +292,11 @@ namespace KodeKit.Headless
             }
         }
 
+        // a key of the group's shows the cursor, also at an edge where the highlight stays (false); Up and Down in a row are not its keys
         bool MoveHighlight(int at, PartKey key)
         {
+            if (columns == 0 && (key == PartKey.Up || key == PartKey.Down)) return false;
+            ShowCursor(true);
             if (columns > 0) return nav.Set(grid.KeyTarget(at, key), ChangeReason.ListNavigation);
             switch (key)
             {
@@ -285,7 +308,7 @@ namespace KodeKit.Headless
             }
         }
 
-        // the highlight is on the first item that is on, or the first item, until a key or a press has put it somewhere
+        // a key starts from the first item that is on, or the first item, until a key or a press has put the highlight somewhere
         void Place()
         {
             if (nav.Highlight >= 0 && nav.Highlight < Count) return;
@@ -352,8 +375,11 @@ namespace KodeKit.Headless
         static readonly PartSlot GridPart = new PartSlot("item", PartRole.Button, true, true, GridKeys);
         readonly PartsClock clock = new PartsClock();
 
-        void Touch() =>
-            clock.Touch(PartsClock.Mix(PartsClock.Mix(PartsClock.Mix(PartsClock.Mix(Selection.Version, nav.Highlight), Enabled ? 1 : 0), multiple ? 1 : 0), Count));
+        void Touch() => clock.Touch(Stamp());
+
+        int Stamp() =>
+            PartsClock.Mix(PartsClock.Mix(PartsClock.Mix(PartsClock.Mix(PartsClock.Mix(Selection.Version, nav.Highlight), CursorShown ? 1 : 0),
+                Enabled ? 1 : 0), multiple ? 1 : 0), Count);
 
         public int PartsVersion => clock.Version;
 
@@ -364,11 +390,7 @@ namespace KodeKit.Headless
         }
 
         /// <summary>Takes a stamp of what its parts show (an item turned on, the group enabled) once a frame. True when their flags changed.</summary>
-        public bool Sync()
-        {
-            Place();
-            return clock.Touch(PartsClock.Mix(PartsClock.Mix(PartsClock.Mix(PartsClock.Mix(Selection.Version, nav.Highlight), Enabled ? 1 : 0), multiple ? 1 : 0), Count));
-        }
+        public bool Sync() => clock.Touch(Stamp());
 
         public int SlotCount => 2;
 
@@ -380,12 +402,15 @@ namespace KodeKit.Headless
 
         public int ItemCount(int slot) => slot == 0 ? 1 : slot == ItemSlot ? Count : 0;
 
-        /// <summary>The group: Disabled while disabled; an item: On when it is on, Highlighted when the keys act on it, Disabled with the group.</summary>
+        /// <summary>
+        /// The group: Disabled while disabled; an item: On when it is on, Highlighted when the keys act on it while the cursor shows
+        /// (<see cref="CursorShown"/>), Disabled with the group.
+        /// </summary>
         public PartFlags Flags(int slot, int item)
         {
             PartFlags disabled = PartProps.If(!Enabled, PartFlags.Disabled);
             if (slot == 0) return disabled;
-            return disabled | PartProps.If(IsOn(item), PartFlags.On) | PartProps.If(item == Highlight, PartFlags.Highlighted);
+            return disabled | PartProps.If(IsOn(item), PartFlags.On) | PartProps.If(CursorShown && item == Highlight, PartFlags.Highlighted);
         }
 
         public string LabelOf(int slot, int item) =>

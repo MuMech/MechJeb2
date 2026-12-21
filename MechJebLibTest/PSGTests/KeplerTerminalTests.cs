@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: LicenseRef-PD-hp OR Unlicense OR CC0-1.0 OR 0BSD OR MIT-0 OR MIT OR LGPL-2.1+
  */
 
+using System;
 using System.Collections.Generic;
 using MechJebLib.Functions;
 using MechJebLib.Primitives;
@@ -12,7 +13,8 @@ using static System.Math;
 
 namespace MechJebLibTest.PSGTests
 {
-    // Kepler4 and Kepler5 in normalized units (mu = 1), see PSG-10.
+    // Kepler4 and Kepler5 in normalized units (mu = 1), see PSG-10, and the periapsis insertion of nearly circular Kepler
+    // targets (CircularTargets).
     public class KeplerTerminalTests
     {
         private static double[] Evaluate(ITerminal terminal, V3 r, V3 v, out double[,] jac)
@@ -37,7 +39,10 @@ namespace MechJebLibTest.PSGTests
         private static (V3 r, V3 v) State(double sma, double ecc, double inc, double lan, double argp, double nu) =>
             Astro.StateVectorsFromKeplerian(1.0, sma * (1 - ecc * ecc), ecc, inc, lan, argp, nu);
 
-        // circular through hyperbolic, prograde, polar and retrograde (h along +z, in the equator, and along -z)
+        // the least eccentric targets that keep the Kepler rows, below CircularTargets.CIRCULAR_ECC they insert at the periapsis
+        private const double JUST_ELLIPTICAL = 2e-3;
+
+        // nearly circular through hyperbolic, prograde, polar and retrograde (h along +z, in the equator, and along -z)
         public static IEnumerable<object[]> Kepler5Targets()
         {
             var targets = new[]
@@ -46,8 +51,7 @@ namespace MechJebLibTest.PSGTests
                 new[] { 1, 0.1, 0, 1.0, 2.0 },
                 new[] { 1, 0.1, PI, 1.0, 2.0 },
                 new[] { 1, 0.1, PI / 2, 1.0, 2.0 },
-                new[] { 1, 1e-4, 0.5, 1.0, 2.0 },
-                new[] { 1, 0, 0.5, 1.0, 2.0 },
+                new[] { 1, JUST_ELLIPTICAL, 0.5, 1.0, 2.0 },
                 new[] { 1, 0.9, 0.5, 1.0, 2.0 },
                 new[] { -2, 1.5, 0.5, 1.0, 2.0 },
                 new[] { 1.3, 0.2391, 0.4993, 4.712, 1.6625 }
@@ -149,7 +153,7 @@ namespace MechJebLibTest.PSGTests
         [Fact]
         public void Kepler4EccentricityResidualIsFirstOrder()
         {
-            const double ECC = 1e-3;
+            const double ECC = JUST_ELLIPTICAL;
             const double DECC = 1e-5;
 
             var terminal = new Kepler4(1, ECC, 0.5, 1.0);
@@ -177,6 +181,88 @@ namespace MechJebLibTest.PSGTests
             (f[0] - DECC).ShouldBeZero(1e-14);
             for (int i = 1; i < 4; i++)
                 f[i].ShouldBeZero(1e-15);
+        }
+
+        public enum Kind { KEPLER3, KEPLER4, KEPLER5 }
+
+        private const double SMA = 1.3;
+        private const double LAN = 1.0;
+        private const double ARGP = 2.0;
+
+        private static ITerminal Create(Kind kind, double ecc, double inc) =>
+            kind switch
+            {
+                Kind.KEPLER3 => new Kepler3(SMA, ecc, inc),
+                Kind.KEPLER4 => new Kepler4(SMA, ecc, inc, LAN),
+                Kind.KEPLER5 => new Kepler5(SMA, ecc, inc, LAN, ARGP),
+                _            => throw new ArgumentOutOfRangeException(nameof(kind))
+            };
+
+        public static IEnumerable<object[]> NearlyCircularTargets()
+        {
+            foreach (Kind kind in Enum.GetValues(typeof(Kind)))
+            foreach (double ecc in new[] { 0, 5e-4 })
+            foreach (double inc in new[] { 0.5, 0 })
+                yield return new object[] { kind, ecc, inc };
+        }
+
+        // below CircularTargets.CIRCULAR_ECC the Kepler terminals insert at the periapsis: their rows are the
+        // FlightPathAngle4/5 rows at the periapsis radius and velocity with zero flight path angle
+        [Theory]
+        [MemberData(nameof(NearlyCircularTargets))]
+        public void NearlyCircularTargetsInsertAtThePeriapsis(Kind kind, double ecc, double inc)
+        {
+            double rp = SMA * (1 - ecc);
+            double vp = Sqrt(2 / rp - 1 / SMA);
+
+            ITerminal terminal = Create(kind, ecc, inc);
+            ITerminal fpa = kind == Kind.KEPLER3 ? (ITerminal)new FlightPathAngle4(0, rp, vp, inc) : new FlightPathAngle5(0, rp, vp, inc, LAN);
+
+            terminal.NumConstraints.ShouldEqual(fpa.NumConstraints);
+
+            // off the periapsis, so the rows and their Jacobian are not trivially zero
+            (V3 r, V3 v) = State(SMA, ecc, inc, LAN, ARGP, 1.0);
+
+            double[] f = Evaluate(terminal, r, v, out double[,] jac);
+            double[] fFpa = Evaluate(fpa, r, v, out double[,] jacFpa);
+
+            for (int i = 0; i < f.Length; i++)
+            {
+                f[i].ShouldEqual(fFpa[i], 0);
+                for (int k = 0; k < 6; k++)
+                    jac[i, k].ShouldEqual(jacFpa[i, k], 0);
+            }
+
+            // every point of a circular target is its periapsis, otherwise the insertion is pinned there
+            double offPeriapsis = 0;
+            foreach (double fi in f)
+                offPeriapsis = Max(offPeriapsis, Abs(fi));
+
+            if (ecc == 0)
+                offPeriapsis.ShouldBeZero(1e-14);
+            else
+                offPeriapsis.ShouldBeGreaterThan(1e-4);
+
+            (V3 rp0, V3 vp0) = State(SMA, ecc, inc, LAN, ARGP, 0);
+
+            foreach (double fi in Evaluate(terminal, rp0, vp0, out _))
+                fi.ShouldBeZero(1e-14);
+        }
+
+        // just above the cutoff the Kepler3 and Kepler4 rows stay, and the insertion point is free
+        [Theory]
+        [InlineData(Kind.KEPLER3, 3)]
+        [InlineData(Kind.KEPLER4, 4)]
+        public void JustAboveTheCutoffKeepsTheKeplerRows(Kind kind, int rows)
+        {
+            ITerminal terminal = Create(kind, JUST_ELLIPTICAL, 0.5);
+
+            terminal.NumConstraints.ShouldEqual(rows);
+
+            (V3 r, V3 v) = State(SMA, JUST_ELLIPTICAL, 0.5, LAN, ARGP, 1.0);
+
+            foreach (double fi in Evaluate(terminal, r, v, out _))
+                fi.ShouldBeZero(1e-14);
         }
     }
 }

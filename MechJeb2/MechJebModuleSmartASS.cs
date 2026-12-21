@@ -143,6 +143,9 @@ namespace MuMech
         /// </summary>
         internal bool OtherUsersControlAttitude { get; private set; }
 
+        // SmartASS engaged a target since it was last OFF, so losing the attitude controller means its target is gone
+        private bool engaged;
+
         /// <summary>
         /// True while another module (not SmartASS) uses the attitude controller, as of now rather than the last tick, and without
         /// CheckOtherUsers' auto-disable.
@@ -347,6 +350,7 @@ namespace MuMech
                     Core.Attitude.AttitudeTo(attitude, reference, this);
             }
 
+            engaged = true;
             ApplySurfaceState();
 
             if (resetPID) { Core.Attitude.Controller.Reset(); }
@@ -357,8 +361,9 @@ namespace MuMech
             base.OnFixedUpdate();
 
             // A lost target or node, or the end of another autopilot, clears every attitude user: SmartASS no longer steers, so it
-            // shows OFF instead of a target nothing holds
-            if (target != Target.OFF && !Core.Attitude.Users.Contains(this))
+            // shows OFF instead of a target nothing holds. A target picked without engaging (SURF, which waits for EXECUTE) holds
+            // nothing yet and stays.
+            if (target != Target.OFF && engaged && !Core.Attitude.Users.Contains(this))
                 target = Target.OFF;
 
             bool otherUsersBefore = OtherUsersControlAttitude;
@@ -366,8 +371,11 @@ namespace MuMech
 
             // the other autopilot left the attitude controller to SmartASS (auto-disable off): steer to SmartASS's own target again,
             // not to the one that autopilot left
-            if (otherUsersBefore && !OtherUsersControlAttitude && target != Target.OFF)
+            if (otherUsersBefore && !OtherUsersControlAttitude && target != Target.OFF && Core.Attitude.Users.Contains(this))
                 Engage(false);
+
+            if (target == Target.OFF)
+                engaged = false;
 
             if (!OtherUsersControlAttitude)
                 ApplySurfaceState();

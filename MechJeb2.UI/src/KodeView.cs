@@ -1,4 +1,7 @@
 using KodeKit;
+using KodeUI;
+using KSP.Localization;
+using TMPro;
 using UnityEngine;
 
 namespace MuMech.UI
@@ -16,8 +19,9 @@ namespace MuMech.UI
 
     /// <summary>
     /// A KodeKit window for one DisplayModule. The module stays the source of truth for open/closed (Enabled),
-    /// position (WindowVector in flight, WindowVectorEditor in the editor, in IMGUI units / GuiUtils.Scale),
-    /// window lock and persistence; the view only draws it.
+    /// position (WindowVector in flight, WindowVectorEditor in the editor, in IMGUI units / GuiUtils.Scale), screen
+    /// (WindowScreen, WindowScreenEditor: 1 is the main screen, 2 SideView's) and position on screen 2 (WindowVector2,
+    /// WindowVector2Editor), window lock and persistence; the view only draws it.
     /// </summary>
     public abstract class KodeView
     {
@@ -57,7 +61,10 @@ namespace MuMech.UI
             Window.ModuleName = AgentName;
             Window.OnClose = () => Module.Enabled = false;
             Window.Edited = () => Module.Dirty = true;
+            // the screen it is built on: 1 for a window saved on 2 while SideView has no canvas, whose saved screen stays 2
+            Screen = SideViewScreen.ScreenOf(canvas);
             BuildContents(Window);
+            AddScreenButton(Window);
             builtOverlay = Module.IsOverlay;
             if (builtOverlay) MakeOverlay();
             LastContentsMs = MsSince(start);
@@ -92,15 +99,77 @@ namespace MuMech.UI
             if (Window.Root.gameObject.activeSelf) StorePosition();
         }
 
-        // DisplayModule.WindowPos keeps one position per scene
+        // the module keeps one position per scene and per screen
         Vector4 StoredPosition
         {
-            get => HighLogic.LoadedSceneIsEditor ? Module.WindowVectorEditor : Module.WindowVector;
-            set
+            get => Module.WindowVectorOn(Screen);
+            set => Module.SetWindowVectorOn(Screen, value);
+        }
+
+        /// <summary>The screen the window is on now: 1, KSP's, or 2, SideView's.</summary>
+        public int Screen { get; private set; } = 1;
+
+        /// <summary>
+        /// The screen the window was last put on, one per scene (DisplayModule.WindowScreenHere): the window is built there, or on
+        /// screen 1 while SideView has no canvas.
+        /// </summary>
+        public int SavedScreen
+        {
+            get => Module.WindowScreenHere;
+            private set => Module.WindowScreenHere = value;
+        }
+
+        UIButton screenButton;
+        TMP_Text screenText;
+        string screenTooltip;
+
+        /// <summary>
+        /// The title bar's screen button: the screen's number in a 16:9 framed box, like a small monitor; a press moves the window to
+        /// the other screen. Shown only while SideView can hold a canvas. A window saved on screen 2 but built on 1 (SideView's canvas
+        /// came later) moves there.
+        /// </summary>
+        void AddScreenButton(KodeWindow w)
+        {
+            screenButton = w.TitleButton(Screen.ToString(), () => MoveToScreen(3 - Screen));
+            screenButton.GetComponent<StyledPart>().Part = KodeKit.Headless.StyleParts.TitleBox;
+            // as tall as the other title-bar buttons (their size is set first, by the theme), 16:9 wide
+            var size = screenButton.GetComponent<UnityEngine.UI.LayoutElement>();
+            KodeWindow.Styled(screenButton.gameObject, _ => size.minWidth = size.preferredWidth = Mathf.Round(size.preferredHeight * 16f / 9f));
+            KodeWindow.NameButton(screenButton, "#MechJeb_NewUI_Label_Screen");
+            screenText = screenButton.GetComponentInChildren<TMP_Text>();
+            screenTooltip = Localizer.Format("#MechJeb_NewUI_ScreenMove", 3 - Screen);
+            Tooltips.Add(screenButton.gameObject, () => screenTooltip);
+            GameObject button = screenButton.gameObject;
+            button.SetActive(SideViewScreen.Available);
+            w.AddSync(() =>
             {
-                if (HighLogic.LoadedSceneIsEditor) Module.WindowVectorEditor = value;
-                else Module.WindowVector = value;
-            }
+                bool available = SideViewScreen.Available;
+                if (button.activeSelf != available) button.SetActive(available);
+                if (available && Screen == 1 && SavedScreen == 2) MoveToScreen(2);
+            });
+        }
+
+        /// <summary>
+        /// Moves the window to <paramref name="screen"/> (1, KSP's, or 2, SideView's) at its stored position there, above the other
+        /// windows, and saves that screen. Nothing happens when it is on that screen already, or SideView has no canvas for it, or
+        /// only one not sized yet (<see cref="SideViewScreen.Settling" />).
+        /// </summary>
+        public void MoveToScreen(int screen)
+        {
+            if (Window == null || screen == Screen) return;
+            RectTransform target = screen == 2 ? SideViewScreen.Canvas : screen == 1 ? SideViewScreen.For(1) : null;
+            // SideView's canvas, newly made, doesn't have its display's size yet: the window would land, and be saved, in the wrong place
+            if (target == null || screen == 2 && SideViewScreen.Settling) return;
+            if (Visible) StorePosition();
+            Window.Root.transform.SetParent(target, false);
+            Screen = screen;
+            SavedScreen = screen;
+            Module.Dirty = true;
+            Vector4 v = StoredPosition;
+            Window.Behaviour.SetImguiPosition(new Vector2(v.x, v.y), GuiUtils.Scale);
+            Window.Behaviour.BringToFront();
+            screenText.text = Screen.ToString();
+            screenTooltip = Localizer.Format("#MechJeb_NewUI_ScreenMove", 3 - Screen);
         }
 
         void StorePosition()

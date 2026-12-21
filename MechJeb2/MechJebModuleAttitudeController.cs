@@ -36,9 +36,6 @@ namespace MuMech
 
         public bool RCSAuto = false;
 
-        // RCS auto turns the RCS group off only when it turned it on itself: the player, the node executor's RCS burn, the ullage
-        // or the spin-up may need it on
-        private bool _rcsAutoTurnedOn;
         private readonly bool _attitudeRCSControl = true;
 
         [Persistent(pass = (int)Pass.GLOBAL)]
@@ -147,7 +144,11 @@ namespace MuMech
             Controller = _controllers[ActiveController];
         }
 
-        protected override void OnModuleDisabled() => Controller.OnModuleDisabled();
+        protected override void OnModuleDisabled()
+        {
+            Controller.OnModuleDisabled();
+            Core.RCS?.Users.Remove(this);
+        }
 
         public override void OnLoad(ConfigNode local, ConfigNode type, ConfigNode global)
         {
@@ -365,29 +366,44 @@ namespace MuMech
             SetAxisControl(liftedOff, liftedOff, liftedOff && forceRoll);
         }
 
-        // pitch/heading variant of LimitedAttitudeTo
+        // pitch/heading variant of LimitedAttitudeTo.  The heading and pitch are held as given unless the AoA limiter turns the
+        // direction: one straight up has no heading of its own to read back, and with forceRoll a heading read from its rounding
+        // is a roll command (the start of a pitch program, which is at 90°).
         public void LimitedAttitudeTo(double heading, double pitch, bool forceRoll, double roll, Func<Vector3d, Vector3d> aoaLimiter,
             object controller)
         {
             Vector3d headingVector = Math.Sin(heading * UtilMath.Deg2Rad) * VesselState.East +
                 Math.Cos(heading * UtilMath.Deg2Rad) * VesselState.North;
 
-            Vector3d direction = Math.Cos(pitch * UtilMath.Deg2Rad) * headingVector
-                + Math.Sin(pitch * UtilMath.Deg2Rad) * VesselState.Up;
+            Vector3d direction = (Math.Cos(pitch * UtilMath.Deg2Rad) * headingVector
+                + Math.Sin(pitch * UtilMath.Deg2Rad) * VesselState.Up).normalized;
 
-            LimitedAttitudeTo(direction, forceRoll, roll, aoaLimiter, controller);
+            Vector3d limited = aoaLimiter(direction);
+            if (limited.Equals(direction))
+                HoldAttitude(direction, heading, pitch, forceRoll, roll, controller);
+            else
+                HoldLimited(limited, forceRoll, roll, controller);
         }
 
         // applies the AoA limiter to the direction, then holds the given roll if forceRoll is set
         public void LimitedAttitudeTo(Vector3d direction, bool forceRoll, double roll, Func<Vector3d, Vector3d> aoaLimiter, object controller)
         {
-            direction = aoaLimiter(direction.normalized);
+            HoldLimited(aoaLimiter(direction.normalized), forceRoll, roll, controller);
+        }
 
-            // calculate pitch and heading after applying AoA limiter
+        // the limited direction, at the pitch and heading read back from it
+        private void HoldLimited(Vector3d direction, bool forceRoll, double roll, object controller)
+        {
             double pitch = 90 - Vector3d.Angle(direction, VesselState.Up);
             double heading = Clamp360(UtilMath.Rad2Deg * Math.Atan2(Vector3d.Dot(direction, VesselState.East),
                 Vector3d.Dot(direction, VesselState.North)));
 
+            HoldAttitude(direction, heading, pitch, forceRoll, roll, controller);
+        }
+
+        // the direction, rolled to roll at that heading and pitch with forceRoll
+        private void HoldAttitude(Vector3d direction, double heading, double pitch, bool forceRoll, double roll, object controller)
+        {
             if (forceRoll)
                 AttitudeTo(heading, pitch, roll, controller, fixCOT: true);
             else
@@ -516,6 +532,11 @@ namespace MuMech
             absErr.y = Math.Abs(deltaEuler.y);
             absErr.z = Math.Abs(deltaEuler.z);
 
+            // RCS auto keeps the group on through the RCS controller while far off the target, until aligned for 50 ticks: the
+            // controller gives it back, or leaves it on while another module holds it
+            if (!RCSAuto)
+                Core.RCS.Users.Remove(this);
+
             if (absErr.x < 0.4 && absErr.y < 0.4 && absErr.z < 0.4)
             {
                 if (_timeCount < 50)
@@ -524,24 +545,15 @@ namespace MuMech
                 }
                 else
                 {
-                    if (RCSAuto && _rcsAutoTurnedOn)
-                        if (_attitudeRCSControl && Core.RCS.Users.Count == 0)
-                        {
-                            Part.vessel.ActionGroups.SetGroup(KSPActionGroup.RCS, false);
-                            _rcsAutoTurnedOn = false;
-                        }
+                    Core.RCS.Users.Remove(this);
                 }
             }
             else if (absErr.x > 1.0 || absErr.y > 1.0 || absErr.z > 1.0)
             {
                 _timeCount = 0;
                 if (RCSAuto && (absErr.x > 3.0 || absErr.y > 3.0 || absErr.z > 3.0) &&
-                    Core.Thrust.Limiter != MechJebModuleThrustController.LimitMode.UNSTABLE_IGNITION)
-                    if (_attitudeRCSControl && !Part.vessel.ActionGroups[KSPActionGroup.RCS])
-                    {
-                        Part.vessel.ActionGroups.SetGroup(KSPActionGroup.RCS, true);
-                        _rcsAutoTurnedOn = true;
-                    }
+                    Core.Thrust.Limiter != MechJebModuleThrustController.LimitMode.UNSTABLE_IGNITION && _attitudeRCSControl)
+                    Core.RCS.Users.Add(this);
             }
         } // end of SetFlightCtrlState
     }

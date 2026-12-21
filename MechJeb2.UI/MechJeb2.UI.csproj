@@ -6,7 +6,10 @@
       KodeUI and KodeKit are compiled into this assembly (KSP binds assemblies by name, so a separate
       KodeUI.dll could collide with another mod's copy). KodeKit (widgets, bindings, themes on top of
       KodeUI) lives in KodeKit/ here; KodeUI/ is a copy of the sources of https://github.com/sarbian/KodeUI
-      at 028950f (5fca133 plus extra padding on UIText), with only their UTF-8 BOMs removed.
+      at 028950f (5fca133 plus extra padding on UIText) and its load on first use (ResourceLoader, no KodeUI_Loader addon:
+      sarbian/KodeUI branch fix/load-on-first-use), with only their UTF-8 BOMs removed. src/KodeKitHost.cs holds this copy's
+      settings (its text key prefix, agent argument, overlay offset): another mod's copy has its own (KodeKit/LAYOUTS.md,
+      "Another mod's copy").
     -->
 
     <PropertyGroup>

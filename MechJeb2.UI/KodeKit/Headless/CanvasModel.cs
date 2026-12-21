@@ -862,7 +862,10 @@ namespace KodeKit.Headless
 
         public int ItemCount(int slot) => slot == CanvasSlot ? 1 : slot == NodeSlot ? nodes.Count : slot == LinkSlot ? links.Count : slot == PortSlot ? PortTotal : 0;
 
-        /// <summary>The canvas: Disabled. A node: On while selected, Grabbed while dragged. A link: On while selected. A port: On while it starts the pending link.</summary>
+        /// <summary>
+        /// The canvas: Disabled. A node: On while selected, Grabbed while dragged, Disabled with the canvas (its ports fade with it). A
+        /// link: On while selected. A port: On while it starts the pending link.
+        /// </summary>
         public PartFlags Flags(int slot, int item)
         {
             switch (slot)
@@ -871,7 +874,8 @@ namespace KodeKit.Headless
                     return PartProps.If(!Enabled, PartFlags.Disabled);
                 case NodeSlot:
                     if (item < 0 || item >= nodes.Count) return PartFlags.None;
-                    return PartProps.If(selKind == CanvasSelection.Node && nodes[item].Id == selId, PartFlags.On) | PartProps.If(item == DragIndex, PartFlags.Grabbed);
+                    return PartProps.If(selKind == CanvasSelection.Node && nodes[item].Id == selId, PartFlags.On) | PartProps.If(item == DragIndex, PartFlags.Grabbed) |
+                           PartProps.If(!Enabled, PartFlags.Disabled);
                 case LinkSlot:
                     if (item < 0 || item >= links.Count) return PartFlags.None;
                     return PartProps.If(selKind == CanvasSelection.Link && links[item].Id == selId, PartFlags.On);

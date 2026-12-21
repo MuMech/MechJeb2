@@ -40,6 +40,8 @@ namespace MechJebLib.PSG.Terminal
         public double    TargetOrbitalEnergy() => double.PositiveInfinity;
         public double    IncT()                => _incT;
         public double    GuessRadius()         => _rT;
+        public double    GuessVelocity()       => -1;
+        public double    GuessFPA()            => _gammaT;
 
         public int NumConstraints { get; }
 
@@ -67,9 +69,5 @@ namespace MechJebLib.PSG.Terminal
 
             Dual VelocityOrthogonalityConstraint(DualV3[] p) => DualV3.Dot(p[0], iHT);
         }
-
-        public ITerminal GetFPA() => this;
-
-        public bool IsFPA() => true;
     }
 }

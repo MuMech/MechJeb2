@@ -14,6 +14,7 @@ namespace KodeUI
 			if (String.IsNullOrEmpty (name)) {
 				return null;
 			}
+			ResourceLoader.EnsureLoaded ();
 			Sprite s;
 			sprites.TryGetValue (name, out s);
 			Debug.Log ($"[SpriteLoader] GetSprite {name} {s}");

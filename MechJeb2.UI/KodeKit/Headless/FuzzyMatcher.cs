@@ -189,17 +189,16 @@ namespace KodeKit.Headless
     /// <summary>The English name an item is also found by, from its localization token.</summary>
     public static class FuzzyKeys
     {
-        const string Prefix = "MechJeb_";
-
         /// <summary>
-        /// The token without its <c>#</c> and <c>MechJeb_</c> prefix: <c>#MechJeb_Altitude_ASL</c> gives <c>Altitude_ASL</c>
-        /// (an underscore is a word break to the matcher). Null stays null; a token without the prefix keeps its text.
+        /// The token without its <c>#</c> and the caller's <paramref name="prefix"/> (MechJeb's <c>MechJeb_</c>):
+        /// <c>#MechJeb_Altitude_ASL</c> gives <c>Altitude_ASL</c> (an underscore is a word break to the matcher). Null stays null; a
+        /// token without the prefix, or a null or empty prefix, keeps its text after the <c>#</c>.
         /// </summary>
-        public static string FromToken(string token)
+        public static string FromToken(string token, string prefix)
         {
             if (token == null) return null;
             if (token.StartsWith("#", StringComparison.Ordinal)) token = token.Substring(1);
-            if (token.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase)) token = token.Substring(Prefix.Length);
+            if (!string.IsNullOrEmpty(prefix) && token.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) token = token.Substring(prefix.Length);
             return token;
         }
     }

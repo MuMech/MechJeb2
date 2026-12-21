@@ -200,7 +200,7 @@ namespace KodeKit
                     if (!threw)
                     {
                         threw = true;
-                        Debug.LogException(e);
+                        KodeLog.Error("a hover card's value threw (logged once; the card shows nothing for it):", e);
                     }
                 }
                 ct.Commit();

@@ -210,13 +210,15 @@ namespace KodeKit
             Headless.CommitTarget<int> target = Target("Switch3", get, set);
             target.Control = button;
             // the behaviour: a click on a third and an agent's pick both go through the model (the knob's own third does nothing)
-            var model = new Headless.Switch3Model(names, get, target.Set);
+            var model = new Headless.Switch3Model(names, get, target.Set, () => button.IsInteractable());
             target.Model = model;
             LabelTarget(target, label);
             StyledPart trackPart = Part(button, track, Headless.StyleParts.Switch);
             trackPart.Follower(knobGo, Headless.StyleParts.SwitchKnob, knob);
-            // the track is On with the right position's part (and Disabled with the switch); the knob's place is drawn here
-            new Headless.PartBinder(model).Bind(Headless.Switch3Model.PositionSlot, 2, trackPart, button);
+            // the track is On with the right position's part (and Disabled with the switch); the knob's place is drawn here. Bound
+            // without its button: the model's enabled reads the button, so a binder writing Disabled back to the button would keep
+            // it off after a parent group turns interaction back on
+            new Headless.PartBinder(model).Bind(Headless.Switch3Model.PositionSlot, 2, trackPart, (Selectable)null);
 
             void Look(Theme th)
             {
@@ -226,7 +228,9 @@ namespace KodeKit
                 krt.anchoredPosition = new Vector2(shown == 0 ? 2 : on ? -2 : 0, 0);
             }
 
-            go.GetComponent<ThirdsClick>().Clicked = i => model.Press(Headless.Switch3Model.PositionSlot, i, Pointer);
+            var thirds = go.GetComponent<ThirdsClick>();
+            thirds.Clicked = i => model.Press(Headless.Switch3Model.PositionSlot, i, Pointer);
+            thirds.Submitted = () => model.Step(Source(Headless.ChangeSource.Keyboard));
             model.Value.ValueChanged += _ => Look(Th);
             Styled(go, th =>
             {
@@ -242,14 +246,24 @@ namespace KodeKit
         }
 
         /// <summary>Tells which third of a control a click landed on, from the left.</summary>
-        sealed class ThirdsClick : MonoBehaviour, IPointerClickHandler
+        sealed class ThirdsClick : MonoBehaviour, IPointerClickHandler, ISubmitHandler
         {
             public Action<int> Clicked;
+            public Action Submitted;
+
+            public void OnSubmit(BaseEventData e)
+            {
+                var button = GetComponent<Button>();
+                if (button != null && !button.IsInteractable()) return;
+                Submitted?.Invoke();
+            }
 
             public void OnPointerClick(PointerEventData e)
             {
+                var button = GetComponent<Button>();
+                if (button != null && !button.IsInteractable()) return;
                 var rt = (RectTransform)transform;
-                if (RectTransformUtility.ScreenPointToLocalPointInRectangle(rt, e.position, e.pressEventCamera, out Vector2 p))
+                if (RectTransformUtility.ScreenPointToLocalPointInRectangle(rt, Displays.Pointer(e.position), e.pressEventCamera, out Vector2 p))
                     Clicked?.Invoke(Mathf.Clamp(Mathf.FloorToInt(3 * (p.x / rt.rect.width + rt.pivot.x)), 0, 2));
             }
         }
@@ -304,8 +318,11 @@ namespace KodeKit
         public Layout Group(UIObject parent, string title, bool open = true) =>
             ShowHeaders ? FoldSection(parent, title, open, Root.name + "/" + title, false) : Panel(parent);
 
-        /// <summary>The look of <see cref="Section"/> and <see cref="Group"/>: a chevron (down: open, right: folded) and a header.</summary>
-        Layout FoldSection(UIObject parent, string title, bool open, string key, bool lazy)
+        /// <summary>
+        /// The look of <see cref="Section"/> and <see cref="Group"/>: a chevron (down: open, right: folded) and a header. With a
+        /// <paramref name="summary"/>, the header ends in that line, cut with "…" where the header ends.
+        /// </summary>
+        Layout FoldSection(UIObject parent, string title, bool open, string key, bool lazy, Func<string> summary = null)
         {
             var fold = new Headless.FoldModel(sectionState, key, open) { Label = ShownLabel(title) };
             // a localized title follows a language switch in the model too (the header's text is relocalized by Header)
@@ -317,6 +334,14 @@ namespace KodeKit
             chevron.sprite = Sprites.ChevronDown;
             var cle = chevGo.GetComponent<LayoutElement>();
             UIText label = Header(header, title, true);
+            UIText summaryText = null;
+            if (summary != null)
+            {
+                // the title keeps its width and the summary takes the rest, never widening the window
+                label.GetComponent<LayoutElement>().flexibleWidth = 0;
+                summaryText = BoundLabel(header, summary, true);
+                summaryText.tmpText.margin = label.tmpText.margin;
+            }
             Layout content = Panel(parent);
             content.gameObject.SetActive(open || !lazy);
 
@@ -348,6 +373,11 @@ namespace KodeKit
             label.tmpText.raycastTarget = true;
             label.gameObject.AddComponent<ClickHandler>().Click = Flip;
             chevGo.AddComponent<ClickHandler>().Click = Flip;
+            if (summaryText != null)
+            {
+                summaryText.tmpText.raycastTarget = true;
+                summaryText.gameObject.AddComponent<ClickHandler>().Click = Flip;
+            }
             return content;
         }
 
@@ -385,8 +415,20 @@ namespace KodeKit
         public Layout Segmented(UIObject parent, string[] items, Func<int> get, Action<int> set, ChoiceStyle style, out Headless.ChoiceModel model,
             string label = null) => SegmentedCore(parent, items, get, set, style, out model, out _, label);
 
+        /// <summary>
+        /// A <see cref="Segmented"/> in <see cref="ChoiceStyle.Tabs"/> whose tabs can ask for attention: while
+        /// <paramref name="attention"/> is true for a tab, its text takes the warn tone (<see cref="Headless.StyleParts.TabAttention"/>),
+        /// as a page with something to fix. Read at every sync. Tabs only: the other styles have no attention look.
+        /// </summary>
+        public Layout Segmented(UIObject parent, string[] items, Func<int> get, Action<int> set, ChoiceStyle style, Func<int, bool> attention,
+            string label = null)
+        {
+            if (style != ChoiceStyle.Tabs) throw new ArgumentException("only Tabs have an attention look", nameof(style));
+            return SegmentedCore(parent, items, get, set, style, out _, out _, label, attention);
+        }
+
         Layout SegmentedCore(UIObject parent, string[] items, Func<int> get, Action<int> set, ChoiceStyle style, out Headless.ChoiceModel model,
-            out Headless.CommitTarget<int> commit, string label)
+            out Headless.CommitTarget<int> commit, string label, Func<int, bool> attention = null)
         {
             string rowLabel = label ?? LabelBefore(parent);
             ChoiceStyle s = style;
@@ -442,6 +484,7 @@ namespace KodeKit
             // the cells' On from the model's part props (and Disabled, with their buttons' interactable)
             var binder = new Headless.PartBinder(choice);
             var bars = new Image[items.Length];
+            StyledPart[] tabCells = attention != null ? new StyledPart[items.Length] : null;
             for (int i = 0; i < items.Length; i++)
             {
                 int k = i;
@@ -459,10 +502,18 @@ namespace KodeKit
                 if (bars[i] != null) cell.Follower(bars[i].gameObject, Headless.StyleParts.TabLine, bars[i]);
                 // the chosen cell is On: the skin's rules have its look (the selected role, the accent pill, the bold tab and its underline)
                 binder.Bind(Headless.ChoiceModel.ItemSlot, i, cell, b.GetComponent<Button>());
+                if (tabCells != null) tabCells[i] = cell;
             }
 
             // a pick (which syncs the model itself) and a change from outside both repaint at once, through the binder
             syncs.Add(() => choice.Sync());
+            // a tab asking for attention is its own part (the warn tone); a part name that doesn't change repaints nothing
+            if (tabCells != null)
+                syncs.Add(() =>
+                {
+                    for (int i = 0; i < tabCells.Length; i++)
+                        tabCells[i].Part = attention(i) ? Headless.StyleParts.TabAttention : Headless.StyleParts.Tab;
+                });
             return box;
         }
 
@@ -514,7 +565,7 @@ namespace KodeKit
             LabelTarget(target, rowLabel);
             // its parts' version follows a change from outside (the text no longer parses, an owner turned it off)
             syncs.Add(() => made.Sync());
-            StepButton(box, "-", () => made.PressButton(-1, Modifiers(), Pointer), repeat, target);
+            UIButton dec = StepButton(box, "-", () => made.PressButton(-1, Modifiers(), Pointer), repeat, target);
             // its field is a text field written as typed, through the stepper's rules (Allow, the source); it shows the stepper's text,
             // which is the model's own unless the stepper shows a percentage
             Headless.TextFieldModel fieldModel = null;
@@ -526,7 +577,7 @@ namespace KodeKit
             // a number centred between - and + (FieldKind.Centred), in the middle of the stepper's box, which is taller than the text
             EditFields.SetAlignment(field.textComponent, TextAlignmentOptions.Center);
             EditFields.SetAlignment((TMP_Text)field.placeholder, TextAlignmentOptions.Center);
-            StepButton(box, "+", () => made.PressButton(1, Modifiers(), Pointer), repeat, target);
+            UIButton inc = StepButton(box, "+", () => made.PressButton(1, Modifiers(), Pointer), repeat, target);
             // while the field has the keyboard (and KodeKit's keyboard lock: these keys don't reach KSP), Up/Down nudge
             field.gameObject.AddComponent<StepperKeys>().Init(made, field, () => made.Text);
             box.gameObject.AddComponent<StepperHandle>().Init(made, field);
@@ -535,6 +586,12 @@ namespace KodeKit
             Styled(box.gameObject, th => th.Field.ApplyImage(box.BackGround));
             // the field draws on the stepper's background
             Part(field, fieldBg, Headless.StyleParts.StepperField);
+            // the buttons' and the field's interactable from the model's Disabled (an owner turned it off); each one's own part fades
+            // it from there, and the field's own model writes its Invalid
+            var binder = new Headless.PartBinder(made);
+            binder.Bind(Headless.StepperModel.DecSlot, 0, (StyledPart)null, dec.GetComponent<Button>());
+            binder.Bind(Headless.StepperModel.FieldSlot, 0, (StyledPart)null, field);
+            binder.Bind(Headless.StepperModel.IncSlot, 0, (StyledPart)null, inc.GetComponent<Button>());
             return box;
         }
 
@@ -702,13 +759,14 @@ namespace KodeKit
                 pill.color = Alpha(c, 0.2f);
                 pill.enabled = true;
                 th.ApplyText(t.tmpText, c);
-                t.tmpText.fontSize = Mathf.Round(th.FontSize * 0.8f);
+                float fontSize = Mathf.Round(th.FontSize * 0.8f);
+                t.tmpText.fontSize = fontSize;
                 t.tmpText.fontStyle = FontStyles.Bold | FontStyles.UpperCase;
                 t.GetComponent<LayoutElement>().minHeight = 0;
                 // a sliced sprite is as tall as its two ends at least (the pill's 10 + 10 px), and the badge takes the tallest of its
                 // image and its text: drawn at the text's height instead, the ends stay round (half the height each)
                 // the height the rect gets (whole pixels), so the ends are exactly half of it
-                float height = Mathf.Ceil(t.tmpText.GetPreferredValues(t.tmpText.text).y + 2 * pad);
+                float height = Mathf.Ceil(TextMeasure.MeasureStyled(t.tmpText.text, th, fontSize, FontStyles.Bold | FontStyles.UpperCase).y + 2 * pad);
                 Vector4 border = pill.sprite != null ? pill.sprite.border : Vector4.zero;
                 float ends = border.y + border.w;
                 pill.pixelsPerUnitMultiplier = ends > 0 && height > 0 ? Mathf.Max(1, ends / height) : 1;
@@ -753,7 +811,7 @@ namespace KodeKit
         }
 
         /// <summary>What a status with no text is called (a status bar whose rows show none now, an empty tone text): "Status".</summary>
-        internal const string StatusLabelKey = "#MechJeb_NewUI_Label_Status";
+        internal const string StatusLabelKey = KodeKitHost.LocPrefix + "Label_Status";
 
         /// <summary>
         /// The first text under <paramref name="o"/> that <paramref name="o"/> shows (no object between it and <paramref name="o"/> is
@@ -814,7 +872,7 @@ namespace KodeKit
         static string meterWordsLanguage;
 
         /// <summary>
-        /// The words of the meters' sentences and of their bars, from the localization keys (<c>#MechJeb_NewUI_Meter_*</c>), read again
+        /// The words of the meters' sentences and of their bars, from the localization keys (<see cref="KodeKitHost.LocPrefix"/> and <c>Meter_*</c>), read again
         /// after a language switch; a key that is missing keeps its English word.
         /// </summary>
         public static Headless.GaugeWords MeterWords
@@ -839,7 +897,7 @@ namespace KodeKit
 
         // the raw text of a key, its <<1>> placeholders kept for GaugeWords.Fill
         static string Tag(string name, string fallback) =>
-            KSP.Localization.Localizer.TryGetStringByTag("#MechJeb_NewUI_Meter_" + name, out string s) && !string.IsNullOrEmpty(s) ? s : fallback;
+            KSP.Localization.Localizer.TryGetStringByTag(KodeKitHost.LocPrefix + "Meter_" + name, out string s) && !string.IsNullOrEmpty(s) ? s : fallback;
 
         /// <summary>
         /// label [bar] value: a value on a scale (<see cref="Headless.GaugeModel"/>, HTML's meter) as a filled bar, with marks at its
@@ -1218,16 +1276,20 @@ namespace KodeKit
                 return row;
             }
 
-            /// <summary>Fade some cells while a condition holds (the field of a switched-off option).</summary>
+            /// <summary>
+            /// Fade some cells while a condition holds (the field of a switched-off option). A control with a part of its own (a field, a
+            /// button) takes the dim through that part (<see cref="StyledPart.HostAlpha"/>), which keeps its own disabled fade with it.
+            /// </summary>
             public void Dim(GameObject a, GameObject b, Func<bool> dim)
             {
-                CanvasGroup ga = a.GetComponent<CanvasGroup>() ?? a.AddComponent<CanvasGroup>();
-                CanvasGroup gb = b == null ? null : b.GetComponent<CanvasGroup>() ?? b.AddComponent<CanvasGroup>();
+                Action<float> fa = Fader(a);
+                Action<float> fb = b == null ? null : Fader(b);
                 bool shown = !dim();
                 void Apply()
                 {
-                    ga.alpha = shown ? 1 : 0.4f;
-                    if (gb != null) gb.alpha = ga.alpha;
+                    float alpha = shown ? 1 : 0.4f;
+                    fa(alpha);
+                    fb?.Invoke(alpha);
                 }
                 Apply();
                 w.AddSync(() =>
@@ -1237,6 +1299,15 @@ namespace KodeKit
                     shown = v;
                     Apply();
                 });
+            }
+
+            // the part's group when the cell has a part (one writer for both fades), else a group of the dim's own
+            static Action<float> Fader(GameObject go)
+            {
+                StyledPart part = go.GetComponent<StyledPart>();
+                if (part != null) return alpha => part.HostAlpha = alpha;
+                CanvasGroup g = go.GetComponent<CanvasGroup>() ?? go.AddComponent<CanvasGroup>();
+                return alpha => g.alpha = alpha;
             }
         }
 

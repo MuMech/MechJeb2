@@ -26,7 +26,7 @@ namespace MuMech.UI
         MechJebModuleThrustController Thrust => Core.Thrust;
         MechJebModulePSGSimulation Psgs => Core.PSGSimulation;
 
-        const string ArefNote = "Aref is 0: PSG plans the ascent with no drag. Set the rocket's cross-section area.";
+        const string ArefNote = "#MechJeb_NewUI_ArefZeroNote"; //Aref is 0: PSG plans the ascent with no drag. Set the rocket's cross-section area.
 
         bool psg;
 
@@ -86,12 +86,15 @@ namespace MuMech.UI
 
             g = w.Group(r, "#MechJeb_NewUI_Steering"); //Steering
             KodeWindow.PropertyGrid steer = w.Properties(g);
-            OptionRows.Switch(steer, "#MechJeb_Ascent_checkbox2", () => Settings.ForceRoll, v => Settings.ForceRoll = v); //Force Roll
-            Layout climb = OptionRows.Field(steer, menu._climbString, Settings.VerticalRoll, "°", 50); //climb
-            Layout turn = OptionRows.Field(steer, menu._turnString, Settings.TurnRoll, "°", 50); //turn
-            Layout alt = OptionRows.Field(steer, "Alt: ", Settings.RollAltitude, "m", 50);
-            foreach (Layout row in new[] { climb, turn, alt })
-                w.Visible(row.gameObject, () => Settings.ForceRoll);
+            // [switch] Force roll [turn roll] °, the field dimmed while the switch is off; Classic's climb roll and the height it
+            // starts at on rows of their own
+            Layout forceRoll = OptionRows.Switch(steer, "#MechJeb_Ascent_checkbox2", () => Settings.ForceRoll, v => Settings.ForceRoll = v,
+                Settings.TurnRoll, "°", 50); //Force Roll
+            Tooltips.Add(forceRoll.gameObject, "#MechJeb_NewUI_ForceRollTurn_tooltip");
+            Layout climb = OptionRows.Field(steer, "#MechJeb_NewUI_ForceRollClimb", Settings.VerticalRoll, "°", 50); //climb:
+            Layout alt = OptionRows.Field(steer, "#MechJeb_NewUI_ForceRollAlt", Settings.RollAltitude, "m", 50); //Alt:
+            foreach (Layout row in new[] { climb, alt })
+                w.Visible(row.gameObject, () => Settings.VerticalRollShown);
 
             // [switch] Limit AoA to [max] ° (x.x°): the unit cell shows the current limit
             Layout aoa = OptionRows.Switch(steer, "#MechJeb_Ascent_checkbox3", () => Classic.LimitAoA, v => Classic.LimitAoA = v,
@@ -110,15 +113,16 @@ namespace MuMech.UI
             w.Visible(corrective.gameObject, () => Settings.AscentType == AscentType.CLASSIC);
             w.Visible(gain.gameObject, () => Settings.AscentType == AscentType.CLASSIC && Classic.CorrectiveSteering);
 
-            // PSG: the Qα limit (PSG's angle-of-attack limit, beside Classic's) and the pitch-over before guidance takes over
+            // PSG: the Qα limit (PSG's angle-of-attack limit, beside Classic's), the height of the vertical rise off the pad
+            // and the dynamic pressure past max Q where closed-loop guidance takes over from the gravity turn
             Layout qaRow = OptionRows.Field(steer, "#MechJeb_Ascent_label17", Psgs.LimitQa, "Pa-rad", 60); //Qα limit
             Tooltips.Add(qaRow.gameObject, "#MechJeb_NewUI_PsgQaLimit_tooltip");
             w.Attention(qaRow, () => PsgAttention.QaClamped(Core));
-            Layout pitchStart = OptionRows.Field(steer, "#MechJeb_Ascent_label13", Settings.PitchStartHeight, "m", 50); //Booster Pitch start:
-            Layout pitchRate = OptionRows.Field(steer, "#MechJeb_Ascent_label14", Settings.PitchRate, "°/s", 50); //Booster Pitch rate:
+            Layout pitchStart = OptionRows.Field(steer, "#MechJeb_Ascent_label13", Settings.PitchStartHeight, "m", 50); //Vertical rise
             Tooltips.Add(pitchStart.gameObject, "#MechJeb_NewUI_PsgPitchStart_tooltip");
-            Tooltips.Add(pitchRate.gameObject, "#MechJeb_NewUI_PsgPitchRate_tooltip");
-            foreach (Layout row in new[] { qaRow, pitchStart, pitchRate })
+            Layout closedLoop = OptionRows.Field(steer, "#MechJeb_NewUI_PsgClosedLoopThreshold", Psgs.ClosedLoopThreshold, "Pa", 60); //Closed loop threshold
+            Tooltips.Add(closedLoop.gameObject, "#MechJeb_NewUI_PsgClosedLoopThreshold_tooltip");
+            foreach (Layout row in new[] { qaRow, pitchStart, closedLoop })
                 w.Visible(row.gameObject, () => psg);
             bool Clamped() => Psgs.LimitQa < 0 || Psgs.LimitQa > 10000;
             Layout qa = w.StatusBar(g, () => Clamped() ? Tone.Bad : Tone.Warn);

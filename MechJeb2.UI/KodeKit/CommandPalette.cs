@@ -95,9 +95,9 @@ namespace KodeKit
             {
                 if (Layer == layer) CloseFor(OpenState.FromDismiss(d));
             };
-            Model.Label = Localizer.Format("#MechJeb_NewUI_Palette");
-            Model.QueryLabel = Localizer.Format("#MechJeb_NewUI_PaletteSearch");
-            Model.ResultsLabel = Localizer.Format("#MechJeb_NewUI_PaletteCommands");
+            Model.Label = Localizer.Format(KodeKitHost.LocPrefix + "Palette");
+            Model.QueryLabel = Localizer.Format(KodeKitHost.LocPrefix + "PaletteSearch");
+            Model.ResultsLabel = Localizer.Format(KodeKitHost.LocPrefix + "PaletteCommands");
             Model.Open(commands, source);
             OpenCount++;
             driver.enabled = true;
@@ -172,7 +172,7 @@ namespace KodeKit
             KodeWindow.NoSelect(Blocker.AddComponent<Button>()).transition = Selectable.Transition.None;
             Blocker.AddComponent<Popups.OutsidePressCatcher>();
 
-            var w = new KodeWindow(rt, "#MechJeb_NewUI_Palette", 460, Vector2.zero);
+            var w = new KodeWindow(rt, KodeKitHost.LocPrefix + "Palette", 460, Vector2.zero);
             Window = w;
             w.Root.name = "CommandPalette";
             w.TitleRow.GetComponent<DragHandle>().Enabled = () => false;
@@ -263,7 +263,7 @@ namespace KodeKit
             {
                 th.Field.ApplySelectable(input, bg);
                 foreach (TMP_Text t in texts) th.ApplyText(t, th.Field.TextColor);
-                hint.text = KodeWindow.Loc("#MechJeb_NewUI_PaletteFieldHint");
+                hint.text = KodeWindow.Loc(KodeKitHost.LocPrefix + "PaletteFieldHint");
                 hint.fontStyle = FontStyles.Italic;
                 Color c = th.Field.TextColor;
                 hint.color = new Color(c.r, c.g, c.b, 0.45f);
@@ -335,20 +335,20 @@ namespace KodeKit
             switch (Model.Status)
             {
                 case PaletteStatus.Confirm:
-                    text = Localizer.Format("#MechJeb_NewUI_PaletteConfirm", c?.Preview ?? c?.Label);
+                    text = Localizer.Format(KodeKitHost.LocPrefix + "PaletteConfirm", c?.Preview ?? c?.Label);
                     tone = KodeWindow.Tone.Warn;
                     break;
                 case PaletteStatus.Unavailable:
                     string why = c?.Reason;
-                    text = Localizer.Format("#MechJeb_NewUI_PaletteUnavailable", c?.Label, string.IsNullOrEmpty(why) ? Localizer.Format("#MechJeb_NewUI_PaletteCantRun") : why);
+                    text = Localizer.Format(KodeKitHost.LocPrefix + "PaletteUnavailable", c?.Label, string.IsNullOrEmpty(why) ? Localizer.Format(KodeKitHost.LocPrefix + "PaletteCantRun") : why);
                     tone = KodeWindow.Tone.Bad;
                     break;
                 case PaletteStatus.NoMatch:
-                    text = Localizer.Format("#MechJeb_NewUI_PaletteNoMatch");
+                    text = Localizer.Format(KodeKitHost.LocPrefix + "PaletteNoMatch");
                     tone = KodeWindow.Tone.Dim;
                     break;
                 default:
-                    text = Localizer.Format("#MechJeb_NewUI_PaletteKeys");
+                    text = Localizer.Format(KodeKitHost.LocPrefix + "PaletteKeys");
                     tone = KodeWindow.Tone.Dim;
                     break;
             }

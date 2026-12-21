@@ -5,6 +5,7 @@
 
 using System;
 using System.Collections.Generic;
+using MechJebLib.Utils;
 using static MechJebLib.Utils.Statics;
 using static System.Math;
 
@@ -12,12 +13,16 @@ namespace MechJebLib.PSG
 {
     public class PhaseCollection : List<Phase>
     {
+        public int LastShutdownStage = -1;
+
         public PhaseCollection DeepCopy()
         {
             var dup = new PhaseCollection();
 
             foreach (Phase phase in this)
                 dup.Add(phase.DeepCopy());
+
+            dup.LastShutdownStage = LastShutdownStage;
 
             return dup;
         }
@@ -26,64 +31,93 @@ namespace MechJebLib.PSG
         public bool IsDuringCoast(int p) =>
             p > 0 && this[p].Coast && this[p].MassContinuity && !this[p - 1].Coast && this[p - 1].AllowShutdown;
 
+        /// <summary>
+        ///     Burn p is a part of a stage that the next phase burns on from, with mass continuity, rather than the end of it:
+        ///     the pitchover (Ascent.SplitForPitchover), and the zero-lift gravity turn that hands over to guidance
+        ///     (Ascent.SplitForGuidance).  The stage's end, its staging and its end mass are the last part's.  The burn before a
+        ///     coast-during is not one: a coast follows it.
+        /// </summary>
+        public static bool ContinuesStage(IList<Phase> phases, int p) =>
+            p + 1 < phases.Count && !phases[p].Coast && !phases[p + 1].Coast && phases[p + 1].MassContinuity;
+
+        public bool ContinuesStage(int p) => ContinuesStage(this, p);
+
+        // the zero-lift gravity turn ends where guidance takes over the rest of its stage, at the handover's dynamic pressure
+        public bool HandsOverToGuidance(int p) => this[p].ZeroLift && ContinuesStage(p);
+
+        // A burn next to a burn with a fixed control has its control tied to that one at the boundary: a burn after the
+        // pitchover starts at the thrust the pitchover ends at.  A zero-lift gravity turn has no control of its own, but carries
+        // on the pitch program's turn from the pitchover, or from the gravity turn of the stage before it (AscentProblem.
+        // ContinuityConstraints), so it always follows one of them.  Nothing ties guidance to the gravity turn it takes over
+        // from.
         public void SetControlContinuity()
         {
+            Check.False(this[0].ZeroLift, "a zero-lift gravity turn follows the pitchover");
             this[0].ControlContinuity = false;
 
             for (int p = 1; p < Count; p++)
             {
-                bool thisUnCollocatedControl = this[p].Unguided || this[p].Coast;
-                bool prevUnCollocatedControl = this[p - 1].Unguided || this[p - 1].Coast;
-                bool eitherIsCoast = this[p].Coast || this[p - 1].Coast;
+                Phase prev = this[p - 1];
+                Phase phase = this[p];
 
-                if ((thisUnCollocatedControl || prevUnCollocatedControl) && !eitherIsCoast)
-                    this[p].ControlContinuity = true;
+                if (phase.ZeroLift)
+                {
+                    Check.True(prev.Pitchover || prev.ZeroLift, "a zero-lift gravity turn follows the pitchover or another one");
+                    phase.ControlContinuity = true;
+                }
+                else if (prev.ZeroLift || prev.Coast || phase.Coast)
+                    phase.ControlContinuity = false;
                 else
-                    this[p].ControlContinuity = false;
+                    phase.ControlContinuity = prev.FixedControl || phase.FixedControl;
             }
         }
 
         public void FixLastShutdownStage()
         {
-            int lastShutdownStage = -1;
+            LastShutdownStage = -1;
             for (int i = Count - 1; i >= 0; i--)
             {
                 if (!this[i].AllowShutdown || this[i].Coast)
                     continue;
 
-                lastShutdownStage = i;
+                LastShutdownStage = i;
                 break;
             }
 
-            if (lastShutdownStage < 0)
+            if (LastShutdownStage < 0)
                 return;
 
-            Phase phase = this[lastShutdownStage];
+            Phase phase = this[LastShutdownStage];
             double maxt = phase.Tau / phase.MinThrottle;
             phase.MaxT = maxt;
             phase.MinM = Sqrt(EPS);
-            this[lastShutdownStage] = phase;
+            this[LastShutdownStage] = phase;
 
-            if (lastShutdownStage > 0 && phase.MassContinuity)
+            if (LastShutdownStage > 0 && phase.MassContinuity)
             {
                 // this is the coast before the massContinuity burn
-                phase = this[lastShutdownStage - 1];
+                phase = this[LastShutdownStage - 1];
                 if (!phase.Coast || !phase.MassContinuity)
                     throw new Exception("PSG internal error: phase before masscontinuity burn should be masscontinuity coast");
                 phase.MinM = Sqrt(EPS);
-                this[lastShutdownStage - 1] = phase;
+                this[LastShutdownStage - 1] = phase;
 
-                if (lastShutdownStage > 1)
+                if (LastShutdownStage > 1)
                 {
                     // this is the burn before the massContinuity coast
-                    phase = this[lastShutdownStage - 2];
+                    phase = this[LastShutdownStage - 2];
                     if (phase.Coast || phase.MassContinuity)
                         throw new Exception("PSG internal error: phase before masscontinuity coast should be normal burn");
                     phase.MaxT = maxt;
                     phase.MinM = Sqrt(EPS);
-                    this[lastShutdownStage - 2] = phase;
+                    this[LastShutdownStage - 2] = phase;
                 }
             }
+        }
+
+        public bool IsLastShutdownStage(Phase phase)
+        {
+            return LastShutdownStage >= 0 && this[LastShutdownStage] == phase;
         }
     }
 }

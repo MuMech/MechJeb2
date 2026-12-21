@@ -9,9 +9,10 @@ namespace MuMech
 {
     /// <summary>
     ///     What the vessel flew under PSG guidance, a sample every INTERVAL seconds of MET, in the units of SolutionTrace's columns
-    ///     so the PSG Solution window can lay it over the plan: degrees, the fraction of full thrust, and the Qα and Q fractions of
-    ///     the limits PSG plans with (zero without a limit).  The angle of attack is the angle between the vessel's nose and its
-    ///     surface velocity, as AeroModel measures it on the plan, and q is KSP's, not PSG's exponential atmosphere.
+    ///     so the PSG Solution window can lay it over the plan: degrees, the fraction of full thrust, and the dynamic pressure
+    ///     in Pa, with Qα that times the angle of attack in radians.  The angle of attack is the angle between the vessel's nose
+    ///     and its surface velocity, as AeroModel measures it on the plan.  The dynamic pressure is the game's (FAR's when it
+    ///     is installed), not the plan's model atmosphere.
     /// </summary>
     public sealed class PSGFlownTrack
     {
@@ -25,8 +26,8 @@ namespace MuMech
             HEADING,
             THROTTLE,
             AOA,
-            Q_ALPHA_FRACTION,
-            Q_FRACTION
+            Q,
+            Q_ALPHA
         }
 
         public static readonly int ColumnCount = Enum.GetValues(typeof(Column)).Length;
@@ -69,8 +70,6 @@ namespace MuMech
 
             double aoa = vs.SpeedSurface > 0.01 ? Vector3d.Angle(vs.Forward, vs.SurfaceVelocity) : 0;
             double q = vs.DynamicPressure;
-            double qAlphaLimit = core.PSGSimulation.QAlphaLimit;
-            double qLimit = core.AscentSettings.ThrustLimits.LimitDynamicPressure ? core.AscentSettings.ThrustLimits.MaxDynamicPressure.Val : 0;
 
             Add(Column.MET, met);
             Add(Column.ALTITUDE, vs.AltitudeASL);
@@ -80,8 +79,8 @@ namespace MuMech
             Add(Column.HEADING, vs.Heading);
             Add(Column.THROTTLE, vs.ThrustAvailable > 0 ? vs.ThrustCurrent / vs.ThrustAvailable : 0);
             Add(Column.AOA, aoa);
-            Add(Column.Q_ALPHA_FRACTION, qAlphaLimit > 0 ? q * UtilMath.Deg2Rad * aoa / qAlphaLimit : 0);
-            Add(Column.Q_FRACTION, qLimit > 0 ? q / qLimit : 0);
+            Add(Column.Q, q);
+            Add(Column.Q_ALPHA, q * UtilMath.Deg2Rad * aoa);
         }
 
         private void Add(Column c, double v) => _columns[(int)c].Add(v);

@@ -30,6 +30,8 @@ namespace KodeKit.Headless
     /// dialog); Left and Right move between the buttons only.</item>
     /// <item>The focus starts on the input for a prompt, else on <see cref="Default"/>: Confirm, or Cancel for a destructive dialog unless
     /// the default is set, so a stray Enter doesn't destroy anything.</item>
+    /// <item>A dialog whose <see cref="CancelText"/> is null has no cancel button (a message: OK alone); Escape and
+    /// <see cref="Cancel"/> then dismiss it, so no action runs.</item>
     /// <item>Enter presses the focused stop; Enter on the input confirms. Escape cancels, whatever has the focus. The host keeps the
     /// input's keyboard focus with the model's: the field is focused while <see cref="Highlight"/> is the input, and Tab in it moves on.</item>
     /// <item>An exception thrown by the action goes to <see cref="ActionFailed"/> when it is set (KodeKit logs it with the title), else on
@@ -65,19 +67,23 @@ namespace KodeKit.Headless
         /// Takes a stamp of what its parts show (the focused stop, the input's validity, the result). True when their flags changed. It
         /// reads the focus as stored: the default focus is chosen at its first read, once the dialog is set up. Every change of the
         /// input, the focus or the result moves <see cref="Version"/>, so a frame where neither it nor the stored focus moved asks
-        /// nothing (a prompt's validator runs on a change, not every frame).
+        /// nothing but <see cref="ConfirmWhen"/> (a prompt's validator runs on a change, not every frame). <see cref="ConfirmWhen"/> is
+        /// asked at each Sync while the dialog is open (its owner changes the answer without telling the dialog), so an answer that
+        /// changes alone repaints Confirm at the next one.
         /// </summary>
         public bool Sync()
         {
             int focus = focused.HasValue ? (int)focused.Value : -1;
-            if (synced && Version == syncedVersion && focus == syncedFocus) return false;
+            bool when = Result == DialogResult.None && (ConfirmWhen == null || ConfirmWhen());
+            if (synced && Version == syncedVersion && focus == syncedFocus && when == syncedWhen) return false;
             synced = true;
             syncedVersion = Version;
             syncedFocus = focus;
-            return clock.Touch(PartsClock.Mix(PartsClock.Mix(Version, CanConfirm ? 1 : 0), focus));
+            syncedWhen = when;
+            return clock.Touch(PartsClock.Mix(PartsClock.Mix(Version, when && Valid ? 1 : 0), focus));
         }
 
-        bool synced;
+        bool synced, syncedWhen;
         int syncedVersion, syncedFocus;
 
         // ---- part props: the dialog (slot 0) and its focus stops (slot 1: the input, then the buttons) ----
@@ -153,7 +159,26 @@ namespace KodeKit.Headless
         /// <summary>The confirm button's text (KodeKit draws a '#key' localized).</summary>
         public string ConfirmText = "OK";
 
-        public string CancelText = "Cancel";
+        string cancelText = "Cancel";
+
+        /// <summary>The cancel button's text; null: no cancel button (a message: OK alone, Escape dismisses it).</summary>
+        public string CancelText
+        {
+            get => cancelText;
+            set
+            {
+                if (value == cancelText) return;
+                cancelText = value;
+                stops      = null;
+                Version++;
+            }
+        }
+
+        /// <summary>
+        /// Where the view takes its scale and theme from when the dialog has no <see cref="Owner"/> (a message whose window may close
+        /// first: KodeKit's <c>Dialogs.Message</c>). Not an owner: the dialog doesn't end when it goes, and keeps the last scale it took.
+        /// </summary>
+        public object StyleFrom;
 
         string otherText;
 
@@ -271,7 +296,7 @@ namespace KodeKit.Headless
         List<DialogStop> stops;
         DialogStop?      focused;
 
-        /// <summary>The focus stops in order: the input (a prompt), Confirm, the third button, Cancel.</summary>
+        /// <summary>The focus stops in order: the input (a prompt), Confirm, the third button, Cancel (when it has one).</summary>
         public IReadOnlyList<DialogStop> Stops
         {
             get
@@ -281,7 +306,7 @@ namespace KodeKit.Headless
                 if (HasInput) stops.Add(DialogStop.Input);
                 stops.Add(DialogStop.Confirm);
                 if (OtherText != null) stops.Add(DialogStop.Other);
-                stops.Add(DialogStop.Cancel);
+                if (CancelText != null) stops.Add(DialogStop.Cancel);
                 return stops;
             }
         }
@@ -354,7 +379,8 @@ namespace KodeKit.Headless
         /// <summary>Confirms (the action runs), unless the dialog ended or the prompt's input is not valid.</summary>
         public bool Confirm(ChangeSource source = ChangeSource.Program) => CanConfirm && End(DialogResult.Confirmed, source);
 
-        public bool Cancel(ChangeSource source = ChangeSource.Program) => End(DialogResult.Cancelled, source);
+        /// <summary>Cancels (<see cref="OnCancel"/> runs); a dialog without a cancel button is dismissed instead (no action runs).</summary>
+        public bool Cancel(ChangeSource source = ChangeSource.Program) => End(Has(DialogStop.Cancel) ? DialogResult.Cancelled : DialogResult.Dismissed, source);
 
         /// <summary>Ends the dialog without an answer: no action runs.</summary>
         public bool Dismiss(ChangeSource source = ChangeSource.Program) => End(DialogResult.Dismissed, source);
@@ -449,8 +475,13 @@ namespace KodeKit.Headless
             return true;
         }
 
-        /// <summary>Whether two dialogs ask the same thing: the same owner and title (a second click on the same button).</summary>
-        public bool SameAs(DialogModel other) => other != null && Equals(Owner, other.Owner) && Title == other.Title;
+        /// <summary>
+        /// Whether two dialogs ask the same thing: the same owner and title (a second click on the same button); without an owner (a
+        /// message), the same title and message. A dialog that has ended (its Closed running) asks nothing: the same one shown again
+        /// from its Closed waits and shows next.
+        /// </summary>
+        public bool SameAs(DialogModel other) =>
+            other != null && other.Result == DialogResult.None && Equals(Owner, other.Owner) && Title == other.Title && (Owner != null || Message == other.Message);
 
         public override string ToString() => $"dialog \"{Title}\" ({Result})";
     }

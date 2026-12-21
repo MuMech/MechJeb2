@@ -10,12 +10,15 @@ SubShader {
 	    "Queue"="Overlay"
 	    "RenderType"="Opaque" 
 	}
-	ZTest Always      
-	
+	// drawn over everything, after the transparent queue, and leaves the depth buffer as it was so nothing drawn later is hidden by it
+	ZTest Always
+	ZWrite Off
+
 	LOD 200
 
 CGPROGRAM
-#pragma surface surf Lambert
+// as MJ_DiffuseAmbiant.shader: main light only, no shadows, no lightmaps, forward rendering only
+#pragma surface surf Lambert noshadow noforwardadd nolightmap nodynlightmap nodirlightmap nometa exclude_path:deferred exclude_path:prepass
 
 sampler2D _MainTex;
 fixed4 _Color;

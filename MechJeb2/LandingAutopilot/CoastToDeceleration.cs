@@ -29,16 +29,16 @@ namespace MuMech
                 // the landing is one of the RCS controller's users while it corrects with RCS, and leaves it on for the others
                 if (!Core.Landing.RCSAdjustment)
                 {
-                    Core.RCS.Users.Remove(Core.Landing);
+                    Core.RCS.VelocityUsers.Remove(Core.Landing);
                     return this;
                 }
 
                 if (deltaV.magnitude > 3)
-                    Core.RCS.Users.Add(Core.Landing);
+                    Core.RCS.VelocityUsers.Add(Core.Landing);
                 else if (deltaV.magnitude < 0.01)
-                    Core.RCS.Users.Remove(Core.Landing);
+                    Core.RCS.VelocityUsers.Remove(Core.Landing);
 
-                if (Core.RCS.Users.Contains(Core.Landing))
+                if (Core.RCS.VelocityUsers.Contains(Core.Landing))
                     Core.RCS.SetWorldVelocityError(deltaV);
 
                 return this;
@@ -59,15 +59,26 @@ namespace MuMech
                     }
                 }
 
-                double maxAllowedSpeed = Core.Landing.MaxAllowedSpeed();
-                if (VesselState.SpeedSurface > 0.9 * maxAllowedSpeed)
+                // the hoverslam starts braking much later than the landing's own burn: the course corrections go on until it takes over
+                bool brakingDue = Core.Landing.HoverslamReady
+                    ? Core.Landing.HoverslamHandoverDue
+                    : VesselState.SpeedSurface > 0.9 * Core.Landing.MaxAllowedSpeed();
+                if (brakingDue)
                 {
                     Core.Warp.MinimumWarp();
-                    Core.RCS.Users.Remove(Core.Landing);
+                    Core.RCS.VelocityUsers.Remove(Core.Landing);
                     return new DecelerationBurn(Core);
                 }
 
                 Status = Localizer.Format("#MechJeb_LandingGuidance_Status1"); //"Coasting toward deceleration burn"
+                // in vacuum the prediction's first point is the braking burn's start; in the air it is now
+                if (!MainBody.atmosphere && Core.Landing.PredictionReady && Core.Landing.Prediction.Trajectory.Count > 0)
+                    Detail = Localizer.Format("#MechJeb_NewUI_LandingBrakingIn", //Braking starts in <<1>>
+                        GuiUtils.TimeToDHMS(Math.Max(Core.Landing.Prediction.Trajectory[0].UT - VesselState.Time, 0)));
+                else
+                    Detail = Localizer.Format(VesselState.DragAcceleration >= 0.01
+                        ? "#MechJeb_NewUI_LandingInTheAir" //Slowing down in the air
+                        : "#MechJeb_NewUI_LandingCoasting"); //Coasting toward the landing
 
                 // without a landing prediction there is nothing to correct towards
                 if (Core.Landing.LandAtTarget && Core.Landing.PredictionReady)
@@ -80,7 +91,7 @@ namespace MuMech
                             0.1) // However if there is already a parachute deployed or drag is high, then do not bother trying to correct the course as we will not have any attitude control anyway.
                         {
                             Core.Warp.MinimumWarp();
-                            Core.RCS.Users.Remove(Core.Landing);
+                            Core.RCS.VelocityUsers.Remove(Core.Landing);
                             return new CourseCorrection(Core);
                         }
                     }
@@ -95,7 +106,7 @@ namespace MuMech
                 if (VesselState.AltitudeASL < Core.Landing.DecelerationEndAltitude() + 5)
                 {
                     Core.Warp.MinimumWarp();
-                    Core.RCS.Users.Remove(Core.Landing);
+                    Core.RCS.VelocityUsers.Remove(Core.Landing);
                     return new DecelerationBurn(Core);
                 }
 
@@ -108,13 +119,9 @@ namespace MuMech
                 {
                     if (VesselState.DragAcceleration < 0.01)
                     {
-                        double decelerationStartTime = Core.Landing.Prediction.Trajectory.Count > 0
-                            ? Core.Landing.Prediction.Trajectory[0].UT
-                            : VesselState.Time;
+                        double decelerationStartTime = Core.Landing.DecelerationStartTime();
                         Vector3d entryPosition = Orbit.WorldPositionAtUT(decelerationStartTime);
-                        Vector3d decelerationStartAttitude = -Orbit.WorldOrbitalVelocityAtUT(decelerationStartTime);
-                        decelerationStartAttitude += MainBody.getRFrmVel(entryPosition);
-                        decelerationStartAttitude = decelerationStartAttitude.normalized;
+                        Vector3d decelerationStartAttitude = Core.Landing.SurfaceRetrogradeAtUT(decelerationStartTime);
                         // turned in vacuum to the attitude it will meet the air with
                         if (Core.Landing.EntryAttitudeIsDefault)
                             Core.Attitude.AttitudeTo(decelerationStartAttitude, AttitudeReference.INERTIAL, Core.Landing);

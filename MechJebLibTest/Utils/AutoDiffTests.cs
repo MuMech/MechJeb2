@@ -14,7 +14,7 @@ namespace MechJebLibTest.Utils
 {
     public class AutoDiffTests
     {
-        public enum SegmentKind { GUIDED_BURN, UNGUIDED_BURN, GUIDED_COAST, UNGUIDED_COAST }
+        public enum SegmentKind { GUIDED_BURN, UNGUIDED_BURN, GUIDED_COAST, UNGUIDED_COAST, PITCH_PROGRAM }
 
         private const int    N           = 1;
         private const double MDOT        = 1.5;
@@ -25,9 +25,14 @@ namespace MechJebLibTest.Utils
 
         private static readonly V3 _w = new V3(0, 0, 0.06);
 
+        // the pitch program's decay time in the segment's units, short against its burn time so the decay matters
+        private const double DECAY_TIME = 0.05;
+
         // One Gauss-Legendre segment (N = 1, so four grid points) of a phase, with the decision variables laid out the
         // way PhaseProxy lays them out and the segment assembled the way AscentProblem.DynamicConstraints does it: a
-        // coast has a single mass, an unguided phase a single control and throttle, a guided coast neither.
+        // coast has a single mass, an unguided phase a single control and throttle, a guided coast neither.  A pitch program
+        // is laid out as an unguided burn, its control the turn of AscentProblem.OffsetDirection, decaying through the phase as
+        // a zero-lift gravity turn's does, so its dynamics read the burn time's dual (GaussLegendreDualPoint.Bt).
         private class SegmentLayout
         {
             public readonly bool                 Coast;
@@ -36,12 +41,14 @@ namespace MechJebLibTest.Utils
             public readonly double[]             X;
 
             private readonly bool   _guidedCoast;
+            private readonly bool   _pitchProgram;
             private readonly double _thrust;
 
             public SegmentLayout(SegmentKind kind)
             {
                 Coast = kind == SegmentKind.GUIDED_COAST || kind == SegmentKind.UNGUIDED_COAST;
-                bool unguided = kind == SegmentKind.UNGUIDED_BURN || kind == SegmentKind.UNGUIDED_COAST;
+                _pitchProgram = kind == SegmentKind.PITCH_PROGRAM;
+                bool unguided = kind == SegmentKind.UNGUIDED_BURN || kind == SegmentKind.UNGUIDED_COAST || _pitchProgram;
                 _guidedCoast = Coast && !unguided;
                 _thrust      = Coast ? 0 : THRUST;
 
@@ -154,7 +161,9 @@ namespace MechJebLibTest.Utils
                     U2 = _guidedCoast ? V3.zero : GetV3(x, Indexes.U2Idx),
                     T1 = _guidedCoast ? 0 : x[Indexes.T1Idx],
                     T2 = _guidedCoast ? 0 : x[Indexes.T2Idx],
-                    Bt = x[Indexes.BtIdx]
+                    Bt = x[Indexes.BtIdx],
+                    Fraction1 = 0.3,
+                    Fraction2 = 0.8
                 };
 
             // AscentProblem's VDotAtmo with constant vexes
@@ -164,7 +173,10 @@ namespace MechJebLibTest.Utils
                 Dual r3 = d.R.sqrMagnitude * r;
                 DualV3 vr = d.V - DualV3.Cross(_w, d.R);
                 DualV3 drag = 0.5 * RHO0_CDAREF * AscentProblem.NormalizedDensity(r, R_BODY, H0) * vr.sqrMagnitude * vr.normalized;
-                return -d.R / r3 + _thrust / d.M * d.U * d.T - drag / d.M;
+                DualV3 u = _pitchProgram
+                    ? AscentProblem.OffsetDirection(_w, d.R, d.V, d.U * Dual.Exp(-d.Fraction * d.Bt / DECAY_TIME))
+                    : d.U;
+                return -d.R / r3 + _thrust / d.M * u * d.T - drag / d.M;
             }
         }
 
@@ -191,6 +203,7 @@ namespace MechJebLibTest.Utils
         [InlineData(SegmentKind.UNGUIDED_BURN)]
         [InlineData(SegmentKind.GUIDED_COAST)]
         [InlineData(SegmentKind.UNGUIDED_COAST)]
+        [InlineData(SegmentKind.PITCH_PROGRAM)]
         public void GaussLegendreDynamicsJacobianMatchesFiniteDifferences(SegmentKind kind)
         {
             const double STEP = 1e-6;
@@ -221,6 +234,118 @@ namespace MechJebLibTest.Utils
                         failures.AppendLine($"row {row} col {col}: analytic {analytic:G17} finite difference {fd:G17}");
                 }
             }
+
+            Assert.True(failures.Length == 0, failures.ToString());
+        }
+
+        // OffsetDirection turns the velocity relative to the surface by |q| about q, and its duals match finite differences of
+        // its V3 form, on the series branch near q = 0 (θ² under 1e-6), across it, and past it
+        [Theory]
+        [InlineData(0.0)]
+        [InlineData(1e-10)]
+        [InlineData(1e-4)]
+        [InlineData(2e-3)]
+        [InlineData(0.1)]
+        [InlineData(0.8)]
+        public void OffsetDirectionIsARotationWithMatchingDuals(double theta)
+        {
+            const double STEP = 1e-6;
+            const double TOL  = 1e-8;
+
+            var r = new V3(1.020, 0.000, 0.010);
+            var v = new V3(-0.05, 0.98, 0.02);
+            V3 axis = new V3(0.2, -0.5, 0.8).normalized;
+            V3 q = theta * axis;
+
+            V3 x = (v - V3.Cross(_w, r)).normalized;
+            V3 u = AscentProblem.OffsetDirection(_w, r, v, q);
+            u.ShouldEqual(Q3.AngleAxis(theta, axis) * x, 1e-15);
+            u.magnitude.ShouldEqual(1.0, 1e-15);
+
+            V3[] point = { r, v, q };
+            (V3 value, Vec px, Vec py, Vec pz) = JacobianV3(y => AscentProblem.OffsetDirection(_w, y[0], y[1], y[2]), point);
+            value.ShouldEqual(u, 1e-15);
+
+            var failures = new StringBuilder();
+
+            for (int i = 0; i < 3; i++)
+            {
+                for (int k = 0; k < 3; k++)
+                {
+                    V3 step = STEP * (k == 0 ? V3.xaxis : k == 1 ? V3.yaxis : V3.zaxis);
+                    V3[] plus = (V3[])point.Clone();
+                    V3[] minus = (V3[])point.Clone();
+                    plus[i] += step;
+                    minus[i] -= step;
+
+                    V3 fd = (AscentProblem.OffsetDirection(_w, plus[0], plus[1], plus[2]) -
+                        AscentProblem.OffsetDirection(_w, minus[0], minus[1], minus[2])) / (2 * STEP);
+                    var analytic = new V3(px[3 * i + k], py[3 * i + k], pz[3 * i + k]);
+
+                    if ((analytic - fd).magnitude > TOL)
+                        failures.AppendLine($"input {i} axis {k}: analytic {analytic} finite difference {fd}");
+                }
+            }
+
+            px.Dispose();
+            py.Dispose();
+            pz.Dispose();
+
+            Assert.True(failures.Length == 0, failures.ToString());
+        }
+
+        // PitchoverDirection starts straight up and ends at OffsetDirection, between them turning a direction moving linearly
+        // from up to the velocity relative to the surface by fraction of the turn, with duals that match finite differences
+        [Theory]
+        [InlineData(0.0)]
+        [InlineData(0.4)]
+        [InlineData(1.0)]
+        public void PitchoverDirectionMovesFromUpToTheOffsetDirection(double fraction)
+        {
+            const double STEP = 1e-6;
+            const double TOL  = 1e-8;
+
+            var r = new V3(1.020, 0.000, 0.010);
+            var v = new V3(0.05, 0.02, 0.98);
+            V3 up = r.normalized;
+            V3 q = 0.1 * V3.Cross(up, new V3(0, 0.3, 1)).normalized;
+
+            V3 x = (v - V3.Cross(_w, r)).normalized;
+            V3 u = AscentProblem.PitchoverDirection(_w, up, r, v, q, fraction);
+            u.ShouldEqual(Q3.AngleAxis(0.1 * fraction, q) * ((1 - fraction) * up + fraction * x).normalized, 1e-15);
+            if (fraction == 0)
+                u.ShouldEqual(up, 1e-15);
+            if (fraction == 1)
+                u.ShouldEqual(AscentProblem.OffsetDirection(_w, r, v, q), 1e-15);
+
+            V3[] point = { r, v, q };
+            (V3 value, Vec px, Vec py, Vec pz) = JacobianV3(y => AscentProblem.PitchoverDirection(_w, up, y[0], y[1], y[2], fraction), point);
+            value.ShouldEqual(u, 1e-15);
+
+            var failures = new StringBuilder();
+
+            for (int i = 0; i < 3; i++)
+            {
+                for (int k = 0; k < 3; k++)
+                {
+                    V3 step = STEP * (k == 0 ? V3.xaxis : k == 1 ? V3.yaxis : V3.zaxis);
+                    V3[] plus = (V3[])point.Clone();
+                    V3[] minus = (V3[])point.Clone();
+                    plus[i] += step;
+                    minus[i] -= step;
+
+                    V3 fd = (AscentProblem.PitchoverDirection(_w, up, plus[0], plus[1], plus[2], fraction) -
+                        AscentProblem.PitchoverDirection(_w, up, minus[0], minus[1], minus[2], fraction)) / (2 * STEP);
+                    var analytic = new V3(px[3 * i + k], py[3 * i + k], pz[3 * i + k]);
+
+                    if ((analytic - fd).magnitude > TOL)
+                        failures.AppendLine($"input {i} axis {k}: analytic {analytic} finite difference {fd}");
+                }
+            }
+
+            px.Dispose();
+            py.Dispose();
+            pz.Dispose();
 
             Assert.True(failures.Length == 0, failures.ToString());
         }

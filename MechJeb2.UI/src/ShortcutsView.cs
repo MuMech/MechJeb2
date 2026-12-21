@@ -6,6 +6,7 @@ using KodeUI;
 using KSP.Localization;
 using TMPro;
 using UnityEngine;
+using LayoutElement = UnityEngine.UI.LayoutElement;
 
 namespace MuMech.UI
 {
@@ -69,7 +70,8 @@ namespace MuMech.UI
                 filterVersion++;
             });
 
-            KodeWindow.ScrollList(r, ListHeight, out Layout list);
+            // the list asks for its rows' width, so a long name widens the window instead of running under its key
+            KodeWindow.ScrollList(r, ListHeight, out Layout list, fitWidth: true);
             var shownAny = new List<Func<bool>>();
             IReadOnlyList<UiAction> actions = Shortcuts.Actions.All;
             foreach (string g in MechJebCommands.Groups)
@@ -84,6 +86,7 @@ namespace MuMech.UI
                 if (!MechJebCommands.IsFlightCommand(actions[i])) windows.Add(actions[i]);
             shownAny.Add(BuildGroup(w, list, Localizer.Format("#MechJeb_NewUI_ShortcutGroupWindows"), windows));
             BuildMissing(w, list, shownAny);
+            KodeWindow.Styled(list.gameObject, SizeColumns);
 
             UIText none = KodeWindow.Label(list, "#MechJeb_NewUI_ShortcutNoMatch"); //No action matches.
             w.Visible(none.gameObject, () =>
@@ -100,6 +103,37 @@ namespace MuMech.UI
                 Dialogs.Confirm(clearAll.gameObject, "#MechJeb_NewUI_ShortcutClearAllTitle", //Clear all keyboard shortcuts?
                     "#MechJeb_NewUI_ShortcutClearAllWarning", "#MechJeb_NewUI_ShortcutClearAllConfirm", ClearAll)); //Clear all keys
             w.Visible(clearAll.gameObject, () => Map.Count > 0);
+        }
+
+        // the widest name a row makes room for; a custom window's name can be any length, and past this it ends in an ellipsis
+        const float NameCap = 300;
+
+        // the key button's narrowest width, wide enough for a chord with modifiers
+        const float ChordMin = 120;
+
+        // every row's name and key button, sized together by SizeColumns
+        readonly List<UIText> names = new List<UIText>();
+        readonly List<string> nameTexts = new List<string>();
+        readonly List<LayoutElement> chordSizes = new List<LayoutElement>();
+
+        // every name as wide as the widest (up to NameCap), and every key button as wide as its widest text: each row then has
+        // one width whatever the filter shows, and the list (fitWidth) gives the window that width. Run again at each theme change.
+        void SizeColumns(Theme th)
+        {
+            float name = 0;
+            foreach (string s in nameTexts) name = Mathf.Max(name, TextMeasure.Measure(s, th).x);
+            name = Mathf.Min(Mathf.Ceil(name) + 2, NameCap);
+            foreach (UIText t in names)
+            {
+                LayoutElement le = t.GetComponent<LayoutElement>() ?? t.gameObject.AddComponent<LayoutElement>();
+                le.minWidth = le.preferredWidth = name;
+            }
+
+            // the capture prompt is the key button's longest text; the button's padding is 6 on each side
+            float chord = Mathf.Max(TextMeasure.Measure(Localizer.Format("#MechJeb_NewUI_ShortcutPress"), th).x,
+                TextMeasure.Measure(Localizer.Format("#MechJeb_NewUI_ShortcutAdd"), th).x);
+            chord = Mathf.Max(ChordMin, Mathf.Ceil(chord) + 16);
+            foreach (LayoutElement le in chordSizes) le.minWidth = le.preferredWidth = chord;
         }
 
         static void ClearAll()
@@ -246,6 +280,11 @@ namespace MuMech.UI
             UIText name = KodeWindow.Label(line, row.Label, true);
             name.gameObject.name = "ShortcutName";
             w.ToneText(name, () => row.Bad ? KodeWindow.Tone.Bad : KodeWindow.Tone.Normal);
+            // a name past NameCap ends in an ellipsis, and shows whole in its tooltip
+            name.tmpText.overflowMode = TextOverflowModes.Ellipsis;
+            Tooltips.Add(name.gameObject, () => name.tmpText.isTextTruncated ? row.Label : null);
+            names.Add(name);
+            nameTexts.Add(row.Label);
 
             UIButton chord = KodeWindow.Button(line, row.Chord(), () =>
             {
@@ -256,7 +295,7 @@ namespace MuMech.UI
             // its text is the chord bound: named by the action
             KodeWindow.NameButton(chord, "#MechJeb_NewUI_ShortcutKey");
             Tooltips.Add(chord.gameObject, () => Localizer.Format("#MechJeb_NewUI_ShortcutKey_tooltip") + "\n" + Localizer.Format("#MechJeb_NewUI_ShortcutsHint"));
-            GuidanceUi.MinWidth(chord, 120);
+            chordSizes.Add(chord.GetComponent<LayoutElement>() ?? chord.gameObject.AddComponent<LayoutElement>());
             TMP_Text chordText = chord.GetComponentInChildren<TMP_Text>();
             string shown = null;
             w.AddSync(() =>

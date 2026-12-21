@@ -48,7 +48,7 @@ namespace MuMech
         {
             ShowPositionTarget(o, targetController);
             double asl = o.referenceBody.TerrainAltitude(targetController.targetLatitude, targetController.targetLongitude);
-            double radius = (asl + o.referenceBody.Radius) * MechJebModuleLandingGuidance.ParallelScale(targetController.targetLatitude);
+            double radius = (asl + o.referenceBody.Radius) * MechJebLandingSites.ParallelScale(targetController.targetLatitude);
             targetController.targetLongitude += distance * UtilMath.Rad2Deg / radius;
         }
 

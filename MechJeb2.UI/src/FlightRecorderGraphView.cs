@@ -227,7 +227,7 @@ namespace MuMech.UI
         {
             Layout row = KodeWindow.Row(parent);
             row.FlexibleLayout(0f, 0f);
-            KodeWindow.Label(row, KodeWindow.Loc("#MechJeb_Flightrecord_Label4")); //Max
+            KodeWindow.Label(row, "#MechJeb_Flightrecord_Label4"); //Max
             EditFields.Field(w, row, HistorySizeText, SetHistorySize, 50, () => historySizeText == null);
         }
 

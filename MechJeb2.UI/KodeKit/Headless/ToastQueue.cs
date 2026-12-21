@@ -49,7 +49,8 @@ namespace KodeKit.Headless
     /// At most <see cref="MaxPending"/> wait: beyond that the oldest waiting toast is dropped.</item>
     /// <item>The same text and severity shown again while a toast with it is visible or waiting is counted
     /// (<see cref="Toast.Count"/>), not stacked; a visible one gets its full time again.</item>
-    /// <item>Each severity has its own duration (<see cref="SetDuration"/>); 0 or less keeps the toast until it is dismissed.
+    /// <item>Each severity has its own duration (<see cref="SetDuration"/>); 0 or less keeps the toast until it is dismissed. A toast
+    /// posted sticky (<see cref="Show(string, ToastSeverity, double, bool)"/>) stays until dismissed whatever its severity.
     /// A toast's time starts when it becomes visible, not when it was posted.</item>
     /// <item>While the stack is hovered (<see cref="SetHovered"/>) no visible toast loses time; leaving resumes with the
     /// time that was left.</item>
@@ -114,19 +115,23 @@ namespace KodeKit.Headless
 
         public void SetDuration(ToastSeverity severity, float seconds) => durations[(int)severity] = seconds;
 
-        /// <summary>Posts a notice. Null when the text is empty.</summary>
-        public Toast Show(string text, ToastSeverity severity, double now)
+        /// <summary>
+        /// Posts a notice; <paramref name="sticky"/> keeps it on screen until it is dismissed (a long text to read), whatever its
+        /// severity's duration. A repeat counts the toast of the same text and severity; a sticky repeat counts only a toast that
+        /// stays too (a timed one is posted again as a sticky one). Null when the text is empty.
+        /// </summary>
+        public Toast Show(string text, ToastSeverity severity, double now, bool sticky = false)
         {
             if (string.IsNullOrWhiteSpace(text)) return null;
             Advance(now);
 
-            Toast t = Find(visible, text, severity);
+            Toast t = Find(visible, text, severity, sticky);
             bool repeat = t != null;
             if (repeat)
                 t.Remaining = t.Duration;
             else
             {
-                t = Find(pending, text, severity);
+                t = Find(pending, text, severity, sticky);
                 repeat = t != null;
             }
 
@@ -134,7 +139,7 @@ namespace KodeKit.Headless
                 t.Count++;
             else
             {
-                t = new Toast(nextId++, text, severity, durations[(int)severity]);
+                t = new Toast(nextId++, text, severity, sticky ? 0 : durations[(int)severity]);
                 if (visible.Count < MaxVisible && pending.Count == 0)
                     visible.Add(t);
                 else
@@ -210,10 +215,10 @@ namespace KodeKit.Headless
             return null;
         }
 
-        static Toast Find(List<Toast> list, string text, ToastSeverity severity)
+        static Toast Find(List<Toast> list, string text, ToastSeverity severity, bool sticky)
         {
             for (int i = 0; i < list.Count; i++)
-                if (list[i].Severity == severity && list[i].Text == text) return list[i];
+                if (list[i].Severity == severity && list[i].Text == text && (!sticky || list[i].Sticky)) return list[i];
             return null;
         }
 

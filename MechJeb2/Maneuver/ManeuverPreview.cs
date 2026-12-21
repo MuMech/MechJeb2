@@ -45,7 +45,14 @@ namespace MuMech
         private int         _nodes;
         private MechJebModuleManeuverPlanner.NodeMode _mode;
 
-        internal ManeuverPreview(MechJebModuleManeuverPlanner planner) => _planner = planner;
+        // the window that shows it: the ghost goes when it closes
+        private readonly DisplayModule _window;
+
+        internal ManeuverPreview(DisplayModule window, MechJebModuleManeuverPlanner planner)
+        {
+            _window  = window;
+            _planner = planner;
+        }
 
         /// <summary>The operation previewed; null when none.</summary>
         public Operation? Operation { get; private set; }
@@ -119,13 +126,13 @@ namespace MuMech
             _orbits.Clear();
             DeltaV = 0;
             Burns  = 0;
-            List<ManeuverParameters>? burns = Operation.PreviewNodes(o, ut, _planner.Core.Target, out string? error);
+            List<ManeuverParameters>? burns = Operation.PreviewNodes(o, ut, _planner.Core.Target, out string? error, out Orbit planned);
             Error = error;
             if (burns != null)
             {
                 try
                 {
-                    Orbit at = o;
+                    Orbit at = planned;
                     BurnUT = burns[0].UT;
                     foreach (ManeuverParameters b in burns)
                     {
@@ -185,7 +192,7 @@ namespace MuMech
         {
             if (Operation == null) return;
             // the owner closed, the vessel changed, the setting went off: the ghost goes
-            if (!_planner.Enabled || !On || _vessel != _planner.Vessel || _vessel != FlightGlobals.ActiveVessel)
+            if (!_window.Enabled || !On || _vessel != _planner.Vessel || _vessel != FlightGlobals.ActiveVessel)
             {
                 Clear();
                 return;

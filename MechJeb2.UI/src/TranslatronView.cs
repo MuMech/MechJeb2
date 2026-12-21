@@ -70,6 +70,7 @@ namespace MuMech.UI
             string panic = KodeWindow.Loc("#MechJeb_Trans_PANIC"), noPanic = KodeWindow.Loc("#MechJeb_Trans_NOPANIC");
             UIButton p = KodeWindow.Padded(MiscViewKit.BoundButton(w, body, () => tr.Aborting ? noPanic : panic, tr.PanicSwitch, null, true), 6);
             w.BindRole(p, () => tr.Aborting ? ButtonRole.Selected : ButtonRole.Danger);
+            Tooltips.Add(p.gameObject, () => tr.Aborting ? "#MechJeb_Trans_NOPANIC_tooltip" : "#MechJeb_Trans_PANIC_tooltip");
             KodeWindow.NameButton(p, "#MechJeb_Trans_PANIC");
 
             GuidanceUi.AutoBar(w, r, body.gameObject, "#MechJeb_Trans_auto", AutoMode, () => GuidanceUi.OtherUser(Thrust.Users, tr));

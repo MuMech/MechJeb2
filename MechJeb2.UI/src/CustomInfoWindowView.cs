@@ -125,7 +125,7 @@ namespace MuMech.UI
 
             // RefreshRateGUI
             Layout rate = KodeWindow.Row(r);
-            KodeWindow.Label(rate, "Update Interval", true);
+            KodeWindow.Label(rate, "#MechJeb_NewUI_CustomRefresh", true); //Update Interval
             EditFields.Field(w, rate, () => window.refreshRate.Text, s =>
             {
                 int old = window.refreshRate;

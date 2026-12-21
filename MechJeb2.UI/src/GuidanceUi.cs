@@ -179,8 +179,8 @@ namespace MuMech.UI
         }
 
         /// <summary>
-        /// The "AUTO" state: while <paramref name="auto"/> holds, <paramref name="body"/> stays in view but greyed
-        /// and inert, and a status bar under it says which module is in control (<paramref name="controller"/>).
+        /// The "AUTO" state: while <paramref name="auto"/> holds, <paramref name="body"/> stays in view but inert, its controls each in
+        /// their skin's disabled look, and a status bar under it says which module is in control (<paramref name="controller"/>).
         /// </summary>
         public static Layout AutoBar(KodeWindow w, UIObject parent, GameObject body, string autoKey, Func<bool> auto, Func<object> controller)
         {
@@ -200,6 +200,8 @@ namespace MuMech.UI
             }, true));
             w.Visible(bar.gameObject, auto);
 
+            // the group turns the body's interaction off, and its controls fade themselves (their skin's disabled look), as the
+            // ascent's type bar does: no alpha of the body's own on top of theirs
             CanvasGroup group = body.GetComponent<CanvasGroup>() ?? body.AddComponent<CanvasGroup>();
             bool shown = false;
             w.AddSync(() =>
@@ -207,7 +209,6 @@ namespace MuMech.UI
                 bool a = auto();
                 if (a == shown) return;
                 shown = a;
-                group.alpha = a ? 0.45f : 1;
                 group.interactable = !a;
                 group.blocksRaycasts = !a;
             });
@@ -215,14 +216,19 @@ namespace MuMech.UI
         }
 
         /// <summary>
-        /// A module's name for the player: its window title, or its type name in words ("Node Executor"). An acronym
-        /// stays whole and is split from the word after it ("Ascent PSG Autopilot").
+        /// A module's name for the player: its window title (for a logic module split from its window, as the Maneuver Planner's,
+        /// that window's), or its type name in words ("Node Executor"). An acronym stays whole and is split from the word after it
+        /// ("Ascent PSG Autopilot").
         /// </summary>
         public static string UserName(object user)
         {
             if (user is DisplayModule d) return d.GetName();
-            if (!(user is ComputerModule)) return null;
-            return SplitWords(user.GetType().Name.Replace("MechJebModule", ""));
+            if (!(user is ComputerModule c)) return null;
+            string type = c.GetType().Name;
+            foreach (ComputerModule m in c.Core.GetComputerModules<DisplayModule>())
+                if (m is DisplayModule window && window.LogicModuleName == type)
+                    return window.GetName();
+            return SplitWords(type.Replace("MechJebModule", ""));
         }
 
         /// <summary>A PascalCase name in words: "AscentPSGAutopilot" → "Ascent PSG Autopilot".</summary>

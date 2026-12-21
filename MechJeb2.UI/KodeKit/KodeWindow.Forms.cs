@@ -172,13 +172,13 @@ namespace KodeKit
                 ToneText(line, Tone.Bad);
                 w.Visible(line, () => Model.FormErrorShown != null);
 
-                Model.ApplyLabel = ShownLabel("#MechJeb_NewUI_Form_Apply");
-                Model.RevertLabel = ShownLabel("#MechJeb_NewUI_Form_Revert");
-                Model.DefaultsLabel = ShownLabel("#MechJeb_NewUI_Form_Defaults");
+                Model.ApplyLabel = ShownLabel(KodeKitHost.LocPrefix + "Form_Apply");
+                Model.RevertLabel = ShownLabel(KodeKitHost.LocPrefix + "Form_Revert");
+                Model.DefaultsLabel = ShownLabel(KodeKitHost.LocPrefix + "Form_Defaults");
                 ActionBarRow bar = ActionBar(Body, w);
-                UIButton defaults = bar.Normal("#MechJeb_NewUI_Form_Defaults", () => Model.Press(Headless.FormModel.DefaultsSlot, 0, Pointer));
-                UIButton revert = bar.Normal("#MechJeb_NewUI_Form_Revert", () => Model.Press(Headless.FormModel.RevertSlot, 0, Pointer));
-                UIButton apply = bar.Primary("#MechJeb_NewUI_Form_Apply", () => Model.Press(Headless.FormModel.ApplySlot, 0, Pointer));
+                UIButton defaults = bar.Normal(KodeKitHost.LocPrefix + "Form_Defaults", () => Model.Press(Headless.FormModel.DefaultsSlot, 0, Pointer));
+                UIButton revert = bar.Normal(KodeKitHost.LocPrefix + "Form_Revert", () => Model.Press(Headless.FormModel.RevertSlot, 0, Pointer));
+                UIButton apply = bar.Primary(KodeKitHost.LocPrefix + "Form_Apply", () => Model.Press(Headless.FormModel.ApplySlot, 0, Pointer));
                 // the buttons' enabled state is the model's parts: Apply while dirty, valid and writable, Revert while dirty, Defaults while a
                 // field has one (the binder sets each Selectable's interactable from Disabled, at every PartsChanged)
                 var binder = new Headless.PartBinder(Model);

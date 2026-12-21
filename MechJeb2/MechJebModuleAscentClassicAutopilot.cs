@@ -180,6 +180,132 @@ namespace MuMech
 
         private AscentMode _mode;
 
+        /// <summary>The phase flown now: the launch lasts until the vessel leaves the ground, as its "Awaiting liftoff" status says.</summary>
+        public AscentPhase Phase
+        {
+            get
+            {
+                if (!Enabled) return AscentPhase.NONE;
+
+                switch (_mode)
+                {
+                    case AscentMode.PRELAUNCH:
+                        return AscentPhase.LAUNCH;
+                    case AscentMode.VERTICAL_ASCENT:
+                        return Countdown.Active || !Vessel.LiftedOff() || Vessel.Landed ? AscentPhase.LAUNCH : AscentPhase.RISE;
+                    case AscentMode.GRAVITY_TURN:
+                        return AscentPhase.TURN;
+                    case AscentMode.COAST_TO_APOAPSIS:
+                        return AscentPhase.COAST;
+                    default:
+                        return AscentPhase.ORBIT;
+                }
+            }
+        }
+
+        /// <summary>
+        ///     While engaged, the circularization is skipped by its setting, and without an upgraded Tracking Station
+        ///     (DriveCircularizationBurn).
+        /// </summary>
+        public bool Skips(AscentPhase phase) =>
+            Enabled && phase == AscentPhase.ORBIT && (SkipCircularization || !Vessel.patchedConicsUnlocked());
+
+        public string Diagnostics => _mode.ToString();
+
+        /// <summary>
+        ///     What the ascent does now, with its numbers, or null where the status says it all (on the pad). Made at each call: read it
+        ///     at the window's refresh rate, not per frame.
+        /// </summary>
+        public string Detail
+        {
+            get
+            {
+                switch (Phase)
+                {
+                    case AscentPhase.RISE:
+                        return Localizer.Format("#MechJeb_NewUI_AscentDetailRise", //Vertical ascent: <<1>> m to the turn
+                            Math.Max(VerticalAscentEnd() - VesselState.AltitudeASL, 0).ToString("F0"));
+                    case AscentPhase.TURN:
+                        return Localizer.Format("#MechJeb_NewUI_AscentDetailTurn", Status.Text, //<<1>>: apoapsis <<2>> of <<3>> km
+                            (Orbit.ApA / 1000).ToString("F1"), (AscentSettings.DesiredOrbitAltitude / 1000).ToString("F0"));
+                    case AscentPhase.COAST:
+                        return Localizer.Format("#MechJeb_NewUI_AscentDetailCoast", //Coasting to space: <<1>> of <<2>> km
+                            (VesselState.AltitudeASL / 1000).ToString("F1"), (MainBody.RealMaxAtmosphereAltitude() / 1000).ToString("F0"));
+                    case AscentPhase.ORBIT:
+                        return CircularizationDetail();
+                    default:
+                        return null;
+                }
+            }
+        }
+
+        public void FillLines(string[] lines)
+        {
+            AscentLines.Clear(lines);
+            if (!Enabled) return;
+
+            switch (Phase)
+            {
+                case AscentPhase.LAUNCH:
+                    lines[0] = Status.Text;
+                    lines[1] = AscentLines.Target(AscentSettings.DesiredOrbitAltitude, AscentSettings.DesiredOrbitAltitude,
+                        AscentSettings.DesiredInclination);
+                    lines[2] = AscentLines.LiftoffIn(Countdown);
+                    break;
+                case AscentPhase.RISE:
+                    lines[0] = Detail;
+                    lines[1] = AscentLines.SpeedTwr(VesselState);
+                    lines[2] = Localizer.Format("#MechJeb_NewUI_AscentLineNextGravityTurn"); //Next: the gravity turn
+                    break;
+                case AscentPhase.TURN:
+                    lines[0] = Detail;
+                    lines[1] = Localizer.Format("#MechJeb_NewUI_AscentLinePitchQ", //Pitch <<1>>°, Q <<2>> kPa
+                        (_desiredPitch * UtilMath.Rad2Deg).ToString("F0"), (VesselState.DynamicPressure / 1000).ToString("F1"));
+                    lines[2] = StageBurnLeft();
+                    break;
+                case AscentPhase.COAST:
+                    lines[0] = Detail;
+                    lines[1] = Localizer.Format("#MechJeb_NewUI_AscentLineApoapsis", //Apoapsis <<1>> of <<2>> km
+                        (Orbit.ApA / 1000).ToString("F1"), (AscentSettings.DesiredOrbitAltitude / 1000).ToString("F0"));
+                    if (!Skips(AscentPhase.ORBIT))
+                        lines[2] = Localizer.Format("#MechJeb_NewUI_AscentLineNextCircularize", //Next: circularize, <<1>> m/s
+                            OrbitalManeuverCalculator.DeltaVToCircularize(Orbit, Orbit.NextApoapsisTime(VesselState.Time)).magnitude.ToString("F0"));
+                    break;
+                case AscentPhase.ORBIT:
+                    lines[0] = Detail ?? Status.Text;
+                    lines[1] = AscentLines.OrbitNow(Orbit);
+                    if (_placedCircularizeNode && Vessel.patchedConicSolver != null && Vessel.patchedConicSolver.maneuverNodes.Count > 0)
+                        lines[2] = Localizer.Format("#MechJeb_NewUI_AscentLineBurnTime", Core.Node.NextNodeBurnTime()); //Burn time <<1>>
+                    break;
+            }
+        }
+
+        // "Stage burn: 1m 05s left" at full throttle, from the stage stats in the vessel's conditions; null with no stats
+        private string StageBurnLeft()
+        {
+            MechJebModuleStageStats stats = Core.StageStats;
+            stats.RequestUpdate();
+            if (stats.AtmoStats.Count == 0) return null;
+
+            return Localizer.Format("#MechJeb_NewUI_AscentLineStageLeft", //Stage burn: <<1>> left
+                GuiUtils.TimeToDHMS(Math.Max(stats.AtmoStats[stats.AtmoStats.Count - 1].DeltaTime, 0)));
+        }
+
+        // "Circularization in 22s: 412 m/s" (the node is at the apoapsis; the burn starts before it), then "Circularizing:
+        // 85 m/s to go"; null before the node is placed
+        private string CircularizationDetail()
+        {
+            if (!_placedCircularizeNode || Vessel.patchedConicSolver == null || Vessel.patchedConicSolver.maneuverNodes.Count == 0)
+                return null;
+
+            ManeuverNode node = Vessel.patchedConicSolver.maneuverNodes[0];
+            string dv = node.GetBurnVector(Orbit).magnitude.ToString("F0");
+            return Core.Node.State == MechJebModuleNodeExecutor.States.BURN
+                ? Localizer.Format("#MechJeb_NewUI_AscentDetailCircularizing", dv) //Circularizing: <<1>> m/s to go
+                : Localizer.Format("#MechJeb_NewUI_AscentDetailCircularizeIn", //Circularization in <<1>>: <<2>> m/s
+                    GuiUtils.TimeToDHMS(Math.Max(node.UT - VesselState.Time, 0)), dv);
+        }
+
         public override void Drive(FlightCtrlState s)
         {
             AscentSettings.LimitingAoA = false;
@@ -190,7 +316,13 @@ namespace MuMech
                 return;
             }
 
-            if (Countdown.HoldForLiftoff(Status)) return;
+            // the countdown stages at T-0: until then the vessel waits on the pad
+            if (Countdown.Active)
+            {
+                Status.Set(Localizer.Format("#MechJeb_Ascent_status6")); //"Awaiting liftoff"
+                Core.Attitude.SetAxisControl(false, false, false);
+                return;
+            }
 
             Core.Solarpanel.DriveForAscent();
             Core.AntennaControl.DriveForAscent();
@@ -349,8 +481,16 @@ namespace MuMech
                 //   (A better version of this should try to match inclination & LAN if target is specified)
                 // FIXME? this inclination correction is unlikely to be at tha AN/DN and will throw the LAN off with anything other than high
                 // TWR launches from equatorial launch sites -- should probably be made optional (or clip it if the correction is too large).
+                // The sign of the inclination picks a northbound or southbound heading at the burn point, but the apoapsis may be
+                // on the other half of the orbit from the launch: a polar ascent whose apoapsis is past the pole is going south
+                // there, and +90 would turn the orbit around.  Both signs give the same inclination, so take the cheaper one, as
+                // the launch heading does (Simple.DeltaVForLaunchInclination).
                 Vector3d inclinationCorrection =
                     OrbitalManeuverCalculator.DeltaVToChangeInclination(Orbit, ut, AscentSettings.DesiredInclination);
+                Vector3d otherWayCorrection =
+                    OrbitalManeuverCalculator.DeltaVToChangeInclination(Orbit, ut, -AscentSettings.DesiredInclination);
+                if (otherWayCorrection.magnitude < inclinationCorrection.magnitude)
+                    inclinationCorrection = otherWayCorrection;
                 // Circularize on the perturbed orbit rather than fixing the SMA to the desired altitude.  This
                 // avoids errors that creep in when the orbit at this point is inaccurate while still circularizing.
                 Vector3d circularizeCorrection =

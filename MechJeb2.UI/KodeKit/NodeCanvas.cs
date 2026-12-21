@@ -95,6 +95,13 @@ namespace KodeKit
         /// <summary>The clipped area (its rectangle is the view).</summary>
         public RectTransform Area => area;
 
+        /// <summary>
+        /// Whether the CanvasGroups above the canvas allowed interaction at their last change: true with no node shown, else the first
+        /// node's <see cref="StyledPart.GroupsAllowed"/>, the same for every node since they share their parents. The first node is
+        /// shown whenever any is: the hidden ones are the last.
+        /// </summary>
+        public bool GroupsAllowed => nodes.Count == 0 || nodes[0].Part.GroupsAllowed;
+
         internal NodeCanvasView(KodeWindow w, RectTransform area, CanvasModel model)
         {
             this.area = area;
@@ -185,8 +192,8 @@ namespace KodeKit
             cross.raycastTarget = false;
             cross.preserveAspect = true;
             StyledPart.Add(go, StyleParts.TitleClose, img, b, null, new[] { cross });
-            Tooltips.Add(go, "#MechJeb_NewUI_CanvasRemove");
-            KodeWindow.NameButton(go, "#MechJeb_NewUI_CanvasRemove");
+            Tooltips.Add(go, KodeKitHost.LocPrefix + "CanvasRemove");
+            KodeWindow.NameButton(go, KodeKitHost.LocPrefix + "CanvasRemove");
             go.SetActive(false);
             return rt;
         }
@@ -215,7 +222,7 @@ namespace KodeKit
                 label.overflowMode = TextOverflowModes.Ellipsis;
                 label.alignment = TextAlignmentOptions.Center;
                 KodeWindow.Styled(labelGo, th => th.ApplyText(label));
-                StyledPart part = StyledPart.Add(go, StyleParts.CanvasNode, img, null, new TMP_Text[] { label });
+                StyledPart part = StyledPart.Add(go, StyleParts.CanvasNode, img, null, new TMP_Text[] { label }).FollowGroups();
                 go.AddComponent<CanvasNodeHandler>().Init(this, index);
                 nodes.Add(new NodeGo { Rect = rt, Label = label, Part = part });
             }
@@ -233,6 +240,7 @@ namespace KodeKit
                 rt.anchorMin = rt.anchorMax = new Vector2(0, 1);
                 rt.pivot = new Vector2(0.5f, 0.5f);
                 rt.sizeDelta = new Vector2(PortSize, PortSize);
+                // no fade of its own: a port fades with its node
                 StyledPart part = StyledPart.Add(go, StyleParts.CanvasPort, go.GetComponent<Image>());
                 go.AddComponent<CanvasPortHandler>().Init(this, nodeIndex, port);
                 node.Ports.Add(new PortGo { Rect = rt, Part = part });
@@ -367,10 +375,13 @@ namespace KodeKit
 
         // ---- the pointer ----
 
-        /// <summary>A screen point as a point of the view: canvas units from its top-left corner, y down.</summary>
-        internal Vector2 ViewPoint(Vector2 screen, Camera cam)
+        /// <summary>
+        /// An event's raw screen position (<c>position</c>, <c>pressPosition</c>) as a point of the view: canvas units from its top-left
+        /// corner, y down.
+        /// </summary>
+        internal Vector2 ViewPoint(Vector2 raw, Camera cam)
         {
-            RectTransformUtility.ScreenPointToLocalPointInRectangle(area, screen, cam, out Vector2 p);
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(area, Displays.Pointer(raw), cam, out Vector2 p);
             Rect r = area.rect;
             return new Vector2(p.x - r.xMin, r.yMax - p.y);
         }
@@ -419,7 +430,7 @@ namespace KodeKit
 
             public void OnDrag(PointerEventData e)
             {
-                if (!View.Model.Panning) return;
+                if (!View.Model.Panning || !Displays.SameDisplay(e)) return;
                 Vector2 from = View.ViewPoint(e.pressPosition, e.pressEventCamera), now = View.ViewPoint(e.position, e.pressEventCamera);
                 View.Model.PanDragBy(now.x - from.x, now.y - from.y);
             }
@@ -463,7 +474,7 @@ namespace KodeKit
 
             public void OnDrag(PointerEventData e)
             {
-                if (!dragging) return;
+                if (!dragging || !Displays.SameDisplay(e)) return;
                 Vector2 from = view.ViewPoint(e.pressPosition, e.pressEventCamera), now = view.ViewPoint(e.position, e.pressEventCamera);
                 view.Model.DragNodeBy(now.x - from.x, now.y - from.y);
             }
@@ -515,6 +526,7 @@ namespace KodeKit
 
             void Follow(PointerEventData e)
             {
+                if (!Displays.SameDisplay(e)) return;
                 Vector2 p = view.ViewPoint(e.position, e.pressEventCamera);
                 view.Model.SetPointer(p.x, p.y);
             }
@@ -524,7 +536,8 @@ namespace KodeKit
                 CanvasModel m = view.Model;
                 if (m.LinkFrom.IsNone) return;
                 Vector2 p = view.ViewPoint(e.position, e.pressEventCamera);
-                PortRef target = m.PortAt(p.x, p.y);
+                // released on another monitor: on no port
+                PortRef target = Displays.SameDisplay(e) ? m.PortAt(p.x, p.y) : PortRef.None;
                 if (target.IsNone) m.CancelLink();
                 else m.LinkTo(target, KodeWindow.Pointer);
             }
@@ -538,18 +551,26 @@ namespace KodeKit
         /// curves. <paramref name="move"/> is told the new corner of a dragged node (once, at the release), <paramref name="canConnect"/>
         /// whether an output may be linked to an input, <paramref name="connect"/> to add a link, <paramref name="remove"/> to delete the
         /// selected node or link (a × on it); the host calls <see cref="CanvasModel.DataChanged"/> after it changes its data. The canvas is
-        /// pointer-only in game (no key, no Delete).
+        /// pointer-only in game (no key, no Delete). The model is enabled while <paramref name="enabled"/> and the CanvasGroups above the
+        /// canvas allow it (<see cref="NodeCanvasView.GroupsAllowed"/>).
         /// </summary>
         public NodeCanvasView NodeCanvas(UIObject parent, float height, IReadOnlyList<CanvasNode> nodes, IReadOnlyList<CanvasLink> links,
             Action<CanvasNode, float, float, ChangeSource> move, Func<CanvasPort, CanvasPort, bool> canConnect,
-            Action<CanvasPort, CanvasPort, ChangeSource> connect, Action<CanvasSelection, string, ChangeSource> remove, out CanvasModel model, string label = null)
+            Action<CanvasPort, CanvasPort, ChangeSource> connect, Action<CanvasSelection, string, ChangeSource> remove, out CanvasModel model, string label = null,
+            Func<bool> enabled = null)
         {
-            var made = new CanvasModel(nodes, links, move, canConnect, connect, remove) { Label = ShownLabel(label ?? LabelBefore(parent)) ?? Behaviour.Frame.Label };
+            NodeCanvasView view = null;
+            var made = new CanvasModel(nodes, links, move, canConnect, connect, remove, () => (enabled == null || enabled()) && (view == null || view.GroupsAllowed))
+                { Label = ShownLabel(label ?? LabelBefore(parent)) ?? Behaviour.Frame.Label };
             model = made;
-            return NodeCanvas(parent, height, made);
+            view = NodeCanvas(parent, height, made);
+            return view;
         }
 
-        /// <summary>A node canvas drawn from a model the host made.</summary>
+        /// <summary>
+        /// A node canvas drawn from a model the host made. Its nodes (and their ports with them) dim while the model is disabled or a CanvasGroup above is off; the model's enabled
+        /// function is the host's, which reads <see cref="NodeCanvasView.GroupsAllowed"/> for the canvas to refuse there too.
+        /// </summary>
         public NodeCanvasView NodeCanvas(UIObject parent, float height, CanvasModel model)
         {
             if (string.IsNullOrEmpty(model.Label)) model.Label = Behaviour.Frame.Label;

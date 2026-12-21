@@ -42,7 +42,7 @@ namespace MuMech.UI
             w.SwitchRow(body, "#MechJeb_SmartRcs_checkbox3", () => Core.RCS.rcsForRotation, v => Core.RCS.rcsForRotation = v); // " Use RCS for rotation"
             w.SwitchRow(body, "#MechJeb_rcsGimbalOnly", () => Core.RCS.rcsGimbalOnly, v => Core.RCS.rcsGimbalOnly = v); // "Gimbals before RCS"
 
-            GuidanceUi.AutoBar(w, r, body.gameObject, "#MechJeb_SmartRcs_button3", () => blocked, () => GuidanceUi.OtherUser(Core.RCS.Users, smart)); //"AUTO"
+            GuidanceUi.AutoBar(w, r, body.gameObject, "#MechJeb_SmartRcs_button3", () => blocked, () => GuidanceUi.OtherUser(Core.RCS.VelocityUsers, smart)); //"AUTO"
         }
 
         void Tile(KodeWindow w, UIObject parent, string key, MechJebModuleSmartRcs.Target bt)

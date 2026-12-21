@@ -181,7 +181,7 @@ namespace KodeKit
             Scroll = Graphs.HorizontalScrollbar(bottom);
             Scroll.onValueChanged.AddListener(v => View.ScrollTo(v, KodeWindow.Pointer));
             // the follow toggle has no text: keep it to its box, so the scrollbar gets all the spare width
-            Toggle follow = w.Named(w.Toggle(bottom, "", () => View.Follow, SetFollow), "#MechJeb_NewUI_Label_FollowEnd"); //Follow the end
+            Toggle follow = w.Named(w.Toggle(bottom, "", () => View.Follow, SetFollow), KodeKitHost.LocPrefix + "Label_FollowEnd"); //Follow the end
             var followCell = follow.transform.parent.GetComponent<LayoutElement>() ?? follow.transform.parent.gameObject.AddComponent<LayoutElement>();
             followCell.flexibleWidth = 0;
             w.AddSync(Tick);
@@ -563,7 +563,7 @@ namespace KodeKit
         public void OnScroll(PointerEventData e)
         {
             LastWheel = e.scrollDelta.y;
-            View.Wheel(e.scrollDelta.y, Math.Max(0, Math.Min(1, Fraction(e.position, e.enterEventCamera))), KodeWindow.Pointer);
+            View.Wheel(e.scrollDelta.y, Math.Max(0, Math.Min(1, Fraction(Displays.Pointer(e.position), e.enterEventCamera))), KodeWindow.Pointer);
         }
 
         public void OnPointerDown(PointerEventData e)
@@ -578,7 +578,7 @@ namespace KodeKit
             Readout?.Press(false);
         }
 
-        public void OnPointerEnter(PointerEventData e) => Readout?.Enter(e.position);
+        public void OnPointerEnter(PointerEventData e) => Readout?.Enter(Displays.Pointer(e.position));
 
         public void OnPointerExit(PointerEventData e) => Readout?.Exit();
 
@@ -588,7 +588,7 @@ namespace KodeKit
             DraggingRange = Dragging = rightRange = false;
             bool right = e.button == PointerEventData.InputButton.Right;
             if (Ranges != null && (right || e.button == PointerEventData.InputButton.Left) &&
-                Ranges.BeginDrag(Fraction(e.pressPosition, e.pressEventCamera), right, KodeWindow.Pointer))
+                Ranges.BeginDrag(Fraction(Displays.Pointer(e.pressPosition), e.pressEventCamera), right, KodeWindow.Pointer))
             {
                 DraggingRange = true;
                 rightRange = right;
@@ -599,20 +599,22 @@ namespace KodeKit
 
             if (e.button != PointerEventData.InputButton.Left) return;
             Dragging = true;
-            grabbed = View.FromFraction(Fraction(e.pressPosition, e.pressEventCamera));
+            grabbed = View.FromFraction(Fraction(Displays.Pointer(e.pressPosition), e.pressEventCamera));
             OnDrag(e);
         }
 
         public void OnDrag(PointerEventData e)
         {
+            if (!Displays.SameDisplay(e)) return;
+            Vector2 at = Displays.Pointer(e.position);
             if (DraggingRange)
             {
-                Ranges.DragTo(Fraction(e.position, e.pressEventCamera), KodeWindow.Pointer);
+                Ranges.DragTo(Fraction(at, e.pressEventCamera), KodeWindow.Pointer);
                 return;
             }
 
             if (!Dragging) return;
-            View.PanTo(grabbed - Fraction(e.position, e.pressEventCamera) * View.Span, KodeWindow.Pointer);
+            View.PanTo(grabbed - Fraction(at, e.pressEventCamera) * View.Span, KodeWindow.Pointer);
         }
 
         public void OnEndDrag(PointerEventData e)
@@ -633,7 +635,7 @@ namespace KodeKit
             void Update()
             {
                 if (Owner == null) enabled = false;
-                else if (!Input.GetMouseButton(1)) Owner.ReleaseRight();
+                else if (!PointerInput.Button(1)) Owner.ReleaseRight();
             }
         }
 
@@ -674,7 +676,7 @@ namespace KodeKit
             if (e.dragging) return;
             if (e.button == PointerEventData.InputButton.Left && e.clickCount == 2) View.Reset(KodeWindow.Pointer);
             else if (e.button == PointerEventData.InputButton.Right && Ranges != null)
-                Ranges.Click(Fraction(e.position, e.pressEventCamera), KodeWindow.Pointer);
+                Ranges.Click(Fraction(Displays.Pointer(e.position), e.pressEventCamera), KodeWindow.Pointer);
         }
 
         void LockCamera(bool on)
@@ -977,12 +979,13 @@ namespace KodeKit
         public Headless.ColorModel Model => model;
 
         /// <param name="label">What the picker is called, for its description and the bridge (null: none).</param>
-        public ColorPicker(KodeWindow w, UIObject parent, Func<Color> get, Action<Color> set, string label = null)
+        /// <param name="enabled">Whether the picker takes input (null: always).</param>
+        public ColorPicker(KodeWindow w, UIObject parent, Func<Color> get, Action<Color> set, string label = null, Func<bool> enabled = null)
         {
             window = w;
             host = parent;
             target = w.Target("ColorPicker", get, set, null, false);
-            model = new Headless.ColorModel(() => ToStyle(get()), (c, source) => target.Set(ToColor(c), source), null,
+            model = new Headless.ColorModel(() => ToStyle(get()), (c, source) => target.Set(ToColor(c), source), enabled,
                 () => target.BeginGroup(true), target.EndGroup) { Label = label };
             target.Model = model;
             Layout top = KodeWindow.Row(parent);
@@ -1091,9 +1094,9 @@ namespace KodeKit
                 swatchBox = KodeWindow.Panel(host);
                 swatchBinder = new Headless.PartBinder(model);
                 presetRow = KodeWindow.Row(swatchBox);
-                KodeWindow.Label(presetRow, "#MechJeb_NewUI_ColorPresets");
+                KodeWindow.Label(presetRow, KodeKitHost.LocPrefix + "ColorPresets");
                 recentRow = KodeWindow.Row(swatchBox);
-                KodeWindow.Label(recentRow, "#MechJeb_NewUI_ColorRecent");
+                KodeWindow.Label(recentRow, KodeKitHost.LocPrefix + "ColorRecent");
                 model.PartsChanged += ShowSwatches;
                 // the host's history outlives the picker: its Changed would keep the model (and the view) alive for the session
                 swatchBox.gameObject.AddComponent<SwatchBoxLifetime>().Destroyed = () =>

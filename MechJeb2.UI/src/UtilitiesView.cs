@@ -60,15 +60,9 @@ namespace MuMech.UI
 
             g = w.Group(r, "#MechJeb_NewUI_Autostage"); //Autostage
             Layout auto = KodeWindow.Row(g);
-            UnityEngine.UI.Toggle autostage = w.SwitchRow(auto, "#MechJeb_Utilities_checkbox1", () => Core.Staging.Users.Contains(window), v =>
-            {
-                if (v) Core.Staging.Users.Add(window);
-                else Core.Staging.Users.Remove(window);
-                window.autostageSavedState = v;
-            }); //"Autostage"
-            // the IMGUI item stored the state on every draw
-            w.AddSync(() => window.autostageSavedState = Core.Staging.Users.Contains(window));
-            UIButton once = KodeWindow.Button(auto, "#MechJeb_Utilities_button1", () => Core.Staging.AutostageOnce(window)); //"Autostage once"
+            // the staging controller's switch, which works with the window closed
+            UnityEngine.UI.Toggle autostage = w.SwitchRow(auto, "#MechJeb_Utilities_checkbox1", () => Core.Staging.Autostage, v => Core.Staging.Autostage = v); //"Autostage"
+            UIButton once = KodeWindow.Button(auto, "#MechJeb_Utilities_button1", () => Core.Staging.AutostageOnce()); //"Autostage once"
             w.Visible(once.gameObject, () => !Core.Staging.Enabled);
 
             // the rules can be set before autostage is turned on; folded, the window keeps its size when it turns on

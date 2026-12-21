@@ -62,8 +62,8 @@ namespace MuMech.UI
 
     /// <summary>
     /// MechJebModuleAscentMenu ("Ascent Guidance") in KodeKit, top to bottom: the ascent type, TARGET, LAUNCH (on the ground: the
-    /// launch Engage starts and the countdown), Engage, the status bars, the buttons of the ascent's windows, and PSG's solver
-    /// numbers in a fold. Both ascent types are built once; the rows that only apply to one of them are shown or hidden.
+    /// launch Engage starts and the countdown), Engage, the buttons of the ascent's windows, PSG's solver numbers in a fold, and
+    /// the status bars last. Both ascent types are built once; the rows that only apply to one of them are shown or hidden.
     /// </summary>
     [KodeViewFor(typeof(MechJebModuleAscentMenu))]
     public class AscentView : KodeView
@@ -150,11 +150,36 @@ namespace MuMech.UI
             KodeWindow.Role(engage, ButtonRole.Primary);
             KodeWindow.Role(disengage, ButtonRole.Danger);
 
-            // the autopilot's state and the avionics warning, in status bars
+            // the ascent's windows and the solver's numbers, then the status bars at the end of the window, where they stay put
+            BuildWindowButtons(w, r);
+            BuildGuidanceDetails(w, r);
+
+            // RefreshRateGUI
+            Layout refresh = KodeWindow.Row(r);
+            KodeWindow.Label(refresh, "#MechJeb_NewUI_UpdateInterval"); //Update Interval
+            EditFields.Field(w, refresh, () => menu._refreshRate.Text, s =>
+            {
+                int old = menu._refreshRate;
+                menu._refreshRate.Text = s;
+                menu.RefreshRateChanged(old);
+            }, 100);
+            KodeWindow.Label(refresh, "Hz");
+            w.Visible(refresh.gameObject, () => GuiUtils.ShowAdvancedWindowSettings);
+
+            // the autopilot's phase and state, and the avionics warning, in status bars
             Layout statusBar = w.StatusBar(r, StatusTone);
             w.Visible(statusBar.gameObject, () => menu._autopilot.Enabled);
-            UIText apStatus = w.Wrap(w.BoundLabel(statusBar, () => menu.autopilotStatus ?? " ", true)); //Autopilot status:
-            w.ToneText(apStatus, StatusTone);
+            BuildPhaseStrip(w, statusBar);
+            // what the phase does, the number to watch, what comes next; the status where the autopilot has none, or as the last line
+            // while it is a warning or an error. Each line is short enough for one line: the wrap only keeps a long translation whole
+            for (int i = 0; i < menu.AscentLines.Length; i++)
+            {
+                int k = i;
+                UIText line = w.Wrap(w.BoundLabel(statusBar, () => menu.AscentLines[k] ?? " ", true));
+                w.ToneText(line, () => k == menu.AscentStatusLine ? StatusTone() : Tone.Normal);
+                if (k > 0) w.Visible(line, () => menu.AscentLines[k] != null);
+            }
+            BuildSolveSteps(w, statusBar);
 
             Layout disabledBar = w.StatusBar(r, () => KodeWindow.Tone.Bad);
             w.Visible(disabledBar.gameObject, () => Core.DeactivateControl);
@@ -164,20 +189,61 @@ namespace MuMech.UI
             w.Visible(noTracking.gameObject, () => HasVessel && !Core.vessel.patchedConicsUnlocked() && !psg);
 
             BuildGuidanceStatus(w, r);
-            BuildWindowButtons(w, r);
-            BuildGuidanceDetails(w, r);
+        }
 
-            // RefreshRateGUI
-            Layout refresh = KodeWindow.Row(r);
-            KodeWindow.Label(refresh, "Update Interval");
-            EditFields.Field(w, refresh, () => menu._refreshRate.Text, s =>
+        static readonly string[] phaseKeys =
+        {
+            "#MechJeb_NewUI_AscentPhaseLaunch", "#MechJeb_NewUI_AscentPhaseRise", "#MechJeb_NewUI_AscentPhaseTurn",
+            "#MechJeb_NewUI_AscentPhaseCoast", "#MechJeb_NewUI_AscentPhaseOrbit"
+        }; //Launch, Rise, Turn, Coast, Orbit
+
+        /// <summary>
+        /// The ascent's phases as a strip, the same for both ascent types: the one flown now stands out, those done plain, those to
+        /// come dim, and one the ascent won't fly struck through. The autopilot's status and own state, for a bug report, are in the
+        /// bar's tooltip.
+        /// </summary>
+        void BuildPhaseStrip(KodeWindow w, Layout bar)
+        {
+            Layout strip = KodeWindow.Row(bar);
+            for (int i = 0; i < phaseKeys.Length; i++)
             {
-                int old = menu._refreshRate;
-                menu._refreshRate.Text = s;
-                menu.RefreshRateChanged(old);
-            }, 100);
-            KodeWindow.Label(refresh, "Hz");
-            w.Visible(refresh.gameObject, () => GuiUtils.ShowAdvancedWindowSettings);
+                var phase = (AscentPhase)(i + 1);
+                UIText t = KodeWindow.Label(strip, phaseKeys[i], true);
+                t.tmpText.alignment = TMPro.TextAlignmentOptions.Center;
+                w.ToneText(t, () =>
+                {
+                    AscentPhase now = menu._autopilot.Phase;
+                    return now == phase ? Tone.Good : now > phase ? Tone.Normal : Tone.Dim;
+                });
+                // read against the label's own style each frame, so a restyle that resets it is struck through again
+                w.AddSync(() =>
+                {
+                    bool s = menu._autopilot.Skips(phase);
+                    if (s == ((t.tmpText.fontStyle & TMPro.FontStyles.Strikethrough) != 0)) return;
+                    if (s) t.tmpText.fontStyle |= TMPro.FontStyles.Strikethrough;
+                    else t.tmpText.fontStyle &= ~TMPro.FontStyles.Strikethrough;
+                });
+            }
+
+            Tooltips.Add(bar.gameObject, () => menu.autopilotStatus + "\n" + menu._autopilot.Diagnostics);
+        }
+
+        /// <summary>
+        /// PSG's first solve, under the status line that says which step runs: a pip per step, done ones full, the one running half,
+        /// and what that step does. Shown only while a first solve runs.
+        /// </summary>
+        void BuildSolveSteps(KodeWindow w, Layout bar)
+        {
+            Layout steps = KodeWindow.Row(bar);
+            w.Visible(steps.gameObject, () => menu.ShowsSolveSteps);
+            var model = new KodeKit.Headless.PipsModel(() => Psgs.ProgressStepsDone, () => Psgs.ProgressSteps, true)
+            {
+                Label = KodeWindow.Loc("#MechJeb_NewUI_AscentSolveSteps") //Steps
+            };
+            w.Behaviour.AddRelocalize(() => model.Label = KodeWindow.Loc("#MechJeb_NewUI_AscentSolveSteps"));
+            w.Pips(steps, model);
+            UIText name = w.BoundLabel(steps, () => Psgs.ProgressStepName ?? " ", true);
+            KodeWindow.ToneText(name, Tone.Dim);
         }
 
         // [ Classic | PSG ]: a change of type turns the engaged autopilot off, so the type is fixed while the ascent is engaged
@@ -191,6 +257,7 @@ namespace MuMech.UI
             Tooltips.Add(type.gameObject, () => menu._autopilot.Enabled
                 ? KodeWindow.Loc("#MechJeb_NewUI_AscentTypeLocked") //The ascent type can't change while the ascent autopilot is engaged.
                 : KodeWindow.Loc("#MechJeb_NewUI_AscentTypeTooltip")); //Classic: the Classic Ascent Profile. PSG: Polynomial SQP Guidance (RSS/RO).
+            // locked: the group turns the cells' interaction off, and the cells fade themselves (their skin's disabled look)
             CanvasGroup group = type.gameObject.GetComponent<CanvasGroup>() ?? type.gameObject.AddComponent<CanvasGroup>();
             bool locked = false;
             w.AddSync(() =>
@@ -198,7 +265,6 @@ namespace MuMech.UI
                 bool l = menu._autopilot.Enabled;
                 if (l == locked) return;
                 locked = l;
-                group.alpha = l ? 0.45f : 1;
                 group.interactable = !l;
             });
         }
@@ -224,7 +290,7 @@ namespace MuMech.UI
 
             AscentUi.ToggledBox(w, opt, "#MechJeb_Ascent_attachAlt", () => Psgs.BurnoutAltitudeFlag, v => Psgs.BurnoutAltitudeFlag = v,
                 Psgs.BurnoutAltitude, "km", 100);
-            AscentUi.ToggledBox(w, opt, "Arg Periapsis:", () => Psgs.ArgPFlag, v => Psgs.ArgPFlag = v, Psgs.ArgP, "°", 100);
+            AscentUi.ToggledBox(w, opt, "#MechJeb_NewUI_ArgPeriapsis", () => Psgs.ArgPFlag, v => Psgs.ArgPFlag = v, Psgs.ArgP, "°", 100); //Arg Periapsis:
 
             UIText high = AscentUi.ToneText(opt, "#MechJeb_Ascent_warnAttachAltHigh", Tone.Caution); //Attach > Ap: apoapsis insertion
             w.Visible(high.gameObject, () => Psgs.ApoapsisAltitude >= 0 && !ApLtPe() && Psgs.BurnoutAltitudeFlag &&
@@ -233,7 +299,7 @@ namespace MuMech.UI
             w.Visible(l4.gameObject, () => Psgs.ApoapsisAltitude < 0 && !TooShallow());
             // a negative apoapsis is the hyperbola's apoapsis radius, which has to be under minus the periapsis radius
             bool TooShallow() => Psgs.ApoapsisAltitude < 0 && Psgs.ApoapsisAltitude >= -(BodyRadius + Psgs.PeriapsisAltitude);
-            UIText shallow = AscentUi.ToneText(opt, "Neg Ap must be below -(Pe + radius)", Tone.Bad);
+            UIText shallow = AscentUi.ToneText(opt, "#MechJeb_NewUI_NegApTooShallow", Tone.Bad); //Neg Ap must be below -(Pe + radius)
             w.Visible(shallow.gameObject, TooShallow);
             UIText low = AscentUi.ToneText(opt, "#MechJeb_Ascent_warnAttachAltLow", Tone.Caution); //Attach < Pe: periapsis insertion
             w.Visible(low.gameObject, () => Psgs.BurnoutAltitudeFlag && Psgs.BurnoutAltitude < Psgs.PeriapsisAltitude);
@@ -241,12 +307,11 @@ namespace MuMech.UI
             // PSG without: flight path angle (unless a plane is controlled) and attach altitude
             Layout fixedPlan = KodeWindow.Panel(box);
             w.Visible(fixedPlan.gameObject, () => psg && !optimize);
-            Layout fpa = AscentUi.SimpleBox(w, fixedPlan, "Flight Path Angle", Psgs.FPA, "°");
+            Layout fpa = AscentUi.SimpleBox(w, fixedPlan, "#MechJeb_NewUI_FlightPathAngle", Psgs.FPA, "°"); //Flight Path Angle
             w.Visible(fpa.gameObject, () => !anyPlaneControl);
             AscentUi.SimpleBox(w, fixedPlan, "#MechJeb_Ascent_attachAlt", Psgs.BurnoutAltitude, "km");
             // why Pe and Ap are gone: nothing can be shut down early, so there is no orbit to aim at, only the energy to maximize
-            UIText fixedNote = AscentUi.ToneText(fixedPlan, "Every stage has a fixed burn time: PSG reaches this burnout altitude and flight " +
-                "path angle with all the energy the rocket has, and can't aim at a periapsis or apoapsis.", Tone.Dim, true);
+            UIText fixedNote = AscentUi.ToneText(fixedPlan, "#MechJeb_NewUI_FixedBurnNote", Tone.Dim, true); //Every stage has a fixed burn time: ...
             KodeWindow.WrapToWidth(fixedNote);
 
             // Classic
@@ -299,6 +364,13 @@ namespace MuMech.UI
             return psg ? launchNamesPsg : launchNamesClassic;
         }
 
+        // what each launch does, by LaunchKind
+        static readonly string[] LaunchTooltips =
+        {
+            "#MechJeb_NewUI_LaunchNow_tooltip", "#MechJeb_NewUI_LaunchPlaneOfTarget_tooltip", "#MechJeb_NewUI_LaunchTargetLan_tooltip",
+            "#MechJeb_NewUI_LaunchLan_tooltip"
+        };
+
         MechJebModuleAscentMenu.LaunchKind Choice => menu.EffectiveLaunchChoice;
 
         bool TargetChoice => Choice == MechJebModuleAscentMenu.LaunchKind.PLANE_OF_TARGET || Choice == MechJebModuleAscentMenu.LaunchKind.TARGET_LAN;
@@ -315,9 +387,14 @@ namespace MuMech.UI
             Layout idle = KodeWindow.Panel(box);
             w.Visible(idle.gameObject, () => !anyPlaneControl);
             Layout choiceRow = KodeWindow.Row(idle);
-            KodeWindow.Label(choiceRow, "#MechJeb_NewUI_Launch"); //Launch
-            new ComboBox(w, choiceRow, () => (int)Choice, i => menu.LaunchChoice = (int)launchKinds[i], LaunchNames);
+            UIText choiceLabel = KodeWindow.Label(choiceRow, "#MechJeb_NewUI_Launch"); //Launch
+            var choice = new ComboBox(w, choiceRow, () => (int)Choice, i => menu.LaunchChoice = (int)launchKinds[i], LaunchNames);
             w.Behaviour.AddRelocalize(() => launchNames = null);
+            // each entry's card in the open list, and the chosen one's text on the row (its label's key is the header's too)
+            choice.EntryCard = (i, card) => card.Text(LaunchTooltips[(int)launchKinds[i]]);
+            choiceLabel.tmpText.raycastTarget = true;
+            Tooltips.Add(choiceLabel.gameObject, () => LaunchTooltips[(int)Choice]);
+            Tooltips.Add(choice.Button.gameObject, () => LaunchTooltips[(int)Choice]);
 
             Layout offset = AscentUi.SimpleBox(w, idle, "#MechJeb_NewUI_LanOffset", Settings.LaunchLANDifference, "°", 60); //LAN offset
             w.Visible(offset.gameObject, () => TargetChoice);
@@ -332,7 +409,7 @@ namespace MuMech.UI
             w.Visible(select.gameObject, () => TargetChoice && !Core.Target.NormalTargetExists);
 
             UnityEngine.UI.Toggle overrideWarp = w.SwitchRow(idle, "#MechJeb_NewUI_LaunchAtOnce", () => Settings.OverrideWarpToPlane,
-                v => Settings.OverrideWarpToPlane = v); //Launch at once, without waiting for the plane
+                v => Settings.OverrideWarpToPlane = v); //Launch at once (its _tooltip key adds the tooltip)
             w.Visible(overrideWarp, () => Choice != MechJebModuleAscentMenu.LaunchKind.NOW);
 
             // the countdown: where warp stops before T-0, and under PSG when guidance starts
@@ -356,13 +433,16 @@ namespace MuMech.UI
             UIText status = w.BoundLabel(bar, () => menu.label26 ?? " ", true); //Guidance Status:
             w.ToneText(status, GuidanceTone);
 
-            UIText reach = w.Wrap(w.BoundLabel(r, () => menu.ReachWarning ?? " ", true));
+            // the warnings, each in a red status bar like the avionics one
+            Layout reachBar = w.StatusBar(r, () => Tone.Bad);
+            w.Visible(reachBar.gameObject, () => psg && menu.ReachWarning != null);
+            UIText reach = w.Wrap(w.BoundLabel(reachBar, () => menu.ReachWarning ?? " ", true));
             KodeWindow.ToneText(reach, Tone.Bad);
-            w.Visible(reach, () => psg && menu.ReachWarning != null);
 
-            UIText failure = w.Wrap(w.BoundLabel(r, () => menu.label30 ?? " ", true)); //LAST FAILURE:
+            Layout failureBar = w.StatusBar(r, () => Tone.Bad);
+            w.Visible(failureBar.gameObject, () => psg && Psgs.LastFailureMessage != null);
+            UIText failure = w.Wrap(w.BoundLabel(failureBar, () => menu.label30 ?? " ", true)); //LAST FAILURE:
             KodeWindow.ToneText(failure, Tone.Bad);
-            w.Visible(failure, () => psg && Psgs.LastFailureMessage != null);
         }
 
         // the windows of the ascent: Settings for both types, Stages and Solution for PSG, Path for Classic

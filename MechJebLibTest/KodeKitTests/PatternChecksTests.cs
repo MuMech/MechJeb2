@@ -742,7 +742,7 @@ namespace MechJebLibTest.KodeKitTests
             c.Describe(parts);
             Assert.Equal(4, parts.Count);
             Assert.True(parts[3].Has(PartFlags.On));
-            Assert.True(parts[3].Has(PartFlags.Highlighted));
+            Assert.False(parts[3].Has(PartFlags.Highlighted)); // a press shows no keys' cursor
             Assert.False(parts[1].Has(PartFlags.On));
             Assert.Empty(Patterns.Check(c));
         }

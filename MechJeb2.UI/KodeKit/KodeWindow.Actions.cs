@@ -66,7 +66,7 @@ namespace KodeKit
                 }
                 catch (Exception e)
                 {
-                    Debug.LogException(e);
+                    KodeLog.Error($"an observer of the {a.Type} of {(a.Control != null ? a.Control.name : a.Label)} threw (the other observers still ran):", e);
                 }
             }
         }
