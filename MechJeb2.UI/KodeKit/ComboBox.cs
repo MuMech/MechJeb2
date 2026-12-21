@@ -36,7 +36,6 @@ namespace KodeKit
         public static ComboBox Open { get; private set; }
 
         readonly Func<int> get;
-        readonly Action<int> set;
         readonly Func<string[]> entries;
         readonly Func<int, Color> dots;
         public readonly UIButton Button;
@@ -73,7 +72,10 @@ namespace KodeKit
         /// <summary>The pointer left the open list's entry (an index into the entries).</summary>
         public event Action<int> EntryLeft;
 
-        /// <summary>An entry was picked (after the list closed), with its source; not raised for a pick of the selected entry.</summary>
+        /// <summary>
+        /// An entry was picked (after the list closed), with its source; not raised for a pick of the selected entry. The arrow
+        /// selector's step raises it too, as its setter runs (on a one-entry list, for the selected entry).
+        /// </summary>
         public event Action<int, ChangeSource> Picked;
 
         /// <summary>
@@ -117,10 +119,6 @@ namespace KodeKit
             string rowLabel = nameLabel = name ?? KodeWindow.LabelBefore(parent);
             Headless.CommitTarget<int> target = w.Target("ComboBox", get, set);
             Target = target;
-            this.set = i =>
-            {
-                if (IsEnabled) target.Set(i, KodeWindow.Pointer);
-            };
             this.entries = entries;
             this.dots = dots;
             Model = new Headless.ComboModel(get, (i, source) =>
@@ -222,11 +220,8 @@ namespace KodeKit
             Layout arrows = KodeWindow.Row(parent);
             if (!flexible) arrows.GetComponent<UnityEngine.UI.LayoutElement>().flexibleWidth = 0;
             arrows.transform.SetSiblingIndex(Button.transform.GetSiblingIndex() + 1);
-            UIButton previous = KodeWindow.Button(arrows, "<", () =>
-            {
-                int n = this.entries().Length;
-                if (n > 0) this.set((Mathf.Clamp(this.get(), 0, n - 1) - 1 + n) % n);
-            });
+            // the step and its wrap are the model's (ComboModel.Step, reason Step)
+            UIButton previous = KodeWindow.Button(arrows, "<", () => Model.Step(-1, KodeWindow.Pointer));
             UIText current = w.BoundLabel(arrows, () =>
             {
                 string[] e = this.entries();
@@ -255,11 +250,7 @@ namespace KodeKit
                     if (this.entries() != fitted) FitWidest();
                 });
             }
-            UIButton next = KodeWindow.Button(arrows, ">", () =>
-            {
-                int n = this.entries().Length;
-                if (n > 0) this.set((Mathf.Clamp(this.get(), 0, n - 1) + 1) % n);
-            });
+            UIButton next = KodeWindow.Button(arrows, ">", () => Model.Step(1, KodeWindow.Pointer));
             // the arrows fade through their button part; the entry is plain text, so its cell takes the fade
             CanvasGroup dimEntry = KodeWindow.CellOf(current).AddComponent<CanvasGroup>();
             bool useArrows = !UseArrowSelector();

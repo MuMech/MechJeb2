@@ -29,12 +29,12 @@ namespace MuMech.UI
         bool LandedOrSplashed => Core.vessel != null && Core.vessel.LandedOrSplashed;
         // a point on this body to land at: a vessel in flight or a target on another body has none
         bool HasPositionTarget => Core.Target != null && Core.Target.SurfaceTargetExists(Body);
-        // names of the landing sites of the current body, cached until the body or the list changes, and where they are in
-        // the list: the KSC sites move once the game knows its buildings, so the position is read when a site is set
+        // names of the landing sites of the current body, cached until the body or the list changes (the Set button's module
+        // member counts the sites the same way)
         string[] siteNames = new string[0];
         CelestialBody siteBody;
         int siteCount = -1;
-        readonly List<int> siteIndexes = new List<int>();
+        readonly List<string> siteNameList = new List<string>();
 
         string[] SiteNames()
         {
@@ -45,12 +45,11 @@ namespace MuMech.UI
 
             siteBody = body;
             siteCount = count;
-            siteIndexes.Clear();
+            siteNameList.Clear();
             for (int i = 0; i < count; i++)
                 if (all[i].Body == body)
-                    siteIndexes.Add(i);
-            siteNames = new string[siteIndexes.Count];
-            for (int i = 0; i < siteIndexes.Count; i++) siteNames[i] = all[siteIndexes[i]].Name;
+                    siteNameList.Add(all[i].Name);
+            siteNames = siteNameList.ToArray();
             return siteNames;
         }
 
@@ -128,15 +127,7 @@ namespace MuMech.UI
         {
             Layout siteRow = KodeWindow.Row(r);
             new ComboBox(w, siteRow, () => guidance._landingSiteIdx, i => guidance._landingSiteIdx = i, SiteNames, name: "#MechJeb_NewUI_Label_LandingSite") { Filter = true }; //Landing site // typeable once long (a pack's sites)
-            UIButton set = KodeWindow.Button(siteRow, "#MechJeb_NewUI_SetSite", () => //Set
-            {
-                SiteNames();
-                if (siteIndexes.Count == 0) return;
-                MechJebLandingSites.UseRealKscSites();
-                MechJebLandingSites.LandingSite site =
-                    MechJebLandingSites.Sites[siteIndexes[Mathf.Clamp(guidance._landingSiteIdx, 0, siteIndexes.Count - 1)]];
-                Core.Target.SetPositionTarget(Body, site.Latitude, site.Longitude);
-            });
+            UIButton set = KodeWindow.Button(siteRow, "#MechJeb_NewUI_SetSite", guidance.SetTargetToChosenSite); //Set
             Tooltips.Add(set.gameObject, "#MechJeb_NewUI_SetSite_tooltip"); //Make the chosen landing site the target.
             w.Visible(siteRow.gameObject, () => SiteNames().Length > 0);
         }

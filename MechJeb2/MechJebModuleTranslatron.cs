@@ -35,6 +35,19 @@ namespace MuMech
 
         public MechJebModuleTranslatron(MechJebCore core) : base(core) => Enabled = true;
 
+        /// <summary>True while another module drives the thrust controller and the Translatron is not one of its users.</summary>
+        internal bool AutoMode => Core.Thrust != null && Core.Thrust.Users.Count > 1 && !Core.Thrust.Users.Contains(this);
+
+        /// <summary>Makes the speed typed in <see cref="trans_spd" /> the speed the thrust controller holds.</summary>
+        internal void ApplySpeed() => Core.Thrust.TransSpdAct = (float)trans_spd.Val;
+
+        /// <summary>Adds <paramref name="delta" /> to the speed setting and applies it at once.</summary>
+        internal void StepSpeed(double delta)
+        {
+            trans_spd += delta;
+            ApplySpeed();
+        }
+
         public void SetMode(MechJebModuleThrustController.TMode newMode)
         {
             MechJebModuleThrustController.TMode oldMode = Core.Thrust.Tmode;

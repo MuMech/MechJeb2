@@ -87,9 +87,9 @@ namespace KodeUI
 
         public float flexibleWidth { get { return 1; } }
         public float flexibleHeight { get { return -1; } }
-        public float preferredWidth { get { return preferredSize.y; } }
+        public float preferredWidth { get { return preferredSize.x; } }
         public float preferredHeight { get { return preferredSize.y; } }
-        public float minWidth { get { return preferredSize.y; } }
+        public float minWidth { get { return preferredSize.x; } }
         public float minHeight { get { return preferredSize.y; } }
         public int layoutPriority { get { return 0; } }
         public void CalculateLayoutInputHorizontal()

@@ -256,7 +256,18 @@ On Linux and macOS `MechJeb2/copy_build.sh` always copies, to `KspDir` or Steam'
 
 The tests, the headless models' included, copy nothing: `dotnet test MechJebLibTest/MechJebLibTest.csproj` (the build compiles
 `KodeKit/Headless` at C# 7.3 too, `Tools/HeadlessCSharp73`). `KodeUI/` is a copy of the sources of
-https://github.com/sarbian/KodeUI (MIT, see `KodeUI/LICENSE.md`): change KodeUI there and copy it back, without the
-UTF-8 BOMs its files have, which CI rejects. KodeKit and KodeUI are shared with other mods as source: a value that must differ
-between two mods' copies (a text key, a launch argument, an overlay order) goes in `src/KodeKitHost.cs`, never in `KodeKit/`
-(LAYOUTS, "Another mod's copy").
+https://github.com/sarbian/KodeUI (MIT, see `KodeUI/LICENSE.md`), without the UTF-8 BOMs its files have, which CI rejects.
+KodeKit and KodeUI are shared with other mods as source: a value that must differ between two mods' copies (a text key, a
+launch argument, an overlay order) goes in `src/KodeKitHost.cs`, never in `KodeKit/` (LAYOUTS, "Another mod's copy").
+
+**MechJeb's copy of KodeUI differs from upstream on purpose** (KodeUI `master` 318be46 with sarbian/KodeUI#3). Its defects
+are fixed here only, and nothing goes upstream for now. When copying a newer KodeUI over, keep these changes:
+
+| File | Change in MechJeb's copy |
+|---|---|
+| `KodeUI/UIObject.cs` | `ScaleW`/`ScaleH` assign the new scale (upstream discards it); `CalcSizeDelta`, used by `Width`/`Height`, subtracts `parent * (anchorMax - anchorMin)`; the unused `layoutPosition` property and its `LayoutPosition` enum are removed |
+| `KodeUI/Titlebar.cs` | `preferredWidth` and `minWidth` return `preferredSize.x` (upstream returns the height) |
+| `KodeUI/Skin.cs` | Only a comment: `Load` still reads a default `Style` block from the skin node, so the block is ignored, as upstream. Reading the block lets another mod's unnamed skin enlarge every KodeKit window; that fix waits for remedy phase 8 |
+| `KodeUI/Layout.cs` | `Style()` sets a style's padding only when the layout has a layout group: KodeKit's joined segmented bar is a `LayoutPanel` with none, which threw when a default style had a `padding` |
+| `KodeUI/LayoutDebug.cs` | `LogValues` uses interpolated strings |
+| `KodeUI/SpriteLoader.cs` | `GetSprite` returns the loaded sprite itself, with no log, instead of a new copy per call that nothing destroyed: no caller may change or destroy a sprite it gets |

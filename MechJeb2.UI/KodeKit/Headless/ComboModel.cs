@@ -29,6 +29,8 @@ namespace KodeKit.Headless
     /// when filterable, letters are the filter's.</item>
     /// <item>A pick (<see cref="Pick"/>, <see cref="PickRow"/>) closes the list, then calls the setter with its source, unless the entry
     /// is the selected one already. A header row can't be picked.</item>
+    /// <item><see cref="Step"/> (the arrow selector) moves the single value by entries, wrapping at both ends, open or closed, with reason
+    /// <see cref="ChangeReason.Step"/>; it does nothing with no entries, while disabled, with chips or with a free text.</item>
     /// <item>A keystroke allocates nothing once the row lists have grown to the items' count.</item>
     /// <item><see cref="MultiSelect"/> (opt-in): the value is a <see cref="SelectionSet{TKey}"/> of item numbers (<see cref="Selection"/>),
     /// drawn as chips in the button. A pick (<see cref="Pick"/>, <see cref="PickRow"/>, Enter) turns the entry to the other state and
@@ -735,6 +737,34 @@ namespace KodeKit.Headless
             // a setter that keeps the value (refused by its module) raises nothing
             int now = get();
             if (now != old) h(new ValueChange<int>(old, now, source, reason));
+            return true;
+        }
+
+        /// <summary>
+        /// Moves the selected value by <paramref name="delta"/> entries (the arrow selector's [&lt;] and [&gt;], reason
+        /// <see cref="ChangeReason.Step"/>): the value is clamped into <see cref="Entries"/> first, then the target wraps past either end.
+        /// The setter runs even when the target is the selected entry already (a one-entry list), as a click on an entry does;
+        /// <see cref="ValueChanged"/> is raised only when the value changed. False, with nothing called, with no entries, while
+        /// disabled, or with <see cref="MultiSelect"/> or <see cref="FreeText"/> (no single value to step). Allocates nothing.
+        /// </summary>
+        public bool Step(int delta, ChangeSource source)
+        {
+            if (!Enabled || multi || freeText) return false;
+            int n = Entries.Length;
+            if (n <= 0) return false;
+            int old = get();
+            int at = Math.Max(0, Math.Min(n - 1, old));
+            int to = (int)((((long)at + delta) % n + n) % n);
+            LastSource = source;
+            LastReason = ChangeReason.Step;
+            using (CommitPath.Because(ChangeReason.Step))
+                set(to, source);
+            Touch();
+            Action<ValueChange<int>> h = ValueChanged;
+            if (h == null) return true;
+            // a setter that keeps the value (refused by its module) raises nothing
+            int now = get();
+            if (now != old) h(new ValueChange<int>(old, now, source, ChangeReason.Step));
             return true;
         }
 

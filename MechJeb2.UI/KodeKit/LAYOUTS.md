@@ -1103,6 +1103,9 @@ the filter text, the typeahead and the pick; the selected value stays the host's
 - **Groups** (`ComboBox.Group`) are header rows while the filter is empty; a ranked list has none. The highlight skips headers.
 - **Typeahead** on a plain drop-down is `TypeaheadModel`'s: letters typed within a second make a prefix ("ad" finds ADV), one
   letter steps through the entries starting with it.
+- **Arrow selector** (`ComboBox.UseArrowSelector`, MechJeb's "Replace drop down menu with arrow selector"): `[<]` and `[>]` are
+  `ComboModel.Step(-1 or 1, source)`: the value is clamped into the entries, then wraps past either end, through the commit
+  target with reason `Step`. No entries, a disabled drop-down, chips or a free text: nothing is called.
 - **Uses:** the Maneuver planner's operations (keys from the operation's type name, `OperationCourseCorrection` gives
   `CourseCorrection`), Delta-V Stats' TWR body (editor), Landing Guidance's sites once a pack makes them 12 or more.
 - **Tests:** `ComboBox.Model`, `FilterField`, `VirtualRows` (rows by `RowAt`, picks through a row's `Entry` button).
