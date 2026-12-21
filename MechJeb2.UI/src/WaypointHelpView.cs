@@ -34,7 +34,7 @@ namespace MuMech.UI
                 help.HelpContent(help.Topics[t], (title, text) =>
                 {
                     IPart section = KodeWindow.Panel(panel);
-                    RoverUi.StateButton(w, KodeWindow.UI(section), title, () => help.ToggleSubTopic(title), () => help._selSubTopic == title);
+                    RoverUi.StateButton(w, section, title, () => help.ToggleSubTopic(title), () => help._selSubTopic == title);
                     IPart body = KodeWindow.Paragraph(section, text);
                     KodeWindow.UI(body).PreferredWidth(TextWidth);
                     w.Visible(body, () => help._selSubTopic == title);

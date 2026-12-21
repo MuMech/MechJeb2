@@ -12,22 +12,22 @@ namespace MuMech.UI
     internal static class AscentUi
     {
         /// <summary>A text in a state colour (MechJeb's Green/Yellow/Red labels).</summary>
-        public static UIText ToneText(UIObject parent, string text, Tone tone, bool flexible = false)
+        public static IPart ToneText(IPart parent, string text, Tone tone, bool flexible = false)
         {
-            UIText t = KodeWindow.Label(parent, text, flexible);
+            IPart t = KodeWindow.Label(parent, text, flexible);
             KodeWindow.ToneText(t, tone);
             return t;
         }
 
         /// <summary>label [field] unit. Returns the row (null when not framed).</summary>
-        public static Layout SimpleBox(KodeWindow w, UIObject parent, string left, IEditable ed, string unit = null, float width = 100,
+        public static IPart SimpleBox(KodeWindow w, IPart parent, string left, IEditable ed, string unit = null, float width = 100,
             bool framing = true, Func<Tone> leftTone = null, string history = null)
         {
-            Layout row = framing ? KodeWindow.Row(parent) : null;
-            UIObject p = framing ? row : parent;
+            IPart row = framing ? KodeWindow.Row(parent) : null;
+            IPart p = framing ? row : parent;
             if (!string.IsNullOrEmpty(left))
             {
-                UIText label = KodeWindow.Label(p, left);
+                IPart label = KodeWindow.Label(p, left);
                 if (leftTone != null) w.ToneText(label, leftTone);
             }
 
@@ -37,10 +37,10 @@ namespace MuMech.UI
         }
 
         /// <summary>[x] label [field] unit</summary>
-        public static Layout ToggledBox(KodeWindow w, UIObject parent, string key, Func<bool> get, Action<bool> set, IEditable ed, string unit,
+        public static IPart ToggledBox(KodeWindow w, IPart parent, string key, Func<bool> get, Action<bool> set, IEditable ed, string unit,
             float width, Func<Tone> tone = null)
         {
-            Layout row = KodeWindow.Row(parent);
+            IPart row = KodeWindow.Row(parent);
             if (tone != null) w.Toggle(row, key, get, set, tone);
             else w.Toggle(row, key, get, set);
             EditUi.Field(w, row, ed, width, label: key);
@@ -49,9 +49,9 @@ namespace MuMech.UI
         }
 
         /// <summary>[button] [field] unit</summary>
-        public static Layout ButtonBox(KodeWindow w, UIObject parent, string key, Action action, IEditable ed, string unit, float width)
+        public static IPart ButtonBox(KodeWindow w, IPart parent, string key, Action action, IEditable ed, string unit, float width)
         {
-            Layout row = KodeWindow.Row(parent);
+            IPart row = KodeWindow.Row(parent);
             KodeWindow.Button(row, key, action);
             EditUi.Field(w, row, ed, width, label: key);
             if (!string.IsNullOrEmpty(unit)) KodeWindow.Label(row, unit);
@@ -184,7 +184,7 @@ namespace MuMech.UI
 
             IPart disabledBar = w.StatusBar(r, () => KodeWindow.Tone.Bad);
             w.Visible(disabledBar, () => Core.DeactivateControl);
-            AscentUi.ToneText(KodeWindow.UI(disabledBar), "#MechJeb_Ascent_label36", Tone.Bad); //CONTROL DISABLED (AVIONICS)
+            AscentUi.ToneText(disabledBar, "#MechJeb_Ascent_label36", Tone.Bad); //CONTROL DISABLED (AVIONICS)
 
             IPart noTracking = KodeWindow.Paragraph(r, "#MechJeb_Ascent_label37"); //unable to circularize without an upgraded Tracking Station
             w.Visible(noTracking, () => HasVessel && !Core.vessel.patchedConicsUnlocked() && !psg);
@@ -285,45 +285,45 @@ namespace MuMech.UI
             IPart opt = KodeWindow.Panel(box);
             w.Visible(opt, () => optimize);
             // their recent values with Up and Down (the classic orbit altitude shares the periapsis's: both are the target altitude)
-            AscentUi.SimpleBox(w, KodeWindow.UI(opt), "#MechJeb_Ascent_label1", Psgs.PeriapsisAltitude, "km", history: "ascent.altitude"); //Target Periapsis
-            AscentUi.SimpleBox(w, KodeWindow.UI(opt), "#MechJeb_Ascent_label2", Psgs.ApoapsisAltitude, "km", history: "ascent.apoapsis"); //Target Apoapsis:
+            AscentUi.SimpleBox(w, opt, "#MechJeb_Ascent_label1", Psgs.PeriapsisAltitude, "km", history: "ascent.altitude"); //Target Periapsis
+            AscentUi.SimpleBox(w, opt, "#MechJeb_Ascent_label2", Psgs.ApoapsisAltitude, "km", history: "ascent.apoapsis"); //Target Apoapsis:
 
             // as the PSG simulation reads them: a negative apoapsis asks for a hyperbola, a lower positive one for a circle. The
             // circle is the default (apoapsis 0), so the note is dim, not a warning
             bool ApLtPe() => Psgs.ApoapsisAltitude >= 0 && Psgs.ApoapsisAltitude < Psgs.PeriapsisAltitude;
-            IPart l3 = KodeWindow.PartOf(AscentUi.ToneText(KodeWindow.UI(opt), "#MechJeb_Ascent_label3", Tone.Dim)); //Ap < Pe: circularizing orbit
+            IPart l3 = AscentUi.ToneText(opt, "#MechJeb_Ascent_label3", Tone.Dim); //Ap < Pe: circularizing orbit
             w.Visible(l3, ApLtPe);
 
-            AscentUi.ToggledBox(w, KodeWindow.UI(opt), "#MechJeb_Ascent_attachAlt", () => Psgs.BurnoutAltitudeFlag, v => Psgs.BurnoutAltitudeFlag = v,
+            AscentUi.ToggledBox(w, opt, "#MechJeb_Ascent_attachAlt", () => Psgs.BurnoutAltitudeFlag, v => Psgs.BurnoutAltitudeFlag = v,
                 Psgs.BurnoutAltitude, "km", 100);
-            AscentUi.ToggledBox(w, KodeWindow.UI(opt), "#MechJeb_NewUI_ArgPeriapsis", () => Psgs.ArgPFlag, v => Psgs.ArgPFlag = v, Psgs.ArgP, "°", 100); //Arg Periapsis:
+            AscentUi.ToggledBox(w, opt, "#MechJeb_NewUI_ArgPeriapsis", () => Psgs.ArgPFlag, v => Psgs.ArgPFlag = v, Psgs.ArgP, "°", 100); //Arg Periapsis:
 
-            IPart high = KodeWindow.PartOf(AscentUi.ToneText(KodeWindow.UI(opt), "#MechJeb_Ascent_warnAttachAltHigh", Tone.Caution)); //Attach > Ap: apoapsis insertion
+            IPart high = AscentUi.ToneText(opt, "#MechJeb_Ascent_warnAttachAltHigh", Tone.Caution); //Attach > Ap: apoapsis insertion
             w.Visible(high, () => Psgs.ApoapsisAltitude >= 0 && !ApLtPe() && Psgs.BurnoutAltitudeFlag &&
                 Psgs.BurnoutAltitude > Psgs.ApoapsisAltitude);
-            IPart l4 = KodeWindow.PartOf(AscentUi.ToneText(KodeWindow.UI(opt), "#MechJeb_Ascent_label4", Tone.Caution)); //Hyperbolic target orbit (neg Ap)
+            IPart l4 = AscentUi.ToneText(opt, "#MechJeb_Ascent_label4", Tone.Caution); //Hyperbolic target orbit (neg Ap)
             w.Visible(l4, () => Psgs.ApoapsisAltitude < 0 && !TooShallow());
             // a negative apoapsis is the hyperbola's apoapsis radius, which has to be under minus the periapsis radius
             bool TooShallow() => Psgs.ApoapsisAltitude < 0 && Psgs.ApoapsisAltitude >= -(BodyRadius + Psgs.PeriapsisAltitude);
-            IPart shallow = KodeWindow.PartOf(AscentUi.ToneText(KodeWindow.UI(opt), "#MechJeb_NewUI_NegApTooShallow", Tone.Bad)); //Neg Ap must be below -(Pe + radius)
+            IPart shallow = AscentUi.ToneText(opt, "#MechJeb_NewUI_NegApTooShallow", Tone.Bad); //Neg Ap must be below -(Pe + radius)
             w.Visible(shallow, TooShallow);
-            IPart low = KodeWindow.PartOf(AscentUi.ToneText(KodeWindow.UI(opt), "#MechJeb_Ascent_warnAttachAltLow", Tone.Caution)); //Attach < Pe: periapsis insertion
+            IPart low = AscentUi.ToneText(opt, "#MechJeb_Ascent_warnAttachAltLow", Tone.Caution); //Attach < Pe: periapsis insertion
             w.Visible(low, () => Psgs.BurnoutAltitudeFlag && Psgs.BurnoutAltitude < Psgs.PeriapsisAltitude);
 
             // PSG without: flight path angle (unless a plane is controlled) and attach altitude
             IPart fixedPlan = KodeWindow.Panel(box);
             w.Visible(fixedPlan, () => psg && !optimize);
-            IPart fpa = KodeWindow.PartOf(AscentUi.SimpleBox(w, KodeWindow.UI(fixedPlan), "#MechJeb_NewUI_FlightPathAngle", Psgs.FPA, "°")); //Flight Path Angle
+            IPart fpa = AscentUi.SimpleBox(w, fixedPlan, "#MechJeb_NewUI_FlightPathAngle", Psgs.FPA, "°"); //Flight Path Angle
             w.Visible(fpa, () => !anyPlaneControl);
-            AscentUi.SimpleBox(w, KodeWindow.UI(fixedPlan), "#MechJeb_Ascent_attachAlt", Psgs.BurnoutAltitude, "km");
+            AscentUi.SimpleBox(w, fixedPlan, "#MechJeb_Ascent_attachAlt", Psgs.BurnoutAltitude, "km");
             // why Pe and Ap are gone: nothing can be shut down early, so there is no orbit to aim at, only the energy to maximize
-            IPart fixedNote = KodeWindow.PartOf(AscentUi.ToneText(KodeWindow.UI(fixedPlan), "#MechJeb_NewUI_FixedBurnNote", Tone.Dim, true)); //Every stage has a fixed burn time: ...
+            IPart fixedNote = AscentUi.ToneText(fixedPlan, "#MechJeb_NewUI_FixedBurnNote", Tone.Dim, true); //Every stage has a fixed burn time: ...
             KodeWindow.WrapToWidth(fixedNote);
 
             // Classic
             IPart classic = KodeWindow.Panel(box);
             w.Visible(classic, () => !psg);
-            AscentUi.SimpleBox(w, KodeWindow.UI(classic), "#MechJeb_Ascent_label5", Settings.DesiredOrbitAltitude, "km", history: "ascent.altitude"); //Orbit altitude
+            AscentUi.SimpleBox(w, classic, "#MechJeb_Ascent_label5", Settings.DesiredOrbitAltitude, "km", history: "ascent.altitude"); //Orbit altitude
 
             // ShowInclinationGUIElement
             IPart inc = KodeWindow.Row(box);
@@ -402,12 +402,12 @@ namespace MuMech.UI
             KodeWindow.Tooltip(choiceLabel, () => LaunchTooltips[(int)Choice]);
             Tooltips.Add(choice.Button.gameObject, () => LaunchTooltips[(int)Choice]);
 
-            IPart offset = KodeWindow.PartOf(AscentUi.SimpleBox(w, KodeWindow.UI(idle), "#MechJeb_NewUI_LanOffset", Settings.LaunchLANDifference, "°", 60)); //LAN offset
+            IPart offset = AscentUi.SimpleBox(w, idle, "#MechJeb_NewUI_LanOffset", Settings.LaunchLANDifference, "°", 60); //LAN offset
             w.Visible(offset, () => TargetChoice);
-            IPart lan = KodeWindow.PartOf(AscentUi.SimpleBox(w, KodeWindow.UI(idle), "#MechJeb_NewUI_Lan", Psgs.LAN, "°", 60)); //LAN
+            IPart lan = AscentUi.SimpleBox(w, idle, "#MechJeb_NewUI_Lan", Psgs.LAN, "°", 60); //LAN
             w.Visible(lan, () => Choice == MechJebModuleAscentMenu.LaunchKind.LAN);
 
-            IPart invalid = KodeWindow.PartOf(AscentUi.ToneText(KodeWindow.UI(idle), "#MechJeb_Ascent_warnInvalidTarget", Tone.Caution, true)); // Target must be in the same sphere of influence.
+            IPart invalid = AscentUi.ToneText(idle, "#MechJeb_Ascent_warnInvalidTarget", Tone.Caution, true); // Target must be in the same sphere of influence.
             KodeWindow.WrapToWidth(invalid);
             w.Visible(invalid, () => TargetChoice && !targetExists && Core.Target.NormalTargetExists);
             IPart select = KodeWindow.Paragraph(idle, "#MechJeb_Ascent_label34"); //No target: select one for a timed launch.
@@ -419,7 +419,7 @@ namespace MuMech.UI
             w.Visible(overrideWarp, () => Choice != MechJebModuleAscentMenu.LaunchKind.NOW);
 
             // the countdown: where warp stops before T-0, and under PSG when guidance starts
-            IPart countdown = KodeWindow.PartOf(AscentUi.SimpleBox(w, KodeWindow.UI(box), "#MechJeb_NewUI_Countdown", Settings.WarpCountDown, "s", 60)); //Countdown
+            IPart countdown = AscentUi.SimpleBox(w, box, "#MechJeb_NewUI_Countdown", Settings.WarpCountDown, "s", 60); //Countdown
             KodeWindow.Tooltip(countdown, "#MechJeb_NewUI_CountdownTooltip");
 
             // launching: timer and abort

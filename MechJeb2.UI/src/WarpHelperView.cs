@@ -70,7 +70,7 @@ namespace MuMech.UI
 
             IPart time = KodeWindow.Row(r);
             KodeWindow.Label(time, "#MechJeb_WarpHelper_label2", true); //"Warp for: "
-            LockWhileWarping(w, EditUi.Field(w, KodeWindow.UI(time), () => helper.timeOffset, 100).History("warp.time"));
+            LockWhileWarping(w, EditUi.Field(w, time, () => helper.timeOffset, 100).History("warp.time"));
             w.Visible(time, () => helper.warpTarget == MechJebModuleWarpHelper.WarpTarget.Time);
 
             // the hoverslam burn is the simulation's: the Hoverslam window's prediction switch, here where it is needed (a warp to the
@@ -89,13 +89,13 @@ namespace MuMech.UI
             w.Visible(needTarget, () => helper.warpTarget == MechJebModuleWarpHelper.WarpTarget.PhaseAngleT && !TargetExists());
             IPart phase = KodeWindow.Row(r);
             KodeWindow.Label(phase, "#MechJeb_WarpHelper_label4"); //"Phase Angle:"
-            LockWhileWarping(w, EditUi.Field(w, KodeWindow.UI(phase), () => helper.phaseAngle, 60));
+            LockWhileWarping(w, EditUi.Field(w, phase, () => helper.phaseAngle, 60));
             KodeWindow.Label(phase, "°");
             w.Visible(phase, () => helper.warpTarget == MechJebModuleWarpHelper.WarpTarget.PhaseAngleT && TargetExists());
 
             IPart lead = KodeWindow.Row(r);
             KodeWindow.Label(lead, "#MechJeb_WarpHelper_label5"); //"Lead time: "
-            EditUi.Field(w, KodeWindow.UI(lead), () => helper.leadTime, 100).History("warp.leadTime");
+            EditUi.Field(w, lead, () => helper.leadTime, 100).History("warp.leadTime");
 
             // useQuickWarpInfoItem()
             w.Toggle(r, "#MechJeb_WarpHelper_checkbox1", () => Core.Warp.useQuickWarp, v => Core.Warp.useQuickWarp = v); //"Quick warp"

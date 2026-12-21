@@ -61,9 +61,9 @@ namespace MuMech.UI
         void ExecuteRows(KodeWindow w, IPart parent, bool flexible)
         {
             MechJebCore core = ed.Core;
-            NodeUi.ExecuteButtons(w, KodeWindow.UI(parent), core, ed, "#MechJeb_NodeEd_button4", "#MechJeb_NodeEd_button5", "#MechJeb_NodeEd_button6",
+            NodeUi.ExecuteButtons(w, parent, core, ed, "#MechJeb_NodeEd_button4", "#MechJeb_NodeEd_button5", "#MechJeb_NodeEd_button6",
                 () => true, () => Count > 1, flexible); //"Execute next node", "Execute all nodes", "Abort node execution"
-            UnityEngine.UI.Toggle autowarp = NodeUi.AutowarpToggle(w, KodeWindow.UI(parent), core, "#MechJeb_NodeEd_checkbox1"); //"Auto-warp"
+            IPart autowarp = NodeUi.AutowarpToggle(w, parent, core, "#MechJeb_NodeEd_checkbox1"); //"Auto-warp"
             w.Visible(autowarp, () => core.Node != null);
         }
 

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using KodeKit;
+using KodeKit.Headless;
 using KodeUI;
 using TMPro;
 using UnityEngine;
@@ -39,31 +40,32 @@ namespace MuMech.UI
         }
 
         /// <summary>A static-looking text that wraps to the window width and is refilled when the string changes.</summary>
-        public static UIText WrappedLive(KodeWindow w, UIObject parent, Func<string> text)
+        public static IPart WrappedLive(KodeWindow w, IPart parent, Func<string> text)
         {
-            UIText t = GuidanceUi.Wrapped(parent, " ");
+            IPart part = GuidanceUi.Wrapped(parent, " ");
+            TMP_Text t = KodeWindow.TextOf(part);
             string shown = null;
             w.AddSync(() =>
             {
                 string s = text() ?? "";
                 if (shown != null && s == shown) return;
                 shown = s;
-                t.tmpText.text = s.Length == 0 ? " " : s; // not through SetText: the string may start with '#'
+                t.text = s.Length == 0 ? " " : s; // not through SetText: the string may start with '#'
             });
-            return t;
+            return part;
         }
 
         /// <summary>A wrapping text filled every frame from a char buffer (long lists of numbers); the text only reaches TMP when it changes.</summary>
-        public static CharText WrappedChars(UIObject parent, out UIText label)
+        public static CharText WrappedChars(IPart parent, out IPart label)
         {
             label = GuidanceUi.Wrapped(parent, " ");
-            return new CharText(label.tmpText);
+            return new CharText(KodeWindow.TextOf(label));
         }
 
-        /// <summary>A vertical group that does not stretch its children (a column of a table).</summary>
-        public static Layout Column(UIObject parent, bool flexible)
+        /// <summary>A vertical group that does not stretch its children (a column of a table); a uGUI object of its own, with no part.</summary>
+        public static Layout Column(IPart parent, bool flexible)
         {
-            Layout l = parent.Add<Layout>("Column");
+            Layout l = KodeWindow.UI(parent).Add<Layout>("Column");
             l.Vertical().ControlChildSize(true, true).ChildForceExpand(false, false).Spacing(0);
             if (flexible) l.FlexibleLayout(true, false);
             l.Finish();
@@ -80,25 +82,27 @@ namespace MuMech.UI
     {
         sealed class Row
         {
-            public Layout Root;
-            public UIText Name;
+            public GameObject Root;
+            public TMP_Text Name;
             public CharText Value;
             public string NameShown;
         }
 
-        readonly UIObject container;
+        readonly IPart container;
+        readonly GameObject containerObject;
         readonly string template;
         readonly List<Row> rows = new List<Row>();
         int used;
 
-        public LabelValueRows(UIObject container, string valueTemplate)
+        public LabelValueRows(IPart container, string valueTemplate)
         {
             this.container = container;
+            containerObject = KodeWindow.ObjectOf(container);
             template = valueTemplate;
         }
 
         /// <summary>False while the container is hidden: rows are only created under an active parent (TMP needs its Awake).</summary>
-        public bool CanBuild => container.gameObject.activeInHierarchy;
+        public bool CanBuild => containerObject.activeInHierarchy;
 
         public void Begin() => used = 0;
 
@@ -109,7 +113,7 @@ namespace MuMech.UI
             if (!ReferenceEquals(name, r.NameShown))
             {
                 r.NameShown = name;
-                r.Name.tmpText.text = name;
+                r.Name.text = name;
             }
 
             return r.Value.Clear();
@@ -117,11 +121,12 @@ namespace MuMech.UI
 
         Row Create()
         {
-            var r = new Row { Root = KodeWindow.Row(container) };
-            r.Name = KodeWindow.Label(r.Root, " ", true);
-            UIText value = KodeWindow.LiveLabel(r.Root, template, false);
-            value.tmpText.alignment = TextAlignmentOptions.Right;
-            r.Value = new CharText(value.tmpText);
+            IPart root = KodeWindow.Row(container);
+            var r = new Row { Root = KodeWindow.ObjectOf(root) };
+            r.Name = KodeWindow.TextOf(KodeWindow.Label(root, " ", true));
+            TMP_Text value = KodeWindow.TextOf(KodeWindow.LiveLabel(root, template, false));
+            value.alignment = TextAlignmentOptions.Right;
+            r.Value = new CharText(value);
             return r;
         }
 
@@ -130,7 +135,7 @@ namespace MuMech.UI
             for (int i = 0; i < rows.Count; i++)
             {
                 bool on = i < used;
-                GameObject go = rows[i].Root.gameObject;
+                GameObject go = rows[i].Root;
                 if (go.activeSelf != on) go.SetActive(on);
                 if (on) rows[i].Value.Commit();
             }

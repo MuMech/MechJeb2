@@ -62,12 +62,12 @@ namespace MuMech.UI
             w.Visible(current, () => Thrust.Tmode != MechJebModuleThrustController.TMode.OFF);
 
             string panic = KodeWindow.Loc("#MechJeb_Trans_PANIC"), noPanic = KodeWindow.Loc("#MechJeb_Trans_NOPANIC");
-            UIButton p = KodeWindow.Padded(MiscViewKit.BoundButton(w, KodeWindow.UI(body), () => tr.Aborting ? noPanic : panic, tr.PanicSwitch, null, true), 6);
+            UIButton p = KodeWindow.Padded(MiscViewKit.BoundButton(w, body, () => tr.Aborting ? noPanic : panic, tr.PanicSwitch, null, true), 6);
             w.BindRole(p, () => tr.Aborting ? ButtonRole.Selected : ButtonRole.Danger);
             KodeWindow.Tooltip(KodeWindow.PartOf(p), () => tr.Aborting ? "#MechJeb_Trans_NOPANIC_tooltip" : "#MechJeb_Trans_PANIC_tooltip");
             KodeWindow.NameButton(p, "#MechJeb_Trans_PANIC");
 
-            GuidanceUi.AutoBar(w, KodeWindow.UI(r), KodeWindow.ObjectOf(body), "#MechJeb_Trans_auto", () => tr.AutoMode, () => GuidanceUi.OtherUser(Thrust.Users, tr));
+            GuidanceUi.AutoBar(w, r,KodeWindow.ObjectOf(body), "#MechJeb_Trans_auto", () => tr.AutoMode, () => GuidanceUi.OtherUser(Thrust.Users, tr));
         }
     }
 }

@@ -48,47 +48,47 @@ namespace MuMech.UI
             return null;
         }
 
-        void BuildReadout(KodeWindow w, UIObject r)
+        void BuildReadout(KodeWindow w, IPart r)
         {
             readVersion = readCount = readMask = -1;
             // what to do when nothing is picked
-            Layout hint = KodeWindow.Row(r);
-            hintRow = hint.gameObject;
-            UIText hintText = KodeWindow.Label(hint, "#MechJeb_NewUI_GraphRangeHint");
+            IPart hint = KodeWindow.Row(r);
+            hintRow = KodeWindow.ObjectOf(hint);
+            IPart hintText = KodeWindow.Label(hint, "#MechJeb_NewUI_GraphRangeHint");
             KodeWindow.ToneText(hintText, KodeWindow.Tone.Dim);
             w.Visible(hintRow, () => Ranges != null && !Ranges.HasRange && Ranges.PointCount == 0);
 
             // the range: its ends and width, zoom to it, clear it
-            Layout range = KodeWindow.Row(r);
-            rangeRow = range.gameObject;
+            IPart range = KodeWindow.Row(r);
+            rangeRow = KodeWindow.ObjectOf(range);
             rangeRow.name = "RangeRow";
             KodeWindow.Label(range, "#MechJeb_NewUI_GraphRange");
-            UIText rangeLabel = KodeWindow.LiveLabel(range, "-999d 99h 99m 99.9s – 999d 99h 99m 99.9s, Δ 999d 99h 99m 99.9s", true);
-            rangeReadout = new CharText(rangeLabel.tmpText);
-            KodeWindow.Button(range, "#MechJeb_NewUI_GraphZoomToRange", () => Ranges?.ZoomToRange(KodeWindow.Pointer)).gameObject.name = "ZoomToRange";
-            KodeWindow.Button(range, "#MechJeb_NewUI_GraphClearRange", () => Ranges?.Clear(KodeWindow.Pointer)).gameObject.name = "ClearRange";
+            IPart rangeLabel = KodeWindow.LiveLabel(range, "-999d 99h 99m 99.9s – 999d 99h 99m 99.9s, Δ 999d 99h 99m 99.9s", true);
+            rangeReadout = new CharText(KodeWindow.TextOf(rangeLabel));
+            KodeWindow.ObjectOf(KodeWindow.Button(range, "#MechJeb_NewUI_GraphZoomToRange", () => Ranges?.ZoomToRange(KodeWindow.Pointer))).name = "ZoomToRange";
+            KodeWindow.ObjectOf(KodeWindow.Button(range, "#MechJeb_NewUI_GraphClearRange", () => Ranges?.Clear(KodeWindow.Pointer))).name = "ClearRange";
             w.Visible(rangeRow, () => Ranges != null && Ranges.HasRange);
 
             // the active point: its place, clear the points
-            Layout point = KodeWindow.Row(r);
-            pointRow = point.gameObject;
+            IPart point = KodeWindow.Row(r);
+            pointRow = KodeWindow.ObjectOf(point);
             pointRow.name = "PointRow";
             KodeWindow.Label(point, "#MechJeb_NewUI_GraphPoint");
-            UIText pointLabel = KodeWindow.LiveLabel(point, "999d 99h 99m 99.9s", true);
-            pointReadout = new CharText(pointLabel.tmpText);
-            KodeWindow.Button(point, "#MechJeb_NewUI_GraphClearPoints", () => Ranges?.ClearPoints(KodeWindow.Pointer)).gameObject.name = "ClearPoints";
+            IPart pointLabel = KodeWindow.LiveLabel(point, "999d 99h 99m 99.9s", true);
+            pointReadout = new CharText(KodeWindow.TextOf(pointLabel));
+            KodeWindow.ObjectOf(KodeWindow.Button(point, "#MechJeb_NewUI_GraphClearPoints", () => Ranges?.ClearPoints(KodeWindow.Pointer))).name = "ClearPoints";
             w.Visible(pointRow, () => Ranges != null && Ranges.PointCount > 0);
 
             // the table: a row per displayed graph, its name in its colour. The names and headers are plain labels at measured
             // widths (a live cell whose text is set once, at the build, stayed blank in Chinese); the values are live cells
-            Layout header = KodeWindow.Row(r);
-            tableHeader = header.gameObject;
+            IPart header = KodeWindow.Row(r);
+            tableHeader = KodeWindow.ObjectOf(header);
             tableHeader.name = "ReadoutHeader";
             FixedLabel(header, "", NameWidth, false);
             pointHeader = HeaderCell(header, "#MechJeb_NewUI_GraphPoint").gameObject;
-            Layout rangeHeads = KodeWindow.Row(header);
-            rangeHeads.FlexibleLayout(0f, 0f);
-            rangeHeaders = rangeHeads.gameObject;
+            IPart rangeHeads = KodeWindow.Row(header);
+            KodeWindow.UI(rangeHeads).FlexibleLayout(0f, 0f);
+            rangeHeaders = KodeWindow.ObjectOf(rangeHeads);
             HeaderCell(rangeHeads, "#MechJeb_NewUI_GraphChange");
             HeaderCell(rangeHeads, "#MechJeb_NewUI_GraphMin");
             HeaderCell(rangeHeads, "#MechJeb_NewUI_GraphMax");
@@ -101,16 +101,16 @@ namespace MuMech.UI
                 GraphInfo info = MechJebModuleFlightRecorderGraph.graphInfos[i];
                 RecordType type = info.Type;
                 var tr = new TableRow { Type = type, Samples = new Series(this, type) };
-                Layout row = KodeWindow.Row(r);
-                tr.Row = row.gameObject;
+                IPart row = KodeWindow.Row(r);
+                tr.Row = KodeWindow.ObjectOf(row);
                 tr.Row.name = "Readout" + type;
                 UIText name = FixedLabel(row, info.ScaleLabel, NameWidth, false);
                 Color color = info.Color;
                 KodeWindow.Styled(name.gameObject, _ => name.tmpText.color = color);
                 tr.PointCell = KodeWindow.CellOf(ValueCell(row, out tr.Point));
-                Layout cells = KodeWindow.Row(row);
-                cells.FlexibleLayout(0f, 0f);
-                tr.RangeCells = cells.gameObject;
+                IPart cells = KodeWindow.Row(row);
+                KodeWindow.UI(cells).FlexibleLayout(0f, 0f);
+                tr.RangeCells = KodeWindow.ObjectOf(cells);
                 ValueCell(cells, out tr.Delta);
                 ValueCell(cells, out tr.Min);
                 ValueCell(cells, out tr.Max);
@@ -141,25 +141,25 @@ namespace MuMech.UI
         static float ValueWidth(Theme th) => TextMeasure.Measure(ValueTemplate, th).x + 24;
 
         // a plain label (a '#key' is localized and follows a language switch) held at a width the theme gives
-        static UIText FixedLabel(UIObject row, string text, Func<Theme, float> width, bool right)
+        static UIText FixedLabel(IPart row, string text, Func<Theme, float> width, bool right)
         {
-            UIText t = KodeWindow.Label(row, text);
+            UIText t = KodeWindow.ObjectOf(KodeWindow.Label(row, text)).GetComponent<UIText>();
             LayoutElement le = t.GetComponent<LayoutElement>() ?? t.gameObject.AddComponent<LayoutElement>();
             KodeWindow.Styled(t.gameObject, th => le.preferredWidth = le.minWidth = width(th));
             if (right) t.tmpText.alignment = TextAlignmentOptions.Right;
             return t;
         }
 
-        static UIText HeaderCell(UIObject row, string key)
+        static UIText HeaderCell(IPart row, string key)
         {
             UIText t = FixedLabel(row, key, ValueWidth, true);
             KodeWindow.ToneText(t, KodeWindow.Tone.Dim);
             return t;
         }
 
-        static UIText ValueCell(UIObject row, out CharText chars)
+        static UIText ValueCell(IPart row, out CharText chars)
         {
-            UIText t = KodeWindow.LiveLabel(row, ValueTemplate, false);
+            UIText t = KodeWindow.TextOf(KodeWindow.LiveLabel(row, ValueTemplate, false)).GetComponent<UIText>();
             t.tmpText.alignment = TextAlignmentOptions.Right;
             chars = new CharText(t.tmpText);
             return t;

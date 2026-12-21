@@ -83,54 +83,54 @@ namespace MuMech.UI
             IPart r = KodeWindow.PartOf(w.Root);
 
             IPart g = w.Group(r, "#MechJeb_NewUI_ThrottleLimits"); //Throttle limits
-            OptionRows.ThrustLimits(w, KodeWindow.UI(g), Thrust, Settings.ThrustLimits, OwnValuesApply, () => psg, false);
+            OptionRows.ThrustLimits(w, g, Thrust, Settings.ThrustLimits, OwnValuesApply, () => psg, false);
 
             g = w.Group(r, "#MechJeb_NewUI_Steering"); //Steering
             KodeWindow.PropertyGrid steer = w.Properties(g);
             // [switch] Force roll [turn roll] °, the field dimmed while the switch is off; Classic's climb roll and the height it
             // starts at on rows of their own
-            IPart forceRoll = KodeWindow.PartOf(OptionRows.Switch(steer, "#MechJeb_Ascent_checkbox2", () => Settings.ForceRoll, v => Settings.ForceRoll = v,
-                Settings.TurnRoll, "°", 50)); //Force Roll
+            IPart forceRoll = OptionRows.Switch(steer, "#MechJeb_Ascent_checkbox2", () => Settings.ForceRoll, v => Settings.ForceRoll = v,
+                Settings.TurnRoll, "°", 50); //Force Roll
             KodeWindow.Tooltip(forceRoll, "#MechJeb_NewUI_ForceRollTurn_tooltip");
-            IPart climb = KodeWindow.PartOf(OptionRows.Field(steer, "#MechJeb_NewUI_ForceRollClimb", Settings.VerticalRoll, "°", 50)); //climb:
-            IPart alt = KodeWindow.PartOf(OptionRows.Field(steer, "#MechJeb_NewUI_ForceRollAlt", Settings.RollAltitude, "m", 50)); //Alt:
+            IPart climb = OptionRows.Field(steer, "#MechJeb_NewUI_ForceRollClimb", Settings.VerticalRoll, "°", 50); //climb:
+            IPart alt = OptionRows.Field(steer, "#MechJeb_NewUI_ForceRollAlt", Settings.RollAltitude, "m", 50); //Alt:
             foreach (IPart row in new[] { climb, alt })
                 w.Visible(row, () => Settings.VerticalRollShown);
 
             // [switch] Limit AoA to [max] ° (x.x°): the unit cell shows the current limit
-            IPart aoa = KodeWindow.PartOf(OptionRows.Switch(steer, "#MechJeb_Ascent_checkbox3", () => Classic.LimitAoA, v => Classic.LimitAoA = v,
-                tone: () => Settings.LimitingAoA ? Tone.Good : Tone.Normal)); //Limit AoA to
+            IPart aoa = OptionRows.Switch(steer, "#MechJeb_Ascent_checkbox3", () => Classic.LimitAoA, v => Classic.LimitAoA = v,
+                tone: () => Settings.LimitingAoA ? Tone.Good : Tone.Normal); //Limit AoA to
             TMPro.TMP_InputField maxAoA = EditFields.Field(w, KodeWindow.UI(aoa), () => Classic.MaxAoA.Text, s => Classic.MaxAoA.Text = s, 50,
                 () => Classic.MaxAoA.IsParsed, range: EditUi.Range(Classic.MaxAoA));
             IPart current = w.BoundLabel(aoa, "° (99.9°)", CurrentMaxAoA);
             // the part is the label's cell
             steer.Dim(maxAoA.gameObject, KodeWindow.ObjectOf(current), () => !Classic.LimitAoA);
-            IPart fadeout = KodeWindow.PartOf(OptionRows.Field(steer, "#MechJeb_Ascent_label24", Classic.AOALimitFadeoutPressure, "Pa", 60)); //Dynamic Pressure Fadeout
+            IPart fadeout = OptionRows.Field(steer, "#MechJeb_Ascent_label24", Classic.AOALimitFadeoutPressure, "Pa", 60); //Dynamic Pressure Fadeout
             w.Visible(aoa, () => !psg);
             w.Visible(fadeout, () => !psg && Classic.LimitAoA);
 
-            IPart corrective = KodeWindow.PartOf(OptionRows.Switch(steer, "#MechJeb_Ascent_checkbox4", () => Classic.CorrectiveSteering,
-                v => Classic.CorrectiveSteering = v)); //Corrective steering
-            IPart gain = KodeWindow.PartOf(OptionRows.Field(steer, "#MechJeb_Ascent_label25", Classic.CorrectiveSteeringGain, "", 50)); // Gain
+            IPart corrective = OptionRows.Switch(steer, "#MechJeb_Ascent_checkbox4", () => Classic.CorrectiveSteering,
+                v => Classic.CorrectiveSteering = v); //Corrective steering
+            IPart gain = OptionRows.Field(steer, "#MechJeb_Ascent_label25", Classic.CorrectiveSteeringGain, "", 50); // Gain
             w.Visible(corrective, () => Settings.AscentType == AscentType.CLASSIC);
             w.Visible(gain, () => Settings.AscentType == AscentType.CLASSIC && Classic.CorrectiveSteering);
 
             // PSG: the Qα limit (PSG's angle-of-attack limit, beside Classic's), the height of the vertical rise off the pad
             // and the dynamic pressure past max Q where closed-loop guidance takes over from the gravity turn
-            IPart qaRow = KodeWindow.PartOf(OptionRows.Field(steer, "#MechJeb_Ascent_label17", Psgs.LimitQa, "Pa-rad", 60)); //Qα limit
+            IPart qaRow = OptionRows.Field(steer, "#MechJeb_Ascent_label17", Psgs.LimitQa, "Pa-rad", 60); //Qα limit
             KodeWindow.Tooltip(qaRow, "#MechJeb_NewUI_PsgQaLimit_tooltip");
             w.Attention(KodeWindow.ObjectOf(qaRow).GetComponent<Layout>(), () => PsgAttention.QaClamped(Core));
-            IPart pitchStart = KodeWindow.PartOf(OptionRows.Field(steer, "#MechJeb_Ascent_label13", Settings.PitchStartHeight, "m", 50)); //Vertical rise
+            IPart pitchStart = OptionRows.Field(steer, "#MechJeb_Ascent_label13", Settings.PitchStartHeight, "m", 50); //Vertical rise
             KodeWindow.Tooltip(pitchStart, "#MechJeb_NewUI_PsgPitchStart_tooltip");
-            IPart closedLoop = KodeWindow.PartOf(OptionRows.Field(steer, "#MechJeb_NewUI_PsgClosedLoopThreshold", Psgs.ClosedLoopThreshold, "Pa", 60)); //Closed loop threshold
+            IPart closedLoop = OptionRows.Field(steer, "#MechJeb_NewUI_PsgClosedLoopThreshold", Psgs.ClosedLoopThreshold, "Pa", 60); //Closed loop threshold
             KodeWindow.Tooltip(closedLoop, "#MechJeb_NewUI_PsgClosedLoopThreshold_tooltip");
             foreach (IPart row in new[] { qaRow, pitchStart, closedLoop })
                 w.Visible(row, () => psg);
             bool Clamped() => Psgs.LimitQa < 0 || Psgs.LimitQa > 10000;
             IPart qa = w.StatusBar(g, () => Clamped() ? Tone.Bad : Tone.Warn);
-            IPart clamped = KodeWindow.PartOf(GuidanceUi.Wrapped(KodeWindow.UI(qa), "#MechJeb_NewUI_PsgQaClamped")); //Qα limit has been clamped to between 0 and 10000 Pa-rad
+            IPart clamped = GuidanceUi.Wrapped(qa, "#MechJeb_NewUI_PsgQaClamped"); //Qα limit has been clamped to between 0 and 10000 Pa-rad
             w.Visible(clamped, Clamped);
-            IPart recommended = KodeWindow.PartOf(GuidanceUi.Wrapped(KodeWindow.UI(qa), "#MechJeb_Ascent_label20")); //Qα limit is recommended to be 1000 to 4000 Pa-rad
+            IPart recommended = GuidanceUi.Wrapped(qa, "#MechJeb_Ascent_label20"); //Qα limit is recommended to be 1000 to 4000 Pa-rad
             w.Visible(recommended, () => !Clamped());
             w.Visible(qa, () => psg && (Psgs.LimitQa < 1000 || Psgs.LimitQa > 4000));
 
@@ -140,8 +140,8 @@ namespace MuMech.UI
             g = w.Group(dragModel, "#MechJeb_NewUI_DragModel"); //Drag model
             KodeWindow.PropertyGrid aero = w.Properties(g);
             OptionRows.Switch(aero, "#MechJeb_NewUI_PsgAutoAero", () => Psgs.AutoAero, v => Psgs.AutoAero = v); //Cd and Aref from the vessel
-            IPart cdField = KodeWindow.PartOf(OptionRows.Field(aero, "Cd", Psgs.Cd, "", 50));
-            IPart arefField = KodeWindow.PartOf(OptionRows.Field(aero, "Aref", Psgs.Aref, "m²", 50));
+            IPart cdField = OptionRows.Field(aero, "Cd", Psgs.Cd, "", 50);
+            IPart arefField = OptionRows.Field(aero, "Aref", Psgs.Aref, "m²", 50);
             w.Attention(KodeWindow.ObjectOf(arefField).GetComponent<Layout>(), () => PsgAttention.ArefUnset(Core));
             w.Visible(cdField, () => !Psgs.AutoAero);
             w.Visible(arefField, () => !Psgs.AutoAero);
@@ -163,7 +163,7 @@ namespace MuMech.UI
             g = w.Group(r, "#MechJeb_NewUI_Autostage"); //Autostage
             w.SwitchRow(g, "#MechJeb_Ascent_checkbox5", () => Settings.Autostage, v => Settings.Autostage = v); //Autostage
             IPart autostage = KodeWindow.Panel(g);
-            OptionRows.AutostageSettings(w, KodeWindow.UI(autostage), Core.Staging, Settings.StagingRules);
+            OptionRows.AutostageSettings(w, autostage, Core.Staging, Settings.StagingRules);
             w.Visible(autostage, () => Settings.Autostage);
 
             g = w.Group(r, "#MechJeb_NewUI_Deployment"); //Deployment

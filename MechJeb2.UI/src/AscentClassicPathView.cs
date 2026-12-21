@@ -94,17 +94,17 @@ namespace MuMech.UI
             // manual path: the three fields
             IPart manual = KodeWindow.Panel(r);
             w.Visible(manual, () => !Autopilot.AutoPath);
-            AscentUi.SimpleBox(w, KodeWindow.UI(manual), "#MechJeb_AscentPathEd_label6", Autopilot.TurnStartAltitude, "km"); //"Turn start altitude:"
-            AscentUi.SimpleBox(w, KodeWindow.UI(manual), "#MechJeb_AscentPathEd_label7", Autopilot.TurnStartVelocity, "m/s"); //"Turn start velocity:"
-            AscentUi.SimpleBox(w, KodeWindow.UI(manual), "#MechJeb_AscentPathEd_label8", Autopilot.TurnEndAltitude, "km"); //"Turn end altitude:"
+            AscentUi.SimpleBox(w, manual, "#MechJeb_AscentPathEd_label6", Autopilot.TurnStartAltitude, "km"); //"Turn start altitude:"
+            AscentUi.SimpleBox(w, manual, "#MechJeb_AscentPathEd_label7", Autopilot.TurnStartVelocity, "m/s"); //"Turn start velocity:"
+            AscentUi.SimpleBox(w, manual, "#MechJeb_AscentPathEd_label8", Autopilot.TurnEndAltitude, "km"); //"Turn end altitude:"
 
-            AscentUi.SimpleBox(w, KodeWindow.UI(r), "#MechJeb_AscentPathEd_label9", Autopilot.TurnEndAngle, "°"); //"Final flight path angle:"
+            AscentUi.SimpleBox(w, r, "#MechJeb_AscentPathEd_label9", Autopilot.TurnEndAngle, "°"); //"Final flight path angle:"
 
             // the turn shape: its slider and its field on one row
             IPart shape = KodeWindow.Row(r);
             KodeWindow.Label(shape, "#MechJeb_AscentPathEd_label10"); //"Turn shape:"
             w.Slider(shape, () => (float)Autopilot.TurnShapeExponent, v => menu.ApplyTurnShapeSlider(v, Autopilot.TurnShapeExponent), 0.1f, 1f);
-            EditUi.Field(w, KodeWindow.UI(shape), Autopilot.TurnShapeExponent, 50, label: "#MechJeb_AscentPathEd_label10");
+            EditUi.Field(w, shape, Autopilot.TurnShapeExponent, 50, label: "#MechJeb_AscentPathEd_label10");
             KodeWindow.Label(shape, "%");
 
             BuildPathPicture(w, r);

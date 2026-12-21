@@ -18,7 +18,7 @@ namespace MuMech.UI
         MechJebModuleRCSBalancer Balancer => window.Balancer;
 
         static void SimpleBox(KodeWindow w, IPart parent, string key, Func<EditableDoubleMult> ed, string unit = null) =>
-            EditUi.Row(w, KodeWindow.UI(parent), key, ed, unit);
+            EditUi.Row(w, parent, key, ed, unit);
 
         protected override void BuildContents(KodeWindow w)
         {

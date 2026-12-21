@@ -73,27 +73,26 @@ namespace MuMech.UI
             IPart r = KodeWindow.PartOf(w.Root);
 
             //"Select a target to rendezvous with.", "Rendezvous target must be in the same sphere of influence."
-            IPart main = KodeWindow.PartOf(GuidanceUi.RendezvousGate(w, KodeWindow.UI(r), Mode, "#MechJeb_RZplan_label1", "#MechJeb_RZplan_label2"));
-            UIObject mainUI = KodeWindow.UI(main);
+            IPart main = GuidanceUi.RendezvousGate(w, r, Mode, "#MechJeb_RZplan_label1", "#MechJeb_RZplan_label2");
             System.Func<bool> on = () => Mode() == 2;
 
-            IPart ground = KodeWindow.PartOf(GuidanceUi.Warning(w, mainUI, "#MechJeb_RZplan_onGround")); //"The target or this vessel is on the ground: these maneuvers need both in orbit."
+            IPart ground = GuidanceUi.Warning(w, main, "#MechJeb_RZplan_onGround"); //"The target or this vessel is on the ground: these maneuvers need both in orbit."
             w.Visible(ground, () => Mode() == 2 && guidance.OnTheGround);
 
             //Information readouts:
-            GuidanceUi.Pair(w, mainUI, "#MechJeb_RZplan_label3", "Kerbin Station Alpha Mk2", ct => ct.Append(targetName.Get(Core.Target)), on); //"Rendezvous target"
+            GuidanceUi.Pair(w, main, "#MechJeb_RZplan_label3", "Kerbin Station Alpha Mk2", ct => ct.Append(targetName.Get(Core.Target)), on); //"Rendezvous target"
             string onGround = Localizer.Format("#MechJeb_NewUI_OnTheGround"); //on the ground
-            GuidanceUi.Pair(w, mainUI, "#MechJeb_RZplan_label4", "-1.23 Mm x 123 Gm", ct => //"Target orbit"
+            GuidanceUi.Pair(w, main, "#MechJeb_RZplan_label4", "-1.23 Mm x 123 Gm", ct => //"Target orbit"
                 AppendOrbit(ct, Core.Target.TargetOrbit, Core.Target.Target?.GetVessel(), onGround), on);
-            GuidanceUi.Pair(w, mainUI, "#MechJeb_RZplan_label5", "-1.23 Mm x 123 Gm", ct => //"Current orbit"
+            GuidanceUi.Pair(w, main, "#MechJeb_RZplan_label5", "-1.23 Mm x 123 Gm", ct => //"Current orbit"
                 AppendOrbit(ct, guidance.Orbit, guidance.Vessel, onGround), on);
-            GuidanceUi.Pair(w, mainUI, "#MechJeb_RZplan_label6", "-180.00°", ct => //"Relative inclination"
+            GuidanceUi.Pair(w, main, "#MechJeb_RZplan_label6", "-180.00°", ct => //"Relative inclination"
                 ct.Append(guidance.Orbit.RelativeInclination(Core.Target.TargetOrbit), 2).Append('°'), on);
-            GuidanceUi.Pair(w, mainUI, "#MechJeb_RZplan_label7", "123y 123d 12h 12m 12s", ct => //"Time until closest approach"
+            GuidanceUi.Pair(w, main, "#MechJeb_RZplan_label7", "123y 123d 12h 12m 12s", ct => //"Time until closest approach"
                 ct.AppendDHMS(closestApproachTime - guidance.VesselState.Time, 0), on);
-            GuidanceUi.Pair(w, mainUI, "#MechJeb_RZplan_label8", "1234 Mm", ct => //"Separation at closest approach"
+            GuidanceUi.Pair(w, main, "#MechJeb_RZplan_label8", "1234 Mm", ct => //"Separation at closest approach"
                 ct.AppendSI(guidance.Orbit.Separation(Core.Target.TargetOrbit, closestApproachTime)).Append('m'), on);
-            GuidanceUi.Pair(w, mainUI, "#MechJeb_RZplan_label10", "1234 km/s", ct => //"Relative speed at closest approach"
+            GuidanceUi.Pair(w, main, "#MechJeb_RZplan_label10", "1234 km/s", ct => //"Relative speed at closest approach"
                 ct.AppendSI(OrbitalManeuverCalculator.DeltaVToMatchVelocities(guidance.Orbit, closestApproachTime, Core.Target.TargetOrbit).magnitude)
                     .Append("m/s"), on);
 
@@ -108,7 +107,7 @@ namespace MuMech.UI
                 () => guidance.phasingOrbitAltitude.IsParsed, label: "#MechJeb_RZplan_button2", range: EditUi.Range(guidance.phasingOrbitAltitude)); //"Establish new orbit at"
             KodeWindow.Label(orbit, "km");
 
-            IPart unsafeOrbit = KodeWindow.PartOf(GuidanceUi.Warning(w, mainUI, "#MechJeb_RZplan_unsafeOrbit")); //"That altitude meets the atmosphere, the terrain, a moon or the edge of the sphere of influence."
+            IPart unsafeOrbit = GuidanceUi.Warning(w, main, "#MechJeb_RZplan_unsafeOrbit"); //"That altitude meets the atmosphere, the terrain, a moon or the edge of the sphere of influence."
             w.Visible(unsafeOrbit, () => Mode() == 2 && !guidance.PhasingOrbitIsSafe);
 
             GuidanceUi.Enable(w, ButtonOf(KodeWindow.Button(main, "#MechJeb_RZplan_button3", Plan(guidance.InterceptWithHohmann))), CanPlan); //"Intercept with Hohmann transfer"
@@ -119,10 +118,10 @@ namespace MuMech.UI
             IPart node = KodeWindow.Panel(main);
             w.Visible(node, () => Core.Node != null);
             KodeWindow.Header(node, "#MechJeb_NewUI_Execute"); //Execute
-            NodeUi.ExecuteButtons(w, KodeWindow.UI(node), Core, guidance, "#MechJeb_RZplan_button6", "#MechJeb_RZplan_button7", "#MechJeb_RZplan_button8",
+            NodeUi.ExecuteButtons(w, node, Core, guidance, "#MechJeb_RZplan_button6", "#MechJeb_RZplan_button7", "#MechJeb_RZplan_button8",
                 () => NodeCount > 0, () => NodeCount > 1, true); //"Execute next node", "Execute all nodes", "Abort node execution"
             IPart warpRow = KodeWindow.Row(node);
-            NodeUi.AutowarpToggle(w, KodeWindow.UI(warpRow), Core, "#MechJeb_RZplan_checkbox"); //"Auto-warp"
+            NodeUi.AutowarpToggle(w, warpRow, Core, "#MechJeb_RZplan_checkbox"); //"Auto-warp"
             KodeWindow.FlexibleSpace(warpRow);
             IPart removeAll = KodeWindow.Button(warpRow, "#MechJeb_RZplan_button9", () => guidance.Vessel.RemoveAllManeuverNodes(), ButtonRole.Danger); //Remove ALL nodes
             GuidanceUi.Enable(w, ButtonOf(removeAll), () => NodeCount > 0);

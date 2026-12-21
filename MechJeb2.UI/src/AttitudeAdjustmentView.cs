@@ -54,7 +54,7 @@ namespace MuMech.UI
             {
                 if (!AttitudeControllerPanels.Builders.TryGetValue(ControllerTypes[i], out var build)) continue;
                 int index = i;
-                w.LazyPanel(panels, () => Attitude.ActiveController == index, panel => build(w, panel, Attitude));
+                w.LazyPanel(panels, () => Attitude.ActiveController == index, panel => build(w, KodeWindow.PartOf(panel), Attitude));
             }
         }
 
@@ -110,7 +110,7 @@ namespace MuMech.UI
             IPart infos = w.Section(r, "#MechJeb_NewUI_SectionNumbers", adj.showInfos);
             FollowSection(w, infos);
             bool Shown() => adj.showInfos && adj.Vessel != null;
-            var grid = new AttitudeControllerPanels.VectorGrid(w, KodeWindow.UI(infos), true);
+            var grid = new AttitudeControllerPanels.VectorGrid(w, infos, true);
             grid.Row(KodeWindow.Loc("#MechJeb_AttitudeAdjust_Label1"), Shown, () => Attitude.AxisControl, false, false); //Axis Control
             grid.Row(KodeWindow.Loc("#MechJeb_AttitudeAdjust_Label2"), Shown, () => Attitude.Torque, false, true); //Torque
             grid.Row(KodeWindow.Loc("#MechJeb_AttitudeAdjust_Label3"), Shown, () => adj.VesselState.TorqueReactionSpeed, false, true); //torqueReactionSpeed
@@ -131,10 +131,10 @@ namespace MuMech.UI
                 sizes.FlexibleColumn = 0;
                 IPart length = KodeWindow.PartOf(sizes.Row());
                 KodeWindow.Label(length, "#MechJeb_AttitudeAdjust_Label9"); //Arrows length
-                EditUi.Field(w, KodeWindow.UI(length), () => arrows.arrowsLength, 50);
+                EditUi.Field(w, length, () => arrows.arrowsLength, 50);
                 IPart radius = KodeWindow.PartOf(sizes.Row());
                 KodeWindow.Label(radius, "#MechJeb_AttitudeAdjust_Label10"); //Radius of Sphere
-                EditUi.Field(w, KodeWindow.UI(radius), () => arrows.comSphereRadius, 50);
+                EditUi.Field(w, radius, () => arrows.comSphereRadius, 50);
 
                 SphereToggles(w, debug, arrows);
                 ArrowToggles(w, debug, arrows);

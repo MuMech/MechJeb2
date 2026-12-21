@@ -136,7 +136,7 @@ namespace MuMech.UI
         /// <summary>The locked-modules note and the "MechJeb" button on the screen edge.</summary>
         void BuildEdge(KodeWindow w, IPart r)
         {
-            IPart locked = KodeWindow.PartOf(GuidanceUi.Wrapped(KodeWindow.UI(r), "#MechJeb_ModuleAreLocked")); //"Some modules are disabled until you unlock the proper node in the R&D tree or upgrade the tracking station."
+            IPart locked = GuidanceUi.Wrapped(r, "#MechJeb_ModuleAreLocked"); //"Some modules are disabled until you unlock the proper node in the R&D tree or upgrade the tracking station."
             w.Visible(locked, () => Core.someModuleAreLocked);
 
             // the "MechJeb" button on the edge, "DevJeb #<build>" on a dev build
@@ -221,7 +221,9 @@ namespace MuMech.UI
             int step = Math.Max(Mathf.CeilToInt((float)rows / menu.columns), largest);
             while (ColumnsFor(groups, header, step) > Math.Max(menu.columns, 1)) step++;
 
+#pragma warning disable CS0618 // Columns is the view's own layout, no node of its own: its part would be the window's root
             IPart column = KodeWindow.PartOf(KodeWindow.Panel(columns));
+#pragma warning restore CS0618
             int inColumn = 0;
             for (int g = 0; g < groups.Length; g++)
             {
@@ -230,7 +232,9 @@ namespace MuMech.UI
                 // the whole group in the next column when it doesn't fit in this one
                 if (inColumn > 0 && inColumn + size > step)
                 {
+#pragma warning disable CS0618 // Columns is the view's own layout, no node of its own: its part would be the window's root
                     column = KodeWindow.PartOf(KodeWindow.Panel(columns));
+#pragma warning restore CS0618
                     inColumn = 0;
                 }
 
@@ -344,11 +348,11 @@ namespace MuMech.UI
         /// MechJebModuleMenu's "Menu Position" general info item (MenuPosition) for a KodeKit window: [side] [-] columns [+].
         /// SettingsView can call this instead of hosting the IMGUI item.
         /// </summary>
-        public static void BuildMenuPosition(KodeWindow w, UIObject parent, MechJebModuleMenu menu)
+        public static void BuildMenuPosition(KodeWindow w, IPart parent, MechJebModuleMenu menu)
         {
-            IPart row = KodeWindow.PartOf(KodeWindow.Row(parent));
+            IPart row = KodeWindow.Row(parent);
             KodeWindow.Label(row, "#MechJeb_MenuPos"); //Pos:
-            MiscViewKit.BoundButton(w, KodeWindow.UI(row), () => sideNames[(int)menu.windowSide], menu.CycleSide, null, true);
+            MiscViewKit.BoundButton(w, row, () => sideNames[(int)menu.windowSide], menu.CycleSide, null, true);
             KodeWindow.Label(row, "#MechJeb_MenuCol"); //Col
             KodeWindow.Button(row, "-", () => menu.SetColumns(menu.columns - 1));
             IPart count = w.BoundLabel(row, "99", () => InfoText.Int(menu.columns));

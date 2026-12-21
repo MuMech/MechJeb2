@@ -97,9 +97,9 @@ namespace MuMech.UI
             bool OffAxis() => noOnAxisNode && !noDockingPortControl;
             IPart problems = w.StatusBar(main, () => KodeWindow.Tone.Warn);
             w.Visible(problems, () => noDockingPortControl || OffAxis() || NoTargetPort());
-            w.Visible(KodeWindow.PartOf(GuidanceUi.Wrapped(KodeWindow.UI(problems), "#MechJeb_NewUI_DockControlFromPort")), () => noDockingPortControl);
-            w.Visible(KodeWindow.PartOf(GuidanceUi.Wrapped(KodeWindow.UI(problems), "#MechJeb_NewUI_DockPortOffAxis")), OffAxis);
-            w.Visible(KodeWindow.PartOf(GuidanceUi.Wrapped(KodeWindow.UI(problems), "#MechJeb_NewUI_DockTargetAPort")), NoTargetPort);
+            w.Visible(GuidanceUi.Wrapped(problems, "#MechJeb_NewUI_DockControlFromPort"), () => noDockingPortControl);
+            w.Visible(GuidanceUi.Wrapped(problems, "#MechJeb_NewUI_DockPortOffAxis"), OffAxis);
+            w.Visible(GuidanceUi.Wrapped(problems, "#MechJeb_NewUI_DockTargetAPort"), NoTargetPort);
 
             TargetPortSelector(w, main);
 
@@ -159,7 +159,7 @@ namespace MuMech.UI
         IPart TargetGate(KodeWindow w, IPart r)
         {
             IPart none = KodeWindow.Panel(r);
-            KodeWindow.ToneText(KodeWindow.PartOf(GuidanceUi.Wrapped(KodeWindow.UI(none), "#MechJeb_Docking_label1")), KodeWindow.Tone.Dim); //"No target: select a vessel or docking port."
+            KodeWindow.ToneText(GuidanceUi.Wrapped(none, "#MechJeb_Docking_label1"), KodeWindow.Tone.Dim); //"No target: select a vessel or docking port."
             w.Visible(none, () => !HasTarget);
 
             IPart main = KodeWindow.Panel(r);
@@ -201,7 +201,7 @@ namespace MuMech.UI
         void ErrorLabel(KodeWindow w, IPart parent, string key, string suffix, Func<double> value)
         {
             var parts = new GuidanceUi.Parts(key);
-            GuidanceUi.Live(w, KodeWindow.UI(parent), parts.Pre + "-123.45" + parts.Post + suffix, true,
+            GuidanceUi.Live(w, parent, parts.Pre + "-123.45" + parts.Post + suffix, true,
                 ct => ct.Append(parts.Pre).Append(value(), 2).Append(parts.Post).Append(suffix), () => ApEnabled);
         }
 

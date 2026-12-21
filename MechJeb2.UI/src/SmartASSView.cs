@@ -57,7 +57,7 @@ namespace MuMech.UI
                 ss.Engage();
             }
             w.Toggle(row, "#MechJeb_SmartASS_checkbox3", () => ss.forceRol, Set);
-            EditUi.Field(w, KodeWindow.UI(row), () => ss.rol, 30, label: "#MechJeb_SmartASS_checkbox3");
+            EditUi.Field(w, row, () => ss.rol, 30, label: "#MechJeb_SmartASS_checkbox3");
             KodeWindow.Label(row, "°");
         }
 
@@ -83,7 +83,7 @@ namespace MuMech.UI
             CheckBox(w, row, force, setForce, label);
             // the label and the extra buttons get fixed widths, so the fields and buttons line up from row to row
             FixedWidth(KodeWindow.Label(row, label), 0, "HDG", "PIT", "ROL", "YAW");
-            EditUi.Field(w, KodeWindow.UI(row), get, 37);
+            EditUi.Field(w, row, get, 37);
             KodeWindow.Label(row, "°");
 
             // change by 5 if the mod_key is held down, else by 1
@@ -144,7 +144,7 @@ namespace MuMech.UI
             IPart common = KodeWindow.Panel(p);
             IPart smooth = KodeWindow.Row(common);
             w.Toggle(smooth, "#MechJeb_NewUI_SmartAssSmooth", () => ss.smoothControl, v => ss.smoothControl = v); //Smooth Control:
-            EditUi.Field(w, KodeWindow.UI(smooth), () => ss.degreesPerSecond, 40, label: "#MechJeb_NewUI_SmartAssSmooth");
+            EditUi.Field(w, smooth, () => ss.degreesPerSecond, 40, label: "#MechJeb_NewUI_SmartAssSmooth");
             KodeWindow.Label(smooth, "°/s");
             KodeWindow.Button(common, "#MechJeb_SmartASS_button58", () => ss.Engage(), ButtonRole.Primary, true); // "EXECUTE"
             w.Visible(common, () => ss.ShowsSurfaceAngles);
@@ -158,11 +158,13 @@ namespace MuMech.UI
         // in a uGUI parent and on the UIButton: a compass slot has no part of its own, and the tile pads its content and adds its icon
         UIButton Tile(KodeWindow w, UIObject parent, Target bt, Sprites.Marker? marker = null, bool engage = true)
         {
+#pragma warning disable CS0618 // a compass slot is not a part
             UIButton b = KodeWindow.Button(parent, TargetKey(bt), () =>
             {
                 ss.target = bt;
                 if (engage) ss.Engage();
             }, true);
+#pragma warning restore CS0618
             b.Content.Padding(5, 5, 5, 5);
             if (marker.HasValue)
             {
@@ -258,7 +260,7 @@ namespace MuMech.UI
             });
 
             // another autopilot steers: the body stays in view, greyed, and the bar says who
-            GuidanceUi.AutoBar(w, KodeWindow.UI(r), KodeWindow.ObjectOf(body), "#MechJeb_SmartASS_button57", () => otherUsers, //"AUTO"
+            GuidanceUi.AutoBar(w, r,KodeWindow.ObjectOf(body), "#MechJeb_SmartASS_button57", () => otherUsers, //"AUTO"
                 () => GuidanceUi.OtherUser(ss.Core.Attitude.Users, ss));
         }
 

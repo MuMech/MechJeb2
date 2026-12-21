@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using KodeKit;
+using KodeKit.Headless;
 using KodeUI;
 using KSP.Localization;
 
@@ -124,16 +125,16 @@ namespace MuMech.UI
         {
             var op = (OperationCourseCorrection)c.Op;
 
-            Layout celestial = KodeWindow.Panel(c.Panel);
+            IPart celestial = KodeWindow.Panel(c.Panel);
             OpUi.LabeledField(c.W, celestial, "#MechJeb_approach_label1", () => op.Periapsis, "km", true); //Approximate final periapsis
             OpUi.ToggledField(c.W, celestial, "#MechJeb_Inclination", () => op.InclinationFlag, v => op.InclinationFlag = v, () => op.Inclination, "°");
             OpUi.TimeSelectorRows(c.W, celestial, c.Op.Timing);
-            c.W.Visible(celestial.gameObject, () => c.TargetIsCelestial);
+            c.W.Visible(celestial, () => c.TargetIsCelestial);
 
-            Layout other = KodeWindow.Panel(c.Panel);
+            IPart other = KodeWindow.Panel(c.Panel);
             OpUi.LabeledField(c.W, other, "#MechJeb_approach_label2", () => op.InterceptDistance, "m", true); //Closest approach distance
             KodeWindow.Paragraph(other, "#MechJeb_approach_label3"); //Schedule the burn to minimize the required ΔV.
-            c.W.Visible(other.gameObject, () => !c.TargetIsCelestial);
+            c.W.Visible(other, () => !c.TargetIsCelestial);
         }
 
         static void ResonantOrbit(OpContext c)
@@ -155,7 +156,7 @@ namespace MuMech.UI
             }
 
             OpUi.DynamicParagraph(c.W, c.Panel, Description);
-            Layout row = KodeWindow.Row(c.Panel);
+            IPart row = KodeWindow.Row(c.Panel);
             KodeWindow.Label(row, "#MechJeb_resonant_label2", true); //New orbital period ratio :
             EditUi.Field(c.W, row, () => op.ResonanceNumerator, 30, label: "#MechJeb_NewUI_Label_RatioNumerator"); //Period ratio, numerator
             KodeWindow.Label(row, "/");
@@ -176,7 +177,7 @@ namespace MuMech.UI
                 op.MoveTargetLongitude(meters, o, c.Target);
             }
 
-            Layout row = KodeWindow.Row(c.Panel);
+            IPart row = KodeWindow.Row(c.Panel);
             OpUi.AngleRow(c.W, row, () => TargetLongitude(c), EditableAngle.Direction.EW, false, "#MechJeb_stationary_label1"); //Target longitude
             KodeWindow.IconButton(row, Sprites.Arrow(Sprites.Direction.Left), () => Move(-10));
             KodeWindow.Label(row, "10m");
@@ -202,7 +203,7 @@ namespace MuMech.UI
                 return biome;
             }
 
-            UIText biomeLabel = c.W.BoundLabel(c.Panel, Biome, true);
+            IPart biomeLabel = c.W.BoundLabel(c.Panel, Biome, true);
             c.W.Visible(biomeLabel, () => c.Target != null && c.Target.targetBody != null);
 
             KodeWindow.Button(c.Panel, "#MechJeb_LandingGuidance_button2", () => c.Target?.PickPositionTargetOnMap()); //Pick target on map
@@ -214,32 +215,32 @@ namespace MuMech.UI
             KodeWindow w = c.W;
 
             // two-burn capture vs single-burn intercept/flyby: radio buttons whose texts depend on the kind of target
-            void CaptureRadios(Layout row, string captureKey, string interceptKey)
+            void CaptureRadios(IPart row, string captureKey, string interceptKey)
             {
                 w.Segmented(row, new[] { captureKey, interceptKey }, () => op.Capture ? 0 : 1, i => op.Capture = i == 0, label: "#MechJeb_NewUI_Label_Arrival"); //Arrival
             }
 
-            Layout celestial = KodeWindow.Row(c.Panel);
+            IPart celestial = KodeWindow.Row(c.Panel);
             CaptureRadios(celestial, "#MechJeb_Hohm_transfer", "#MechJeb_Hohm_flyby"); //Transfer / Flyby / Impact
-            w.Visible(celestial.gameObject, () => c.TargetIsCelestial);
-            Layout vessel = KodeWindow.Row(c.Panel);
+            w.Visible(celestial, () => c.TargetIsCelestial);
+            IPart vessel = KodeWindow.Row(c.Panel);
             CaptureRadios(vessel, "#MechJeb_Hohm_rendezvous", "#MechJeb_Hohm_intercept"); //Rendezvous / Intercept
-            w.Visible(vessel.gameObject, () => !c.TargetIsCelestial);
+            w.Visible(vessel, () => !c.TargetIsCelestial);
 
             // match the target's orbit rather than intercepting the target itself
-            Layout match = KodeWindow.Panel(c.Panel);
+            IPart match = KodeWindow.Panel(c.Panel);
             w.Toggle(match, "#MechJeb_Hohm_matchOrbit", () => op.MatchOrbit, v => op.MatchOrbit = v); //Match orbit
-            w.Visible(match.gameObject, () => op.Capture);
+            w.Visible(match, () => op.Capture);
 
             // arrival delay offsets the intercept point
-            Layout delay = KodeWindow.Panel(c.Panel);
+            IPart delay = KodeWindow.Panel(c.Panel);
             OpUi.LabeledField(w, delay, "#MechJeb_Hohm_arrivalDelay", () => op.LagTime, "s"); //Arrival delay
-            w.Visible(delay.gameObject, () => op.Capture && !op.MatchOrbit);
+            w.Visible(delay, () => op.Capture && !op.MatchOrbit);
 
             // optionally create a maneuver node for the arrival burn (OperationGeneric.ViewUpdate clears it while it is not offered)
-            Layout plan = KodeWindow.Panel(c.Panel);
+            IPart plan = KodeWindow.Panel(c.Panel);
             w.Toggle(plan, "#MechJeb_Hohm_createArrivalNode", () => op.PlanCapture, v => op.PlanCapture = v); //Create arrival node
-            w.Visible(plan.gameObject, () => op.PlanCaptureAvailable(c.TargetIsCelestial));
+            w.Visible(plan, () => op.PlanCaptureAvailable(c.TargetIsCelestial));
 
             w.Toggle(c.Panel, "#MechJeb_Hohm_simpleTransfer", () => op.Coplanar, v => op.Coplanar = v); //Coplanar only
             OpUi.TimeSelectorRows(w, c.Panel, c.Op.Timing);

@@ -68,8 +68,8 @@ namespace MuMech.UI
         /// A field on an editable that lives as long as the window. <paramref name="label"/> names it (a '#key' or a text; null: the label
         /// right before it in its row).
         /// </summary>
-        public static TMP_InputField Field(KodeWindow w, UIObject parent, IEditable ed, float width = 100, Action edited = null, string label = null) =>
-            EditFields.Field(w, parent, () => ed.Text, s =>
+        public static TMP_InputField Field(KodeWindow w, IPart parent, IEditable ed, float width = 100, Action edited = null, string label = null) =>
+            EditFields.Field(w, KodeWindow.UI(parent), () => ed.Text, s =>
             {
                 ed.Text = s;
                 edited?.Invoke();
@@ -80,9 +80,9 @@ namespace MuMech.UI
         /// autopilot clamping a value) or be missing (the field then shows nothing and ignores typing). The range is the one of the
         /// editable there when the field is made.
         /// </summary>
-        public static TMP_InputField Field<T>(KodeWindow w, UIObject parent, Func<T> ed, float width = 100, Action edited = null, string label = null)
+        public static TMP_InputField Field<T>(KodeWindow w, IPart parent, Func<T> ed, float width = 100, Action edited = null, string label = null)
             where T : class, IEditable =>
-            EditFields.Field(w, parent, () => ed()?.Text ?? "", s =>
+            EditFields.Field(w, KodeWindow.UI(parent), () => ed()?.Text ?? "", s =>
             {
                 T e = ed();
                 if (e == null) return;
@@ -94,11 +94,11 @@ namespace MuMech.UI
         /// label [field] unit. <paramref name="stacked"/> puts a long label on its own line. <paramref name="history"/>: the field's
         /// input history key (its recent values with Up and Down; null: none).
         /// </summary>
-        public static Layout Row<T>(KodeWindow w, UIObject parent, string label, Func<T> ed, string unit = null, float width = 100, bool stacked = false,
+        public static IPart Row<T>(KodeWindow w, IPart parent, string label, Func<T> ed, string unit = null, float width = 100, bool stacked = false,
             Action edited = null, string history = null) where T : class, IEditable
         {
             if (stacked) KodeWindow.Label(parent, label);
-            Layout row = KodeWindow.Row(parent);
+            IPart row = KodeWindow.Row(parent);
             if (!stacked) KodeWindow.Label(row, label);
             Field(w, row, ed, width, edited, label).History(history);
             if (!string.IsNullOrEmpty(unit)) KodeWindow.Label(row, unit);

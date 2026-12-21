@@ -116,9 +116,9 @@ namespace MuMech.UI
             foreach (InfoItem item in built)
             {
                 if (HighLogic.LoadedSceneIsEditor ? item.showInEditor : item.showInFlight)
-                    widgets.Add(KodeWindow.UI(r), item);
+                    widgets.Add(r, item);
                 else
-                    widgets.AddUnavailable(KodeWindow.UI(r), item);
+                    widgets.AddUnavailable(r, item);
             }
 
             if (built.Length == 0)

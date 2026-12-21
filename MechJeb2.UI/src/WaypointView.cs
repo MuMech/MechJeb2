@@ -121,6 +121,7 @@ namespace MuMech.UI
 
             // the selected waypoint's edit panel: under the selected row, which the list makes taller by the panel's height (on uGUI
             // objects: the list's content is the list's own, with no parts)
+#pragma warning disable CS0618 // the edit panel is in the virtual list's content, which the list owns: no parts there
             editPanel = KodeWindow.Panel(wpList.Content);
             editPanel.Spacing(1);
             RectTransform pr = editPanel.rectTransform;
@@ -170,15 +171,16 @@ namespace MuMech.UI
                 m._tmpLon = s;
                 Selected(wp => { if (MechJebModuleWaypointWindow.TryParseCoord(s, true, out double v)) wp.Longitude = v; });
             }, 125, label: "#MechJeb_Longitude"); //Longitude
+#pragma warning restore CS0618
             editPanel.gameObject.SetActive(false);
 
             IPart buttons = KodeWindow.Row(page);
-            RoverUi.DynButton(w, KodeWindow.UI(buttons), () => Alt ? "#MechJeb_NewUI_WpReverse" : !m._waitingForPick ? "#MechJeb_NewUI_WpAdd" : "#MechJeb_NewUI_WpAbortAdd", //Reverse, Add Waypoint, Abort Adding
+            RoverUi.DynButton(w, buttons, () => Alt ? "#MechJeb_NewUI_WpReverse" : !m._waitingForPick ? "#MechJeb_NewUI_WpAdd" : "#MechJeb_NewUI_WpAbortAdd", //Reverse, Add Waypoint, Abort Adding
                 () => m.AddOrReverse(Alt), 110);
             KodeWindow.UI(KodeWindow.Button(buttons, "#MechJeb_NewUI_WpRemove", () => m.RemoveOrClear(false))).PreferredWidth(65); //Remove
             KodeWindow.UI(KodeWindow.Button(buttons, "#MechJeb_NewUI_WpClear", () => m.RemoveOrClear(true))).PreferredWidth(50); //Clear
-            RoverUi.DynButton(w, KodeWindow.UI(buttons), () => Alt ? "#MechJeb_NewUI_WpTop" : "#MechJeb_NewUI_WpUp", () => m.MoveUp(Alt), 57); //Top, Up
-            RoverUi.DynButton(w, KodeWindow.UI(buttons), () => Alt ? "#MechJeb_NewUI_WpBottom" : "#MechJeb_NewUI_WpDown", () => m.MoveDown(Alt), 57); //Bottom, Down
+            RoverUi.DynButton(w, buttons, () => Alt ? "#MechJeb_NewUI_WpTop" : "#MechJeb_NewUI_WpUp", () => m.MoveUp(Alt), 57); //Top, Up
+            RoverUi.DynButton(w, buttons, () => Alt ? "#MechJeb_NewUI_WpBottom" : "#MechJeb_NewUI_WpDown", () => m.MoveDown(Alt), 57); //Bottom, Down
             KodeWindow.Button(buttons, "#MechJeb_NewUI_WpRoutes", m.ShowRoutesPage, true); //Routes
             KodeWindow.Button(buttons, "#MechJeb_NewUI_WpSettings", m.ShowSettingsPage, true); //Settings
         }
@@ -209,11 +211,13 @@ namespace MuMech.UI
             row.Item.FlexibleLayout(true, false);
             row.Item.Finish();
 
+#pragma warning disable CS0618 // a row of the virtual list, which owns its content: no parts there
             UIButton b = KodeWindow.Button(row.Item, "", () =>
             {
                 int index = wpList.IndexOf(row);
                 if (index >= 0) m.WaypointClicked(index, Alt);
             }, true);
+#pragma warning restore CS0618
             row.Label = b.GetComponentInChildren<TMP_Text>();
             row.Background = b.GetComponent<Image>();
             // a fixed-size cell with no layout group, so the distance and ETA changing every frame don't relayout the list
@@ -368,19 +372,21 @@ namespace MuMech.UI
             MechJebModuleCustomWindowEditor ed = Core.GetComputerModule<MechJebModuleCustomWindowEditor>();
 
             // rover: PID and traction
+#pragma warning disable CS0618 // the scroll list's content is not its part's body
             IPart rover = KodeWindow.PartOf(KodeWindow.Row(content));
+#pragma warning restore CS0618
             IPart left = KodeWindow.Panel(rover);
-            RoverUi.EditableRow(w, KodeWindow.UI(left), ed, "Editable:RoverController.hPIDp");
-            RoverUi.EditableRow(w, KodeWindow.UI(left), ed, "Editable:RoverController.hPIDi");
-            RoverUi.EditableRow(w, KodeWindow.UI(left), ed, "Editable:RoverController.hPIDd");
-            RoverUi.EditableRow(w, KodeWindow.UI(left), ed, "Editable:RoverController.terrainLookAhead");
-            RoverUi.EditableRow(w, KodeWindow.UI(left), ed, "Editable:RoverController.tractionLimit");
+            RoverUi.EditableRow(w, left, ed, "Editable:RoverController.hPIDp");
+            RoverUi.EditableRow(w, left, ed, "Editable:RoverController.hPIDi");
+            RoverUi.EditableRow(w, left, ed, "Editable:RoverController.hPIDd");
+            RoverUi.EditableRow(w, left, ed, "Editable:RoverController.terrainLookAhead");
+            RoverUi.EditableRow(w, left, ed, "Editable:RoverController.tractionLimit");
             IPart right = KodeWindow.Panel(rover);
-            RoverUi.EditableRow(w, KodeWindow.UI(right), ed, "Editable:RoverController.sPIDp");
-            RoverUi.EditableRow(w, KodeWindow.UI(right), ed, "Editable:RoverController.sPIDi");
-            RoverUi.EditableRow(w, KodeWindow.UI(right), ed, "Editable:RoverController.sPIDd");
-            RoverUi.EditableRow(w, KodeWindow.UI(right), ed, "Editable:RoverController.turnSpeed");
-            RoverUi.ValueRow(w, KodeWindow.UI(right), ed, "Value:RoverController.traction", () => Ap?.traction ?? 0, "100 %");
+            RoverUi.EditableRow(w, right, ed, "Editable:RoverController.sPIDp");
+            RoverUi.EditableRow(w, right, ed, "Editable:RoverController.sPIDi");
+            RoverUi.EditableRow(w, right, ed, "Editable:RoverController.sPIDd");
+            RoverUi.EditableRow(w, right, ed, "Editable:RoverController.turnSpeed");
+            RoverUi.ValueRow(w, right, ed, "Value:RoverController.traction", () => Ap?.traction ?? 0, "100 %");
 
             IPart buttons = KodeWindow.Row(page);
             KodeWindow.Button(buttons, "#MechJeb_NewUI_WpWaypoints", m.ShowWaypointsPage, true); //Waypoints
@@ -399,7 +405,7 @@ namespace MuMech.UI
             IPart buttons = KodeWindow.Row(page);
             EditFields.Field(w, KodeWindow.UI(buttons), () => m._saveName, s => m._saveName = s, 150, label: "#MechJeb_NewUI_Label_RouteName", kind: FieldKind.Text); //Route name
             KodeWindow.UI(KodeWindow.Button(buttons, "#MechJeb_NewUI_WpSave", m.SaveCurrentRoute)).PreferredWidth(50); //Save
-            RoverUi.DynButton(w, KodeWindow.UI(buttons), () => Alt ? "#MechJeb_NewUI_WpRouteAdd" : "#MechJeb_NewUI_WpRouteLoad", () => m.LoadSelectedRoute(Alt), 50); //Add, Load
+            RoverUi.DynButton(w, buttons, () => Alt ? "#MechJeb_NewUI_WpRouteAdd" : "#MechJeb_NewUI_WpRouteLoad", () => m.LoadSelectedRoute(Alt), 50); //Add, Load
             KodeWindow.Button(buttons, "#MechJeb_NewUI_WpWaypoints", m.ShowWaypointsPage, true); //Waypoints
             KodeWindow.Button(buttons, "#MechJeb_NewUI_WpSettings", m.ShowSettingsPage, true); //Settings
         }
@@ -408,9 +414,11 @@ namespace MuMech.UI
         {
             KodeWindow w = Window;
             var row = new RouteRow();
+#pragma warning disable CS0618 // the scroll list's content is not its part's body
             IPart item = KodeWindow.PartOf(KodeWindow.Row(routeContent));
+#pragma warning restore CS0618
             row.Item = KodeWindow.ObjectOf(item);
-            row.Button = RoverUi.StateButton(w, KodeWindow.UI(item), "", () => m.RouteClicked(index), () => m._saveIndex == index);
+            row.Button = RoverUi.StateButton(w, item, "", () => m.RouteClicked(index), () => m._saveIndex == index);
             IPart delete = KodeWindow.Button(item, "#MechJeb_NewUI_WpDelete", () => //Delete
             {
                 if (index < shownRoutes.Count) m.DeleteRoute(shownRoutes[index].Name);

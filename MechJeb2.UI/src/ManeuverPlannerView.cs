@@ -42,7 +42,7 @@ namespace MuMech.UI
 
         // the node executor, as IMGUI's planner shows it: "all" with more than one node (or under Principia, which hides them)
         void ExecuteButtons(KodeWindow w, IPart parent) =>
-            NodeUi.ExecuteButtons(w, KodeWindow.UI(parent), Core, planner, "#MechJeb_Maneu_button4", "#MechJeb_Maneu_button5", "#MechJeb_Maneu_button6",
+            NodeUi.ExecuteButtons(w, parent, Core, planner, "#MechJeb_Maneu_button4", "#MechJeb_Maneu_button5", "#MechJeb_Maneu_button6",
                 () => planner.PlannerNodeCount() > 0,
                 () => planner.PlannerNodeCount() > 0 && (HasVessel && planner.Vessel.patchedConicSolver.maneuverNodes.Count > 1 || ReflectionUtils.IsLoadedPrincipia),
                 true, ButtonRole.Normal, "#MechJeb_NewUI_NoNodeCreateAbove"); //Execute next node, Execute all nodes, Abort node execution
@@ -158,7 +158,7 @@ namespace MuMech.UI
             OperationPanelsFor(w, r);
 
             IPart problem = w.StatusBar(r, () => KodeWindow.Tone.Warn);
-            OpUi.DynamicParagraph(w, KodeWindow.UI(problem), Problem);
+            OpUi.DynamicParagraph(w, problem, Problem);
             w.Visible(problem, () => Problem().Length > 0);
 
             // with nodes: what Create does with them, just above the buttons, and where the burn is computed from
@@ -291,7 +291,7 @@ namespace MuMech.UI
             KodeWindow.Header(exec, "#MechJeb_NewUI_Execute"); //Execute
             ExecuteButtons(w, exec);
 
-            NodeUi.AutowarpToggle(w, KodeWindow.UI(exec), Core, "#MechJeb_Maneu_Autowarp"); //"Auto-warp"
+            NodeUi.AutowarpToggle(w, exec, Core, "#MechJeb_Maneu_Autowarp"); //"Auto-warp"
             IPart rcs = w.SwitchRow(exec, "#MechJeb_NewUI_RcsBurn", () => HasNode && Core.Node.RCSOnly, v => //RCS burn
             {
                 if (HasNode) Core.Node.RCSOnly = v;
@@ -326,10 +326,10 @@ namespace MuMech.UI
                 Operation op = operations[i];
                 w.LazyPanel(parent, () => planner.OperationId == index, panel =>
                 {
-                    var ctx = new OpContext { W = w, Panel = panel, Op = op, Planner = planner };
+                    var ctx = new OpContext { W = w, Panel = KodeWindow.PartOf(panel), Op = op, Planner = planner };
                     if (OperationPanels.Build(ctx)) return;
                     // another mod's operation: its parameters are drawn by an IMGUI method this UI doesn't run
-                    KodeWindow.Paragraph(KodeWindow.PartOf(panel), "#MechJeb_NewUI_OpNoPanel"); //"This operation comes from another mod: its settings can't be shown here, it uses their current values"
+                    KodeWindow.Paragraph(ctx.Panel, "#MechJeb_NewUI_OpNoPanel"); //"This operation comes from another mod: its settings can't be shown here, it uses their current values"
                 });
             }
         }

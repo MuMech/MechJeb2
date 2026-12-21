@@ -412,7 +412,7 @@ namespace MuMech.UI
 
             BuildControls(w, r);
             BuildPlot(w, r);
-            BuildReadout(w, KodeWindow.UI(r));
+            BuildReadout(w, r);
             AddGrip(w);
         }
 
@@ -522,7 +522,7 @@ namespace MuMech.UI
             w.BoundLabel(top, Localizer.Format("#MechJeb_Flightrecord_Label1", "999d 99h 99m 99s"), TimeText);
             w.BoundLabel(top, Localizer.Format("#MechJeb_Flightrecord_Label2", "-999.9M") + "m", RangeText);
             KodeWindow.FlexibleSpace(top);
-            KodeWindow.NameButton(MiscViewKit.BoundButton(w, KodeWindow.UI(top), () => g.paused ? resume : pause, () => g.paused = !g.paused), "#MechJeb_Flightrecord_Button1_2");
+            KodeWindow.NameButton(MiscViewKit.BoundButton(w, top, () => g.paused ? resume : pause, () => g.paused = !g.paused), "#MechJeb_Flightrecord_Button1_2");
             KodeWindow.Button(top, "#MechJeb_Flightrecord_Button3", Mark); //"Mark"
             KodeWindow.Button(top, "#MechJeb_Flightrecord_Button5", () => Rec.DumpCsv()); //CSV
 

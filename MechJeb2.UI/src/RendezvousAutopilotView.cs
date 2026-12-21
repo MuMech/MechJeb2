@@ -40,10 +40,10 @@ namespace MuMech.UI
             IPart r = KodeWindow.PartOf(w.Root);
 
             //"Select a target to rendezvous with.", "Rendezvous target must be in the same sphere of influence."
-            IPart main = KodeWindow.PartOf(GuidanceUi.RendezvousGate(w, KodeWindow.UI(r), Mode, "#MechJeb_RZauto_label1", "#MechJeb_RZauto_label2"));
+            IPart main = GuidanceUi.RendezvousGate(w, r, Mode, "#MechJeb_RZauto_label1", "#MechJeb_RZauto_label2");
 
             // "Rendezvous target": name on the right
-            GuidanceUi.Pair(w, KodeWindow.UI(main), "#MechJeb_RZauto_label3", "Kerbin Station Alpha Mk2", ct => ct.Append(targetName.Get(Core.Target)), () => Mode() == 2);
+            GuidanceUi.Pair(w, main, "#MechJeb_RZauto_label3", "Kerbin Station Alpha Mk2", ct => ct.Append(targetName.Get(Core.Target)), () => Mode() == 2);
 
             IPart engage = KodeWindow.Button(main, "#MechJeb_RZauto_button1", () => Autopilot.Users.Add(window)); //"Engage autopilot"
             UIButton engageButton = KodeWindow.ObjectOf(engage).GetComponent<UIButton>();
@@ -64,14 +64,14 @@ namespace MuMech.UI
             EditUi.Grid(g, "#MechJeb_NewUI_RzMaxPhasingOrbits", () => Autopilot?.maxPhasingOrbits, null, 60); //Max phasing orbits
             EditUi.Grid(g, "#MechJeb_NewUI_RzMaxClosingVelocity", () => Autopilot?.maxClosingSpeed, "m/s", 60); //Max closing velocity
 
-            IPart warn = KodeWindow.PartOf(GuidanceUi.Warning(w, KodeWindow.UI(main), "#MechJeb_RZauto_label6")); //"Max # of phasing orbits must be at least 5."
+            IPart warn = GuidanceUi.Warning(w, main, "#MechJeb_RZauto_label6"); //"Max # of phasing orbits must be at least 5."
             w.Visible(warn, () => Autopilot != null && Autopilot.maxPhasingOrbits < 5);
 
             IPart status = w.Wrap(w.BoundLabel(main, GuidanceUi.Format1("#MechJeb_RZauto_label7", () => Autopilot?.status), true)); //"Status: <<1>>"
             // it stays after the autopilot stops: that's where the reason shows
             w.Visible(status, () => Autopilot != null && !string.IsNullOrEmpty(Autopilot.status));
 
-            NodeUi.AutowarpToggle(w, KodeWindow.UI(main), Core, "#MechJeb_RZauto_checkbox1"); //"Auto-warp"
+            NodeUi.AutowarpToggle(w, main, Core, "#MechJeb_RZauto_checkbox1"); //"Auto-warp"
         }
     }
 }

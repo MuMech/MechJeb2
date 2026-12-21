@@ -89,7 +89,9 @@ namespace MuMech.UI
             BuildMissing(w, list, shownAny);
             KodeWindow.Styled(list.gameObject, SizeColumns);
 
+#pragma warning disable CS0618 // the scroll list's content is not its part's body
             IPart none = KodeWindow.PartOf(KodeWindow.Label(list, "#MechJeb_NewUI_ShortcutNoMatch")); //No action matches.
+#pragma warning restore CS0618
             w.Visible(none, () =>
             {
                 for (int i = 0; i < shownAny.Count; i++)
@@ -165,7 +167,9 @@ namespace MuMech.UI
         Func<bool> BuildGroup(KodeWindow w, UIObject list, string title, List<UiAction> actions)
         {
             if (actions.Count == 0) return () => false;
+#pragma warning disable CS0618 // the scroll list's content is not its part's body
             IPart group = KodeWindow.PartOf(w.Group(list, title));
+#pragma warning restore CS0618
             var rows = new List<Row>();
             foreach (UiAction a in actions) rows.Add(BuildRow(w, group, a.Id, a));
             bool Any()
@@ -186,7 +190,9 @@ namespace MuMech.UI
             foreach (ShortcutBinding b in Map.Bindings)
                 if (Map.IsOrphan(b)) missing.Add(b.ActionId);
             if (missing.Count == 0) return;
+#pragma warning disable CS0618 // the scroll list's content is not its part's body
             IPart group = KodeWindow.PartOf(w.Group(list, Localizer.Format("#MechJeb_NewUI_ShortcutGroupMissing"))); //Missing windows
+#pragma warning restore CS0618
             var rows = new List<Row>();
             foreach (string id in missing) rows.Add(BuildRow(w, group, id, null));
             bool Any()
@@ -318,7 +324,7 @@ namespace MuMech.UI
             KodeWindow.Tooltip(options, "#MechJeb_NewUI_ShortcutOptions_tooltip");
             w.Popover(KodeWindow.ObjectOf(options).GetComponent<UIButton>(), p => BuildOptions(w, p, row), label: Localizer.Format("#MechJeb_NewUI_ShortcutOptionsFor", row.Label));
 
-            IPart why = KodeWindow.PartOf(GuidanceUi.Wrapped(KodeWindow.UI(parent), ""));
+            IPart why = GuidanceUi.Wrapped(parent, "");
             KodeWindow.ObjectOf(why).name = "ShortcutWhy";
             KodeWindow.ToneText(why, KodeWindow.Tone.Bad);
             // its text, written by the sync
@@ -344,6 +350,7 @@ namespace MuMech.UI
             string id = row.Id;
             UiAction a = row.Action;
 
+#pragma warning disable CS0618 // a popover's content: no window to record parts in
             Layout key = KodeWindow.Row(p);
             KodeWindow.Label(key, "#MechJeb_NewUI_ShortcutKey", true); //Shortcut:
             w.BoundLabel(key, row.Chord);
@@ -398,6 +405,7 @@ namespace MuMech.UI
             }, true);
             now.gameObject.name = "ShortcutNotNow";
             w.Visible(now.gameObject, () => reasonText.Length > 0);
+#pragma warning restore CS0618
         }
     }
 }

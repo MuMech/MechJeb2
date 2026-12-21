@@ -104,7 +104,7 @@ namespace MuMech.UI
             });
 
             IPart windows = w.Group(r, "#MechJeb_NewUI_Windows"); //Windows
-            RoverUi.ToggleRow(w, KodeWindow.UI(windows), editor, "Toggle:Settings.UseTitlebarDragging");
+            RoverUi.ToggleRow(w, windows, editor, "Toggle:Settings.UseTitlebarDragging");
             w.Toggle(windows, "#MechJeb_Settings_checkbox1", () => settings.DontUseDropDownMenu, v => //"Replace drop down menu with arrow selector"
             {
                 settings.DontUseDropDownMenu = v;
@@ -138,13 +138,13 @@ namespace MuMech.UI
             });
             Tooltips.Add(SwitchOf(meters), "#MechJeb_NewUI_ShowMeters_tooltip");
 
-            RoverUi.ToggleRow(w, KodeWindow.UI(windows), editor, "Toggle:Settings.HideBrakeOnEject");
+            RoverUi.ToggleRow(w, windows, editor, "Toggle:Settings.HideBrakeOnEject");
 
             IPart menuGroup = w.Group(r, "#MechJeb_MenuHeader"); //Menu
-            RoverUi.ToggleRow(w, KodeWindow.UI(menuGroup), editor, "Toggle:Menu.useAppLauncher");
-            GameObject hideButton = RoverUi.ToggleRow(w, KodeWindow.UI(menuGroup), editor, "Toggle:Menu.hideButton");
-            if (hideButton != null) w.Visible(KodeWindow.PartOf(hideButton), () => ToolbarManager.ToolbarAvailable || menu.useAppLauncher);
-            MenuView.BuildMenuPosition(w, KodeWindow.UI(menuGroup), menu);
+            RoverUi.ToggleRow(w, menuGroup, editor, "Toggle:Menu.useAppLauncher");
+            IPart hideButton = RoverUi.ToggleRow(w, menuGroup, editor, "Toggle:Menu.hideButton");
+            if (hideButton != null) w.Visible(hideButton, () => ToolbarManager.ToolbarAvailable || menu.useAppLauncher);
+            MenuView.BuildMenuPosition(w, menuGroup, menu);
             // how long the menu takes to slide open or closed
             IPart anim = KodeWindow.Row(menuGroup);
             KodeWindow.Label(anim, "#MechJeb_MenuAnimationTime");
@@ -165,7 +165,7 @@ namespace MuMech.UI
 
 
             IPart flight = w.Group(r, "#MechJeb_NewUI_Flight"); //Flight
-            RoverUi.ToggleRow(w, KodeWindow.UI(flight), editor, "Toggle:Settings.RssMode");
+            RoverUi.ToggleRow(w, flight, editor, "Toggle:Settings.RssMode");
             w.Toggle(flight, "#MechJeb_Settings_checkbox2", () => Core.Warp.activateSASOnWarp, v => Core.Warp.activateSASOnWarp = v); //"Activate SAS on Warp"
 
             BuildShortcuts(w, r);

@@ -85,7 +85,7 @@ namespace MuMech.UI
             // the table as text or Markdown: its rows top-down as shown, every row, the option
             // columns as yes or no, the buttons left out, the coast as its own line where it is drawn
             IPart copy = KodeWindow.Row(r);
-            StageStatsTable.CopyButtons(KodeWindow.UI(copy), () => columns);
+            StageStatsTable.CopyButtons(copy, () => columns);
             PsgTableRows.TopDown(ed, lines);
             columns = Columns(ed);
 
@@ -248,13 +248,13 @@ namespace MuMech.UI
             KodeWindow.ObjectOf(blocks).GetComponent<Layout>().ChildAlignment(TextAnchor.UpperLeft).Spacing(24);
             KodeWindow.PropertyGrid left = Block(w, blocks), right = Block(w, blocks);
             KodeWindow.FlexibleSpace(blocks);
-            Tip(KodeWindow.PartOf(OptionRows.Field(left, "#MechJeb_NewUI_PsgMinDv", psgs.MinDeltaV, "m/s", 50)), "#MechJeb_NewUI_PsgMinDv_tooltip"); //Min ΔV
-            IPart minCoast = Tip(KodeWindow.PartOf(OptionRows.Field(left, "#MechJeb_NewUI_PsgMinCoast", psgs.MinCoast, "s", 50)), "#MechJeb_NewUI_PsgCoast_tooltip"); //Min coast
+            Tip(OptionRows.Field(left, "#MechJeb_NewUI_PsgMinDv", psgs.MinDeltaV, "m/s", 50), "#MechJeb_NewUI_PsgMinDv_tooltip"); //Min ΔV
+            IPart minCoast = Tip(OptionRows.Field(left, "#MechJeb_NewUI_PsgMinCoast", psgs.MinCoast, "s", 50), "#MechJeb_NewUI_PsgCoast_tooltip"); //Min coast
             w.Attention(KodeWindow.ObjectOf(minCoast).GetComponent<Layout>(), () => PsgAttention.CoastTimesInverted(core));
-            IPart maxCoast = Tip(KodeWindow.PartOf(OptionRows.Field(left, "#MechJeb_NewUI_PsgMaxCoast", psgs.MaxCoast, "s", 50)), "#MechJeb_NewUI_PsgCoast_tooltip"); //Max coast
+            IPart maxCoast = Tip(OptionRows.Field(left, "#MechJeb_NewUI_PsgMaxCoast", psgs.MaxCoast, "s", 50), "#MechJeb_NewUI_PsgCoast_tooltip"); //Max coast
             w.Attention(KodeWindow.ObjectOf(maxCoast).GetComponent<Layout>(), () => PsgAttention.CoastTimesInverted(core));
-            Tip(KodeWindow.PartOf(OptionRows.Field(right, "#MechJeb_NewUI_PsgUllageLead", core.PSGAutopilot.UllageLeadTime, "s", 50)), "#MechJeb_NewUI_PsgUllageLead_tooltip"); //Ullage lead time
-            Tip(KodeWindow.PartOf(OptionRows.Field(right, "ω", core.AscentSettings.SpinupAngularVelocity, "rpm", 50)), "#MechJeb_NewUI_PsgSpin_tooltip");
+            Tip(OptionRows.Field(right, "#MechJeb_NewUI_PsgUllageLead", core.PSGAutopilot.UllageLeadTime, "s", 50), "#MechJeb_NewUI_PsgUllageLead_tooltip"); //Ullage lead time
+            Tip(OptionRows.Field(right, "ω", core.AscentSettings.SpinupAngularVelocity, "rpm", 50), "#MechJeb_NewUI_PsgSpin_tooltip");
             // the note under both blocks, across the window
             KodeWindow.PropertyGrid g = w.Properties(r);
             IPart relight = KodeWindow.PartOf(g.Note("#MechJeb_NewUI_PsgRelightNote")); //An engine of the coast stage can't light again…

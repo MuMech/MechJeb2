@@ -43,18 +43,18 @@ namespace MuMech.UI
         /// <summary>The line under the strip.</summary>
         public string Readout => readout;
 
-        ManeuverTimelinePanel(KodeWindow w, UIObject parent, MechJebModuleNodeExecutor executor)
+        ManeuverTimelinePanel(KodeWindow w, IPart parent, MechJebModuleNodeExecutor executor)
         {
             this.executor = executor;
             var view = new ViewportModel(0, 1) { AutoFollow = false, ResetFollows = false, MinSpan = 1 };
             var model = new TimelineModel(view) { LaneCount = 2 };
-            Layout row = KodeWindow.Row(parent);
-            timeline = new Timeline(w, row, model, 360)
+            IPart row = KodeWindow.Row(parent);
+            timeline = new Timeline(w, KodeWindow.UI(row), model, 360)
             {
                 LabelText = Label,
                 ItemColor = it => colors[it.Kind]
             };
-            UIText line = w.BoundLabel(parent, "Node 9 in 999d 99h 99m 99s: Δv 9999.9 m/s, burn 99h 99m 99s", () => readout, true);
+            IPart line = w.BoundLabel(parent, "Node 9 in 999d 99h 99m 99s: Δv 9999.9 m/s, burn 99h 99m 99s", () => readout, true);
             KodeWindow.ToneText(line, KodeWindow.Tone.Dim);
             w.AddSync(Sync);
             w.Behaviour.AddRelocalize(() => readoutVersion = -1);
@@ -62,7 +62,7 @@ namespace MuMech.UI
             timeline.Strip.gameObject.AddComponent<Forget>().Panel = this;
         }
 
-        public static void Build(KodeWindow w, UIObject parent, MechJebModuleNodeExecutor executor) => new ManeuverTimelinePanel(w, parent, executor);
+        public static void Build(KodeWindow w, IPart parent, MechJebModuleNodeExecutor executor) => new ManeuverTimelinePanel(w, parent, executor);
 
         // the panel leaves the test list with its strip (a rebuild or the window's end)
         sealed class Forget : MonoBehaviour

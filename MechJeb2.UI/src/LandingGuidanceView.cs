@@ -101,12 +101,12 @@ namespace MuMech.UI
         UIText[] TargetReadouts(KodeWindow w, IPart target)
         {
             IPart asl = KodeWindow.Row(target);
-            UIText height = GuidanceUi.Live(w, KodeWindow.UI(asl), "ASL: -1.234 km", true, ct => ct.Append("ASL: ").AppendSI(TargetAsl()).Append('m'),
+            UIText height = GuidanceUi.Live(w, asl, "ASL: -1.234 km", true, ct => ct.Append("ASL: ").AppendSI(TargetAsl()).Append('m'),
                 () => HasPositionTarget);
-            UIText slope = GuidanceUi.Live(w, KodeWindow.UI(asl), "88.8°", false, ct => ct.Append(Core.Target.TargetSlope, 1).Append('°'), () => HasPositionTarget);
+            UIText slope = GuidanceUi.Live(w, asl, "88.8°", false, ct => ct.Append(Core.Target.TargetSlope, 1).Append('°'), () => HasPositionTarget);
             // on the label inside its cell, as before the parts (the part is the cell)
             Tooltips.Add(slope.gameObject, "#MechJeb_NewUI_TargetSlope_tooltip"); //Steepest slope of the ground at the target.
-            UIText biome = GuidanceUi.Live(w, KodeWindow.UI(asl), "Shores of the Northern Sea", true, ct => ct.Append(TargetBiome()), () => HasPositionTarget);
+            UIText biome = GuidanceUi.Live(w, asl, "Shores of the Northern Sea", true, ct => ct.Append(TargetBiome()), () => HasPositionTarget);
             return new[] { height, slope, biome };
         }
 
@@ -213,6 +213,7 @@ namespace MuMech.UI
             // the four 10 m nudges as one pad, the step in its centre (in the uGUI slots: a compass slot is not a part)
             KodeWindow.CompassGrid pad = KodeWindow.Compass(coords, 20);
             pad.Grid.FlexibleLayout(0f, 0f); // 0, not -1: the grid itself asks for flexible width
+#pragma warning disable CS0618 // a compass slot is not a part
             Tooltips.Add(KodeWindow.IconButton(pad[Dir.N], Sprites.Arrow(Sprites.Direction.Up), () => Move(true, 10)).gameObject,
                 "#MechJeb_NewUI_NudgeNorth_tooltip"); //Move the target 10 m north.
             Tooltips.Add(KodeWindow.IconButton(pad[Dir.W], Sprites.Arrow(Sprites.Direction.Left), () => Move(false, -10)).gameObject,
@@ -223,11 +224,12 @@ namespace MuMech.UI
                 "#MechJeb_NewUI_NudgeEast_tooltip");
             Tooltips.Add(KodeWindow.IconButton(pad[Dir.S], Sprites.Arrow(Sprites.Direction.Down), () => Move(true, -10)).gameObject,
                 "#MechJeb_NewUI_NudgeSouth_tooltip");
+#pragma warning restore CS0618
 
             foreach (UIText t in TargetReadouts(w, target)) KodeWindow.ToneText(t, KodeWindow.Tone.Dim);
 
             KodeWindow.Header(r, "#MechJeb_NewUI_Prediction"); //Prediction
-            new LandingPredictionsBlock(w, KodeWindow.UI(r), guidance);
+            new LandingPredictionsBlock(w, r, guidance);
 
             IPart autopilot = KodeWindow.Panel(r);
             w.Visible(autopilot, () => Core.Landing != null);
@@ -239,7 +241,7 @@ namespace MuMech.UI
         {
             IPart row = KodeWindow.PartOf(g.Row());
             KodeWindow.Label(row, label);
-            OpUi.AngleRow(w, KodeWindow.UI(row), angle, direction, false, label);
+            OpUi.AngleRow(w, row, angle, direction, false, label);
         }
 
         void Autopilot(KodeWindow w, IPart p)
@@ -327,8 +329,8 @@ namespace MuMech.UI
         {
             Func<bool> atmosphere = () => Core.vessel != null && Core.vessel.mainBody != null && Core.vessel.mainBody.atmosphere;
 
-            IPart pe = KodeWindow.PartOf(OptionRows.Switch(g, "#MechJeb_NewUI_EntryPeriapsis", () => l.CustomEntryPeriapsis, v => l.CustomEntryPeriapsis = v, //Entry periapsis
-                l.EntryPeriapsis, "km", 60));
+            IPart pe = OptionRows.Switch(g, "#MechJeb_NewUI_EntryPeriapsis", () => l.CustomEntryPeriapsis, v => l.CustomEntryPeriapsis = v, //Entry periapsis
+                l.EntryPeriapsis, "km", 60);
             KodeWindow.Tooltip(pe, "#MechJeb_NewUI_EntryPeriapsis_tooltip");
             w.Visible(pe, atmosphere);
 

@@ -1,5 +1,6 @@
 using System;
 using KodeKit;
+using KodeKit.Headless;
 using KodeUI;
 
 namespace MuMech.UI
@@ -61,7 +62,7 @@ namespace MuMech.UI
             return resultBiome;
         }
 
-        public LandingPredictionsBlock(KodeWindow w, UIObject parent, MechJebModuleLandingGuidance guidance)
+        public LandingPredictionsBlock(KodeWindow w, IPart parent, MechJebModuleLandingGuidance guidance)
         {
             this.guidance = guidance;
             Build(w, parent);
@@ -75,9 +76,10 @@ namespace MuMech.UI
         {
             Layout row = g.Row();
             row.Add<UIEmpty>("Empty").Finish(); // the grid's switch column
-            KodeWindow.Label(row, labelKey);
-            UIText value = GuidanceUi.Live(w, row, template, true, fill, shown);
-            w.Visible(row.gameObject, shown);
+            IPart rowPart = KodeWindow.PartOf(row);
+            KodeWindow.Label(rowPart, labelKey);
+            UIText value = GuidanceUi.Live(w, rowPart, template, true, fill, shown);
+            w.Visible(rowPart, shown);
             return value;
         }
 
@@ -89,25 +91,25 @@ namespace MuMech.UI
             else ct.Append(meters / 1000, 1).Append(" km");
         }
 
-        void Build(KodeWindow w, UIObject parent)
+        void Build(KodeWindow w, IPart parent)
         {
-            Layout p = KodeWindow.Panel(parent);
+            IPart p = KodeWindow.Panel(parent);
             w.Toggle(p, "#MechJeb_LandingGuidance_checkbox5", () => Predictor != null && Predictor.Enabled, v => //Show landing predictions
             {
                 if (v) Predictor.Users.Add(guidance);
                 else Predictor.Users.Remove(guidance);
             });
 
-            Layout on = KodeWindow.Panel(p);
-            w.Visible(on.gameObject, () => Predictor != null && Predictor.Enabled);
+            IPart on = KodeWindow.Panel(p);
+            w.Visible(on, () => Predictor != null && Predictor.Enabled);
             w.Toggle(on, "#MechJeb_LandingGuidance_checkbox6", () => Predictor.makeAerobrakeNodes, v => Predictor.makeAerobrakeNodes = v); //Show aerobrake nodes
             w.Toggle(on, "#MechJeb_LandingGuidance_checkbox7", () => Predictor.showTrajectory, v => Predictor.showTrajectory = v); //Show trajectory
             // In space | Over the ground: the path the vessel flies through space, or over the ground as it is now (worldTrajectory)
-            Layout frame = KodeWindow.Row(on);
+            IPart frame = KodeWindow.Row(on);
             KodeWindow.Label(frame, "#MechJeb_NewUI_TrajectoryFrame"); //Trajectory
             string[] frames = { KodeWindow.Loc("#MechJeb_NewUI_TrajectoryInSpace"), KodeWindow.Loc("#MechJeb_NewUI_TrajectoryOverGround") }; //In space, Over the ground
             w.Segmented(frame, frames, () => Predictor.worldTrajectory ? 0 : 1, i => Predictor.worldTrajectory = i == 0);
-            Tooltips.Add(frame.gameObject, "#MechJeb_NewUI_TrajectoryFrame_tooltip");
+            KodeWindow.Tooltip(frame, "#MechJeb_NewUI_TrajectoryFrame_tooltip");
             w.Toggle(on, "#MechJeb_LandingGuidance_checkbox9", () => Predictor.camTrajectory, v => Predictor.camTrajectory = v); //Camera trajectory
 
             // DrawGUIPrediction: one table per outcome
@@ -174,8 +176,8 @@ namespace MuMech.UI
             w.Wrap(none);
             w.Visible(none, noReentry);
 
-            UIText timedOut = KodeWindow.Label(on, "#MechJeb_LandingGuidance_Label19"); //Reentry simulation timed out.
-            w.Visible(timedOut.gameObject, () => PredictionIs(ReentrySimulation.Outcome.TIMED_OUT));
+            IPart timedOut = KodeWindow.Label(on, "#MechJeb_LandingGuidance_Label19"); //Reentry simulation timed out.
+            w.Visible(timedOut, () => PredictionIs(ReentrySimulation.Outcome.TIMED_OUT));
         }
     }
 }
