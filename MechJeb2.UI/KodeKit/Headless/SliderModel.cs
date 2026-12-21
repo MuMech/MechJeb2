@@ -24,8 +24,33 @@ namespace KodeKit.Headless
     /// <see cref="LargeStep"/> for PageUp/PageDown, and <see cref="Vertical"/> (Up/Down move it, Left/Right don't).</item>
     /// </list>
     /// </summary>
-    public sealed class SliderModel : IPartProps
+    public sealed class SliderModel : IPartProps, IAgentControl
     {
+        // ---- the agent bridge: a slider, its value as G4, its bounds as the range; set number (constrained to its range) ----
+
+        readonly AgentControl.RangeText agentRange = new AgentControl.RangeText();
+
+        string IAgentControl.Kind(CommitTarget target) => "slider";
+
+        void IAgentControl.Read(CommitTarget target, ControlInfo into)
+        {
+            into.Kind = "slider";
+            into.Label = Label;
+            into.Value = Shown.ToString("G4", System.Globalization.CultureInfo.InvariantCulture);
+            into.Range = agentRange.Of(Min, Max, null);
+            into.Actions = AgentControl.SetActions;
+        }
+
+        bool IAgentControl.Run(CommitTarget target, string action, string[] args, ChangeSource source, out string refusal)
+        {
+            refusal = null;
+            if (action != "set") return false;
+            if (!double.TryParse(args[0] ?? "", System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double d))
+                refusal = "set takes a number";
+            else refusal = AgentControl.Refused(Set((float)d, source) || Math.Abs(Shown - Constrain((float)d)) < 1e-6f);
+            return true;
+        }
+
         readonly Action beginGroup, endGroup;
 
         /// <summary>

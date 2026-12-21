@@ -46,8 +46,54 @@ namespace KodeKit.Headless
     /// there again.</item>
     /// </list>
     /// </summary>
-    public sealed class ComboModel : IPartProps
+    public sealed class ComboModel : IPartProps, IAgentControl
     {
+        // ---- the agent bridge: a drop-down, its entries as the items; select an entry (chips: it turns over; a free text: its text is
+        // the text; else the value picks it), and set text when it takes a free text ----
+
+        string IAgentControl.Kind(CommitTarget target) => "combo";
+
+        void IAgentControl.Read(CommitTarget target, ControlInfo into)
+        {
+            into.Kind = "combo";
+            into.Label = Label;
+            into.Items = Entries;
+            if (MultiSelect)
+            {
+                // the entries chosen, in the order they were chosen
+                var parts = new List<string>();
+                for (int i = 0; i < ChipCount; i++) parts.Add(ChipText(i));
+                into.Value = string.Join(", ", parts);
+            }
+            else if (FreeText) into.Value = Text;
+            else
+            {
+                object v = target?.Read();
+                into.Value = v is int i ? AgentControl.ItemText(into.Items, i) : AgentControl.Text(v);
+            }
+            into.Actions = FreeText ? AgentControl.SelectAndSetActions : AgentControl.SelectActions;
+        }
+
+        bool IAgentControl.Run(CommitTarget target, string action, string[] args, ChangeSource source, out string refusal)
+        {
+            refusal = null;
+            if (action == "set")
+            {
+                if (!FreeText) return false;
+                refusal = AgentControl.Refused(SetText(string.Join(" ", args), source));
+                return true;
+            }
+            if (action != "select") return false;
+            string[] items = Entries;
+            refusal = AgentControl.Pick(items, -1, args, out int k);
+            if (refusal != null) return true;
+            if (MultiSelect) refusal = AgentControl.Refused(ToggleItem(k, source));
+            else if (FreeText) refusal = AgentControl.Refused(SetText(items[k], source));
+            else if (target != null) refusal = AgentControl.Written(target.Write(k, source));
+            else refusal = "refused";
+            return true;
+        }
+
         public const int PageStep = 8;
 
         static readonly string[] None = new string[0];

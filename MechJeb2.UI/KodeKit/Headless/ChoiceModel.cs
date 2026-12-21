@@ -43,8 +43,39 @@ namespace KodeKit.Headless
     /// the group); a press on an item picks it (<see cref="Select"/>).</item>
     /// </list>
     /// </summary>
-    public sealed class ChoiceModel : IPartProps
+    public sealed class ChoiceModel : IPartProps, IAgentControl
     {
+        // ---- the agent bridge: a choice, tabs or a list (by its items' role), its entries as the items; select one (its press, as a
+        // click). An arrow selector and a selection grid (by their target's widget kind) are listed as cycle and grid, as they were with
+        // no model: their entries unlisted, their raw value, select by "#n" ----
+
+        string IAgentControl.Kind(CommitTarget target) =>
+            ControlInfo.IsCountOnly(target) ? ControlInfo.WidgetKind(target.Kind) : ItemRole == PartRole.Tab ? "tabs" : ItemRole == PartRole.Option ? "list" : "choice";
+
+        void IAgentControl.Read(CommitTarget target, ControlInfo into)
+        {
+            into.Kind = ((IAgentControl)this).Kind(target);
+            into.Label = Label;
+            if (ControlInfo.IsCountOnly(target))
+            {
+                into.Value = AgentControl.Text(target.Read());
+                into.Actions = ControlInfo.ActionsOf(into.Kind);
+                return;
+            }
+            into.Items = ItemLabels;
+            into.Value = AgentControl.ItemText(ItemLabels, Shown);
+            into.Actions = AgentControl.SelectActions;
+        }
+
+        bool IAgentControl.Run(CommitTarget target, string action, string[] args, ChangeSource source, out string refusal)
+        {
+            refusal = null;
+            if (action != "select") return false;
+            string[] items = ControlInfo.IsCountOnly(target) ? null : ItemLabels;
+            refusal = AgentControl.Pick(items, Count, args, out int k) ?? AgentControl.Refused(Press(ItemSlot, k, source));
+            return true;
+        }
+
         readonly Func<int> get;
         readonly Action<int, ChangeSource> set;
 

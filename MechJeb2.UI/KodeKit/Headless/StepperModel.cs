@@ -39,8 +39,54 @@ namespace KodeKit.Headless
     /// "49.%"), so the field isn't rewritten under the caret; it formats from the value again when the edit ends or the value changes.</item>
     /// </list>
     /// </summary>
-    public sealed class StepperModel : IPartProps
+    public sealed class StepperModel : IPartProps, IAgentControl
     {
+        // ---- the agent bridge: a stepper; set text (typed, one edit), nudge [+n|-n] [big] (its − or +, n times, each a commit) ----
+
+        string IAgentControl.Kind(CommitTarget target) => "stepper";
+
+        void IAgentControl.Read(CommitTarget target, ControlInfo into)
+        {
+            into.Kind = "stepper";
+            into.Label = Label;
+            into.Value = Text;
+            into.Invalid = !Valid;
+            into.Actions = AgentControl.StepperActions;
+        }
+
+        bool IAgentControl.Run(CommitTarget target, string action, string[] args, ChangeSource source, out string refusal)
+        {
+            refusal = null;
+            if (action == "set")
+            {
+                string a = args[0] ?? "";
+                Type(a, source);
+                refusal = Valid ? null : $"the field does not accept \"{a}\"";
+                return true;
+            }
+            if (!AgentControl.IsNudge(action)) return false;
+            int n = action == "decrement" ? -1 : 1;
+            bool big = false;
+            foreach (string a in args)
+            {
+                if (a == "big") big = true;
+                else if (!AgentControl.NudgeWord(action, a, ref n))
+                {
+                    refusal = "nudge takes a count (+3, -1) and \"big\"";
+                    return true;
+                }
+            }
+            refusal = AgentControl.NudgeCount(n);
+            if (refusal != null) return true;
+            for (int i = 0; i < Math.Abs(n); i++)
+                if (!Nudge(Math.Sign(n), big, source))
+                {
+                    refusal = "refused";
+                    return true;
+                }
+            return true;
+        }
+
         readonly Func<string> text;
         readonly Action<string, ChangeSource> setText;
         readonly Action<double, ChangeSource> add;

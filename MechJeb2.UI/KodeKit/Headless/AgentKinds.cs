@@ -48,6 +48,27 @@ namespace KodeKit.Headless
             kinds[kind] = new Hooks { Describe = describe, Act = act };
         }
 
+        /// <summary>
+        /// Registers <paramref name="kind"/> for nodes whose model declares its agent surface (<see cref="IAgentControl"/>): the bridge
+        /// describes a node through the model's <see cref="IAgentControl.Read"/> and acts through its <see cref="IAgentControl.Run"/>
+        /// (with no commit target). A node whose model doesn't implement it is listed with the defaults and refuses every action.
+        /// </summary>
+        public static void Register(string kind, SpecNeeds needs) => Register(kind, needs | SpecNeeds.Model, DescribeModel, ActOnModel);
+
+        static void DescribeModel(SpecNode node, ControlInfo into)
+        {
+            if (!(node.Model is IAgentControl model)) return;
+            string kind = into.Kind;
+            model.Read(null, into);
+            if (into.Kind == null) into.Kind = kind;
+        }
+
+        static string ActOnModel(SpecNode node, string action, string[] args)
+        {
+            if (node.Model is IAgentControl model && model.Run(null, action, args, ChangeSource.Agent, out string refusal)) return refusal;
+            return "a " + node.Kind + " has no action \"" + action + "\"";
+        }
+
         /// <summary>Takes <paramref name="kind"/> off the bridge (its nodes stay in their windows' descriptions).</summary>
         public static void Unregister(string kind)
         {
@@ -78,6 +99,8 @@ namespace KodeKit.Headless
             // named in every language by its text's '#key', as a commit target by its label's
             into.Id = node.Text != null && node.Text.Length > 1 && node.Text[0] == '#' ? node.Text : null;
             into.Items = into.Sources = null;
+            into.Range = null;
+            into.Invalid = false;
             into.Actions = NoActions;
             into.Enabled = true;
             try

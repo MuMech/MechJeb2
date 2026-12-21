@@ -32,8 +32,38 @@ namespace KodeKit.Headless
     /// <item>A key or a press allocates nothing once the selection's key list has grown to the items' count.</item>
     /// </list>
     /// </summary>
-    public sealed class ToggleGroupModel : IPartProps
+    public sealed class ToggleGroupModel : IPartProps, IAgentControl
     {
+        // ---- the agent bridge: toggles, its items as the items and the ones on as the value; select an item (it turns over, as a press),
+        // set the items that are on (names or "#n", separated by commas) ----
+
+        string IAgentControl.Kind(CommitTarget target) => "toggles";
+
+        void IAgentControl.Read(CommitTarget target, ControlInfo into)
+        {
+            into.Kind = "toggles";
+            into.Label = Label;
+            into.Items = ItemLabels;
+            into.Value = NamesText;
+            into.Actions = AgentControl.SelectAndSetActions;
+        }
+
+        bool IAgentControl.Run(CommitTarget target, string action, string[] args, ChangeSource source, out string refusal)
+        {
+            refusal = null;
+            switch (action)
+            {
+                case "set":
+                    refusal = SetNames(string.Join(",", args), source) ? null : "set takes item names or \"#n\" of this group, separated by commas";
+                    return true;
+                case "select":
+                    refusal = AgentControl.Pick(ItemLabels, -1, args, out int k) ?? AgentControl.Refused(Press(ItemSlot, k, source));
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
         readonly Func<int> count;
         readonly ListNav nav;
         readonly GridNav grid;

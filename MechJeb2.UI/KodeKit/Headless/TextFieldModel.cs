@@ -75,8 +75,46 @@ namespace KodeKit.Headless
     /// <see cref="Shown"/> again.</item>
     /// </list>
     /// </summary>
-    public class TextFieldModel : IPartProps
+    public class TextFieldModel : IPartProps, IAgentControl
     {
+        // ---- the agent bridge: a text field (an inline edit: inline); set text, as one edit: open, the text, Enter; a text it doesn't
+        // take ends the edit as Escape would ----
+
+        string IAgentControl.Kind(CommitTarget target) => this is InlineEditModel ? "inline" : "text";
+
+        void IAgentControl.Read(CommitTarget target, ControlInfo into)
+        {
+            into.Kind = ((IAgentControl)this).Kind(target);
+            into.Label = Label;
+            into.Value = Value;
+            into.Invalid = !ParsesNow();
+            into.Actions = AgentControl.SetActions;
+        }
+
+        bool IAgentControl.Run(CommitTarget target, string action, string[] args, ChangeSource source, out string refusal)
+        {
+            refusal = null;
+            if (action != "set") return false;
+            string s = args[0] ?? "";
+            // more lines than a multi-line field takes: refused before any edit, as the field refuses that text when typed
+            if (TooManyLines(s))
+            {
+                refusal = $"the field takes at most {MaxLines} lines";
+                return true;
+            }
+            bool opened = Begin();
+            Type(s, source);
+            TextEditEnd end = Submit(source);
+            if (Editing)
+            {
+                Cancel(source);
+                refusal = $"the field does not accept \"{s}\"";
+            }
+            else if (!opened && end == TextEditEnd.None && (!Enabled || ReadOnly)) refusal = "the field is read-only";
+            else if (!ParsesNow()) refusal = $"the field does not accept \"{s}\"";
+            return true;
+        }
+
         /// <summary>
         /// Whether the field takes several lines: Enter inserts a line and Ctrl+Enter submits (see the summary). The host sets it once,
         /// when it makes the field.

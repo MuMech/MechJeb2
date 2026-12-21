@@ -89,8 +89,58 @@ namespace KodeKit.Headless
     /// nothing, and <see cref="Cancel"/> has nothing to write back.</item>
     /// </list>
     /// </summary>
-    public sealed class NumberModel : IPartProps
+    public sealed class NumberModel : IPartProps, IAgentControl
     {
+        // ---- the agent bridge: a number field; set text (one edit, refused with why), nudge [+n|-n] when it has a step (n times, each
+        // a commit; it stops at the range's end); its bounds as the range ----
+
+        readonly AgentControl.RangeText agentRange = new AgentControl.RangeText();
+
+        string IAgentControl.Kind(CommitTarget target) => "number";
+
+        void IAgentControl.Read(CommitTarget target, ControlInfo into)
+        {
+            into.Kind = "number";
+            into.Label = Label;
+            into.Value = Shown;
+            into.Invalid = Invalid;
+            into.Range = agentRange.Of(Min, Max, format);
+            into.Actions = Step > 0 ? AgentControl.StepperActions : AgentControl.SetActions;
+        }
+
+        bool IAgentControl.Run(CommitTarget target, string action, string[] args, ChangeSource source, out string refusal)
+        {
+            refusal = null;
+            if (action == "set")
+            {
+                string a = args[0] ?? "";
+                refusal = SetText(a, source) ? null : ControlActions.NumberRefusal(this, a);
+                return true;
+            }
+            if (!AgentControl.IsNudge(action)) return false;
+            if (Step <= 0)
+            {
+                refusal = "the field has no step";
+                return true;
+            }
+            int n = action == "decrement" ? -1 : 1;
+            foreach (string a in args)
+                if (!AgentControl.NudgeWord(action, a, ref n))
+                {
+                    refusal = "nudge takes a count (+3, -1)";
+                    return true;
+                }
+            refusal = AgentControl.NudgeCount(n);
+            if (refusal != null) return true;
+            for (int i = 0; i < Math.Abs(n); i++)
+                if (!Nudge(Math.Sign(n), source))
+                {
+                    if (i == 0) refusal = "refused";
+                    return true;
+                }
+            return true;
+        }
+
         readonly Action beginSession, endSession;
         readonly Func<double, string> format;
 
