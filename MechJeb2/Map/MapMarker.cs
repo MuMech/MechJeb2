@@ -48,6 +48,9 @@ namespace MuMech
         /// </summary>
         public MapPointKind PointKind;
 
+        /// <summary>Its number among the points of its kind.</summary>
+        public int PointIndex;
+
         public CelestialBody Surface;
         public double Latitude, Longitude, SurfaceAltitude;
 

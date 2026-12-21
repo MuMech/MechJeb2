@@ -33,7 +33,6 @@
         <!-- the Map window's scene signature (no Unity type) -->
         <Compile Include="..\MechJeb2\Map\MapShape.cs" Link="MapTests\MapShape.cs"/>
         <Compile Include="..\MechJeb2\Map\MapCamera.cs" Link="MapTests\MapCamera.cs"/>
-        <Compile Include="..\MechJeb2\Map\MapDrawingMath.cs" Link="MapTests\MapDrawingMath.cs"/>
     </ItemGroup>
 
     <ItemGroup>

@@ -11,7 +11,7 @@ using static MechJebLib.Utils.Statics;
 
 namespace MuMech
 {
-    public class MechJebModuleWaypointWindow : DisplayModule, IMapDrawingSource
+    public class MechJebModuleWaypointWindow : DisplayModule
     {
         public enum WaypointMode
         {
@@ -53,7 +53,7 @@ namespace MuMech
         public override void OnStart(PartModule.StartState state)
         {
             _ap = Core.GetComputerModule<MechJebModuleRoverController>();
-            Core.AddMapDrawing(this);
+            Core.AddMapDrawing(DrawOnMap);
             if (HighLogic.LoadedSceneIsFlight && Vessel.isActiveVessel)
             {
                 _renderer = MechJebRouteRenderer.AttachToMapView(Core);
@@ -335,91 +335,47 @@ namespace MuMech
         /// </summary>
         internal const double MAP_ROUTE_LIFT = 0.002;
 
-        /// <summary>How far the vessel moves (degrees of latitude or longitude) before the route's legs from it are made again.</summary>
-        internal const double MAP_VESSEL_TOLERANCE = 0.1;
-
-        // the window open over a route, in flight
-        private bool MapShown => Enabled && !HighLogic.LoadedSceneIsEditor && _ap != null && Vessel != null && MainBody != null && _ap.Waypoints.Count > 0;
-
-        // a hash of what is drawn: the waypoints, the current and selected ones, the page, and the vessel's place to a tolerance
-        int IMapDrawingSource.Revision
-        {
-            get
-            {
-                if (!MapShown) return 0;
-                List<MechJebWaypoint> wps = _ap.Waypoints;
-                int r = MapDrawingMath.Combine(MainBody.flightGlobalsIndex, wps.Count);
-                r = MapDrawingMath.Combine(r, _ap.WaypointIndex);
-                r = MapDrawingMath.Combine(r, _showPage == Pages.WAYPOINTS ? SelIndex : -2);
-                r = MapDrawingMath.Combine(r, Math.Round(Vessel.latitude / MAP_VESSEL_TOLERANCE).GetHashCode());
-                r = MapDrawingMath.Combine(r, Math.Round(Vessel.longitude / MAP_VESSEL_TOLERANCE).GetHashCode());
-                for (int i = 0; i < wps.Count; i++)
-                {
-                    r = MapDrawingMath.Combine(r, wps[i].Latitude.GetHashCode());
-                    r = MapDrawingMath.Combine(r, wps[i].Longitude.GetHashCode());
-                }
-
-                return r;
-            }
-        }
-
         // the legs as the flight view's route draws them (MechJebRouteRenderer): the past one from the vessel back to the first waypoint, the
         // current one from the vessel to the current waypoint, the next one from it (or from the vessel) on to the last; each waypoint
         // in its leg's colour, the selected one red
-        void IMapDrawingSource.Collect(MapDrawings into)
+        private void DrawOnMap(MapDrawings map)
         {
-            if (!MapShown) return;
+            // the window open over a route, in flight
+            if (!Enabled || HighLogic.LoadedSceneIsEditor || _ap == null || Vessel == null || MainBody == null || _ap.Waypoints.Count == 0) return;
             List<MechJebWaypoint> wps = _ap.Waypoints;
             int index = _ap.WaypointIndex < wps.Count ? _ap.WaypointIndex : -1;
             Vector3d vessel = Vessel.CoMD - MainBody.position;
 
             if (index > 0)
             {
-                MapDrawingLine past = RouteLine(into, MechJebRouteRenderer.PastPathColor, true);
-                AddRoutePoint(past.Points, vessel);
-                for (int i = index - 1; i >= 0; i--) AddRoutePoint(past.Points, WaypointPoint(wps[i]));
+                List<Vector3d> past = map.Line(MainBody, MechJebRouteRenderer.PastPathColor);
+                AddRoutePoint(past, vessel);
+                for (int i = index - 1; i >= 0; i--) AddRoutePoint(past, WaypointPoint(wps[i]));
             }
 
             if (index > -1)
             {
-                MapDrawingLine curr = RouteLine(into, MechJebRouteRenderer.CurrPathColor, true);
-                AddRoutePoint(curr.Points, vessel);
-                AddRoutePoint(curr.Points, WaypointPoint(wps[index]));
+                List<Vector3d> curr = map.Line(MainBody, MechJebRouteRenderer.CurrPathColor);
+                AddRoutePoint(curr, vessel);
+                AddRoutePoint(curr, WaypointPoint(wps[index]));
             }
 
             if (index < wps.Count - 1)
             {
-                MapDrawingLine next = RouteLine(into, MechJebRouteRenderer.NextPathColor, index == -1);
-                AddRoutePoint(next.Points, index == -1 ? vessel : WaypointPoint(wps[index]));
-                for (int i = index + 1; i < wps.Count; i++) AddRoutePoint(next.Points, WaypointPoint(wps[i]));
+                List<Vector3d> next = map.Line(MainBody, MechJebRouteRenderer.NextPathColor);
+                AddRoutePoint(next, index == -1 ? vessel : WaypointPoint(wps[index]));
+                for (int i = index + 1; i < wps.Count; i++) AddRoutePoint(next, WaypointPoint(wps[i]));
             }
 
             for (int i = 0; i < wps.Count; i++)
             {
-                MapDrawingPoint p = into.NextPoint();
                 bool selected = i == SelIndex && _showPage == Pages.WAYPOINTS;
-                p.Body      = MainBody;
-                p.Latitude  = wps[i].Latitude;
-                p.Longitude = wps[i].Longitude;
-                p.Kind      = selected ? MapPointKind.SelectedWaypoint : MapPointKind.Waypoint;
                 Color c = selected ? Color.red :
                     i < index ? MechJebRouteRenderer.PastPathColor :
                     i == index ? MechJebRouteRenderer.CurrPathColor : MechJebRouteRenderer.NextPathColor;
-                p.Color  = new Color(c.r, c.g, c.b, 1f);
-                p.Source = this;
+                map.Point(MainBody, wps[i].Latitude, wps[i].Longitude, selected ? MapPointKind.SelectedWaypoint : MapPointKind.Waypoint,
+                    new Color(c.r, c.g, c.b, 1f));
             }
-        }
-
-        private MapDrawingLine RouteLine(MapDrawings into, Color c, bool fromVessel)
-        {
-            MapDrawingLine l = into.NextLine();
-            l.Body       = MainBody;
-            l.AtUT       = Planetarium.GetUniversalTime();
-            l.Frame      = MapLineFrame.Surface;
-            l.Color      = c;
-            l.FromVessel = fromVessel;
-            l.Source     = this;
-            return l;
         }
 
         // a waypoint relative to the body's centre, in world axes, now

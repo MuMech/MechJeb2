@@ -16,7 +16,7 @@ namespace MuMech
     //back to the original vessel, your old target will be restored.
     //
     //Todo: Make target persistence work even when the original vessel gets unloaded and reloaded.
-    public class MechJebModuleTargetController : ComputerModule, IMapDrawingSource
+    public class MechJebModuleTargetController : ComputerModule
     {
         public MechJebModuleTargetController(MechJebCore core) : base(core) { }
 
@@ -244,7 +244,7 @@ namespace MuMech
 
         public override void OnStart(PartModule.StartState state)
         {
-            Core.AddMapDrawing(this);
+            Core.AddMapDrawing(DrawOnMap);
 
             Users.Add(this); //TargetController should always be running
         }
@@ -387,44 +387,11 @@ namespace MuMech
             !HighLogic.LoadedSceneIsEditor && targetBody != null && Vessel != null && Target != null && !(Target is DirectionTarget) &&
             (Target is PositionTarget || Target is Vessel v && v != null && v.LandedOrSplashed && v.mainBody == Vessel.mainBody);
 
-        // a hash of what is drawn: the target's point and the picking point, which moves with the pointer
-        int IMapDrawingSource.Revision
+        private void DrawOnMap(MapDrawings map)
         {
-            get
-            {
-                int r = MapTargetShown
-                    ? MapDrawingMath.Combine(MapDrawingMath.Combine(targetBody.flightGlobalsIndex, ((double)targetLatitude).GetHashCode()),
-                        ((double)targetLongitude).GetHashCode())
-                    : -1;
-                return _pickCoordinates == null
-                    ? MapDrawingMath.Combine(r, -1)
-                    : MapDrawingMath.Combine(MapDrawingMath.Combine(r, _pickCoordinates.Latitude.GetHashCode()), _pickCoordinates.Longitude.GetHashCode());
-            }
-        }
-
-        void IMapDrawingSource.Collect(MapDrawings into)
-        {
-            if (MapTargetShown)
-            {
-                MapDrawingPoint p = into.NextPoint();
-                p.Body      = targetBody;
-                p.Latitude  = targetLatitude;
-                p.Longitude = targetLongitude;
-                p.Kind      = MapPointKind.PositionTarget;
-                p.Color     = Color.red;
-                p.Source    = this;
-            }
-
+            if (MapTargetShown) map.Point(targetBody, targetLatitude, targetLongitude, MapPointKind.PositionTarget, Color.red);
             if (_pickCoordinates != null && MainBody != null)
-            {
-                MapDrawingPoint p = into.NextPoint();
-                p.Body      = MainBody;
-                p.Latitude  = _pickCoordinates.Latitude;
-                p.Longitude = _pickCoordinates.Longitude;
-                p.Kind      = MapPointKind.Picking;
-                p.Color     = PickingColor;
-                p.Source    = this;
-            }
+                map.Point(MainBody, _pickCoordinates.Latitude, _pickCoordinates.Longitude, MapPointKind.Picking, PickingColor);
         }
     }
 }

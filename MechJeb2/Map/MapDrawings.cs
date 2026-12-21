@@ -3,26 +3,6 @@ using UnityEngine;
 
 namespace MuMech
 {
-    /// <summary>
-    /// A module that draws on the map: it hands over its lines, orbits and points as data (<see cref="MapDrawings"/>), and each map draws
-    /// them. Registered with its core (<see cref="MechJebCore.AddMapDrawing"/>) while it may have something to show.
-    /// </summary>
-    internal interface IMapDrawingSource
-    {
-        /// <summary>
-        /// Changes whenever what <see cref="Collect"/> gives changes: a map collects again only then (or when its scene is rebuilt for another
-        /// reason). A shown map reads it once a frame, also with the stock map closed, so a source may do its upkeep here (the preview
-        /// computes in it); it should allocate nothing between such computations.
-        /// </summary>
-        int Revision { get; }
-
-        /// <summary>Adds what to draw now to <paramref name="into"/>: a map calls it right before it builds, so lines are given as of now.</summary>
-        void Collect(MapDrawings into);
-    }
-
-    /// <summary>The frame a map line's points turn with: fixed axes, as an orbit; or its body's surface, turning with it.</summary>
-    internal enum MapLineFrame { Inertial, Surface }
-
     /// <summary>What a map point is.</summary>
     internal enum MapPointKind { Landing, Hoverslam, PositionTarget, Picking, Waypoint, SelectedWaypoint }
 
@@ -31,29 +11,19 @@ namespace MuMech
     {
         public CelestialBody Body;
 
-        /// <summary>
-        /// Relative to the body's centre, in world axes, as of <see cref="AtUT"/> (the time of <see cref="IMapDrawingSource.Collect"/>). A
-        /// <see cref="MapLineFrame.Surface"/> line is collected again whenever its body has turned past the map's tolerance.
-        /// </summary>
+        /// <summary>Relative to the body's centre, in world axes, now.</summary>
         public readonly List<Vector3d> Points = new List<Vector3d>();
 
-        public double AtUT;
-        public MapLineFrame Frame;
-        public Color Color;
-        public bool Dashed;
-
-        /// <summary>Point 0 is the vessel, updated each frame.</summary>
-        public bool FromVessel;
-
+        public Color  Color;
         public object Source;
     }
 
     /// <summary>An orbit, sampled by the map that draws it.</summary>
     internal sealed class MapDrawingOrbit
     {
-        public Orbit Orbit;
-        public Color Color;
-        public bool Dashed;
+        public Orbit  Orbit;
+        public Color  Color;
+        public bool   Dashed;
         public object Source;
     }
 
@@ -61,9 +31,9 @@ namespace MuMech
     internal sealed class MapDrawingPoint
     {
         public CelestialBody Body;
-        public double Latitude, Longitude;
-        public MapPointKind Kind;
-        public Color Color;
+        public double        Latitude, Longitude;
+        public MapPointKind  Kind;
+        public Color         Color;
 
         /// <summary>When the vessel gets there; NaN if unknown.</summary>
         public double UT;
@@ -72,9 +42,9 @@ namespace MuMech
     }
 
     /// <summary>
-    /// What MechJeb's modules draw on the map now, collected from their <see cref="IMapDrawingSource"/>s. Its three lists are pooled:
-    /// <see cref="Clear"/> keeps the objects, and <see cref="NextLine"/>, <see cref="NextOrbit"/> and <see cref="NextPoint"/> reuse them, so a
-    /// collection allocates nothing once the pools have grown.
+    /// What MechJeb's modules draw on the map this frame. A module registers a method with <see cref="MechJebCore.AddMapDrawing"/>; each map
+    /// that is shown calls it once a frame, and it adds what it shows now with <see cref="Line"/>, <see cref="Orbit"/> and
+    /// <see cref="Point"/>. The objects are pooled: a frame allocates nothing once the pools have grown.
     /// </summary>
     internal sealed class MapDrawings
     {
@@ -86,6 +56,9 @@ namespace MuMech
         private readonly List<MapDrawingOrbit> _orbitPool = new List<MapDrawingOrbit>();
         private readonly List<MapDrawingPoint> _pointPool = new List<MapDrawingPoint>();
 
+        /// <summary>The module drawing now, set by the core: each drawing keeps it (the in-game test tells them apart by it).</summary>
+        internal object Source;
+
         public void Clear()
         {
             Lines.Clear();
@@ -93,42 +66,38 @@ namespace MuMech
             Points.Clear();
         }
 
-        /// <summary>A line to fill (its points cleared), added to <see cref="Lines"/>.</summary>
-        public MapDrawingLine NextLine()
+        /// <summary>Adds a line round <paramref name="body"/>: its points, to fill, are relative to the body's centre, in world axes, now.</summary>
+        public List<Vector3d> Line(CelestialBody body, Color color)
         {
             MapDrawingLine l = Next(Lines, _linePool);
+            l.Body   = body;
+            l.Color  = color;
+            l.Source = Source;
             l.Points.Clear();
-            l.Body       = null;
-            l.AtUT       = 0;
-            l.Frame      = MapLineFrame.Inertial;
-            l.Color      = Color.white;
-            l.Dashed     = l.FromVessel = false;
-            l.Source     = null;
-            return l;
+            return l.Points;
         }
 
-        /// <summary>An orbit to fill, added to <see cref="Orbits"/>.</summary>
-        public MapDrawingOrbit NextOrbit()
+        /// <summary>Adds an orbit, drawn whole (an open one out to its body's sphere of influence).</summary>
+        public void Orbit(Orbit orbit, Color color, bool dashed = false)
         {
             MapDrawingOrbit o = Next(Orbits, _orbitPool);
-            o.Orbit  = null;
-            o.Color  = Color.white;
-            o.Dashed = false;
-            o.Source = null;
-            return o;
+            o.Orbit  = orbit;
+            o.Color  = color;
+            o.Dashed = dashed;
+            o.Source = Source;
         }
 
-        /// <summary>A point to fill, added to <see cref="Points"/>.</summary>
-        public MapDrawingPoint NextPoint()
+        /// <summary>Adds a point on <paramref name="body"/>'s surface; <paramref name="ut"/> is when the vessel gets there, if known.</summary>
+        public void Point(CelestialBody body, double latitude, double longitude, MapPointKind kind, Color color, double ut = double.NaN)
         {
             MapDrawingPoint p = Next(Points, _pointPool);
-            p.Body     = null;
-            p.Latitude = p.Longitude = 0;
-            p.Kind     = MapPointKind.Landing;
-            p.Color    = Color.white;
-            p.UT       = double.NaN;
-            p.Source   = null;
-            return p;
+            p.Body      = body;
+            p.Latitude  = latitude;
+            p.Longitude = longitude;
+            p.Kind      = kind;
+            p.Color     = color;
+            p.UT        = ut;
+            p.Source    = Source;
         }
 
         private static T Next<T>(List<T> used, List<T> pool) where T : new()

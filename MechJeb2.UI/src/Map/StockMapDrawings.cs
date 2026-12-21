@@ -8,10 +8,10 @@ namespace MuMech.UI.Map
     /// map is shown: their orbits and lines as Vectrosity lines (<see cref="MapLines"/>) for <see cref="PlanetariumCamera"/>'s camera, on
     /// stock's orbit-line layer with its materials, drawn as stock draws its orbits (<c>Draw3D</c> or flat as
     /// <see cref="MapView.Draw3DLines"/> says, each frame before that camera culls); their points as MechJeb's GL markers
-    /// (<see cref="GLUtils.DrawMapViewGroundMarker"/>) after it renders, of the waypoints the selected one only. The drawings are collected and built again only when the core's
-    /// <see cref="MechJebCore.MapDrawingsRevision"/> (or a surface line's turn) changes. Hidden with the UI (F2), as the post-draw queue's
-    /// drawings are. Its lines (drawing lines, which <see cref="MapLines.Hide"/> destroys) are destroyed when the map closes, the active
-    /// vessel or its MechJeb changes, a scene change is requested and with the host; a source turned off loses its line at the next build.
+    /// (<see cref="GLUtils.DrawMapViewGroundMarker"/>) after it renders, of the waypoints the selected one only.
+    /// Hidden with the UI (F2), as the post-draw queue's drawings are. Its lines (drawing lines, which <see cref="MapLines.Hide"/> destroys)
+    /// are destroyed when the map closes, the active vessel or its MechJeb changes, a scene change is requested and with the host; a module
+    /// that stops drawing loses its line in the next frame.
     /// </summary>
     public sealed class StockMapDrawings : MonoBehaviour
     {
@@ -22,24 +22,19 @@ namespace MuMech.UI.Map
         internal const double LANDING_MARKER_ROTATION = 60;
 
         readonly MapScene    scene    = new MapScene();
-        readonly MapShape    built    = new MapShape(16);
-        readonly MapShape    now      = new MapShape(16);
         readonly MapDrawings drawings = new MapDrawings();
         MapLines             lines;
         MechJebCore          core;
-        bool                 drawing, leaving, hasBuild;
+        bool                 drawing, leaving;
 
         /// <summary>The lines (for the in-game test).</summary>
         internal MapLines Lines => lines;
 
-        /// <summary>The drawings as last built (for the in-game test).</summary>
+        /// <summary>The drawings' paths (for the in-game test).</summary>
         internal MapScene Scene => scene;
 
         /// <summary>The drawings as last collected: their points are the markers drawn (for the in-game test).</summary>
         internal MapDrawings Drawings => drawings;
-
-        /// <summary>How many times the drawings were collected and built (for the in-game test).</summary>
-        internal int Builds { get; private set; }
 
         /// <summary>Whether the lines and points are drawn this frame.</summary>
         internal bool Drawing => drawing;
@@ -47,16 +42,16 @@ namespace MuMech.UI.Map
         void Awake()
         {
             lines = new MapLines(LAYER);
-            Camera.onPreCull += OnPreCull;
-            Camera.onPostRender += OnPostRender;
+            Camera.onPreCull += BeforeCull;
+            Camera.onPostRender += AfterRender;
             GameEvents.onGameSceneLoadRequested.Add(OnSceneLoadRequested);
             GameEvents.onVesselChange.Add(OnVesselChange);
         }
 
         void OnDestroy()
         {
-            Camera.onPreCull -= OnPreCull;
-            Camera.onPostRender -= OnPostRender;
+            Camera.onPreCull -= BeforeCull;
+            Camera.onPostRender -= AfterRender;
             GameEvents.onGameSceneLoadRequested.Remove(OnSceneLoadRequested);
             GameEvents.onVesselChange.Remove(OnVesselChange);
             lines?.Destroy();
@@ -75,7 +70,6 @@ namespace MuMech.UI.Map
         void Stop()
         {
             drawing = false;
-            hasBuild = false;
             lines?.Hide();
         }
 
@@ -94,7 +88,7 @@ namespace MuMech.UI.Map
             if (drawing && Shown() == null) Stop();
         }
 
-        void OnPreCull(Camera cam)
+        void BeforeCull(Camera cam)
         {
             if (lines == null || cam != PlanetariumCamera.Camera) return;
             MechJebCore c = Shown();
@@ -110,30 +104,18 @@ namespace MuMech.UI.Map
                 return;
             }
 
-            Vessel v = c.vessel;
-            Vector3d focus = ScaledSpace.LocalToScaledSpace(v.mainBody.position);
-            // read each frame: the sources do their upkeep in it
-            scene.DrawingsSignature(now, c.MapDrawingsRevision);
-            if (!hasBuild || !now.Same(built))
-            {
-                built.CopyFrom(now);
-                hasBuild = true;
-                c.CollectMapDrawings(drawings);
-                scene.BuildDrawings(v, focus, drawings);
-                Builds++;
-            }
-
             drawing = true;
-            // the lines move with the vessel's body (their points are round it), are drawn again each frame as stock's orbits are, the line
-            // from the vessel starting where it is now
-            scene.FollowVessel(focus);
-            lines.Draw(cam, scene, true, (Vector3)focus, false, MapView.Draw3DLines);
+            // round the vessel's body, drawn each frame as stock's orbits are
+            Vector3d focus = ScaledSpace.LocalToScaledSpace(c.vessel.mainBody.position);
+            c.CollectMapDrawings(drawings);
+            scene.SetDrawings(drawings, focus);
+            lines.Draw(cam, scene, true, (Vector3)focus, MapView.Draw3DLines);
         }
 
         /// <summary>The markers drawn at the last render of the stock map, by kind (for the in-game test).</summary>
         internal readonly Dictionary<MapPointKind, int> PointsDrawn = new Dictionary<MapPointKind, int>();
 
-        void OnPostRender(Camera cam)
+        void AfterRender(Camera cam)
         {
             if (!drawing || cam != PlanetariumCamera.Camera) return;
             PointsDrawn.Clear();

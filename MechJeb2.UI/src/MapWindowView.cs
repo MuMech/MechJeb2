@@ -181,7 +181,8 @@ namespace MuMech.UI
         }
 
         // the scene built again by the module when it changed; the lines drawn again when it was, or when the camera moved against the
-        // focus (Vectrosity's lines face the camera); otherwise they stay, round the focus at the frame's origin
+        // focus (Vectrosity's lines face the camera); otherwise they stay, round the focus at the frame's origin, but for MechJeb's drawings,
+        // drawn each frame
         void DrawLines(Camera cam)
         {
             MapFocus f = m.Focus;
@@ -192,8 +193,7 @@ namespace MuMech.UI
                          Quaternion.Angle(cam.transform.rotation, drawnRot) > 1e-3f || cam.fieldOfView != drawnFov || cam.pixelWidth != drawnWidth ||
                          cam.pixelHeight != drawnHeight;
             bool redraw = built || moved;
-            bool follow = m.FollowVessel(render.Origin);
-            lines.Draw(cam, m.Scene, redraw, Vector3.zero, follow);
+            lines.Draw(cam, m.Scene, redraw, Vector3.zero);
             ReportPointer(cam);
             icons.Clickable = !m.Picking;
             icons.Show(m.Scene, cam, render.Texture, render.Origin);
@@ -244,6 +244,11 @@ namespace MuMech.UI
             panel.SetActive(false);
         }
 
+        // the read-out's first line for a point of MechJeb's drawings
+        static string PointName(MapPointKind k) =>
+            k == MapPointKind.Landing ? Localizer.Format("#MechJeb_NewUI_Map_LandingPoint") :
+            k == MapPointKind.Hoverslam ? Localizer.Format("#MechJeb_NewUI_Map_HoverslamPoint") : null;
+
         void ShowReadOut()
         {
             MapMarker mk = icons.Hovered;
@@ -256,7 +261,8 @@ namespace MuMech.UI
 
             readOutAt = Time.unscaledTime;
             var sb = new System.Text.StringBuilder();
-            if (mk.Name != null) sb.Append(mk.Name);
+            string name = mk.Kind == MapMarkerKind.Point ? PointName(mk.PointKind) : mk.Name;
+            if (name != null) sb.Append(name);
             if (mk.Kind == MapMarkerKind.Point)
             {
                 if (sb.Length > 0) sb.Append('\n');

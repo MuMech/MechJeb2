@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using KSP.Localization;
 using UnityEngine;
 
 namespace MuMech
@@ -20,7 +19,7 @@ namespace MuMech
 
         /// <summary>
         /// The <see cref="Orbit"/> of a patch, the <see cref="CelestialBody"/> of a body's orbit or ring, the <see cref="Vessel"/>, the
-        /// module that gave a drawing (its <see cref="MapDrawingOrbit.Source"/>).
+        /// module that made a drawing.
         /// </summary>
         public object Source;
 
@@ -34,9 +33,6 @@ namespace MuMech
 
         /// <summary>Drawn dotted (the flight plan), and a closed loop (an orbit drawn whole).</summary>
         public bool Dotted, Loop;
-
-        /// <summary>A drawing's line whose first point is the vessel, moved each frame (<see cref="MapScene.FollowVessel"/>).</summary>
-        public bool FromVessel;
 
         /// <summary>A patch, drawn as stock's spline through its samples, each in its colour; else an orbit's points in one colour, or a ring.</summary>
         public bool Spline;
@@ -65,11 +61,12 @@ namespace MuMech
     /// What the Map window draws over scaled space, worked out from the game as the stock map does: the vessel's patches and flight plan in
     /// stock's frames (<see cref="MapPatches"/>), the orbits of the bodies stock would show for the camera's distance, and the spheres of
     /// influence of the patches' bodies and the focus's moons. <see cref="Signature"/> is the cheap part, run each frame; <see cref="Build"/>
-    /// runs when the signature changes. No allocation once its paths have grown to the scene's size.
+    /// runs when the signature changes. MechJeb's map drawings go after the rest, replaced each frame (<see cref="SetDrawings"/>,
+    /// <see cref="SetPoints"/>). No allocation once its paths have grown to the scene's size.
     /// </summary>
     internal sealed class MapScene
     {
-        /// <summary>The paths, bodies' orbits first, then the patches, then the rings.</summary>
+        /// <summary>The paths, bodies' orbits first, then the patches, then the rings, then MechJeb's drawings.</summary>
         public readonly List<MapPath> Paths = new List<MapPath>();
 
         private readonly List<MapPath>      _pool    = new List<MapPath>();
@@ -93,7 +90,7 @@ namespace MuMech
             MapPath p = _pool[i];
             p.Kind   = kind;
             p.Source = source;
-            p.Dotted = p.Loop = p.Spline = p.FromVessel = false;
+            p.Dotted = p.Loop = p.Spline = false;
             p.TextureOffset = 0;
             Paths.Add(p);
             return p;
@@ -102,11 +99,9 @@ namespace MuMech
         /// <summary>
         /// The numbers the scene is made from, into <paramref name="into"/>: the focus, the target, each active patch's elements, span, body and
         /// end (the current patch's start left out: the solver moves it every few frames without changing the line), and the bodies shown at
-        /// this camera distance (scaled units from the focus), the other vessels shown, and last MechJeb's map drawings' revision
-        /// (<see cref="MechJebCore.MapDrawingsRevision"/>) with the turn of each body the drawings' surface lines lie on.
+        /// this camera distance (scaled units from the focus), and the other vessels shown.
         /// </summary>
-        public void Signature(MapShape into, Vessel v, ITargetable target, MapFocus focus, double cameraDistance, bool otherVessels = true,
-            int drawingsRevision = 0)
+        public void Signature(MapShape into, Vessel v, ITargetable target, MapFocus focus, double cameraDistance, bool otherVessels = true)
         {
             into.Clear();
             into.Add(focus.Body != null ? focus.Body.flightGlobalsIndex : -1 - (double)focus.Vessel.persistentId);
@@ -135,36 +130,7 @@ namespace MuMech
             else _vessels.Clear();
             into.Add(_vessels.Count);
             foreach (Vessel o in _vessels) into.Add(o.persistentId);
-            AddDrawingsSignature(into, drawingsRevision);
         }
-
-        /// <summary>
-        /// The numbers the drawings alone are made from (the stock map's, <see cref="BuildDrawings"/>), into <paramref name="into"/>: the
-        /// world's turn below the inverse-rotation altitude, the drawings' revision and the turn of each body their surface lines lie on.
-        /// </summary>
-        public void DrawingsSignature(MapShape into, int drawingsRevision)
-        {
-            into.Clear();
-            if (Planetarium.fetch != null) into.Add(Planetarium.InverseRotAngle, FRAME_TOLERANCE);
-            AddDrawingsSignature(into, drawingsRevision);
-        }
-
-        private void AddDrawingsSignature(MapShape into, int drawingsRevision)
-        {
-            // a revision is a hash: any change of it counts, however small against its size
-            into.Add(drawingsRevision, 0.5);
-            // the drawings' lines over a body's surface turn with it: each such body's turn since UT 0 (a fixed epoch, so a build doesn't
-            // move the value it is compared with), with the world's tolerance
-            double now = Planetarium.GetUniversalTime();
-            into.Add(_surfaceBodies.Count);
-            foreach (CelestialBody b in _surfaceBodies) into.Add(MapDrawingMath.SurfaceTurn(b.rotationPeriod, 0, now), FRAME_TOLERANCE);
-        }
-
-        // the bodies of the last build's surface lines
-        private readonly List<CelestialBody> _surfaceBodies = new List<CelestialBody>();
-
-        // the vessel the last build was for: a line from the vessel starts at it
-        private Vessel _builtFor;
 
         /// <summary>
         /// How far a patch may move before it is built again: its semi-major axis by this share, its normal's and eccentricity vector's
@@ -244,10 +210,9 @@ namespace MuMech
         }
 
         /// <summary>
-        /// The paths from the game now, for the bodies the last <see cref="Signature"/> picked, and <paramref name="drawings"/>' orbits and
-        /// lines last, over the rest; its points as markers.
+        /// The paths and markers from the game now, for the bodies the last <see cref="Signature"/> picked, without MechJeb's drawings.
         /// </summary>
-        public void Build(Vessel v, ITargetable target, MapFocus focus, MapDrawings drawings = null)
+        public void Build(Vessel v, ITargetable target, MapFocus focus)
         {
             Paths.Clear();
             Origin = focus.At;
@@ -293,65 +258,52 @@ namespace MuMech
                     Ring(b, Rel(b.position), MOON_RING_ALPHA);
                 }
 
-            AddDrawings(v, drawings);
-            BuildMarkers(v, target, firstPatch, lastPatch, drawings);
+            BuildMarkers(v, target, firstPatch, lastPatch);
+            FirstDrawing = Paths.Count;
+            _firstPoint  = Markers.Count;
         }
+
+        /// <summary>Where MechJeb's drawings start in <see cref="Paths"/>: the paths before are the last <see cref="Build"/>'s.</summary>
+        public int FirstDrawing { get; private set; }
+
+        // where the drawings' points start in Markers
+        private int _firstPoint;
 
         /// <summary>
-        /// <paramref name="drawings"/>' orbits and lines alone, as <see cref="Build"/> adds them (the stock map's: its points stay
-        /// <see cref="GLUtils"/> markers), for vessel <paramref name="v"/>, from <paramref name="focus"/> (scaled space, the scene's
-        /// <see cref="Origin"/>); they move with it until the next build.
+        /// <paramref name="drawings"/>' orbits and lines, in place of the last ones, over the other paths: made each frame, from the focus at
+        /// <paramref name="focus"/> now (scaled space). The stock map's scene has nothing else.
         /// </summary>
-        public void BuildDrawings(Vessel v, Vector3d focus, MapDrawings drawings)
+        public void SetDrawings(MapDrawings drawings, Vector3d focus)
         {
-            Paths.Clear();
-            Markers.Clear();
             Origin = focus;
-            AddDrawings(v, drawings);
-        }
-
-        private void AddDrawings(Vessel v, MapDrawings drawings)
-        {
-            _surfaceBodies.Clear();
-            _builtFor = v;
-            if (drawings == null) return;
+            Paths.RemoveRange(FirstDrawing, Paths.Count - FirstDrawing);
             foreach (MapDrawingOrbit d in drawings.Orbits) DrawingOrbit(d);
             foreach (MapDrawingLine d in drawings.Lines) DrawingLine(d);
         }
 
-        // a drawing's line: its points round its body where the body is now (they are as of now: collected right before the build), the
-        // first one on the vessel for a line from it
+        /// <summary><paramref name="drawings"/>' points as markers, in place of the last ones, each numbered within its kind.</summary>
+        public void SetPoints(MapDrawings drawings)
+        {
+            Markers.RemoveRange(_firstPoint, Markers.Count - _firstPoint);
+            for (int i = 0; i < drawings.Points.Count; i++)
+            {
+                int index = 0;
+                for (int j = 0; j < i; j++)
+                    if (drawings.Points[j].Kind == drawings.Points[i].Kind)
+                        index++;
+                PointMark(drawings.Points[i], index);
+            }
+        }
+
+        // a drawing's line: its points round its body
         private void DrawingLine(MapDrawingLine d)
         {
             if (d.Body == null || d.Points.Count < 2) return;
             MapPath p = Next(MapPathKind.Drawing, d.Source);
-            p.Dotted     = d.Dashed;
-            p.FromVessel = d.FromVessel;
-            p.Colors[0]  = d.Color;
+            p.Colors[0] = d.Color;
             p.Ensure(d.Points.Count, 1);
             Vector3d center = d.Body.position;
             for (int i = 0; i < d.Points.Count; i++) p.Points[i] = Rel(center + d.Points[i]);
-            if (d.FromVessel && _builtFor != null) p.Points[0] = Rel(_builtFor.CoMD);
-            if (d.Frame == MapLineFrame.Surface && !_surfaceBodies.Contains(d.Body)) _surfaceBodies.Add(d.Body);
-        }
-
-        /// <summary>
-        /// Moves the first point of each line from the vessel onto the vessel now, in the paths' frame (the lines move with the focus, at
-        /// <paramref name="focusNow"/> in scaled space, so the point is the vessel's place from it). True when there is such a line, to draw again.
-        /// </summary>
-        public bool FollowVessel(Vector3d focusNow)
-        {
-            if (_builtFor == null) return false;
-            bool any = false;
-            var at = (Vector3)(ScaledSpace.LocalToScaledSpace(_builtFor.CoMD) - focusNow);
-            foreach (MapPath p in Paths)
-            {
-                if (!p.FromVessel || p.Count == 0) continue;
-                p.Points[0] = at;
-                any = true;
-            }
-
-            return any;
         }
 
         /// <summary>The farthest a drawn hyperbolic orbit reaches round a body with no sphere of influence (the Sun), in its periapsis radii.</summary>
@@ -393,8 +345,8 @@ namespace MuMech
         private static double Acosh(double x) => x <= 1 ? 0 : Math.Log(x + Math.Sqrt(x * x - 1));
 
         /// <summary>
-        /// Where the focus was (scaled space) when the scene was built: the paths' points and the markers' <see cref="MapMarker.Built"/> are
-        /// from it, in doubles' precision however far it is from scaled space's origin, and they move with the focus until the next build.
+        /// Where the focus was (scaled space) when the last paths and markers were made: their points and <see cref="MapMarker.Built"/> are
+        /// from it, in doubles' precision however far it is from scaled space's origin, and they move with the focus until they are made again.
         /// </summary>
         public Vector3d Origin;
 
@@ -448,7 +400,7 @@ namespace MuMech
 
         // the stock map's icons: each patch's Pe and Ap within its span, its encounter or escape, each node; the target's AN, DN and closest
         // approach on the current orbit (MechJeb's times, as its info items give them); the bodies and vessels where they are now
-        private void BuildMarkers(Vessel v, ITargetable target, int firstPatch, int lastPatch, MapDrawings drawings)
+        private void BuildMarkers(Vessel v, ITargetable target, int firstPatch, int lastPatch)
         {
             Markers.Clear();
             double now = Planetarium.GetUniversalTime();
@@ -527,34 +479,28 @@ namespace MuMech
             VesselMark(v);
             if (target is Vessel tv && tv != v) VesselMark(tv);
             foreach (Vessel o in _vessels) VesselMark(o);
-
-            if (drawings != null)
-                for (int i = 0; i < drawings.Points.Count; i++)
-                {
-                    // numbered within its kind, so a point's agent name doesn't depend on the others
-                    int index = 0;
-                    for (int j = 0; j < i; j++)
-                        if (drawings.Points[j].Kind == drawings.Points[i].Kind)
-                            index++;
-                    PointMark(drawings.Points[i], index);
-                }
         }
 
-        // a drawing's point: on its body's ground (sea level over water), placed where the body has turned it each frame (Now)
+        // a drawing's point: on its body's ground (sea level over water), placed where the body has turned it each frame (Now). The marker
+        // of the last frame keeps its name, and its altitude while it is on the same spot: the terrain's height is slow to work out
         private void PointMark(MapDrawingPoint d, int index)
         {
             if (d.Body == null || double.IsNaN(d.Latitude) || double.IsNaN(d.Longitude)) return;
-            double alt = d.Body.TerrainAltitude(d.Latitude, d.Longitude);
+            MapMarker last = Markers.Count < _markerPool.Count ? _markerPool[Markers.Count] : null;
+            if (last != null && last.Kind != MapMarkerKind.Point) last = null;
+            bool named = last != null && last.PointKind == d.Kind && last.PointIndex == index;
+            bool there = last != null && last.Surface == d.Body && last.Latitude == d.Latitude && last.Longitude == d.Longitude;
+            double alt = there ? last.SurfaceAltitude : d.Body.TerrainAltitude(d.Latitude, d.Longitude);
             MapMarker m = Mark(MapMarkerKind.Point, d.Source, Rel(d.Body.GetWorldSurfacePosition(d.Latitude, d.Longitude, alt)),
-                PointAgentName(d.Kind) + "." + index);
+                named ? last.AgentName : PointAgentName(d.Kind) + "." + index);
             m.PointKind       = d.Kind;
+            m.PointIndex      = index;
             m.Surface         = d.Body;
             m.Latitude        = d.Latitude;
             m.Longitude       = d.Longitude;
             m.SurfaceAltitude = alt;
             m.Color           = d.Color;
             m.UT              = d.UT;
-            m.Name            = PointName(d.Kind);
         }
 
         private static string PointAgentName(MapPointKind k)
@@ -567,17 +513,6 @@ namespace MuMech
                 case MapPointKind.Picking:          return "icon.picking";
                 case MapPointKind.Waypoint:         return "icon.waypoint";
                 default:                            return "icon.selectedwaypoint";
-            }
-        }
-
-        // the read-out's first line
-        private static string PointName(MapPointKind k)
-        {
-            switch (k)
-            {
-                case MapPointKind.Landing:   return Localizer.Format("#MechJeb_NewUI_Map_LandingPoint");
-                case MapPointKind.Hoverslam: return Localizer.Format("#MechJeb_NewUI_Map_HoverslamPoint");
-                default:                     return null;
             }
         }
 

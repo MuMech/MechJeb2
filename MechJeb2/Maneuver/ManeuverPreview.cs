@@ -10,8 +10,7 @@ namespace MuMech
     /// The Maneuver Planner's preview of an operation hovered in its list (the new UI's <c>PreviewModel</c> says when): the orbits its
     /// burns would give, drawn dashed on the map, with the burns' total Δv and the first burn's time for the row's card. A display
     /// only: it computes through <see cref="Operation.PreviewNodes"/>, which places no node, changes no message and logs nothing, with
-    /// the operation's current settings. It hands its orbits to the maps (the stock map, the Map window) as data (a
-    /// <see cref="IMapDrawingSource"/> registered with the core while it is shown); its upkeep runs when a shown map reads its revision.
+    /// the operation's current settings. A shown map (the stock map, the Map window) calls <see cref="DrawOnMap"/> each frame, which does its upkeep.
     /// <list type="bullet">
     /// <item>Only an operation that opts in (<see cref="Operation.Previewable"/>) and only with the setting on
     /// (<see cref="MechJebModuleSettings.UiPlannerPreview"/>, off by default).</item>
@@ -24,7 +23,7 @@ namespace MuMech
     /// burn that is past by then is not drawn.</item>
     /// </list>
     /// </summary>
-    public sealed class ManeuverPreview : IMapDrawingSource
+    public sealed class ManeuverPreview
     {
         /// <summary>The ghost orbits' colour: a light blue, apart from KSP's own orbit lines and MechJeb's red and yellow paths.</summary>
         public static readonly Color GhostColor = new Color(0.45f, 0.85f, 1f, 0.95f);
@@ -98,13 +97,11 @@ namespace MuMech
 
             Operation = op;
             Compute();
-            _planner.Core.AddMapDrawing(this);
         }
 
         /// <summary>Removes the preview.</summary>
         public void Clear()
         {
-            if (Operation != null) _planner.Core?.RemoveMapDrawing(this);
             Operation = null;
             _orbits.Clear();
             Error     = null;
@@ -186,71 +183,21 @@ namespace MuMech
                    System.Math.Abs(o.inclination - _inc) > 0.01 || System.Math.Abs(o.LAN - _lan) > 0.01 || System.Math.Abs(o.argumentOfPeriapsis - _argPe) > 0.01;
         }
 
-        // the ghost as the maps draw it, and the revision that changes with it
-        private readonly MapShape _shown = new MapShape(16), _shape = new MapShape(16);
-        private          int      _revision;
-
-        // a burn timed from now that is past by now: not drawn (the next computation finds the next one)
-        private bool Drawn => Operation != null && _orbits.Count > 0 && BurnUT >= Planetarium.GetUniversalTime() - 1;
-
-        // the ghost goes when the owner closed, the vessel changed or the setting went off; false when there is none
-        private bool Kept()
+        /// <summary>The planner window's drawing on the maps: the ghost, computed again when its inputs changed.</summary>
+        internal void DrawOnMap(MapDrawings map)
         {
-            if (Operation == null) return false;
-            if (_window.Enabled && On && _vessel == _planner.Vessel && _vessel == FlightGlobals.ActiveVessel) return true;
-            Clear();
-            return false;
-        }
+            if (Operation == null) return;
+            // the owner closed, the vessel changed, the setting went off: the ghost goes
+            if (!_window.Enabled || !On || _vessel != _planner.Vessel || _vessel != FlightGlobals.ActiveVessel)
+            {
+                Clear();
+                return;
+            }
 
-        /// <summary>
-        /// The upkeep a shown map runs before it draws (its read of the core's revision, each frame): the
-        /// ghost is computed again when its inputs changed, and <see cref="_revision"/> changes when what is drawn does (by more than the
-        /// Map window's tolerances for a patch).
-        /// </summary>
-        private void Refresh()
-        {
             if (Stale()) Compute();
-            _shape.Clear();
-            if (Drawn)
-                for (int i = 0; i < _orbits.Count; i++)
-                {
-                    Orbit o = _orbits[i];
-                    Vector3d n = o.GetOrbitNormal().normalized, e = o.eccVec;
-                    _shape.Add(o.referenceBody != null ? o.referenceBody.flightGlobalsIndex : -1);
-                    _shape.Add(o.semiMajorAxis, System.Math.Abs(o.semiMajorAxis) * MapScene.SIZE_TOLERANCE);
-                    _shape.Add(n.x, MapScene.DIRECTION_TOLERANCE);
-                    _shape.Add(n.y, MapScene.DIRECTION_TOLERANCE);
-                    _shape.Add(n.z, MapScene.DIRECTION_TOLERANCE);
-                    _shape.Add(e.x, MapScene.DIRECTION_TOLERANCE);
-                    _shape.Add(e.y, MapScene.DIRECTION_TOLERANCE);
-                    _shape.Add(e.z, MapScene.DIRECTION_TOLERANCE);
-                }
-
-            if (_shape.Same(_shown)) return;
-            _shown.CopyFrom(_shape);
-            _revision++;
-        }
-
-        int IMapDrawingSource.Revision
-        {
-            get
-            {
-                if (Kept()) Refresh();
-                return _revision;
-            }
-        }
-
-        void IMapDrawingSource.Collect(MapDrawings into)
-        {
-            if (!Drawn) return;
-            for (int i = 0; i < _orbits.Count; i++)
-            {
-                MapDrawingOrbit d = into.NextOrbit();
-                d.Orbit  = _orbits[i];
-                d.Color  = GhostColor;
-                d.Dashed = true;
-                d.Source = this;
-            }
+            // a burn timed from now that is past by now: not drawn (the next computation finds the next one)
+            if (BurnUT < Planetarium.GetUniversalTime() - 1) return;
+            foreach (Orbit o in _orbits) map.Orbit(o, GhostColor, true);
         }
     }
 }

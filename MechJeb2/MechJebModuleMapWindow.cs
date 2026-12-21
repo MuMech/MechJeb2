@@ -262,8 +262,8 @@ namespace MuMech
 
         /// <summary>
         /// Builds the scene again when its signature changed (a patch, the flight plan, the focus, the target, the bodies shown at
-        /// <paramref name="cameraDistance"/>, scaled units from the focus, or MechJeb's map drawings), when it is <see cref="SCENE_MAX_AGE"/> old, or when
-        /// <paramref name="force"/>. True when it was built.
+        /// <paramref name="cameraDistance"/>, scaled units from the focus), when it is <see cref="SCENE_MAX_AGE"/> old, or when
+        /// <paramref name="force"/>. True when it was built. MechJeb's drawings are made again at each call.
         /// </summary>
         internal bool UpdateScene(double cameraDistance, bool force = false)
         {
@@ -271,24 +271,24 @@ namespace MuMech
             MapFocus f = Focus;
             if (v == null || f == null) return false;
             ITargetable target = Core.Target.Target;
-            _scene.Signature(_now, v, target, f, cameraDistance, showOtherVessels, Core.MapDrawingsRevision);
+            _scene.Signature(_now, v, target, f, cameraDistance, showOtherVessels);
             float t = Time.unscaledTime;
             bool same = _now.Same(_built);
-            if (!force && same && t - _builtAt < SCENE_MAX_AGE) return false;
-            LastChange = same ? -1 : _now.FirstDifference(_built);
-            _built.CopyFrom(_now);
-            _builtAt = t;
-            Core.CollectMapDrawings(_drawings);
-            _scene.Build(v, target, f, _drawings);
-            SceneBuilds++;
-            return true;
-        }
+            bool build = force || !same || t - _builtAt >= SCENE_MAX_AGE;
+            if (build)
+            {
+                LastChange = same ? -1 : _now.FirstDifference(_built);
+                _built.CopyFrom(_now);
+                _builtAt = t;
+                _scene.Build(v, target, f);
+                SceneBuilds++;
+            }
 
-        /// <summary>
-        /// Moves the drawings' lines from the vessel onto it, each frame between builds, the focus at <paramref name="focusNow"/> (scaled
-        /// space). True when there is such a line.
-        /// </summary>
-        internal bool FollowVessel(Vector3d focusNow) => _scene.FollowVessel(focusNow);
+            Core.CollectMapDrawings(_drawings);
+            _scene.SetDrawings(_drawings, f.At);
+            _scene.SetPoints(_drawings);
+            return build;
+        }
 
         /// <summary>The biome under a point's icon (its read-out), or "" with no biome map.</summary>
         internal string PointBiome(MapMarker m) =>

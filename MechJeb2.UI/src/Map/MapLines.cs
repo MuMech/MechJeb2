@@ -12,8 +12,8 @@ namespace MuMech.UI.Map
     /// stock's discrete splines (4 points per sample, the orbit or dotted material, its fade), bodies' orbits stock's continuous loops, rings
     /// circles facing the camera, MechJeb's drawings continuous lines in their colour, dashed with stock's dotted material or as orbits (and
     /// destroyed, not kept, once their path is gone). The paths' points are from the scene's origin: <see cref="Anchor"/> puts that origin
-    /// in the camera's world. The Map window draws a line again only when the scene was built again or the camera moved against the focus:
-    /// its frame is centred on the focus, so the lines stay round it between draws.
+    /// in the camera's world. The Map window draws its own lines again only when the scene was built again or the camera moved against
+    /// the focus: its frame is centred on the focus, so they stay round it between draws. MechJeb's drawings are drawn each frame.
     /// </summary>
     public sealed class MapLines
     {
@@ -62,7 +62,7 @@ namespace MuMech.UI.Map
 
         internal MapPath PathAt(int i) => items[i].Path;
 
-        /// <summary>How many times the lines were drawn (for the in-game test).</summary>
+        /// <summary>How many times every line was drawn (for the in-game test).</summary>
         public int Draws { get; private set; }
 
         public MapLines(int layer)
@@ -90,12 +90,12 @@ namespace MuMech.UI.Map
         }
 
         /// <summary>
-        /// Draws <paramref name="scene"/> for <paramref name="cam"/> when <paramref name="redraw"/>, its paths' origin at
-        /// <paramref name="origin"/> in the camera's world: the focus now (the paths move with it between builds), which is zero in the Map
-        /// window's frame and the focus's scaled-space place for the stock map; otherwise, when <paramref name="follow"/>, draws again in place
-        /// the lines from the vessel (<see cref="MapPath.FromVessel"/>), whose first point moved.
+        /// Draws <paramref name="scene"/> for <paramref name="cam"/>, its paths' origin at <paramref name="origin"/> in the camera's world: the
+        /// focus now (the paths move with it between builds), which is zero in the Map window's frame and the focus's scaled-space place for
+        /// the stock map. Every path when <paramref name="redraw"/>, otherwise only MechJeb's drawings, the last ones
+        /// (<see cref="MapScene.FirstDrawing"/>).
         /// </summary>
-        internal void Draw(Camera cam, MapScene scene, bool redraw, Vector3 origin, bool follow = false, bool draw3D = true)
+        internal void Draw(Camera cam, MapScene scene, bool redraw, Vector3 origin, bool draw3D = true)
         {
             // a line drawn flat lives on Vectrosity's canvas, one drawn in 3D in the scene: made again on a change, as stock's MakeLine does
             if (draw3D != this.draw3D)
@@ -105,20 +105,20 @@ namespace MuMech.UI.Map
                 redraw = true;
             }
 
-            if (!redraw)
-            {
-                if (follow) DrawFromVessel(cam);
-                return;
-            }
-
-            Draws++;
+            int first = redraw ? 0 : scene.FirstDrawing;
+            if (redraw) Draws++;
+            // no drawing now, nor at the last draw
+            else if (first == scene.Paths.Count && first == used) return;
             // each line's drawTransform: Vectrosity makes the vertices from the paths moved with it
             Anchor.position = origin;
-            used = 0;
+            // a line's slot is its path's place in the scene
+            used = first;
             VectorLine.SetCamera3D(cam);
             try
             {
-                foreach (MapPath p in scene.Paths)
+                for (int i = first; i < scene.Paths.Count; i++)
+                {
+                    MapPath p = scene.Paths[i];
                     switch (ShapeOf(p))
                     {
                         case Shape.Ring:
@@ -135,6 +135,7 @@ namespace MuMech.UI.Map
                             DrawPatch(Get(p), p);
                             break;
                     }
+                }
             }
             finally
             {
@@ -142,26 +143,6 @@ namespace MuMech.UI.Map
             }
 
             for (int i = used; i < items.Count; i++) Retire(items[i]);
-        }
-
-        // the lines from the vessel drawn again from their paths, in place, through the anchor where the last draw put it
-        void DrawFromVessel(Camera cam)
-        {
-            VectorLine.SetCamera3D(cam);
-            try
-            {
-                for (int i = 0; i < used; i++)
-                {
-                    Item it = items[i];
-                    if (!it.Path.FromVessel || !IsDrawing(it.Shape)) continue;
-                    it.Line.rectTransform.position = Vector3.zero;
-                    DrawDrawing(it, it.Path);
-                }
-            }
-            finally
-            {
-                VectorLine.SetCamera3D(PlanetariumCamera.Camera);
-            }
         }
 
         // an unused line: a drawing's destroyed, any other hidden for a later path

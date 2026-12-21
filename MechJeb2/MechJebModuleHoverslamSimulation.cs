@@ -14,7 +14,7 @@ using static MechJebLib.Utils.Statics;
 
 namespace MuMech
 {
-    public class MechJebModuleHoverslamSimulation : ComputerModule, IMapDrawingSource
+    public class MechJebModuleHoverslamSimulation : ComputerModule
     {
         // The seconds until the coast meets the terrain, from the orbit alone (the simulation needn't run): NaN in orbit or landed, 0
         // when the orbit never reaches the terrain's radius.
@@ -159,44 +159,14 @@ namespace MuMech
         // hoverslam autopilot while engaged, the Warp Helper while it warps to the hoverslam burn, and kOS.
         public override void OnStart(PartModule.StartState state)
         {
-            Core.AddMapDrawing(this);
+            Core.AddMapDrawing(DrawOnMap);
         }
 
-        // ---- the map drawing: the predicted landing point (magenta) ----
-
-        private bool MapShown => !HighLogic.LoadedSceneIsEditor && MapLandingPrediction && IsFinite(LandingUT);
-
-        // what the point was last drawn at: it moves with each run, mostly by much less than a pixel
-        private bool   _mapShown;
-        private double _mapLat, _mapLng;
-        private int    _mapRevision;
-
-        int IMapDrawingSource.Revision
+        // on the maps: the predicted landing point
+        private void DrawOnMap(MapDrawings map)
         {
-            get
-            {
-                bool shown = MapShown;
-                if (shown == _mapShown && (!shown || (Abs(Lat - _mapLat) <= MechJebModuleLandingPredictions.MAP_LAT_LON_TOLERANCE &&
-                                                      Abs(Clamp180(Lng - _mapLng)) <= MechJebModuleLandingPredictions.MAP_LAT_LON_TOLERANCE)))
-                    return _mapRevision;
-                _mapShown = shown;
-                _mapLat   = Lat;
-                _mapLng   = Lng;
-                return ++_mapRevision;
-            }
-        }
-
-        void IMapDrawingSource.Collect(MapDrawings into)
-        {
-            if (!MapShown) return;
-            MapDrawingPoint p = into.NextPoint();
-            p.Body      = MainBody;
-            p.Latitude  = Lat;
-            p.Longitude = Lng;
-            p.Kind      = MapPointKind.Hoverslam;
-            p.Color     = Color.magenta;
-            p.UT        = LandingUT;
-            p.Source    = this;
+            if (HighLogic.LoadedSceneIsEditor || !MapLandingPrediction || !IsFinite(LandingUT)) return;
+            map.Point(MainBody, Lat, Lng, MapPointKind.Hoverslam, Color.magenta, LandingUT);
         }
 
         protected override void OnModuleEnabled() => Reset();
