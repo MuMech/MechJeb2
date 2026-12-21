@@ -287,11 +287,11 @@ Every change that breaks a copy's views gets a dated line here: what changed, an
 | `Layout row = KodeWindow.Row(window.Root);` | `IPart root = KodeWindow.PartOf(window.Root); IPart row = KodeWindow.Row(root);` |
 | `UIText t = KodeWindow.Label(row, "…");` | `IPart t = KodeWindow.Label(row, "…");` |
 | `UIButton b = KodeWindow.Button(row, "…", onClick);` | `IPart b = KodeWindow.Button(row, "…", onClick);` |
-| `w.Visible(x.gameObject, () => …);` | `w.Visible(part, () => …);` (a section part hides its header and body) |
-| `Tooltips.Add(x.gameObject, "…");` | `KodeWindow.Tooltip(part, "…");` |
+| `w.Visible(x.gameObject, () => …);` | `w.Visible(part, () => …);`, with three differences. A live or bound label's part is its fixed cell, which collapses when hidden: to keep the cell's space as before, hide `KodeWindow.TextOf(part).gameObject`. A `Section` or `Group` returned its body before, so hiding it left the header: the part hides both, `KodeWindow.UI(part).gameObject` hides the body alone. A toggle's part is its row (box and label) |
+| `Tooltips.Add(x.gameObject, "…");` | `KodeWindow.Tooltip(part, "…");`. A toggle's part is its row: for a tooltip on the switch alone, as before, keep it on the `Toggle` (`KodeWindow.ObjectOf(part).GetComponentInChildren<Toggle>()`) |
 | `w.ToneText(label, …)`, `w.Wrap(label)`, `KodeWindow.WrapToWidth(label)`, `KodeWindow.SetText(label, …)` | the same calls with the label's part |
-| a helper of yours that takes a `UIObject` | pass `KodeWindow.UI(part)`: the uGUI object the part's children go in |
-| a uGUI object a factory gave you, used as a part | `KodeWindow.PartOf(obj)` |
+| a helper of yours that takes a `UIObject` | pass `KodeWindow.UI(part)`: the uGUI object the part's children go in. Not for a `ScrollList`: its part's object is the scroll view, not its content (see below) |
+| a uGUI object a factory gave you, used as a part | `KodeWindow.PartOf(obj)` (the nearest recorded part: for a `ScrollList`'s content, the scroll list itself, so keep that content on the old overloads) |
 | `label.tmpText`, `button.gameObject` | `KodeWindow.TextOf(part)`, `KodeWindow.ObjectOf(part)`, read once when you build |
 | a lazy builder `Action<Layout> b` (`Section`, `LazyPanel`) | unchanged; inside, `IPart p = KodeWindow.PartOf(b);` |
 
