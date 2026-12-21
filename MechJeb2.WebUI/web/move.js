@@ -62,38 +62,50 @@ export function placeWindows(main, fresh) {
   fitMain(main);
 }
 
-/** A window drawn again (it came whole from the bridge): the new box takes the old one's place and order. */
+/** A window drawn again (it came whole from the bridge): the new box takes the old one's place and order, and its drag if one goes on. */
 export function keepPlace(main, from, to) {
   to.dataset.place = from.dataset.place;
   to.style.left = from.style.left;
   to.style.top = from.style.top;
   to.style.zIndex = from.style.zIndex;
   draggable(main, to);
+  if (drag && drag.box === from) {
+    drag.box = to;
+    to.querySelector(".head")?.classList.add("dragging");
+  }
 }
+
+// the drag going on: its box (a window drawn again mid-drag hands it to its new box, keepPlace) and the pointer's offset in it. The
+// pointer is followed on the page's window, so a head that leaves the page doesn't end the drag
+let drag = null;
 
 function draggable(main, box) {
   const head = box.querySelector(".head");
   if (!head) return;
   head.addEventListener("pointerdown", e => {
     box.style.zIndex = String(top++);
-    if (e.button !== 0 || e.target.closest("button, ui-button, input, ui-toggle")) return;
+    if (e.button !== 0 || drag || e.target.closest("button, ui-button, input, ui-toggle")) return;
     e.preventDefault();
+    // captured too, so the drag goes on past the page's edge; the capture ends with the head if the window is drawn again
     head.setPointerCapture(e.pointerId);
-    const x0 = e.clientX - box.offsetLeft, y0 = e.clientY - box.offsetTop;
+    drag = { box, id: e.pointerId, x0: e.clientX - box.offsetLeft, y0: e.clientY - box.offsetTop };
     head.classList.add("dragging");
-    const move = m => moveTo(box, m.clientX - x0, m.clientY - y0);
-    const end = () => {
-      head.classList.remove("dragging");
-      head.removeEventListener("pointermove", move);
-      head.removeEventListener("pointerup", end);
-      head.removeEventListener("pointercancel", end);
-      places[box.dataset.place] = [box.offsetLeft, box.offsetTop];
+    const move = m => { if (drag && m.pointerId === drag.id) moveTo(drag.box, m.clientX - drag.x0, m.clientY - drag.y0); };
+    const end = m => {
+      if (!drag || m.pointerId !== drag.id) return;
+      const b = drag.box;
+      drag = null;
+      b.querySelector(".head")?.classList.remove("dragging");
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+      places[b.dataset.place] = [b.offsetLeft, b.offsetTop];
       save();
       fitMain(main);
     };
-    head.addEventListener("pointermove", move);
-    head.addEventListener("pointerup", end);
-    head.addEventListener("pointercancel", end);
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
   });
 }
 

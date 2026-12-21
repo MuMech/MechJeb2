@@ -191,7 +191,12 @@ function ctlOf(c) {
         delete input.dataset.typed;
         if (e.detail.value != null) { committed = true; actOn(c, "set", [e.detail.value]); }
       });
-      set = c => { const n = numberOf(c.value); if ((committed || !holds(ui)) && n !== null && ui.value !== n) ui.value = n; ui.disabled = !!c.disabled; };
+      // disabled only when it changes: the component writes its value's text back into the field when a prop is set
+      set = c => {
+        const n = numberOf(c.value);
+        if ((committed || !holds(ui)) && n !== null && ui.value !== n) ui.value = n;
+        if (ui.disabled !== !!c.disabled) ui.disabled = !!c.disabled;
+      };
       return finish(c, ui, set, input);
     }
     case "cycle": {
@@ -544,8 +549,6 @@ function restoreInput(view, h) {
 function render() {
   const fresh = [];
   for (const [, held] of windows) {
-    // a window being dragged is drawn again after the drag: a new box would lose the pointer, and the drag's end with it
-    if (!held.view && held.box && held.box.querySelector(".head.dragging")) continue;
     if (!held.view) {
       const keep = heldInput(held.box && held.oldView);
       const v = build(held);
