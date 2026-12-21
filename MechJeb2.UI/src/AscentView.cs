@@ -243,7 +243,7 @@ namespace MuMech.UI
             {
                 Label = KodeWindow.Loc("#MechJeb_NewUI_AscentSolveSteps") //Steps
             };
-            w.Behaviour.AddRelocalize(() => model.Label = KodeWindow.Loc("#MechJeb_NewUI_AscentSolveSteps"));
+            w.OnRelocalize(() => model.Label = KodeWindow.Loc("#MechJeb_NewUI_AscentSolveSteps"));
             w.Pips(steps, model);
             IPart name = w.BoundLabel(steps, () => Psgs.ProgressStepName ?? " ", true);
             KodeWindow.ToneText(name, Tone.Dim);
@@ -399,7 +399,7 @@ namespace MuMech.UI
             IPart choiceRow = KodeWindow.Row(idle);
             IPart choiceLabel = KodeWindow.Label(choiceRow, "#MechJeb_NewUI_Launch"); //Launch
             IPart choicePart = w.Combo(choiceRow, () => (int)Choice, i => menu.LaunchChoice = (int)launchKinds[i], LaunchNames, out ComboBox choice);
-            w.Behaviour.AddRelocalize(() => launchNames = null);
+            w.OnRelocalize(() => launchNames = null);
             // each entry's card in the open list (a drawn box's), and the chosen one's text on the row (its label's key is the header's too)
             if (choice != null) choice.EntryCard = (i, card) => card.Text(LaunchTooltips[(int)launchKinds[i]]);
             if (!KodeWindow.InHeadless(choiceLabel)) KodeWindow.TextOf(choiceLabel).raycastTarget = true;
@@ -461,10 +461,10 @@ namespace MuMech.UI
             IPart buttons = KodeWindow.Row(r);
             // the PSG warnings on the button of the window that has their setting
             IPart settingsButton = WindowButton(w, buttons, "#MechJeb_NewUI_AscentSettingsButton", menu._settingsMenu); //Settings
-            w.Badge(settingsButton,() => psg && (PsgAttention.ArefUnset(Core) || PsgAttention.QaClamped(Core)));
+            w.Badge(settingsButton, () => psg && (PsgAttention.ArefUnset(Core) || PsgAttention.QaClamped(Core)));
             IPart stages = WindowButton(w, buttons, "#MechJeb_NewUI_Stages", Core.GetComputerModule<MechJebModuleAscentPSGStagesMenu>()); //Stages
             w.Visible(stages, () => psg);
-            w.Badge(stages,() => PsgAttention.CoastTimesInverted(Core) || PsgAttention.CoastNoRelight(Core));
+            w.Badge(stages, () => PsgAttention.CoastTimesInverted(Core) || PsgAttention.CoastNoRelight(Core));
             IPart solution = WindowButton(w, buttons, "#MechJeb_NewUI_SolutionButton", Core.GetComputerModule<MechJebModulePSGSolutionGraph>()); //Solution
             w.Visible(solution, () => psg);
             IPart path = WindowButton(w, buttons, "#MechJeb_NewUI_PathButton", menu._classicPathMenu); //Path
@@ -475,7 +475,7 @@ namespace MuMech.UI
         static IPart WindowButton(KodeWindow w, IPart parent, string text, DisplayModule window)
         {
             IPart b = KodeWindow.Button(parent, text, () => window.Enabled = !window.Enabled, true);
-            w.BindRole(b,() => window.Enabled ? ButtonRole.Selected : ButtonRole.Normal);
+            w.BindRole(b, () => window.Enabled ? ButtonRole.Selected : ButtonRole.Normal);
             return b;
         }
 

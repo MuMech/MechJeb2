@@ -289,6 +289,16 @@ namespace KodeKit
         /// </summary>
         public IPart TitleButtonPart(string text, Action onClick) =>
             IsHeadlessWindow ? Button(RootPart, text, onClick) : PartOf(TitleButton(text, onClick));
+
+        /// <summary>
+        /// Runs <paramref name="relocalize"/> after a language switch relocalizes a drawn window (<see cref="WindowBehaviour.AddRelocalize"/>);
+        /// nothing in a headless window, which its host builds again for the new language.
+        /// </summary>
+        public void OnRelocalize(Action relocalize)
+        {
+            if (!IsHeadlessWindow) Behaviour.AddRelocalize(relocalize);
+        }
+
         /// <summary>A button part's padding (<see cref="Padded(UIButton, int)"/>); its look only, so nothing in a headless window.</summary>
         public static IPart Padded(IPart button, int padding = 8)
         {

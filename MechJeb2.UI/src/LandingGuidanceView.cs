@@ -104,7 +104,7 @@ namespace MuMech.UI
             IPart height = GuidanceUi.LivePart(w, asl, "ASL: -1.234 km", true, ct => ct.Append("ASL: ").AppendSI(TargetAsl()).Append('m'),
                 () => HasPositionTarget);
             IPart slope = GuidanceUi.LivePart(w, asl, "88.8°", false, ct => ct.Append(Core.Target.TargetSlope, 1).Append('°'), () => HasPositionTarget);
-            // on the label inside its cell, as before the parts (the part is the cell); a headless read-out's own tip
+            // on the label inside its cell (the part is the cell); a headless read-out's own tip
             if (KodeWindow.InHeadless(slope)) KodeWindow.Tooltip(slope, "#MechJeb_NewUI_TargetSlope_tooltip");
             else Tooltips.Add(KodeWindow.TextOf(slope).gameObject, "#MechJeb_NewUI_TargetSlope_tooltip"); //Steepest slope of the ground at the target.
             IPart biome = GuidanceUi.LivePart(w, asl, "Shores of the Northern Sea", true, ct => ct.Append(TargetBiome()), () => HasPositionTarget);

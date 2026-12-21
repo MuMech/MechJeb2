@@ -2658,7 +2658,7 @@ optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, 
   its targets when headless; `LiveText` gives a `CharText` with no TMP object; `LazyPanelPart`/`SectionPart` build their contents
   when first shown either way. The handles a view used on a uGUI object have part forms that do the same when drawn and keep
   what matters headless: `Combo` (a drop-down, with its `ComboBox` out when drawn), `Pips`, `PropertyGrid.RowPart`, `NotePart`,
-  `Dim(IPart, IPart, cond)` and a headless `InlineEdit`, `Interactable`/`InteractableAll` (a control refused while a condition
+  `Dim(IPart, IPart, cond)`, `OnRelocalize` (a drawn window's language switch; a headless one is built again), `Interactable`/`InteractableAll` (a control refused while a condition
   fails), `VisibleText` (the text in its cell), `TargetOf` (a control's commit target), `TitleButtonPart` (a title-bar button; a
   button heading the description when headless), `SwitchTooltip`, `Named`, `ShownOf`/`OpenOf` (whether a part is shown or a
   section open, read each frame), `IsLastIn`, and the looks only (nothing headless): `AlignRight`, `ToneTexts`, `ObjectName`,

@@ -1499,21 +1499,7 @@ namespace KodeKit
                 Func<string, bool> parses = null, Func<bool> enabled = null, Func<Color?> readOutColor = null, Func<string, string> normalise = null,
                 FieldKind kind = FieldKind.Number)
             {
-                if (IsHeadless)
-                {
-                    // a field whose text is written only when it parses, as the inline edit writes on its edit's end; it refuses while off
-                    IPart r = HeadlessRow();
-                    SpecRecorders.Container(r, SpecKinds.Space);
-                    SpecRecorders.Label(r, label);
-                    SpecNode field = SpecRecorders.Field(r, text, s =>
-                    {
-                        if (parses != null && !parses(s)) return;
-                        setText(s);
-                    }, null, label, null);
-                    if (enabled != null) field.EnableWhen(enabled);
-                    SpecRecorders.Label(r, unit ?? "");
-                    return null;
-                }
+                if (IsHeadless) throw SpecRecorders.Unsupported("PropertyGrid.InlineEdit");
                 Layout row = Row();
                 Empty(row);
                 Label(row, label);

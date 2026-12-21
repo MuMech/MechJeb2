@@ -116,27 +116,27 @@ namespace MuMech.UI
                 settings.ShowAdvancedWindowSettings = v;
                 Changed();
             });
-            KodeWindow.SwitchTooltip(refresh,"#MechJeb_NewUI_ShowRefreshRate_tooltip");
+            KodeWindow.SwitchTooltip(refresh, "#MechJeb_NewUI_ShowRefreshRate_tooltip");
             IPart snap = w.Toggle(windows, "#MechJeb_NewUI_SnapWindows", () => settings.UiSnapWindows, v => //Snap windows to edges
             {
                 settings.UiSnapWindows = v;
                 Changed();
             });
-            KodeWindow.SwitchTooltip(snap,"#MechJeb_NewUI_SnapWindows_tooltip");
+            KodeWindow.SwitchTooltip(snap, "#MechJeb_NewUI_SnapWindows_tooltip");
             // off by default: a hovered planner operation draws its ghost orbit on the map (no node is placed)
             IPart preview = w.Toggle(windows, "#MechJeb_NewUI_PlannerPreview", () => settings.UiPlannerPreview, v => //Preview maneuvers on the map
             {
                 settings.UiPlannerPreview = v;
                 Changed();
             });
-            KodeWindow.SwitchTooltip(preview,"#MechJeb_NewUI_PlannerPreview_tooltip");
+            KodeWindow.SwitchTooltip(preview, "#MechJeb_NewUI_PlannerPreview_tooltip");
             // off by default: Utilities draws the throttle and the acceleration as meters against their limits (display only)
             IPart meters = w.Toggle(windows, "#MechJeb_NewUI_ShowMeters", () => settings.UiMeters, v => //Show throttle and acceleration meters
             {
                 settings.UiMeters = v;
                 Changed();
             });
-            KodeWindow.SwitchTooltip(meters,"#MechJeb_NewUI_ShowMeters_tooltip");
+            KodeWindow.SwitchTooltip(meters, "#MechJeb_NewUI_ShowMeters_tooltip");
 
             RoverUi.ToggleRow(w, windows, editor, "Toggle:Settings.HideBrakeOnEject");
 
