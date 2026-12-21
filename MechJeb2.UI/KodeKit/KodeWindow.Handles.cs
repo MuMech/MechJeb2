@@ -23,7 +23,11 @@ namespace KodeKit
         /// </summary>
         public static GameObject ObjectOf(IPart part) => part?.Node.View as GameObject;
 
-        /// <summary>The part a uGUI object built by a factory stands for (the nearest recorded one up its parents; a body is its section's).</summary>
+        /// <summary>
+        /// The part a uGUI object built by a factory stands for (the nearest recorded one up its parents; a body is its section's). Null
+        /// for an object inside a widget that describes its own content (a table's cell, a list's row, a canvas's piece: <see
+        /// cref="OwnsContent"/>): it has no part, and the widget's part would act on all of it. Null also outside a window.
+        /// </summary>
         public static IPart PartOf(Component c) => c == null ? null : PartOf(c.gameObject);
 
         /// <summary>The part <paramref name="go"/> stands for; see <see cref="PartOf(Component)"/>.</summary>
@@ -33,19 +37,26 @@ namespace KodeKit
             if (w == null) return null;
             SpecNode own = w.NodeOf(go);
             SpecNode n = own ?? w.NodeAt(go.transform);
-            if (own == null) WarnInsideOwner(n, go);
+            if (own == null && OwnsContent(n))
+            {
+                WarnInsideOwner(n, go);
+                return null;
+            }
             return n.Parent != null && n.Parent.Body == n ? n.Parent : n;
         }
 
-        // an object inside a canvas, a list or a table has no node of its own (its owner's model describes it): its part is the owner's,
-        // so Visible, Tooltip or SetText on it act on the whole owner. Debug builds say so, once per object name
+        // an object inside a canvas, a list or a table has no part (its owner's model describes it). Debug builds say which, once per
+        // object name, before the null reaches Visible, Tooltip or SetText
         [System.Diagnostics.Conditional("DEBUG")]
         static void WarnInsideOwner(SpecNode n, GameObject go)
         {
-            if (!OwnsContent(n) || !warnedInsideOwner.Add(n.Kind + "/" + go.name)) return;
-            KodeLog.Warning("PartOf(" + go.name + "): it is inside a " + n.Kind + ", which describes its own content; the part given is the " +
-                            n.Kind + "'s, and acts on all of it");
+            if (!warnedInsideOwner.Add(n.Kind + "/" + go.name)) return;
+            KodeLog.Warning("PartOf(" + go.name + "): it is inside a " + n.Kind + ", which describes its own content, so it has no part (null)");
         }
+
+        // a part handle given null (PartOf of an object inside a table, a list or a canvas, or of an object no window holds)
+        static ArgumentNullException NoPart(string name) =>
+            new ArgumentNullException(name, "no part: PartOf gives none for an object inside a table, a list or a canvas, or outside a window (a popup's content)");
 
         static readonly HashSet<string> warnedInsideOwner = new HashSet<string>();
 
@@ -63,7 +74,7 @@ namespace KodeKit
         /// </summary>
         public void Visible(IPart part, Func<bool> visible)
         {
-            if (part == null) throw new ArgumentNullException(nameof(part), "no part (a popup's content has no window to record in)");
+            if (part == null) throw NoPart(nameof(part));
             SpecNode n = part.Node;
             if (n.Spec.Headless)
             {
@@ -171,6 +182,7 @@ namespace KodeKit
         /// <summary>Sets a label part's text, as <see cref="SetText(TMP_Text, string)"/> (a <c>#key</c> is localized); a headless node's text.</summary>
         public static void SetText(IPart label, string text)
         {
+            if (label == null) throw NoPart(nameof(label));
             if (InHeadless(label)) label.Node.Text = text;
             else SetText(TextOf(label), text);
         }
@@ -181,6 +193,7 @@ namespace KodeKit
         /// <summary>A tooltip on a part (<see cref="Tooltips.Add(GameObject, string)"/>); a headless node's tip (null returned).</summary>
         public static TooltipTrigger Tooltip(IPart part, string textOrKey)
         {
+            if (part == null) throw NoPart(nameof(part));
             if (!InHeadless(part)) return Tooltips.Add(ObjectOf(part), textOrKey);
             // localized once: a headless window is built again on a language switch
             string shown = null;
@@ -194,6 +207,7 @@ namespace KodeKit
         /// </summary>
         public static TooltipTrigger SwitchTooltip(IPart row, string textOrKey, bool onLabel = false)
         {
+            if (row == null) throw NoPart(nameof(row));
             if (InHeadless(row)) return Tooltip(row, textOrKey);
             UnityEngine.UI.Toggle t = ObjectOf(row).GetComponentInChildren<UnityEngine.UI.Toggle>(true);
             return Tooltips.Add(onLabel ? LabelOf(t).gameObject : t.gameObject, textOrKey);
@@ -202,6 +216,7 @@ namespace KodeKit
         /// <summary>A tooltip on a part whose text changes (<see cref="Tooltips.Add(GameObject, Func{string})"/>); a headless node's tip.</summary>
         public static TooltipTrigger Tooltip(IPart part, Func<string> text)
         {
+            if (part == null) throw NoPart(nameof(part));
             if (!InHeadless(part)) return Tooltips.Add(ObjectOf(part), text);
             part.Node.ReadsTip(() => Loc(text()));
             return null;
