@@ -260,6 +260,11 @@ export async function createBridge({ root, token = "test", prefix = "", windows 
         if (p === "/windows") return json(res, b.menu);
         return json(res, { version: 1 });
       }
+      if (b.prefix && p === b.prefix) {
+        // the mount's own path (/ui): its page, under /ui/, as AgentServer redirects it
+        res.writeHead(302, { Location: b.prefix + "/" + u.search, "Cache-Control": "no-store" });
+        return res.end();
+      }
       const file = fileFor(p);
       if (!file || !file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
         // a path outside the page's mount goes to the bridge, which wants the token

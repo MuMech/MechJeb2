@@ -1,6 +1,6 @@
 // G22: a committed field shows the game's value (clamped) though it keeps the focus; the windows' places are kept by id; the page
-// keeps its windows under the header; a failed /icons is tried again. L3 (not fixed yet): a refused pick shows the game's value.
-import { test, expect, open, windowBox, todo, win, ctl } from "../fixtures.mjs";
+// keeps its windows under the header; a failed /icons is tried again. L3: a refused pick shows the game's value.
+import { test, expect, open, windowBox, win, ctl } from "../fixtures.mjs";
 
 test.describe("G22: a committed field shows what the game made of it", () => {
   test("a text the game cut, while the field keeps the focus", async ({ page, bridge, pageErrors }) => {
@@ -97,7 +97,6 @@ test.describe("G22: the game's icons", () => {
 // L3 (review-fable-four): a pick the game refuses stays shown while the list's trigger keeps the focus
 test.describe("L3: a refused pick", () => {
   test("shows the game's value again, though the trigger keeps the focus", async ({ page, bridge, pageErrors }) => {
-    todo("L3");
     bridge.change("w1.c1", { refuse: "Target: no target now" });
     await open(page, bridge, pageErrors);
     const target = page.locator('ui-select[aria-label="Target"]');

@@ -1,6 +1,6 @@
 // A window that comes whole is built again: what the person was doing stays (G8); a control whose items change is drawn again (G9).
-// Not fixed yet (test.fixme, switch on with the fix): M1, L2, L4.
-import { test, expect, open, windowBox, rebuilt, todo, win, ctl } from "../fixtures.mjs";
+// Also M1, N1, N2, L2 and L4 of review-fable-four.
+import { test, expect, open, windowBox, rebuilt, win, ctl } from "../fixtures.mjs";
 
 const rowAppears = (bridge, n = 1) => () => bridge.addControl("w1", ctl("w1.r" + n, "readout", "Speed " + n, "12 m/s"), 0);
 
@@ -25,7 +25,6 @@ test.describe("G8: a window built again keeps what the person was doing", () => 
   // N2 (found by these tests): the digits are put back in the new field's input, but ui-number-input keeps its own value (the
   // game's) and writes it over them at the next update (its disabled is set at every poll): the field shows the old number
   test("the focused number field and its typed digits", async ({ page, bridge, pageErrors }) => {
-    todo("N2");
     await open(page, bridge, pageErrors);
     const alt = page.locator('input[aria-label="Altitude"]');
     // (End is the spin button's maximum: select the digits and type over them)
@@ -108,8 +107,6 @@ test.describe("G9: a control whose items or kind change is drawn again", () => {
 // Chromium fires change and blur on the old field before it leaves the page, so the page sends its text unfinished ("15" of
 // "150"), and a number field commits (and clamps) it.
 test.describe("N1: a rebuild sends nothing", () => {
-  todo("N1");
-
   test("for a text field being typed in", async ({ page, bridge, pageErrors }) => {
     await open(page, bridge, pageErrors);
     await page.locator('input[aria-label="Name"]').click();
@@ -137,8 +134,6 @@ test.describe("N1: a rebuild sends nothing", () => {
 // M1 (review-fable-four): the text put back into a field after a rebuild is never sent, as a browser fires no change for a value
 // set by script. On Chromium the rebuild sends it early instead (N1), so each test checks first that nothing went before Enter.
 test.describe("M1: text restored after a rebuild is committed", () => {
-  todo("M1 (with N1)");
-
   const typedThenRebuilt = async (page, bridge, label, text) => {
     const field = page.locator(`input[aria-label="${label}"]`);
     await field.click();
@@ -180,7 +175,6 @@ test.describe("L2: a window with no control", () => {
   test.use({ windows: [win("w9", "Empty", [], { headless: true, layout: [] })] });
 
   test("is built once", async ({ page, bridge, pageErrors }) => {
-    todo("L2");
     await open(page, bridge, pageErrors);
     await windowBox(page, "Empty").evaluate(e => { e.dataset.testOld = "1"; });
     await bridge.nextPoll(4);
@@ -191,7 +185,6 @@ test.describe("L2: a window with no control", () => {
 // L4 (review-fable-four): a drag whose window is built again (a row appeared) ends without its place being kept
 test.describe("L4: a drag through a rebuild", () => {
   test("keeps the place where it ends", async ({ page, bridge, pageErrors }) => {
-    todo("L4");
     await open(page, bridge, pageErrors);
     const head = windowBox(page, "Test").locator(".head");
     const b0 = await head.boundingBox();
