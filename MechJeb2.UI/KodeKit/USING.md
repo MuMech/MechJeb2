@@ -321,33 +321,52 @@ says what your mod may rely on, and lists every break. Anything not named here i
 ### Supported
 
 - **`KodeKitHost`**: the six constants of step 2. A new constant is a break and gets a line in "Changes".
-- **`KodeWindow`**: the constructor, `Sync()`, `AddSync`, and the factories, with the types they return today:
-  - layout: `Panel`, `Row`, `Box`, `Section` and `LazyPanel` (return `Layout`, `Box` returns `LayoutPanel`), `ScrollList` (`ScrollView`),
-    `Label` and `BoundLabel` (`UIText`);
-  - buttons: `Button`, `ListRow`, `HeaderButton` (`UIButton`), `ActionBar` (`ActionBarRow`);
-  - values: `Switch`, `SwitchRow` (`Toggle`), `Slider` (`Slider`), `Stepper`, `Segmented`, `Group` (`Layout`), `RangeSlider` (`RangeSliderView`);
-  - forms and collections: `Form` (`FormView`), `ToggleGroup`, `SelectionGrid` (`Layout`), `Split` (`SplitView`), `Menubar` (`MenubarView`);
-  - the overloads of these that return a headless model through an `out` parameter.
+- **`KodeWindow` and its parts**: the constructor, `HeadlessSpec(title)`, `Sync()`, `AddSync`, `RootPart`, and the factories'
+  `IPart` overloads, which take an `IPart` parent and return an `IPart` (a node of the window's description, `WindowSpec`):
+  - layout: `Panel`, `Row`, `Box`, `Section`, `LazyPanel`, `Group`, `FlowWrap`, `UniformGrid`, `Padded`, `Space`, `FlexibleSpace`,
+    `Rule`, `MasterDetail`;
+  - texts: `Label`, `BoundLabel`, `LiveLabel`, `Paragraph`, `Header`, `StatusBar`, `Badge`, `Pips`, `KbdChip`;
+  - buttons: `Button`, `BoundButton`, `IconButton`, `RepeatButton`, `SplitButton`, `HeaderButton`, `ListRow`, `Chip`;
+  - values: `Switch`, `SwitchRow`, `Toggle`, `CheckBox`, `Slider`, `Stepper`, `Segmented`, `ToggleGroup`, `SelectionGrid`, `SelectBox`,
+    `ListBox`, `ArrowSelector`;
+  - the factories that return a view of their own: `ScrollList` (`ScrollView`), `ActionBar` (`ActionBarRow`), `Properties`
+    (`PropertyGrid`), `Form` (`FormView`), `Split` (`SplitView`), `Menubar` (`MenubarView`), `RangeSlider` (`RangeSliderView`),
+    `Meter`, `Breadcrumb`, `Spinner`, `Compass`, `NodeCanvas`, `LiveText`;
+  - the overloads of these that return a headless model through an `out` parameter;
+  - on a part: `Visible`, `EnableWhen`, `BindRole`, `ToneText`, `SetText`, `Wrap`, `WrapToWidth`, `PreferredWidth`, `Tooltip`,
+    `NameButton`, and `PartOf`, `UI`, `ObjectOf`, `TextOf` to go between a part and its uGUI object;
+  - `window.Draw(parent, kind, model, text)` for a widget kind of your own (step 6).
+  The `UIObject` overloads that return `Layout`, `UIText`, `UIButton`, `Toggle` and the like are `[Obsolete]` and go in the release
+  after this one ("Changes", "the factories take and return parts").
 - **Overlays and input**: `Dialogs.Confirm` and `Dialogs.Show`, `Toasts.Show`, `ComboBox`, `Shortcuts`, `KeyboardScope`.
 - **`Theme`**: `Theme.Current`, `Theme.Set`, `Theme.Changed`, the preset factories (`KodeDefault`, `KspStock`, `Compact`, `Classic`,
-  `Flat`, `Glass`) and the public fields of a theme (font, sizes, colours, the `ElementStyle` of each element).
+  `Flat`, `Glass`, `ZTheme`), the public fields of a theme (font, sizes, colours), `Theme.Metrics` (`Headless.ThemeMetrics`, the
+  widgets' paddings and proportions), and your rules: `Theme.Rules`, `AddRule` and `RemoveRule` on the `Headless.StyleSheet`, with the
+  names in `StyleParts` and the part names the models give their slots (a rename of one is a break).
 - **The headless models** (`KodeKit.Headless`, one file per model, indexed in LAYOUTS.md): the public members that the model's section
   in LAYOUTS.md names, and the shared shape: `Value`, `ValueChanged` with a `ChangeSource` and a `ChangeReason`, `Enabled`, `Key`.
+- **A widget of your own** (step 6): `SpecRenderers` (`Register`, `Replace`, `Restore`, `Default`), `SpecKinds` (`Drawn`,
+  `NotDrawn`, `NotRouted`, `IsBuiltIn`), `SpecArgs`, `ValueBinding`, `AgentKinds.Register`, `IAgentControl` with the `ControlInfo`
+  its `Read` fills, a commit target's `Model`, `Read` and `Write`, and a `SpecNode`'s `Kind`, `Model` and `Target` as `window.Spec`
+  gives them.
 - **The agent bridge**: the `version` every answer carries (`UiAgent.Version`, 2 today), the endpoints and their JSON as LAYOUTS.md
-  describes them, and `AgentServer.StartFromLaunch`, `Pump` and `HostGone`.
+  describes them, `UiAgent.RegisterInput`, `AgentServer.StartFromLaunch`, `Pump`, `HostGone`, `Running`, `AddRoute` and `ServeFiles`,
+  and `KodeWindow.ShownInPageOnly` for a host that shows a drawn window in a web page only.
 
 ### Internal, even when `public`
 
-- The `Headless` helpers that KodeKit uses only for itself: `PartBinder`, `PartProps`, `PartDescription`, `CommitPath`, `ControlInfo`,
-  `ControlActions`, and the popup and scroll placement helpers.
-- The names in `StyleParts` and the part names that models give their slots, until phase 1 of the remedy plan (one part identity)
-  lands. A skin may use the names that exist today, but a rename in phase 1 is not listed as a break.
+- The `Headless` helpers that KodeKit uses only for itself: `PartBinder`, `PartProps`, `PartDescription`, `CommitPath`,
+  `ControlActions`, `AgentControl`, `SpecRegistry<T>`, `SpecRecorders`, and the popup and scroll placement helpers.
 - Everything in `Agent/` except the protocol above (`Json` and the internals of `UiAgent`).
 - The helper classes behind a factory (`Init`, `Attach`, `OnPointer*`) and every `internal` member.
 
 ### Changes
 
 Every later break adds a dated line at the top of this list: what changed, and what to do. Read it at each update (step 8).
+
+- **2026-12-21: this section lists the supported surface.** The "Supported" list above names the `IPart` factories, the theme's
+  metrics and rules, the style part names, and the widget-of-your-own and bridge extension points; a change to any of them gets a
+  line here.
 
 - **2026-12-21: a widget kind of your own is drawn through the uGUI renderer.** Nothing breaks: the factories build what they built. `SpecRenderers.Register(kind, needs, render)` and `window.Draw(parent, kind, model, text)` record, build and (with `AgentKinds.Register`) put a widget of your own on the bridge in one call, where you recorded it by hand (`window.Record`) before; that still works (step 6, "Your own widget on the bridge").
 
