@@ -1137,7 +1137,9 @@ the filter text, the typeahead and the pick; the selected value stays the host's
   letter steps through the entries starting with it.
 - **Arrow selector** (`ComboBox.UseArrowSelector`, MechJeb's "Replace drop down menu with arrow selector"): `[<]` and `[>]` are
   `ComboModel.Step(-1 or 1, source)`: the value is clamped into the entries, then wraps past either end, through the commit
-  target with reason `Step`. No entries, a disabled drop-down, chips or a free text: nothing is called.
+  target with reason `Step`. No entries, a disabled drop-down, chips or a free text: nothing is called. The arrows are not
+  nodes of their own: the view sets `ComboModel.Arrows`, and the agent bridge then lists `next` and `previous` on the combo,
+  which step it the same way.
 - **Uses:** the Maneuver planner's operations (keys from the operation's type name, `OperationCourseCorrection` gives
   `CourseCorrection`), Delta-V Stats' TWR body (editor), Landing Guidance's sites once a pack makes them 12 or more.
 - **Tests:** `ComboBox.Model`, `FilterField`, `VirtualRows` (rows by `RowAt`, picks through a row's `Entry` button).

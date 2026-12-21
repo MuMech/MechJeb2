@@ -79,6 +79,61 @@ namespace MechJebLibTest.KodeKitTests
         }
 
         [Fact]
+        public void AComboDrawnAsArrowsListsNextAndPreviousWhichStepItWithReasonStep()
+        {
+            CommitPath p = Path();
+            int v = 0;
+            CommitTarget<int> t = p.Target("ComboBox", () => v, x => v = x);
+            var m = new ComboModel(() => v, t.Set);
+            m.SetItems(new[] { "a", "b", "c" });
+            t.Model = m;
+            Assert.Equal(new[] { "select" }, ControlInfo.Of(t).Actions);
+            Assert.Equal("no action \"next\" on combo \"\"; it has select", ControlActions.Run(t, "next", null));
+
+            m.Arrows = true;
+            ControlInfo c = ControlInfo.Of(t);
+            Assert.Equal("combo", c.Kind);
+            Assert.Equal(new[] { "a", "b", "c" }, c.Items);
+            Assert.Equal(new[] { "select", "next", "previous" }, c.Actions);
+            Assert.Null(ControlActions.Run(t, "previous", null));
+            Assert.Equal(2, v);
+            Assert.Equal(ChangeReason.Step, p.Last.Reason);
+            Assert.Equal(ChangeSource.Agent, p.Last.Source);
+            Assert.Null(ControlActions.Run(t, "next", null));
+            Assert.Equal(0, v);
+            Assert.Null(ControlActions.Run(t, "select", new[] { "b" }));
+            Assert.Equal(1, v);
+        }
+
+        [Fact]
+        public void AComboOfChipsOrAFreeTextDrawnAsArrowsHasNoNextOrPrevious()
+        {
+            int v = 0;
+            var chips = new ComboModel(() => v, (x, s) => v = x) { MultiSelect = true, Arrows = true };
+            Assert.Equal(new[] { "select" }, Read(chips).Actions);
+            Assert.False(((IAgentControl)chips).Run(null, "next", new string[0], ChangeSource.Agent, out _));
+            var typed = new ComboModel(() => v, (x, s) => v = x) { FreeText = true, Arrows = true };
+            Assert.Equal(new[] { "select", "set" }, Read(typed).Actions);
+            Assert.False(((IAgentControl)typed).Run(null, "previous", new string[0], ChangeSource.Agent, out _));
+        }
+
+        [Fact]
+        public void ADisabledComboDrawnAsArrowsRefusesNextAndCallsNothing()
+        {
+            int v = 1, calls = 0;
+            var m = new ComboModel(() => v, (x, s) =>
+            {
+                calls++;
+                v = x;
+            }) { Arrows = true, EnabledWhen = () => false };
+            m.SetItems(new[] { "a", "b", "c" });
+            Assert.True(((IAgentControl)m).Run(null, "next", new string[0], ChangeSource.Agent, out string refusal));
+            Assert.Equal("refused", refusal);
+            Assert.Equal(0, calls);
+            Assert.Equal(1, v);
+        }
+
+        [Fact]
         public void AChoiceOnAnArrowSelectorIsACycleWhoseSelectTakesOnlyAnIndexWithinItsCount()
         {
             CommitPath p = Path();

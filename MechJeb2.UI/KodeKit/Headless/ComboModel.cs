@@ -49,7 +49,8 @@ namespace KodeKit.Headless
     public sealed class ComboModel : IPartProps, IAgentControl
     {
         // ---- the agent bridge: a drop-down, its entries as the items; select an entry (chips: it turns over; a free text: its text is
-        // the text; else the value picks it), and set text when it takes a free text ----
+        // the text; else the value picks it), set text when it takes a free text, and next and previous (Step) while drawn as an arrow
+        // selector ----
 
         string IAgentControl.Kind(CommitTarget target) => "combo";
 
@@ -71,8 +72,11 @@ namespace KodeKit.Headless
                 object v = target?.Read();
                 into.Value = v is int i ? AgentControl.ItemText(into.Items, i) : AgentControl.Text(v);
             }
-            into.Actions = FreeText ? AgentControl.SelectAndSetActions : AgentControl.SelectActions;
+            into.Actions = FreeText ? AgentControl.SelectAndSetActions : StepsAsArrows ? AgentControl.CycleActions : AgentControl.SelectActions;
         }
+
+        // drawn as an arrow selector with a single value: next and previous are its [>] and [<]
+        bool StepsAsArrows => Arrows && !multi && !freeText;
 
         bool IAgentControl.Run(CommitTarget target, string action, string[] args, ChangeSource source, out string refusal)
         {
@@ -81,6 +85,11 @@ namespace KodeKit.Headless
             {
                 if (!FreeText) return false;
                 refusal = AgentControl.Refused(SetText(string.Join(" ", args), source));
+                return true;
+            }
+            if ((action == "next" || action == "previous") && StepsAsArrows)
+            {
+                refusal = AgentControl.Refused(Step(action == "next" ? 1 : -1, source));
                 return true;
             }
             if (action != "select") return false;
@@ -814,6 +823,23 @@ namespace KodeKit.Headless
             if (now != old) h(new ValueChange<int>(old, now, source, ChangeReason.Step));
             return true;
         }
+
+        /// <summary>
+        /// The drop-down is drawn as an arrow selector ([&lt;] entry [&gt;]; the view sets it). With a single value the agent bridge then
+        /// lists next and previous, which <see cref="Step"/> by one entry, as the arrows do.
+        /// </summary>
+        public bool Arrows
+        {
+            get => arrows;
+            set
+            {
+                if (arrows == value) return;
+                arrows = value;
+                Touch();
+            }
+        }
+
+        bool arrows;
 
         /// <summary>Picks the entry on a row (a click). False for a header or a row out of range.</summary>
         public bool PickRow(int row, ChangeSource source)

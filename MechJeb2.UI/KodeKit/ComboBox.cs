@@ -278,6 +278,7 @@ namespace KodeKit
 
                 // the arrows step the single value: a drop-down of chips or a typed text has none
                 bool a = UseArrowSelector() && !Model.MultiSelect && !Model.FreeText;
+                Model.Arrows = a;
                 if (a == useArrows) return;
                 useArrows = a;
                 Button.gameObject.SetActive(!a);
