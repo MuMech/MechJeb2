@@ -1,3 +1,5 @@
+// KodeKit's own uGUI factories build on each other: their [Obsolete] (for other mods' views) is not for KodeKit itself
+#pragma warning disable CS0618
 using System.Collections.Generic;
 using KodeUI;
 using TMPro;
@@ -10,10 +12,10 @@ namespace KodeKit
     /// <summary>
     /// Draws a <see cref="Headless.TableModel"/> as a retained grid (Delta-V Stats): one vertical layout per column, built once,
     /// its header a flat <see cref="KodeWindow.HeaderButton"/> that hides the column (<see cref="Headless.TableModel.Hide"/>), then
-    /// a pool of right-aligned cells that only grows. A shape change (<see cref="Headless.TableModel.ShapeVersion"/>) shows and
+    /// a pool of cells, aligned as the column says (<see cref="Headless.TableColumn.Alignment"/>: right unless set), that only grows. A shape change (<see cref="Headless.TableModel.ShapeVersion"/>) shows and
     /// hides columns and cells; each <see cref="Draw"/> pushes the cells' buffers with <see cref="CharText.Commit"/> (nothing
-    /// allocated when nothing changed), widens a content column to its widest cell and its header, and paints the highlighted
-    /// row in the theme's accent.
+    /// allocated when nothing changed), widens a content column to its widest cell and its header, paints the highlighted
+    /// row in the theme's accent and draws the emphasised rows (<see cref="Headless.TableModel.WithEmphasis"/>) bold.
     /// <para>
     /// A column the model made sortable (<see cref="Headless.TableColumn.SortWith"/>) sorts on a press of its header instead of hiding
     /// (<see cref="Headless.TableModel.SortBy"/>) and shows a ▲ or ▼ (a sprite: KSP's fonts have none) while it is the sorted one;
@@ -36,6 +38,7 @@ namespace KodeKit
             public LayoutElement Size;
             public readonly List<UIText> Cells = new List<UIText>();
             public readonly List<CharText> Texts = new List<CharText>();
+            public readonly List<StyledPart> Parts = new List<StyledPart>();
             public Image SortMark;
             public int SortShown;
             public RectTransform Edge;
@@ -56,6 +59,9 @@ namespace KodeKit
         {
             this.model = model;
             Root = KodeWindow.Row(parent);
+            // the row of columns is the table's node (no window is at hand here: found from the parent); the cells nest in it
+            KodeWindow.UnrecordIn(parent, Root.gameObject);
+            KodeWindow.RecordIn(parent, Root.gameObject, KodeKit.Headless.SpecKinds.Table, model);
             // columns at the top: a row's default centres them, so one shorter than the others would sit half a row lower
             Root.Spacing(0).ChildAlignment(TextAnchor.UpperLeft);
             // the grid has no scroll: in a parent shorter than its rows (a split's panel) it keeps their height and the parent clips
@@ -89,7 +95,7 @@ namespace KodeKit
                 else if (model.Hide(index, KodeWindow.Pointer)) Draw();
             });
             TMP_Text text = c.Header.GetComponentInChildren<TMP_Text>();
-            text.alignment = TextAlignmentOptions.Right;
+            text.alignment = AlignmentOf(m);
             text.enableWordWrapping = false; // one line, so the rows of every column line up
             c.HeaderShown = m.Header;
             if (!string.IsNullOrEmpty(m.Tooltip)) Tooltips.Add(c.Header.gameObject, m.Tooltip);
@@ -98,14 +104,21 @@ namespace KodeKit
             return c;
         }
 
-        // the ▲ or ▼ at the header's left end, a sprite tinted with the text colour; shown while the column is the sorted one
+        // a column's header and cells as its model aligns them
+        static TextAlignmentOptions AlignmentOf(Headless.TableColumn m) =>
+            m.Alignment == Headless.TableAlignment.Left ? TextAlignmentOptions.Left :
+            m.Alignment == Headless.TableAlignment.Center ? TextAlignmentOptions.Center : TextAlignmentOptions.Right;
+
+        // the ▲ or ▼ at the header's end away from its text (the left end; the right one for a left-aligned column), a sprite tinted
+        // with the text colour; shown while the column is the sorted one
         Image BuildSortMark(Column c)
         {
             var go = new GameObject("SortMark", typeof(RectTransform), typeof(Image), typeof(LayoutElement)) { layer = c.Header.gameObject.layer };
             go.transform.SetParent(c.Header.transform, false);
             go.GetComponent<LayoutElement>().ignoreLayout = true;
             var rt = (RectTransform)go.transform;
-            rt.anchorMin = rt.anchorMax = new Vector2(0, 0.5f);
+            bool atRight = c.Model.Alignment == Headless.TableAlignment.Left;
+            rt.anchorMin = rt.anchorMax = new Vector2(atRight ? 1 : 0, 0.5f);
             rt.pivot = new Vector2(0.5f, 0.5f);
             Image img = go.GetComponent<Image>();
             img.raycastTarget = false;
@@ -114,7 +127,8 @@ namespace KodeKit
             {
                 float size = Mathf.Round(th.FontSize * MarkScale);
                 rt.sizeDelta = new Vector2(size, size);
-                rt.anchoredPosition = new Vector2(4 + size / 2, 0);
+                float x = 4 + size / 2;
+                rt.anchoredPosition = new Vector2(atRight ? -x : x, 0);
                 img.color = th.Text;
             });
             return img;
@@ -149,8 +163,15 @@ namespace KodeKit
         // the width of a column's header and cells as they are: what a double-click on its edge fits to
         float ContentWidth(Column c)
         {
-            float value = TextMeasure.Measure(new string('0', c.Model.ContentChars), Theme.Current).x;
+            float value = MeasureCells(c.Model.ContentChars);
             return Mathf.Max(value, HeaderWidth(c));
+        }
+
+        // the width of a cell of so many characters; in bold when the table has emphasised rows, which are wider
+        float MeasureCells(int chars)
+        {
+            string zeros = new string('0', chars);
+            return TextMeasure.Measure(model.HasEmphasis ? "<b>" + zeros + "</b>" : zeros, Theme.Current).x;
         }
 
         float HeaderWidth(Column c) =>
@@ -198,7 +219,7 @@ namespace KodeKit
 
         internal void DragEdge(int index, PointerEventData e, float pressX)
         {
-            if (!model.ResizingColumn) return;
+            if (!model.ResizingColumn || !Displays.SameDisplay(e)) return;
             model.DragColumnBy(LocalX(columns[index], e.position, e.pressEventCamera) - pressX);
             Draw();
         }
@@ -228,10 +249,10 @@ namespace KodeKit
             if (model.DraggedColumn?.Index == index) EndEdge();
         }
 
-        // a screen point's x from the column's left edge (the edge doesn't move while the column's width does)
-        static float LocalX(Column c, Vector2 screen, Camera cam)
+        // an event's raw screen position's x from the column's left edge (the edge doesn't move while the column's width does)
+        static float LocalX(Column c, Vector2 raw, Camera cam)
         {
-            RectTransformUtility.ScreenPointToLocalPointInRectangle(c.Root.rectTransform, screen, cam, out Vector2 p);
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(c.Root.rectTransform, Displays.Pointer(raw), cam, out Vector2 p);
             return p.x - c.Root.rectTransform.rect.xMin;
         }
 
@@ -240,9 +261,12 @@ namespace KodeKit
             while (c.Cells.Count < rows)
             {
                 UIText t = KodeWindow.LiveLabel(c.Root, "0", true);
-                t.tmpText.alignment = TextAlignmentOptions.Right;
+                t.tmpText.alignment = AlignmentOf(c.Model);
                 if (c.Truncating) TruncateText(t.tmpText);
                 c.Cells.Add(t);
+                // its colour is the skin's: the text, the accent on the row of now (Highlighted); the part sits on a holder under the
+                // cell, off the pointer's path (a StyledPart handles pointer-down, the window's drag needs it)
+                c.Parts.Add(StyledPart.Add(StyledPart.Holder(t.transform), Headless.StyleParts.TableCell, null, null, new[] { t.tmpText }));
                 c.Texts.Add(new CharText(t.tmpText, model.Cell(c.Cells.Count - 1, c.Model.Index)));
                 if (rowCard != null) AttachRowCard(t, c.Cells.Count - 1);
             }
@@ -334,7 +358,6 @@ namespace KodeKit
                     if (c.AppliedUserWidth != c.Model.UserWidth) ApplyUserWidth(c);
             }
 
-            Theme th = Theme.Current;
             int current = model.Highlight;
             foreach (Column c in columns)
             {
@@ -344,9 +367,10 @@ namespace KodeKit
                 for (int row = 0; row < rows && row < c.Texts.Count; row++)
                 {
                     c.Texts[row].Commit();
-                    Color want = row == current ? th.Accent : th.Text;
+                    c.Parts[row].Set(Headless.StyleFlags.Highlighted, row == current);
                     TMP_Text t = c.Cells[row].tmpText;
-                    if (t.color != want) t.color = want;
+                    FontStyles style = model.IsEmphasised(row) ? t.fontStyle | FontStyles.Bold : t.fontStyle & ~FontStyles.Bold;
+                    if (t.fontStyle != style) t.fontStyle = style;
                 }
             }
         }
@@ -365,7 +389,7 @@ namespace KodeKit
         void FitWidth(Column c)
         {
             c.MeasuredChars = c.Model.ContentChars;
-            float value = TextMeasure.Measure(new string('0', c.MeasuredChars), Theme.Current).x;
+            float value = MeasureCells(c.MeasuredChars);
             float header = HeaderWidth(c); // + button padding, + the sort mark's room
             c.Size.preferredWidth = Mathf.Max(Mathf.Max(value, header), c.Model.Width);
         }

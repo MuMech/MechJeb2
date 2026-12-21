@@ -1,3 +1,5 @@
+// KodeKit's own uGUI factories build on each other: their [Obsolete] (for other mods' views) is not for KodeKit itself
+#pragma warning disable CS0618
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -200,7 +202,7 @@ namespace KodeKit
                     if (!threw)
                     {
                         threw = true;
-                        Debug.LogException(e);
+                        KodeLog.Error("a hover card's value threw (logged once; the card shows nothing for it):", e);
                     }
                 }
                 ct.Commit();

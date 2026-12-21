@@ -1,3 +1,5 @@
+// KodeKit's own uGUI factories build on each other: their [Obsolete] (for other mods' views) is not for KodeKit itself
+#pragma warning disable CS0618
 using System;
 using System.Collections.Generic;
 using KodeUI;
@@ -36,7 +38,6 @@ namespace KodeKit
         public static ComboBox Open { get; private set; }
 
         readonly Func<int> get;
-        readonly Action<int> set;
         readonly Func<string[]> entries;
         readonly Func<int, Color> dots;
         public readonly UIButton Button;
@@ -73,7 +74,10 @@ namespace KodeKit
         /// <summary>The pointer left the open list's entry (an index into the entries).</summary>
         public event Action<int> EntryLeft;
 
-        /// <summary>An entry was picked (after the list closed), with its source; not raised for a pick of the selected entry.</summary>
+        /// <summary>
+        /// An entry was picked (after the list closed), with its source; not raised for a pick of the selected entry. The arrow
+        /// selector's step raises it too, as its setter runs (on a one-entry list, for the selected entry).
+        /// </summary>
         public event Action<int, ChangeSource> Picked;
 
         /// <summary>
@@ -112,14 +116,11 @@ namespace KodeKit
             string name = null)
         {
             this.get = get;
+            fitsText = !flexible;
             window = w;
             string rowLabel = nameLabel = name ?? KodeWindow.LabelBefore(parent);
             Headless.CommitTarget<int> target = w.Target("ComboBox", get, set);
             Target = target;
-            this.set = i =>
-            {
-                if (IsEnabled) target.Set(i, KodeWindow.Pointer);
-            };
             this.entries = entries;
             this.dots = dots;
             Model = new Headless.ComboModel(get, (i, source) =>
@@ -140,6 +141,9 @@ namespace KodeKit
             target.Control = Button;
             target.Model = Model;
             w.LabelTarget(target, rowLabel);
+            // the button is the drop-down's node (not a plain button's)
+            KodeWindow.UnrecordIn(parent, Button.gameObject);
+            Headless.SpecNode node = w.Record(parent, Button.gameObject, target.Kind, Model, target: target);
             label = Button.GetComponentInChildren<TMP_Text>();
             // on the button, which outlives the popup: the lock waits for the closing key's release, and a closing window drops it
             keys = Button.gameObject.AddComponent<KeyboardScope>();
@@ -147,7 +151,8 @@ namespace KodeKit
 
             // a dropdown field: dark field background, entry on the left, a caret on the right
             Button.Content.ChildAlignment(TextAnchor.MiddleLeft);
-            Button.Content.Padding(6, 18, 1, 1);
+            restPadding = KodeWindow.ThemeOf(Button.gameObject).Metrics.FieldPadding;
+            KodeWindow.Pad(Button.Content, restPadding);
             label.alignment = TextAlignmentOptions.Left;
             var caretGo = new GameObject("Caret", typeof(RectTransform), typeof(UnityEngine.UI.Image), typeof(UnityEngine.UI.LayoutElement));
             caretGo.layer = Button.gameObject.layer;
@@ -159,6 +164,8 @@ namespace KodeKit
             var caret = caretGo.GetComponent<UnityEngine.UI.Image>();
             caret.sprite = Sprites.Caret;
             caret.raycastTarget = false;
+            // its colour is the part's: the text colour, the bad tone while the list failed to load (the button's Invalid)
+            parts.Bind(Headless.ComboModel.ButtonSlot, 0, StyledPart.Add(caretGo, Headless.StyleParts.ComboCaret, caret));
             var bg = Button.GetComponent<UnityEngine.UI.Image>();
             var button = Button.GetComponent<UnityEngine.UI.Button>();
             KodeWindow.Styled(Button.gameObject, th =>
@@ -166,25 +173,21 @@ namespace KodeKit
                 th.Field.ApplySelectable(button, bg);
                 th.ApplyText(label, th.Text);
                 label.alignment = TextAlignmentOptions.Left;
-                caretRt.sizeDelta = new Vector2(th.FontSize * 0.7f, th.FontSize * 0.7f);
-                caret.color = th.Text;
+                caretRt.sizeDelta = new Vector2(th.FontSize * th.Metrics.CaretScale, th.FontSize * th.Metrics.CaretScale);
             });
 
             Color dotColor = Color.white;
             Image dot = dots != null ? Dot(Button, () => dotColor) : null;
 
-            // a locked selector is dimmed: the field look has no disabled state of its own
-            CanvasGroup dim = Button.gameObject.AddComponent<CanvasGroup>();
+            // a locked selector is off: its button part fades it with all it holds
             string shown = null;
+            Selectable buttonSelectable = Button.GetComponent<Selectable>();
             w.AddSync(() =>
             {
                 bool on = IsEnabled;
-                if (Button.interactable != on)
-                {
-                    Button.interactable = on;
-                    dim.alpha = on ? 1 : LockedAlpha;
-                }
-                if (!on && IsOpen) Close();
+                if (Button.interactable != on) Button.interactable = on;
+                // an open list closes for either cause: the model's lock, or a parent CanvasGroup that turns interaction off
+                if (!buttonSelectable.IsInteractable() && IsOpen) Close();
                 Model.Sync();
 
                 string[] e = this.entries();
@@ -223,11 +226,8 @@ namespace KodeKit
             Layout arrows = KodeWindow.Row(parent);
             if (!flexible) arrows.GetComponent<UnityEngine.UI.LayoutElement>().flexibleWidth = 0;
             arrows.transform.SetSiblingIndex(Button.transform.GetSiblingIndex() + 1);
-            UIButton previous = KodeWindow.Button(arrows, "<", () =>
-            {
-                int n = this.entries().Length;
-                if (n > 0) this.set((Mathf.Clamp(this.get(), 0, n - 1) - 1 + n) % n);
-            });
+            // the step and its wrap are the model's (ComboModel.Step, reason Step)
+            UIButton previous = KodeWindow.Button(arrows, "<", () => Model.Step(-1, KodeWindow.Pointer));
             UIText current = w.BoundLabel(arrows, () =>
             {
                 string[] e = this.entries();
@@ -256,28 +256,37 @@ namespace KodeKit
                     if (this.entries() != fitted) FitWidest();
                 });
             }
-            UIButton next = KodeWindow.Button(arrows, ">", () =>
-            {
-                int n = this.entries().Length;
-                if (n > 0) this.set((Mathf.Clamp(this.get(), 0, n - 1) + 1) % n);
-            });
-            CanvasGroup dimArrows = arrows.gameObject.AddComponent<CanvasGroup>();
+            UIButton next = KodeWindow.Button(arrows, ">", () => Model.Step(1, KodeWindow.Pointer));
+            // the arrow selector is the same drop-down drawn another way: its buttons and entry are not nodes of their own
+            KodeWindow.UnrecordIn(parent, arrows.gameObject);
+            // the arrows fade through their button part; the entry is plain text, so its cell takes the fade
+            CanvasGroup dimEntry = KodeWindow.CellOf(current).AddComponent<CanvasGroup>();
             bool useArrows = !UseArrowSelector();
+            bool arrowsDimmed = false;
+            Selectable previousSelectable = previous.GetComponent<Selectable>();
             w.AddSync(() =>
             {
                 bool on = IsEnabled;
-                if (previous.interactable != on)
+                if (previous.interactable != on) previous.interactable = next.interactable = on;
+                bool usable = previousSelectable.IsInteractable();
+                if (arrowsDimmed == usable)
                 {
-                    previous.interactable = next.interactable = on;
-                    dimArrows.alpha = on ? 1 : LockedAlpha;
+                    // the entry dims for either cause, as the arrows do: the model's lock or a parent group off
+                    arrowsDimmed = !usable;
+                    dimEntry.alpha = usable ? 1 : LockedAlpha;
                 }
 
                 // the arrows step the single value: a drop-down of chips or a typed text has none
                 bool a = UseArrowSelector() && !Model.MultiSelect && !Model.FreeText;
+                Model.Arrows = a;
                 if (a == useArrows) return;
                 useArrows = a;
                 Button.gameObject.SetActive(!a);
                 arrows.gameObject.SetActive(a);
+                // the drop-down's node and target follow what is on screen, so the agent bridge lists it in either form
+                Component shownAs = a ? (Component)arrows : Button;
+                target.Control = shownAs;
+                w.Rebind(node, shownAs.gameObject);
             });
         }
 
@@ -335,8 +344,8 @@ namespace KodeKit
 
         bool IsEnabled => Enabled == null || Enabled();
 
-        /// <summary>The opacity of a control that is shown but locked.</summary>
-        public const float LockedAlpha = 0.45f;
+        /// <summary>The opacity of a control that is shown but locked: the skins' <see cref="Headless.Skins.UnavailableAlpha"/>.</summary>
+        public const float LockedAlpha = Headless.Skins.UnavailableAlpha;
 
         /// <summary>When set and true, combos show as [&lt;] entry [&gt;] arrow selectors instead (checked every frame).</summary>
         public static Func<bool> UseArrowSelector;
@@ -453,7 +462,7 @@ namespace KodeKit
         /// change with the language need <see cref="Keys"/>, or a language switch drops every chip (a warning is logged once).
         /// </summary>
         /// <param name="placeholderText">What the button says while no entry is chosen (a '#key' or a text).</param>
-        public ComboBox MultiSelect(string placeholderText = "#MechJeb_NewUI_ComboNoneChosen")
+        public ComboBox MultiSelect(string placeholderText = KodeKitHost.LocPrefix + "ComboNoneChosen")
         {
             Model.MultiSelect = true;
             placeholder = placeholderText;
@@ -466,7 +475,7 @@ namespace KodeKit
                 chipsVersion = -1;
                 if (Keys != null || warnedNoKeys || Model.ChipCount == 0) return;
                 warnedNoKeys = true;
-                Debug.LogWarning("[KodeKit] a multi-select drop-down with no Keys keeps its choices by label: localized labels lose them at a language switch");
+                KodeLog.Warning("a multi-select drop-down with no Keys keeps its choices by label: localized labels lose them at a language switch");
             });
             // a preset selection and an agent's pick need the entries before the list is first opened
             Model.SetItems(entries(), Keys?.Invoke());
@@ -493,6 +502,13 @@ namespace KodeKit
             // the removed target's label is the model's: give it again, so a language switch finds the new target
             Model.Label = null;
             window.LabelTarget(text, nameLabel);
+            // its node follows the target
+            KodeKit.Headless.SpecNode node = window.NodeOf(Button.gameObject);
+            if (node != null)
+            {
+                node.Target = text;
+                node.Model = Model;
+            }
             TextTarget = text;
             Model.UseText(getText, (t, source) =>
             {
@@ -512,16 +528,108 @@ namespace KodeKit
         {
             statusRows = true;
             Model.DefaultStatusText = StatusTextOf;
+            if (!loadingSpinner) AddLoadingSpinner();
             return this;
+        }
+
+        bool loadingSpinner;
+
+        // the button's padding at rest (its right: room for the caret), the theme's FieldPadding when it was built
+        Headless.Insets restPadding;
+        int RestRightPadding => restPadding.Right;
+
+        // a drop-down whose button is as wide as its entry (not flexible): while the spinner shows, the button keeps the width it had
+        readonly bool fitsText;
+
+        // a spinner on the closed button, left of the caret, while the list loads (the button's Busy, painted by the binder). It is an
+        // overlay, so while it shows the button's right padding is raised to clear it and the entry's text ends in an ellipsis before it
+        void AddLoadingSpinner()
+        {
+            loadingSpinner = true;
+            SpinnerView spinner = KodeWindow.Spinner(Button);
+            RectTransform rt = spinner.Rect;
+            rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(1, 0.5f);
+            parts.Bind(Headless.ComboModel.ButtonSlot, 0, spinner.Part);
+            var buttonRt = (RectTransform)Button.transform;
+            var buttonLe = Button.GetComponent<LayoutElement>() ?? Button.gameObject.AddComponent<LayoutElement>();
+            // the right padding that keeps the text clear of the spinner (the theme's size), and whether the spinner shows
+            float room = RestRightPadding;
+            bool shown = false;
+            // a restyle while it shows lets the button take its new natural width before the next frame pins it again
+            bool repin = false;
+            float pinMin = 0, pinPreferred = 0;
+            bool wrap = false;
+            TextOverflowModes overflow = TextOverflowModes.Overflow;
+            void ApplyPadding() => Button.Content.Padding(restPadding.Left, shown && !repin ? Mathf.CeilToInt(room) : RestRightPadding, restPadding.Top,
+                restPadding.Bottom);
+            void Unpin()
+            {
+                buttonLe.minWidth = pinMin;
+                buttonLe.preferredWidth = pinPreferred;
+            }
+            void Pin()
+            {
+                pinMin = buttonLe.minWidth;
+                pinPreferred = buttonLe.preferredWidth;
+                float width = buttonRt.rect.width;
+                if (width <= 0) return;
+                buttonLe.minWidth = buttonLe.preferredWidth = width;
+            }
+            KodeWindow.Styled(spinner.gameObject, th =>
+            {
+                float size = Mathf.Round(th.FontSize * 0.85f);
+                float fromRight = 5 + th.FontSize * th.Metrics.CaretScale + 4;
+                rt.sizeDelta = new Vector2(size, size);
+                rt.anchoredPosition = new Vector2(-fromRight, 0);
+                room = Mathf.Max(RestRightPadding, fromRight + size + 4);
+                if (!shown) return;
+                if (fitsText)
+                {
+                    Unpin();
+                    repin = true;
+                }
+                ApplyPadding();
+            });
+            window.AddSync(() =>
+            {
+                if (spinner == null) return;
+                if (repin && shown)
+                {
+                    repin = false;
+                    Pin();
+                    ApplyPadding();
+                }
+                bool now = Model.State == Headless.ListState.Loading;
+                if (now == shown) return;
+                shown = now;
+                spinner.SetBusy(now);
+                // the spinner is an overlay on the button: SetBusy's choice of a place in the layout is overridden
+                spinner.Layout.ignoreLayout = true;
+                if (now)
+                {
+                    wrap = label.enableWordWrapping;
+                    overflow = label.overflowMode;
+                    label.enableWordWrapping = false;
+                    label.overflowMode = TextOverflowModes.Ellipsis;
+                    if (fitsText) Pin();
+                }
+                else
+                {
+                    label.enableWordWrapping = wrap;
+                    label.overflowMode = overflow;
+                    if (fitsText) Unpin();
+                }
+                ApplyPadding();
+            });
         }
 
         static string StatusTextOf(Headless.ListState state)
         {
             switch (state)
             {
-                case Headless.ListState.Loading: return KodeWindow.Loc("#MechJeb_NewUI_ListLoading");
-                case Headless.ListState.Failed: return KodeWindow.Loc("#MechJeb_NewUI_ListFailed");
-                case Headless.ListState.Empty: return KodeWindow.Loc("#MechJeb_NewUI_ListEmpty");
+                case Headless.ListState.Loading: return KodeWindow.Loc(KodeKitHost.LocPrefix + "ListLoading");
+                case Headless.ListState.Failed: return KodeWindow.Loc(KodeKitHost.LocPrefix + "ListFailed");
+                case Headless.ListState.Empty: return KodeWindow.Loc(KodeKitHost.LocPrefix + "ListEmpty");
                 default: return null;
             }
         }
@@ -538,7 +646,7 @@ namespace KodeKit
             else
             {
                 // a typed text that matches no entry is a valid value: no "no match" line
-                statusLabel.tmpText.text = Model.FreeText ? "" : KodeWindow.Loc("#MechJeb_NewUI_FilterNone");
+                statusLabel.tmpText.text = Model.FreeText ? "" : KodeWindow.Loc(KodeKitHost.LocPrefix + "FilterNone");
             }
             // the tone is the part's: muted, red while the model's status slot is Invalid (Failed)
             if (statusPart != null) parts.PaintItem(Headless.ComboModel.StatusSlot, 0, statusPart);
@@ -577,7 +685,7 @@ namespace KodeKit
             b.Content.Spacing(4);
             UnityEngine.Object.Destroy(b.GetComponent<ClickFlash>());
             Image cross = KodeWindow.AddIcon(b, Sprites.Cross, false);
-            Tooltips.Add(b.gameObject, "#MechJeb_NewUI_ComboRemoveChip");
+            Tooltips.Add(b.gameObject, KodeKitHost.LocPrefix + "ComboRemoveChip");
             TMP_Text text = b.GetComponentInChildren<TMP_Text>();
             // Disabled with the drop-down: the binder repaints it from the model's part props
             chipParts.Add(StyledPart.Add(b.gameObject, Headless.StyleParts.ComboChip, b.GetComponent<Image>(), b.GetComponent<Button>(),
@@ -605,7 +713,8 @@ namespace KodeKit
             // the layer's reason reaches the model (an outside press, Escape, the owner, a scene change)
             Layer.Dismissed += d => Close(Headless.OpenState.FromDismiss(d));
 
-            Canvas root = Overlay.Root;
+            // the windows' canvas, or the combo's own on another display
+            Canvas root = Overlay.RootFor(Button);
             var canvasRt = (RectTransform)root.transform;
 
             // must be on the UI layer: UIMainCamera culls other layers (raycasts still work, so this fails silently)
@@ -672,8 +781,9 @@ namespace KodeKit
                 lastGroup = g;
                 int k = i;
                 UIButton b = rows[i] = KodeWindow.Button(panel, e[i], () => Model.Press(Headless.ComboModel.RowSlot, k, KodeWindow.Pointer), true);
-                // its fill only: the skin's button keeps its sprite and pointer states
-                painted[i] = StyledPart.Add(b.gameObject, Headless.StyleParts.ComboRow, b.GetComponent<Image>());
+                // its sprite, fill and label; the skin's button keeps its pointer states
+                painted[i] = StyledPart.Add(b.gameObject, Headless.StyleParts.ComboRow, b.GetComponent<Image>(), null,
+                    new[] { b.GetComponentInChildren<TMP_Text>() });
                 ReportHover(b.gameObject, this, () => k);
                 b.GetComponentInChildren<TMP_Text>().alignment = TextAlignmentOptions.Left;
                 if (Group != null) b.Content.Padding(14, 6, 1, 1);
@@ -775,7 +885,7 @@ namespace KodeKit
             var le = v.View.GetComponent<LayoutElement>() ?? v.View.gameObject.AddComponent<LayoutElement>();
             le.minWidth = le.preferredWidth = width;
             v.SetRowHeights((r, w) => Model.IsHeader(r) ? headerHeight : entryHeight);
-            statusLabel = v.EmptyLabel("#MechJeb_NewUI_FilterNone");
+            statusLabel = v.EmptyLabel(KodeKitHost.LocPrefix + "FilterNone");
             // list states, a multi-select and a typed text give the line the part's muted look (red when failed); a plain drop-down's
             // "No item matches." keeps the label's own
             statusPart = statusRows || Model.MultiSelect || Model.FreeText
@@ -838,7 +948,7 @@ namespace KodeKit
             {
                 th.Field.ApplySelectable(input, bg);
                 foreach (TMP_Text t in texts) th.ApplyText(t, th.Field.TextColor);
-                hint.text = KodeWindow.Loc("#MechJeb_NewUI_ComboFilterHint");
+                hint.text = KodeWindow.Loc(KodeKitHost.LocPrefix + "ComboFilterHint");
                 hint.fontStyle = FontStyles.Italic;
                 Color c = th.Field.TextColor;
                 hint.color = new Color(c.r, c.g, c.b, 0.45f);
@@ -895,7 +1005,8 @@ namespace KodeKit
             row.Entry.Content.ChildAlignment(TextAnchor.MiddleLeft);
             if (Group != null) row.Entry.Content.Padding(14, 6, 1, 1);
             if (dots != null) row.Dot = Dot(row.Entry, () => row.DotColor);
-            row.Part = StyledPart.Add(row.Entry.gameObject, Headless.StyleParts.ComboRow, row.Entry.GetComponent<Image>());
+            row.Part = StyledPart.Add(row.Entry.gameObject, Headless.StyleParts.ComboRow, row.Entry.GetComponent<Image>(), null,
+                new[] { row.Entry.GetComponentInChildren<TMP_Text>() });
             // chips: a check mark before the text, shown while the row is On (the skin's combo-check rules)
             if (Model.MultiSelect)
             {

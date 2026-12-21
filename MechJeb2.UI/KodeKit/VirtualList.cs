@@ -1,3 +1,5 @@
+// KodeKit's own uGUI factories build on each other: their [Obsolete] (for other mods' views) is not for KodeKit itself
+#pragma warning disable CS0618
 using System;
 using System.Collections.Generic;
 using KodeKit.Headless;
@@ -82,6 +84,9 @@ namespace KodeKit
             Action<TRow, int> bind, int spacing = 0)
             : this(w.AddSync, parent, height, count, create, rectOf, bind, spacing)
         {
+            // a list outside a window (the second constructor) has none to record in; the rows the first sync made are its own
+            w.ForgetNodes(View.transform);
+            w.Record(parent, View.gameObject, KodeKit.Headless.SpecKinds.List, Model);
         }
 
         /// <summary>
@@ -336,9 +341,9 @@ namespace KodeKit
         {
             switch (state)
             {
-                case ListState.Loading: return KodeWindow.Loc("#MechJeb_NewUI_ListLoading");
-                case ListState.Failed: return KodeWindow.Loc("#MechJeb_NewUI_ListFailed");
-                case ListState.Empty: return KodeWindow.Loc("#MechJeb_NewUI_ListEmpty");
+                case ListState.Loading: return KodeWindow.Loc(KodeKitHost.LocPrefix + "ListLoading");
+                case ListState.Failed: return KodeWindow.Loc(KodeKitHost.LocPrefix + "ListFailed");
+                case ListState.Empty: return KodeWindow.Loc(KodeKitHost.LocPrefix + "ListEmpty");
                 default: return null;
             }
         }

@@ -1,5 +1,6 @@
 using System;
 using KodeKit;
+using KodeKit.Headless;
 using KodeUI;
 using UnityEngine;
 
@@ -9,7 +10,7 @@ namespace MuMech.UI
     internal sealed class OpContext
     {
         public KodeWindow W;
-        public Layout Panel;
+        public IPart Panel;
         public Operation Op;
         public MechJebModuleManeuverPlanner Planner;
 
@@ -26,27 +27,31 @@ namespace MuMech.UI
     internal static class OpUi
     {
         /// <summary>A horizontal group that does not take the free width of its row.</summary>
-        public static Layout Group(UIObject parent)
+        public static IPart Group(IPart parent)
         {
-            Layout g = parent.Add<Layout>("Group");
+            // a headless window's group is a row node (taking no free width is its look)
+            if (KodeWindow.InHeadless(parent)) return SpecRecorders.Container(parent, SpecKinds.Row);
+            UIObject parentObject = KodeWindow.UI(parent);
+            Layout g = parentObject.Add<Layout>("Group");
             g.Horizontal().ControlChildSize(true, true).ChildForceExpand(false, false).Spacing(4).ChildAlignment(TextAnchor.MiddleLeft);
             g.Finish();
-            return g;
+            KodeWindow.RecordIn(parentObject, g.gameObject, KodeKit.Headless.SpecKinds.Row);
+            return KodeWindow.PartOf(g);
         }
 
         /// <summary>
         /// label [field] unit. <paramref name="stacked"/> puts a long label on its own line. <paramref name="history"/>: the field's input
         /// history key (null: none).
         /// </summary>
-        public static void LabeledField(KodeWindow w, UIObject parent, string label, Func<EditableDoubleMult> ed, string unit = null, bool stacked = false,
+        public static void LabeledField(KodeWindow w, IPart parent, string label, Func<EditableDoubleMult> ed, string unit = null, bool stacked = false,
             float width = 100, Action edited = null, string history = null) =>
             EditUi.Row(w, parent, label, ed, unit, width, stacked, edited, history);
 
         /// <summary>[x] label [field] unit</summary>
-        public static void ToggledField(KodeWindow w, UIObject parent, string label, Func<bool> get, Action<bool> set, Func<EditableDoubleMult> ed, string unit,
+        public static void ToggledField(KodeWindow w, IPart parent, string label, Func<bool> get, Action<bool> set, Func<EditableDoubleMult> ed, string unit,
             float width = 100)
         {
-            Layout row = KodeWindow.Row(parent);
+            IPart row = KodeWindow.Row(parent);
             w.Toggle(row, label, get, set);
             EditUi.Field(w, row, ed, width, label: label);
             if (!string.IsNullOrEmpty(unit)) KodeWindow.Label(row, unit);
@@ -59,23 +64,23 @@ namespace MuMech.UI
         }
 
         /// <summary>A TimeSelector: "Schedule the burn" [reference v] [of] [field]</summary>
-        public static void TimeSelectorRows(KodeWindow w, UIObject parent, TimeSelector ts)
+        public static void TimeSelectorRows(KodeWindow w, IPart parent, TimeSelector ts)
         {
             KodeWindow.Label(parent, "#MechJeb_Maneu_STB"); //Schedule the burn
-            Layout row = KodeWindow.Row(parent);
-            new ComboBox(w, row, () => ts._currentTimeRef, i => ts._currentTimeRef = i, () => ts.TimeRefNames, name: "#MechJeb_Maneu_STB"); //Schedule the burn
+            IPart row = KodeWindow.Row(parent);
+            w.Combo(row, () => ts._currentTimeRef, i => ts._currentTimeRef = i, () => ts.TimeRefNames, out _, "#MechJeb_Maneu_STB"); //Schedule the burn
 
-            Layout lead = Group(row);
+            IPart lead = Group(row);
             KodeWindow.Label(lead, "#MechJeb_of"); //"of"
             // the burn's time: its recent values with Up and Down, shared by every operation
             EditUi.Field(w, lead, () => ts.LeadTime, label: "#MechJeb_NewUI_Label_TimeFromNow").History("planner.leadTime"); //Time from now
-            w.Visible(lead.gameObject, () => Is(ts, TimeReference.X_FROM_NOW));
+            w.Visible(lead, () => Is(ts, TimeReference.X_FROM_NOW));
 
-            Layout altitude = Group(row);
+            IPart altitude = Group(row);
             KodeWindow.Label(altitude, "#MechJeb_of");
             EditUi.Field(w, altitude, () => ts.CircularizeAltitude, label: "#MechJeb_NewUI_Label_BurnAltitude").History("planner.burnAltitude"); //Burn altitude
             KodeWindow.Label(altitude, "km");
-            w.Visible(altitude.gameObject, () => Is(ts, TimeReference.ALTITUDE));
+            w.Visible(altitude, () => Is(ts, TimeReference.ALTITUDE));
         }
 
         /// <summary>An EditableAngle: [deg]° [min]' [sec]" [N/S/E/W]</summary>
@@ -83,13 +88,13 @@ namespace MuMech.UI
 
         /// <param name="label">The angle's name (null: the label right before the row, or before the fields in <paramref name="parent"/>); its
         /// fields are named "name °", "name '", "name \"" and its hemisphere "name N/S" (or E/W).</param>
-        public static void AngleRow(KodeWindow w, UIObject parent, Func<EditableAngle> angle, EditableAngle.Direction direction, bool ownRow = true,
+        public static void AngleRow(KodeWindow w, IPart parent, Func<EditableAngle> angle, EditableAngle.Direction direction, bool ownRow = true,
             string label = null)
         {
-            string name = KodeWindow.ShownLabel(label ?? KodeWindow.LabelBefore(parent));
+            string name = KodeWindow.ShownLabel(label ?? (KodeWindow.InHeadless(parent) ? SpecRecorders.LabelBefore(parent) : KodeWindow.LabelBefore(KodeWindow.UI(parent))));
             // with no name, the parts' own names (degrees, minutes, ...): never a bare unit
             string Named(string unit, string key) => name != null ? name + " " + unit : key;
-            UIObject row = ownRow ? (UIObject)KodeWindow.Row(parent) : parent;
+            IPart row = ownRow ? KodeWindow.Row(parent) : parent;
             EditUi.Field(w, row, () => angle().Degrees, 30, label: Named("°", "#MechJeb_NewUI_Label_Degrees"));
             KodeWindow.Label(row, "°");
             EditUi.Field(w, row, () => angle().Minutes, 30, label: Named("'", "#MechJeb_NewUI_Label_Minutes"));
@@ -98,25 +103,29 @@ namespace MuMech.UI
             KodeWindow.Label(row, "\"");
 
             string[] hemispheres = direction == EditableAngle.Direction.NS ? northSouth : eastWest;
-            w.Segmented(row, hemispheres, () => angle().Negative ? 1 : 0, i => angle().Negative = i == 1,
-                label: Named(direction == EditableAngle.Direction.NS ? "N/S" : "E/W", "#MechJeb_NewUI_Label_Hemisphere")).FlexibleLayout(0f, 0f);
+            IPart hemisphere = w.Segmented(row, hemispheres, () => angle().Negative ? 1 : 0, i => angle().Negative = i == 1,
+                label: Named(direction == EditableAngle.Direction.NS ? "N/S" : "E/W", "#MechJeb_NewUI_Label_Hemisphere"));
+            if (!KodeWindow.InHeadless(hemisphere)) KodeWindow.UI(hemisphere).FlexibleLayout(0f, 0f);
         }
 
         /// <summary>A wrapping text that changes (warnings, descriptions); re-laid out only when the text changes.</summary>
-        public static UIText DynamicParagraph(KodeWindow w, UIObject parent, Func<string> text, bool warn = false)
+        public static IPart DynamicParagraph(KodeWindow w, IPart parent, Func<string> text, bool warn = false)
         {
             string shown = text();
-            UIText p = KodeWindow.Paragraph(parent, string.IsNullOrEmpty(shown) ? " " : shown);
-            if (warn) KodeWindow.ToneText(p, KodeWindow.Tone.Warn);
+            IPart part = KodeWindow.Paragraph(parent, string.IsNullOrEmpty(shown) ? " " : shown);
+            if (warn) KodeWindow.ToneText(part, KodeWindow.Tone.Warn);
+            // a headless window's paragraph is its node's text
+            UIText p = KodeWindow.InHeadless(part) ? null : KodeWindow.TextOf(part).GetComponent<UIText>();
 
             w.AddSync(() =>
             {
                 string s = text();
                 if ((object)s == shown || s == shown) return;
                 shown = s;
-                p.Text(s);
+                if (p != null) p.Text(s);
+                else part.Node.Text = s;
             });
-            return p;
+            return part;
         }
     }
 }

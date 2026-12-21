@@ -13,9 +13,10 @@ namespace MuMech.MechJebKos
 {
     // ADDONS:MECHJEB:HOVERSLAMSIMULATION - reads MechJebModuleHoverslamSimulation.
     //
-    // Always-on predictor (enabled whenever in flight), so there is no ENABLED suffix. The read-out
-    // values are raw numbers (the GUI's formatted Impact/Ignition/Biome/etc. strings are omitted in
-    // favor of these). Time/coordinate outputs are NaN when there is no solution; check HASSOLUTION.
+    // The predictor runs while it has a user, as the landing predictor does: ENABLED adds or removes this script as one (the
+    // Hoverslam window's prediction switch and the engaged autopilot are others). The read-out values are raw numbers (the GUI's
+    // formatted Impact/Ignition/Biome/etc. strings are omitted in favor of these). Time/coordinate outputs are NaN when there is
+    // no solution; check HASSOLUTION.
     [KOSNomenclature("MechJebHoverslamSimulation")]
     public class HoverslamSimulationBinding : ComputerModuleBinding<MechJebModuleHoverslamSimulation>
     {
@@ -23,7 +24,10 @@ namespace MuMech.MechJebKos
 
         protected override void InitializeSuffixes()
         {
-            AddSuffix("HASSOLUTION", new Suffix<BooleanValue>(() => IsFinite(Module.IgnitionUT),
+            AddSuffix("ENABLED", new SetSuffix<BooleanValue>(() => Module.Enabled, value => SetUsersEnabled(value),
+                "Whether the simulation runs. It is off until a user turns it on: set it true to run it for this script. HASSOLUTION " +
+                "stays false until the first result, within a second or so."));
+            AddSuffix("HASSOLUTION",new Suffix<BooleanValue>(() => IsFinite(Module.IgnitionUT),
                 "True if the simulation currently has a landing solution."));
             AddSuffix("IGNITIONUT", new Suffix<ScalarValue>(() => Module.IgnitionUT,
                 "Universal time of suicide-burn ignition (NaN if no solution)."));

@@ -1,6 +1,4 @@
-#if !CSHARP_7_3
 #nullable disable
-#endif
 using System;
 using System.Collections.Generic;
 
@@ -28,7 +26,7 @@ namespace KodeKit.Headless
         /// <summary>On, chosen or selected (a switch that is on, the chosen segment, a selected list row).</summary>
         On = 8,
 
-        /// <summary>The part can't be used now (its Selectable isn't interactable).</summary>
+        /// <summary>The part can't be used now (its Selectable isn't interactable, its model is disabled, or a CanvasGroup above it is off).</summary>
         Disabled = 16,
 
         /// <summary>The part's value is refused (a field's text that doesn't parse).</summary>
@@ -207,19 +205,35 @@ namespace KodeKit.Headless
     }
 
     /// <summary>
+    /// Who wrote a rule: the library's skin (<see cref="Skins.Common"/>) or the theme's author (a theme's own rules, another mod's,
+    /// a setting's). Of two rules equally specific (part depth, then flag count), the theme's wins; specificity still comes first, so
+    /// a flagless theme rule doesn't beat a library rule that needs a state: an author rule that should beat a state rule names the
+    /// state.
+    /// </summary>
+    public enum StyleLayer
+    {
+        /// <summary>The skin's own rules (<see cref="Skins.Common"/>).</summary>
+        Library = 0,
+
+        /// <summary>A theme's rules, run after the library's (KodeKit's <c>Theme.Rules</c>).</summary>
+        Theme = 1
+    }
+
+    /// <summary>
     /// One rule of a <see cref="StyleSheet"/>: for a part (and the parts that refine it) when every flag of <see cref="Need"/> is
     /// set and none of <see cref="Not"/>, the values it sets. Made by <see cref="StyleSheet.Rule"/> and filled by its chained setters.
     /// </summary>
     [NotAWidget("data: one rule of a style sheet")]
     public sealed class StyleRule
     {
-        internal StyleRule(StyleSheet sheet, string part, StyleFlags need, StyleFlags not, int order)
+        internal StyleRule(StyleSheet sheet, string part, StyleFlags need, StyleFlags not, int order, StyleLayer layer)
         {
             this.sheet = sheet;
             Part = part;
             Need = need;
             Not = not;
             Order = order;
+            Layer = layer;
         }
 
         readonly StyleSheet sheet;
@@ -228,8 +242,11 @@ namespace KodeKit.Headless
         public StyleFlags Need { get; }
         public StyleFlags Not { get; }
 
-        /// <summary>Its place in the sheet: of two rules equally specific, the later wins.</summary>
+        /// <summary>Its place in the sheet: of two rules equally specific and in the same layer, the later wins.</summary>
         public int Order { get; }
+
+        /// <summary>The layer it was made in (<see cref="StyleSheet.Layer"/> then): of two rules equally specific, the theme's wins.</summary>
+        public StyleLayer Layer { get; }
 
         internal bool setsSprite, setsFill, setsTint, setsText, setsBold, setsHidden, setsAlpha;
         internal string sprite;
@@ -340,8 +357,10 @@ namespace KodeKit.Headless
     /// <list type="bullet">
     /// <item>A rule applies to its part and to every part that refines it: "button" to "button.primary" (a '.' after the name).</item>
     /// <item>Of the rules that match a part's state, the more specific is applied later and wins, value by value: first the deeper
-    /// part ("button.primary" over "button"), then the rule with more flags in <see cref="StyleRule.Need"/>, then the later rule.
+    /// part ("button.primary" over "button"), then the rule with more flags in <see cref="StyleRule.Need"/>, then the theme's rule
+    /// over the library's (<see cref="StyleLayer"/>), then the later rule.
     /// A rule sets only the values it names; the others come from the less specific rules, or the defaults (<see cref="StyleLook"/>).</item>
+    /// <item>New rules join the layer <see cref="Layer"/> names (the library's until it is changed).</item>
     /// <item><see cref="StyleRule.Not"/> excludes states: a rule with Not = On never matches an "on" part.</item>
     /// <item><see cref="Table"/> compiles a part's 256 looks at its first use and keeps them: a part then paints from an array index,
     /// with no matching and no allocation. The sheet is fixed from its first table: a rule added later throws.</item>
@@ -367,13 +386,16 @@ namespace KodeKit.Headless
         /// <summary>Whether a table was compiled (the sheet takes no more rules).</summary>
         public bool Frozen => tables.Count > 0;
 
+        /// <summary>The layer the rules made from now on join (<see cref="StyleLayer.Library"/> for a new sheet).</summary>
+        public StyleLayer Layer { get; set; }
+
         /// <summary>A new rule for <paramref name="part"/>, matching when the flags of <paramref name="need"/> are set and none of <paramref name="not"/>.</summary>
         public StyleRule Rule(string part, StyleFlags need = StyleFlags.None, StyleFlags not = StyleFlags.None)
         {
             if (string.IsNullOrEmpty(part)) throw new ArgumentException("a rule needs a part", nameof(part));
             if ((need & not) != 0) throw new ArgumentException($"rule for {part}: {need & not} is both needed and excluded");
             Changing();
-            var r = new StyleRule(this, part, need, not, rules.Count);
+            var r = new StyleRule(this, part, need, not, rules.Count, Layer);
             rules.Add(r);
             return r;
         }
@@ -404,11 +426,13 @@ namespace KodeKit.Headless
             for (int i = 0; i < rules.Count; i++)
                 if (rules[i].AppliesTo(part))
                     applicable.Add(rules[i]);
-            // the more specific last: deeper part, then more needed flags, then declaration order
+            // the more specific last: deeper part, then more needed flags, then the theme's layer over the library's, then
+            // declaration order
             applicable.Sort((a, b) =>
             {
                 int c = StyleRule.Depth(a.Part).CompareTo(StyleRule.Depth(b.Part));
                 if (c == 0) c = StyleStates.Bits(a.Need).CompareTo(StyleStates.Bits(b.Need));
+                if (c == 0) c = a.Layer.CompareTo(b.Layer);
                 return c != 0 ? c : a.Order.CompareTo(b.Order);
             });
             var looks = new StyleLook[StyleStates.Count];

@@ -796,6 +796,7 @@ namespace MechJebLibTest.PSGTests.AscentTests
 
             psg.PrimalFeasibility.ShouldBeZero(1e-5);
             psg.InitialPrimalFeasibility.ShouldBeLessThan(1.0);
+            ThrustDirectionChecks.ShouldFollowThePlan(solution);
 
             solution.OptimizeKSPStage().ShouldEqual(3);
             solution.TerminalKSPStage().ShouldEqual(3);

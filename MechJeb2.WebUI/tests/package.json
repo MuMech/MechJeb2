@@ -1,0 +1,16 @@
+{
+  "name": "mechjeb2-webui-tests",
+  "private": true,
+  "description": "Browser tests of MechJeb2.WebUI's page (web/) against a mock of the agent bridge",
+  "type": "module",
+  "scripts": {
+    "test": "playwright test",
+    "mock": "node mock/cli.mjs ../web"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using MuMech.AttitudeControllers;
 using KodeKit;
+using KodeKit.Headless;
 using KodeUI;
 using UnityEngine;
 using UnityEngine.UI;
@@ -16,8 +17,8 @@ namespace MuMech.UI
     /// </summary>
     internal static class AttitudeControllerPanels
     {
-        internal static readonly Dictionary<Type, Action<KodeWindow, UIObject, MechJebModuleAttitudeController>> Builders =
-            new Dictionary<Type, Action<KodeWindow, UIObject, MechJebModuleAttitudeController>>
+        internal static readonly Dictionary<Type, Action<KodeWindow, IPart, MechJebModuleAttitudeController>> Builders =
+            new Dictionary<Type, Action<KodeWindow, IPart, MechJebModuleAttitudeController>>
             {
                 { typeof(MJAttitudeController), (w, p, att) => BuildMJ(new Panel<MJAttitudeController>(w, p, att)) },
                 { typeof(KosAttitudeController), (w, p, att) => BuildKos(new Panel<KosAttitudeController>(w, p, att)) },
@@ -68,50 +69,65 @@ namespace MuMech.UI
         internal sealed class VectorGrid
         {
             readonly KodeWindow w;
-            public readonly UIObject Parent;
+            public readonly IPart Parent;
             KodeWindow.PropertyGrid grid;
 
             readonly bool magnitudeColumn;
 
             /// <param name="magnitudeColumn">a |v| column even when the first row has no magnitude</param>
-            public VectorGrid(KodeWindow w, UIObject parent, bool magnitudeColumn = false)
+            public VectorGrid(KodeWindow w, IPart parent, bool magnitudeColumn = false)
             {
                 this.w = w;
                 Parent = parent;
                 this.magnitudeColumn = magnitudeColumn;
             }
 
-            static UIText Cell(UIObject row, string text, bool dim)
+            // a column's heading, drawn in a cell as wide as the numbers' template, flush right and dim
+            static void HeadCell(IPart row, string text)
             {
-                UIText t = KodeWindow.LiveLabel(row, text, false);
+                if (KodeWindow.InHeadless(row))
+                {
+                    KodeWindow.Label(row, text);
+                    return;
+                }
+                UIText t = KodeWindow.TextOf(KodeWindow.LiveLabel(row, text, false)).GetComponent<UIText>();
                 t.tmpText.alignment = TMPro.TextAlignmentOptions.Right;
-                t.Text(dim ? text : "");
-                if (dim) KodeWindow.ToneText(t, KodeWindow.Tone.Dim);
-                return t;
+                t.Text(text);
+                KodeWindow.ToneText(t, KodeWindow.Tone.Dim);
+            }
+
+            // a number's cell, sized from its template, flush right, empty until the first fill
+            static CharText Cell(IPart row, string template)
+            {
+                CharText text = KodeWindow.LiveText(row, template, false, out IPart cell);
+                if (KodeWindow.InHeadless(row)) return text;
+                KodeWindow.AlignRight(cell);
+                KodeWindow.TextOf(cell).GetComponent<UIText>().Text("");
+                return text;
             }
 
             /// <summary>A row; its numbers are refilled every frame while <paramref name="active"/> holds.</summary>
             public void Row(string label, Func<bool> active, Func<Vector3d> get, bool sci, bool magnitude)
             {
                 // a new table when something else was added after the last one
-                if (grid == null || grid.Table.transform.GetSiblingIndex() != Parent.transform.childCount - 1)
+                if (grid == null || !KodeWindow.IsLastIn(grid.Part, Parent))
                 {
                     grid = w.Properties(Parent);
                     grid.FlexibleColumn = 0;
-                    Layout head = grid.Row();
+                    IPart head = grid.RowPart();
                     KodeWindow.Label(head, "");
                     // the columns take the width of the numbers below
-                    foreach (string axis in new[] { "X", "Y", "Z" }) Cell(head, axis, true);
-                    if (magnitude || magnitudeColumn) Cell(head, "|v|", true);
+                    foreach (string axis in new[] { "X", "Y", "Z" }) HeadCell(head, axis);
+                    if (magnitude || magnitudeColumn) HeadCell(head, "|v|");
                 }
 
-                Layout row = grid.Row();
+                IPart row = grid.RowPart();
                 KodeWindow.Label(row, label);
                 string t = sci ? "-9.99E+07" : "-9999.999";
-                var x = new CharText(Cell(row, t, false).tmpText);
-                var y = new CharText(Cell(row, t, false).tmpText);
-                var z = new CharText(Cell(row, t, false).tmpText);
-                CharText m = magnitude ? new CharText(Cell(row, "9999.999", false).tmpText) : null;
+                CharText x = Cell(row, t);
+                CharText y = Cell(row, t);
+                CharText z = Cell(row, t);
+                CharText m = magnitude ? Cell(row, "9999.999") : null;
                 w.AddSync(() =>
                 {
                     if (!active()) return;
@@ -141,9 +157,9 @@ namespace MuMech.UI
         {
             readonly KodeWindow w;
             readonly MechJebModuleAttitudeController att;
-            public readonly UIObject Parent;
+            public readonly IPart Parent;
 
-            public Panel(KodeWindow w, UIObject parent, MechJebModuleAttitudeController att)
+            public Panel(KodeWindow w, IPart parent, MechJebModuleAttitudeController att)
             {
                 this.w = w;
                 Parent = parent;
@@ -156,7 +172,7 @@ namespace MuMech.UI
             /// <summary>The controller when it is the active one, otherwise null.</summary>
             public T C => att.Controller as T;
 
-            public Layout Row(UIObject parent = null) => KodeWindow.Row(parent ?? Parent);
+            public IPart Row(IPart parent = null) => KodeWindow.Row(parent ?? Parent);
 
             public Func<bool> When(Func<T, bool> condition) => () =>
             {
@@ -164,13 +180,13 @@ namespace MuMech.UI
                 return c != null && condition(c);
             };
 
-            public void Hide(UIObject o, Func<T, bool> condition) => w.Visible(o.gameObject, When(condition));
+            public void Hide(IPart o, Func<T, bool> condition) => w.Visible(o, When(condition));
 
-            public Layout Indented(Func<T, bool> condition)
+            public IPart Indented(Func<T, bool> condition)
             {
-                Layout row = Row();
+                IPart row = Row();
                 KodeWindow.Space(row, 20);
-                Layout panel = KodeWindow.Panel(row);
+                IPart panel = KodeWindow.Panel(row);
                 if (condition != null) Hide(row, condition);
                 return panel;
             }
@@ -181,21 +197,41 @@ namespace MuMech.UI
                 if (c != null) action(c);
             });
 
-            public Toggle Tog(UIObject parent, string text, Func<T, bool> get, Action<T, bool> set) =>
-                w.Toggle(parent, text, () =>
+            Func<bool> Getter(Func<T, bool> get) => () =>
+            {
+                T c = C;
+                return c != null && get(c);
+            };
+
+            Action<bool> Setter(Action<T, bool> set) => v =>
+            {
+                T c = C;
+                if (c != null) set(c, v);
+            };
+
+            public IPart Tog(IPart parent, string text, Func<T, bool> get, Action<T, bool> set) =>
+                w.Toggle(parent, text, Getter(get), Setter(set));
+
+            /// <summary>
+            /// A switch alone in a fixed-width column of a grid row (<see cref="Column"/>), named <paramref name="name"/>: drawn in a uGUI
+            /// object with no node of its own, in a headless window in a row node of its own.
+            /// </summary>
+            public void ColumnTog(IPart row, float width, string name, Func<T, bool> get, Action<T, bool> set)
+            {
+                if (KodeWindow.InHeadless(row))
                 {
-                    T c = C;
-                    return c != null && get(c);
-                }, v =>
-                {
-                    T c = C;
-                    if (c != null) set(c, v);
-                });
+                    w.Named(Tog(KodeWindow.Row(row), "", get, set), name);
+                    return;
+                }
+#pragma warning disable CS0618 // a column made by Column has no node of its own: its part would be the row
+                w.Named(w.Toggle(Column(row, width), "", Getter(get), Setter(set)), name);
+#pragma warning restore CS0618
+            }
 
             public void Tog(string text, Func<T, bool> get, Action<T, bool> set) => Tog(Parent, text, get, set);
 
             /// <summary>[field] on the active controller's editable; <paramref name="label"/> names it (null: the label right before it).</summary>
-            public void Fld(UIObject row, Func<T, EditableDoubleMult> ed, float width, string label = null)
+            public void Fld(IPart row, Func<T, EditableDoubleMult> ed, float width, string label = null)
             {
                 EditFields.Field(w, row, () =>
                 {
@@ -223,7 +259,7 @@ namespace MuMech.UI
             /// <summary>label (flexible)... [field]</summary>
             public void Edit(string label, Func<T, EditableDoubleMult> ed, float width, bool flexibleLabel = false)
             {
-                Layout row = Row();
+                IPart row = Row();
                 KodeWindow.Label(row, label, flexibleLabel);
                 Fld(row, ed, width);
             }
@@ -231,7 +267,7 @@ namespace MuMech.UI
             /// <summary>[x] label [field]</summary>
             public void ToggleEdit(string label, Func<T, bool> get, Action<T, bool> set, Func<T, EditableDoubleMult> ed, float width)
             {
-                Layout row = Row();
+                IPart row = Row();
                 Tog(row, label, get, set);
                 Fld(row, ed, width, label);
             }
@@ -240,13 +276,13 @@ namespace MuMech.UI
             VectorGrid vectors;
 
             public void Vec(string label, Func<T, Vector3d> get, Action<CharText, Vector3d> format = null, string template = null,
-                UIObject parent = null)
+                IPart parent = null)
             {
                 // the plain, scientific and magnitude vectors as X, Y, Z columns; the other formats on a row of their own
                 bool plain = format == null || format == Plain, sci = format == PlainSci, magnitude = format == WithMagnitude;
                 if (plain || sci || magnitude)
                 {
-                    UIObject into = parent ?? Parent;
+                    IPart into = parent ?? Parent;
                     if (vectors == null || vectors.Parent != into) vectors = new VectorGrid(w, into);
                     vectors.Row(label, () => C != null, () =>
                     {
@@ -256,17 +292,16 @@ namespace MuMech.UI
                     return;
                 }
 
-                Layout row = Row(parent);
+                IPart row = Row(parent);
                 KodeWindow.Label(row, label, true);
                 Value(row, get, format, template);
             }
 
-            public void Value(UIObject row, Func<T, Vector3d> get, Action<CharText, Vector3d> format = null, string template = null)
+            public void Value(IPart row, Func<T, Vector3d> get, Action<CharText, Vector3d> format = null, string template = null)
             {
                 format ??= Plain;
-                UIText value = KodeWindow.LiveLabel(row, template ?? PlainTemplate, false);
-                value.tmpText.alignment = TMPro.TextAlignmentOptions.Right;
-                var text = new CharText(value.tmpText);
+                CharText text = KodeWindow.LiveText(row, template ?? PlainTemplate, false, out IPart value);
+                KodeWindow.AlignRight(value);
                 w.AddSync(() =>
                 {
                     T c = C;
@@ -284,7 +319,7 @@ namespace MuMech.UI
             });
         }
 
-        static void Magnitude<T>(Panel<T> p, string label, Func<T, Vector3d> get, UIObject parent = null) where T : BaseAttitudeController =>
+        static void Magnitude<T>(Panel<T> p, string label, Func<T, Vector3d> get, IPart parent = null) where T : BaseAttitudeController =>
             p.Vec(label, get, WithMagnitude, VectorTemplate, parent);
 
         static Vector3d Moi(Vessel v) => v == null ? Vector3d.zero : (Vector3d)v.MOI;
@@ -296,11 +331,11 @@ namespace MuMech.UI
             p.Button("#MechJeb_adv_reset_button", c => c.ResetConfig()); //"Reset"
             p.Tog("#MechJeb_AttitudeController_checkbox1", c => c.TfAutoTune, (c, v) => c.TfAutoTune = v); //" Auto-tuning"
 
-            Layout tf = p.Indented(null);
+            IPart tf = p.Indented(null);
 
-            Layout manual = KodeWindow.Panel(tf);
+            IPart manual = KodeWindow.Panel(tf);
             KodeWindow.Paragraph(manual, "#MechJeb_AttitudeController_label1"); //"Larger ship do better with a larger Tf"
-            Layout row = p.Row(manual);
+            IPart row = p.Row(manual);
             KodeWindow.Label(row, "#MechJeb_AttitudeController_label2", true); //"Tf (s)"
             KodeWindow.Label(row, "#MechJeb_AttitudeController_label3"); //"P"
             p.Fld(row, c => c._uiTfX, 40);
@@ -310,9 +345,9 @@ namespace MuMech.UI
             p.Fld(row, c => c._uiTfZ, 40);
             p.Hide(manual, c => !c.TfAutoTune);
 
-            Layout auto = KodeWindow.Panel(tf);
+            IPart auto = KodeWindow.Panel(tf);
             p.Vec("#MechJeb_AttitudeController_label6", c => c._tfV, parent: auto); //"Tf"
-            Layout range = p.Row(auto);
+            IPart range = p.Row(auto);
             KodeWindow.Label(range, "#MechJeb_AttitudeController_label7", true); //"Tf range"
             KodeWindow.Label(range, "#MechJeb_AttitudeController_label8"); //"min"
             p.Fld(range, c => c._uiTfMin, 50);
@@ -352,7 +387,7 @@ namespace MuMech.UI
 
         static void Factor(Panel<MJAttitudeController> p, string left, Func<MJAttitudeController, EditableDoubleMult> ed, string unit)
         {
-            Layout row = p.Row();
+            IPart row = p.Row();
             KodeWindow.Label(row, left);
             p.Fld(row, ed, 50);
             if (unit.Length > 0) KodeWindow.Label(row, unit);
@@ -363,13 +398,13 @@ namespace MuMech.UI
 
         static void BuildKos(Panel<KosAttitudeController> p)
         {
-            p.Edit("Max stopping time", c => c.MaxStoppingTime, 40);
-            p.Edit("Roll control range", c => c.RollControlRange, 40);
-            Layout diag = Diagnostics(p, "KosControllerDiagnostics");
-            p.Vec("Actuation", c => c._actuation, parent: diag);
-            p.Vec("Phi vector", c => c._phiVector, parent: diag);
-            p.Vec("Target torque", c => c._targetTorque, parent: diag);
-            p.Vec("Control torque", c => c._controlTorque, parent: diag);
+            p.Edit("#MechJeb_HybridController_label1", c => c.MaxStoppingTime, 40); //Max stopping time
+            p.Edit("#MechJeb_HybridController_checkbox2", c => c.RollControlRange, 40); //Roll control range
+            IPart diag = Diagnostics(p, "KosControllerDiagnostics");
+            p.Vec("#MechJeb_HybridController_label2", c => c._actuation, parent: diag); //Actuation
+            p.Vec("#MechJeb_HybridController_label3", c => c._phiVector, parent: diag); //Phi vector
+            p.Vec("#MechJeb_HybridController_label4", c => c._targetTorque, parent: diag); //Target torque
+            p.Vec("#MechJeb_HybridController_label5", c => c._controlTorque, parent: diag); //Control torque
         }
 
         // ---- HybridController ----
@@ -380,11 +415,11 @@ namespace MuMech.UI
             p.Edit("#MechJeb_HybridController_label1", c => c.MaxStoppingTime, 60); //"MaxStoppingTime"
             p.ToggleEdit("#MechJeb_HybridController_checkbox2", c => c.UseControlRange, (c, v) => c.UseControlRange = v, //"RollControlRange"
                 c => c.RollControlRange, 60);
-            Layout diag = Diagnostics(p, "HybridControllerDiagnostics");
+            IPart diag = Diagnostics(p, "HybridControllerDiagnostics");
             p.Vec("#MechJeb_HybridController_label2", c => c._actuation, parent: diag); //"Actuation"
             p.Vec("#MechJeb_HybridController_label3", c => c._phiVector, parent: diag); //"Phi vector"
-            p.Vec("Omega", c => c._omega, parent: diag);
-            p.Vec("Max omega", c => c._maxOmega, parent: diag);
+            p.Vec("#MechJeb_NewUI_AttOmega", c => c._omega, parent: diag); //Omega
+            p.Vec("#MechJeb_NewUI_AttMaxOmega", c => c._maxOmega, parent: diag); //Max omega
             p.Vec("#MechJeb_HybridController_label4", c => c._targetTorque, parent: diag); //"Target torque"
             p.Vec("#MechJeb_HybridController_label5", c => c._controlTorque, parent: diag); //"Control torque"
             Magnitude(p, "#MechJeb_HybridController_label6", c => p.Att.Inertia, diag); //"Inertia"
@@ -394,8 +429,9 @@ namespace MuMech.UI
 
         static void BuildBetter(Panel<BetterController> p)
         {
-            p.ToggleEdit("Maximum Stopping Time", c => c.UseStoppingTime, (c, v) => c.UseStoppingTime = v, c => c.MaxStoppingTime, 60);
-            p.ToggleEdit("Minimum Flip Time", c => c.UseFlipTime, (c, v) => c.UseFlipTime = v, c => c.MinFlipTime, 60);
+            p.ToggleEdit("#MechJeb_NewUI_BetterMaxStoppingTime", c => c.UseStoppingTime, (c, v) => c.UseStoppingTime = v, c => c.MaxStoppingTime, 60); //Maximum Stopping Time
+            p.Edit("#MechJeb_NewUI_BetterMaxStoppingAngle", c => c.MaxStoppingAngle, 60); //Maximum Stopping Angle
+            p.ToggleEdit("#MechJeb_NewUI_BetterMinFlipTime", c => c.UseFlipTime, (c, v) => c.UseFlipTime = v, c => c.MinFlipTime, 60); //Minimum Flip Time
             p.ToggleEdit("#MechJeb_HybridController_checkbox2", c => c.UseControlRange, (c, v) => c.UseControlRange = v, //"RollControlRange"
                 c => c.RollControlRange, 60);
             p.Sync(c => c.FixFlipTime());
@@ -403,88 +439,104 @@ namespace MuMech.UI
             const float COL1 = 100;
             const float COL = 56;
 
-            Layout head = p.Row();
+            IPart head = p.Row();
             Cell(head, "", COL1, true);
-            Cell(head, "Velocity", COL, false);
-            Cell(head, "Position", COL, false);
+            Cell(head, "#MechJeb_NewUI_BetterVelocity", COL, false); //Velocity
+            Cell(head, "#MechJeb_NewUI_BetterPosition", COL, false); //Position
 
-            Grid(p, "Gain (Kp)", "Proportional gain of the PID.", c => c.VelKp, c => c.PosKp);
-            Grid(p, "Integral time (Ti)", "Integral time constant, in seconds: smaller corrects a lasting error faster.", c => c.VelTi, c => c.PosTi);
-            Grid(p, "Derivative time (Td)", "Derivative time constant, in seconds: larger damps more.", c => c.VelTd, c => c.PosTd);
-            Grid(p, "Filter (N)", "Derivative filter: the derivative term is low-pass filtered at N / Td.", c => c.VelN, c => c.PosN);
-            Grid(p, "P weight (B)", "Setpoint weight of the proportional term.", c => c.VelB, c => c.PosB);
-            Grid(p, "D weight (C)", "Setpoint weight of the derivative term.", c => c.VelC, c => c.PosC);
-            Grid(p, "Deadband", "Errors smaller than this are treated as zero.", c => c.VelDeadband, c => c.PosDeadband);
-            Grid(p, "Smooth in", "Smoothing of the input.", c => c.VelSmoothIn, c => c.PosSmoothIn);
-            Grid(p, "Smooth out", "Smoothing of the output.", c => c.VelSmoothOut, c => c.PosSmoothOut);
+            // the fields keep their English names: an agent's name for a control is the same in every language
+            Grid(p, "#MechJeb_NewUI_BetterKp", "Gain (Kp)", c => c.VelKp, c => c.PosKp);
+            Grid(p, "#MechJeb_NewUI_BetterTi", "Integral time (Ti)", c => c.VelTi, c => c.PosTi);
+            Grid(p, "#MechJeb_NewUI_BetterTd", "Derivative time (Td)", c => c.VelTd, c => c.PosTd);
+            Grid(p, "#MechJeb_NewUI_BetterN", "Filter (N)", c => c.VelN, c => c.PosN);
+            Grid(p, "#MechJeb_NewUI_BetterB", "P weight (B)", c => c.VelB, c => c.PosB);
+            Grid(p, "#MechJeb_NewUI_BetterC", "D weight (C)", c => c.VelC, c => c.PosC);
+            Grid(p, "#MechJeb_NewUI_BetterDeadband", "Deadband", c => c.VelDeadband, c => c.PosDeadband);
+            Grid(p, "#MechJeb_NewUI_BetterSmoothIn", "Smooth in", c => c.VelSmoothIn, c => c.PosSmoothIn);
+            Grid(p, "#MechJeb_NewUI_BetterSmoothOut", "Smooth out", c => c.VelSmoothOut, c => c.PosSmoothOut);
 
             // "Clegg" once, as the row's label, a toggle under each of the Velocity and Position fields
-            Layout clegg = p.Row();
-            Tooltips.Add(Cell(clegg, "Clegg", COL1, true).gameObject, "Clegg integrator: the integral term resets when the error changes sign.");
-            p.W.Named(p.Tog(Column(clegg, COL), "", c => c.VelClegg, (c, v) => c.VelClegg = v), "Clegg (velocity)");
-            p.W.Named(p.Tog(Column(clegg, COL), "", c => c.PosClegg, (c, v) => c.PosClegg = v), "Clegg (position)");
+            IPart clegg = p.Row();
+            Cell(clegg, "#MechJeb_NewUI_BetterClegg", COL1, true); //Clegg
+            p.ColumnTog(clegg, COL, "Clegg (velocity)", c => c.VelClegg, (c, v) => c.VelClegg = v);
+            p.ColumnTog(clegg, COL, "Clegg (position)", c => c.PosClegg, (c, v) => c.PosClegg = v);
 
-            p.Edit("Smooth torque", c => c.SmoothTorque, 50);
-            p.Edit("Soften", c => c.Soften, 50);
-            p.Button("Reset tuning values", c => c.Defaults());
+            p.Edit("#MechJeb_NewUI_BetterSmoothTorque", c => c.SmoothTorque, 50); //Smooth torque
+            p.Edit("#MechJeb_NewUI_BetterSoften", c => c.Soften, 50); //Soften
+            p.Button("#MechJeb_NewUI_BetterResetTuning", c => c.Defaults()); //Reset tuning values
 
-            Layout diag = Diagnostics(p, "BetterControllerDiagnostics");
-            p.Vec("Pos P term", c => new Vector3d(c._posPID[0].PTerm, c._posPID[1].PTerm, c._posPID[2].PTerm), PlainSci, SciTemplate, diag);
-            p.Vec("Pos I term", c => new Vector3d(c._posPID[0].ITerm, c._posPID[1].ITerm, c._posPID[2].ITerm), PlainSci, SciTemplate, diag);
-            p.Vec("Pos D term", c => new Vector3d(c._posPID[0].DTerm, c._posPID[1].DTerm, c._posPID[2].DTerm), PlainSci, SciTemplate, diag);
-            p.Vec("Vel P term", c => new Vector3d(c._velPID[0].PTerm, c._velPID[1].PTerm, c._velPID[2].PTerm), PlainSci, SciTemplate, diag);
-            p.Vec("Vel I term", c => new Vector3d(c._velPID[0].ITerm, c._velPID[1].ITerm, c._velPID[2].ITerm), PlainSci, SciTemplate, diag);
-            p.Vec("Vel D term", c => new Vector3d(c._velPID[0].DTerm, c._velPID[1].DTerm, c._velPID[2].DTerm), PlainSci, SciTemplate, diag);
+            IPart options = p.W.Section(p.Parent, "#MechJeb_NewUI_BetterOptions", true, "BetterControllerOptions"); //Options
+            var s = new Panel<BetterController>(p.W, options, p.Att);
+            s.Tog(options, "#MechJeb_NewUI_BetterNoseFirst", c => c.UseNosePointing, (c, v) => c.UseNosePointing = v); //Nose first, roll blended in
+            s.Edit("#MechJeb_NewUI_BetterRollFade", c => c.RollFadeAngle, 50); //Roll fade angle
+
+            IPart diag = Diagnostics(p, "BetterControllerDiagnostics");
+            p.Vec("#MechJeb_NewUI_BetterPosP", c => new Vector3d(c._posPID[0].PTerm, c._posPID[1].PTerm, c._posPID[2].PTerm), PlainSci, SciTemplate, diag);
+            p.Vec("#MechJeb_NewUI_BetterPosI", c => new Vector3d(c._posPID[0].ITerm, c._posPID[1].ITerm, c._posPID[2].ITerm), PlainSci, SciTemplate, diag);
+            p.Vec("#MechJeb_NewUI_BetterPosD", c => new Vector3d(c._posPID[0].DTerm, c._posPID[1].DTerm, c._posPID[2].DTerm), PlainSci, SciTemplate, diag);
+            p.Vec("#MechJeb_NewUI_BetterVelP", c => new Vector3d(c._velPID[0].PTerm, c._velPID[1].PTerm, c._velPID[2].PTerm), PlainSci, SciTemplate, diag);
+            p.Vec("#MechJeb_NewUI_BetterVelI", c => new Vector3d(c._velPID[0].ITerm, c._velPID[1].ITerm, c._velPID[2].ITerm), PlainSci, SciTemplate, diag);
+            p.Vec("#MechJeb_NewUI_BetterVelD", c => new Vector3d(c._velPID[0].DTerm, c._velPID[1].DTerm, c._velPID[2].DTerm), PlainSci, SciTemplate, diag);
 
             // a second grid under the first, in the same fold
-            Layout state = KodeWindow.Panel(diag);
-            p.Vec("Current", c => c._current, parent: state);
-            p.Vec("Desired", c => c._desired, parent: state);
-            p.Vec("Error", c => c._error, parent: state);
-            p.Vec("Target omega", c => c._targetOmega, parent: state);
-            p.Vec("Omega", c => c._vessel == null ? Vector3d.zero : c._vessel.angularVelocityD, parent: state);
+            IPart state = KodeWindow.Panel(diag);
+            p.Vec("#MechJeb_NewUI_BetterCurrent", c => c._current, parent: state); //Current
+            p.Vec("#MechJeb_NewUI_BetterDesired", c => c._desired, parent: state); //Desired
+            p.Vec("#MechJeb_AttitudeController_label15", c => c._error, parent: state); //Error
+            p.Vec("#MechJeb_NewUI_BetterTargetOmega", c => c._targetOmega, parent: state); //Target omega
+            p.Vec("#MechJeb_NewUI_AttOmega", c => c._vessel == null ? Vector3d.zero : c._vessel.angularVelocityD, parent: state); //Omega
             p.Vec("#MechJeb_HybridController_label2", c => c._actuation, parent: state); //"Actuation"
             p.Vec("#MechJeb_HybridController_label4", c => c._targetTorque, parent: state); //"Target torque"
             p.Vec("#MechJeb_HybridController_label5", c => c._controlTorque, parent: state); //"Control torque"
-            p.Vec("Target alpha", c => c._targetAlpha, parent: state);
-            p.Vec("Max alpha", c => c._maxAlpha, parent: state);
+            p.Vec("#MechJeb_NewUI_BetterTargetAlpha", c => c._targetAlpha, parent: state); //Target alpha
+            p.Vec("#MechJeb_NewUI_BetterMaxAlpha", c => c._maxAlpha, parent: state); //Max alpha
             p.Vec("MOI", c => Moi(c._vessel), parent: state);
-            p.Vec("Response speed", c => p.Att.VesselState == null ? Vector3d.zero : p.Att.VesselState.TorqueResponseSpeed, parent: state);
+            p.Vec("#MechJeb_NewUI_BetterResponseSpeed", c => p.Att.VesselState == null ? Vector3d.zero : p.Att.VesselState.TorqueResponseSpeed, parent: state); //Response speed
+            p.Vec("#MechJeb_NewUI_BetterRollWeight", c => new Vector3d(0, c._rollWeight, 0), parent: state); //Roll weight
         }
 
         /// <summary>A text in a cell of fixed width (or a flexible one), so the columns of a grid line up with its fields.</summary>
-        static UIText Cell(UIObject row, string text, float width, bool flexible)
+        static IPart Cell(IPart row, string text, float width, bool flexible)
         {
-            UIText t = KodeWindow.Label(row, text, flexible);
-            var le = t.gameObject.GetComponent<LayoutElement>() ?? t.gameObject.AddComponent<LayoutElement>();
+            IPart t = KodeWindow.Label(row, text, flexible);
+            // its width is the drawn grid's look only
+            if (KodeWindow.InHeadless(t)) return t;
+            GameObject go = KodeWindow.ObjectOf(t);
+            var le = go.GetComponent<LayoutElement>() ?? go.AddComponent<LayoutElement>();
             le.minWidth = flexible ? 60 : width;
             if (!flexible) le.preferredWidth = width;
             return t;
         }
 
         /// <summary>The controller's live read-outs, folded under "Diagnostics" (closed at first, remembered for the session per key).</summary>
-        static Layout Diagnostics<T>(Panel<T> p, string key) where T : BaseAttitudeController =>
+        static IPart Diagnostics<T>(Panel<T> p, string key) where T : BaseAttitudeController =>
             p.W.Section(p.Parent, KSP.Localization.Localizer.Format("#MechJeb_NewUI_Diagnostics"), false, key); //Diagnostics
 
-        /// <summary>A fixed-width column in a grid row, for a widget that would otherwise stretch (a toggle row).</summary>
-        static Layout Column(UIObject row, float width)
+        /// <summary>A fixed-width column in a grid row, for a widget that would otherwise stretch (a toggle row); a uGUI object of the view's, recorded as a row.</summary>
+        static Layout Column(IPart row, float width)
         {
-            Layout col = row.Add<Layout>("Column");
+            Layout col = KodeWindow.UI(row).Add<Layout>("Column");
             col.Horizontal().ControlChildSize(true, true).ChildForceExpand(true, false);
             col.Finish();
+            // a row in the description, so the widget in it stays one cell of the grid row
+            KodeWindow.RecordIn(KodeWindow.UI(row), col.gameObject, KodeKit.Headless.SpecKinds.Row);
             var le = col.gameObject.GetComponent<LayoutElement>() ?? col.gameObject.AddComponent<LayoutElement>();
             le.minWidth = le.preferredWidth = width;
             le.flexibleWidth = 0;
             return col;
         }
 
-        static void Grid(Panel<BetterController> p, string label, string tooltip, Func<BetterController, EditableDoubleMult> vel,
+        /// <summary>
+        /// A label ('#key', its tooltip the key's _tooltip) and the velocity and position fields, named "<paramref name="name"/> (velocity)"
+        /// and "(position)".
+        /// </summary>
+        static void Grid(Panel<BetterController> p, string key, string name, Func<BetterController, EditableDoubleMult> vel,
             Func<BetterController, EditableDoubleMult> pos)
         {
-            Layout row = p.Row();
-            Tooltips.Add(Cell(row, label, 100, true).gameObject, tooltip);
-            p.Fld(row, vel, 56, label + " (velocity)");
-            p.Fld(row, pos, 56, label + " (position)");
+            IPart row = p.Row();
+            Cell(row, key, 100, true);
+            p.Fld(row, vel, 56, name + " (velocity)");
+            p.Fld(row, pos, 56, name + " (position)");
         }
     }
 }

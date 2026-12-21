@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using KodeKit;
+using KodeKit.Headless;
 using KodeUI;
 using KSP.Localization;
 using TMPro;
@@ -14,7 +15,7 @@ namespace MuMech.UI
     /// Built once from the window's item list; rebuilt when the list changes in the window editor. Values refresh at the
     /// window's refresh rate.
     /// </summary>
-    [KodeViewFor(typeof(MechJebModuleCustomInfoWindow))]
+    [KodeViewFor(typeof(MechJebModuleCustomInfoWindow), Headless = true)]
     public class CustomInfoWindowView : KodeView
     {
         readonly MechJebModuleCustomInfoWindow window;
@@ -63,30 +64,34 @@ namespace MuMech.UI
         protected override void BuildContents(KodeWindow w)
         {
             built = window.items.ToArray();
-            UIObject r = w.Root;
+            IPart r = w.RootPart;
 
             builtCompact = window.Compact;
-            w.Behaviour.ThemeOverride = WindowTheme;
-            w.Behaviour.Restyle(); // the frame and title bar were styled before the override existed
-
-            // the title follows renames from the editor
-            TMP_Text title = w.TitleRow.GetComponentInChildren<TMP_Text>();
-            string shownTitle = window.title;
-            w.AddSync(() =>
+            // the window's own Compact and its title's renames are its title bar's and its look: a headless window has neither
+            if (!w.IsHeadlessWindow)
             {
-                if (window.title == shownTitle) return;
-                shownTitle = window.title;
-                title.text = shownTitle;
-            });
+                w.Behaviour.ThemeOverride = WindowTheme;
+                w.Behaviour.Restyle(); // the frame and title bar were styled before the override existed
+
+                // the title follows renames from the editor
+                TMP_Text title = w.TitleRow.GetComponentInChildren<TMP_Text>();
+                string shownTitle = window.title;
+                w.AddSync(() =>
+                {
+                    if (window.title == shownTitle) return;
+                    shownTitle = window.title;
+                    title.text = shownTitle;
+                });
+            }
 
             // edit this window, copy its sharing string: icons beside the close button
             if (window.Core.GetComputerModule<MechJebModuleCustomWindowEditor>() is { TechLocked: false } editor)
-                w.TitleIcon(Sprites.Edit, "#MechJeb_NewUI_EditWindow_tooltip", () => //Edit this window
+                w.TitleIconPart(Sprites.Edit, "#MechJeb_NewUI_EditWindow_tooltip", () => //Edit this window
                 {
                     editor.Enabled = true;
                     editor.editedWindow = window;
                 });
-            w.TitleIcon(Sprites.Copy, "#MechJeb_NewUI_CopyWindow_tooltip", () => //Copy this window's configuration
+            w.TitleIconPart(Sprites.Copy, "#MechJeb_NewUI_CopyWindow_tooltip", () => //Copy this window's configuration
             {
                 MuUtils.SystemClipboard = window.ToSharingString();
                 ScreenMessages.PostScreenMessage(Localizer.Format("#MechJeb_WindowEd_CustomInfoWindow_Scrmsg1", window.GetName()), 3.0f,
@@ -102,7 +107,7 @@ namespace MuMech.UI
             builtFixed = window.WidthFixed;
             widgets = new InfoItemWidgets(w)
             {
-                TextColor = () => window.text, RowWidth = MinWidth - 2 * w.Behaviour.Theme.Padding, FixedWidth = builtFixed,
+                TextColor = () => window.text, RowWidth = w.IsHeadlessWindow ? 0 : MinWidth - 2 * w.Behaviour.Theme.Padding, FixedWidth = builtFixed,
                 ValueTooltips = !window.IsOverlay // the view rebuilds when that changes
             };
             // what it draws, for the editor's Copy values as Markdown while this window is open
@@ -124,8 +129,8 @@ namespace MuMech.UI
                 KodeWindow.Paragraph(r, CachedLocalizer.Instance.MechJebWindowEdCustomInfoWindowLabel1); //Add items to this window with the custom window editor.
 
             // RefreshRateGUI
-            Layout rate = KodeWindow.Row(r);
-            KodeWindow.Label(rate, "Update Interval", true);
+            IPart rate = KodeWindow.Row(r);
+            KodeWindow.Label(rate, "#MechJeb_NewUI_CustomRefresh", true); //Update Interval
             EditFields.Field(w, rate, () => window.refreshRate.Text, s =>
             {
                 int old = window.refreshRate;
@@ -134,7 +139,14 @@ namespace MuMech.UI
                 if (window.refreshRate != old) window.Dirty = true;
             }, 60);
             KodeWindow.Label(rate, "Hz");
-            w.Visible(rate.gameObject, () => GuiUtils.ShowAdvancedWindowSettings);
+            w.Visible(rate, () => GuiUtils.ShowAdvancedWindowSettings);
+
+            if (w.IsHeadlessWindow)
+            {
+                // the window's width and its grip are looks
+                widgets.Refresh();
+                return;
+            }
 
             // the bottom-right corner resizes the window, and fixes its width
             rootSize = w.Root.GetComponent<LayoutElement>();
@@ -165,12 +177,15 @@ namespace MuMech.UI
 
         protected override void BeforeSync()
         {
-            if (Changed() || window.Compact != builtCompact || window.WidthFixed != builtFixed && !grip.Dragging || window.ClickThrough != builtClickThrough)
+            bool headless = IsHeadless;
+            // a headless window has no look to rebuild for (Compact, its width, click through): only its items
+            if (Changed() || !headless && (window.Compact != builtCompact || window.WidthFixed != builtFixed && !grip.Dragging ||
+                    window.ClickThrough != builtClickThrough))
             {
                 RebuildRequested = true;
                 return;
             }
-            ApplyWidth();
+            if (!headless) ApplyWidth();
 
             if (Time.realtimeSinceStartup < nextRefresh) return;
             nextRefresh = Time.realtimeSinceStartup + 1f / Mathf.Max(1, window.refreshRate);

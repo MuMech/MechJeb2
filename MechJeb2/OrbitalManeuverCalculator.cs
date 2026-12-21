@@ -265,7 +265,9 @@ namespace MuMech
             double mu0 = o.referenceBody.gravParameter;
             double mu1 = targetBody.gravParameter;
             double soi = targetBody.sphereOfInfluence;
-            double tsoi = o.EndUT - ut;
+            // the coast from the burn: to the end of the patch, or, on a closed orbit with no encounter yet (FINAL, whose EndUT is one
+            // period after its start), one period from the burn
+            double tsoi = o.patchEndTransition == Orbit.PatchTransitionType.FINAL && o.eccentricity < 1 ? o.period : o.EndUT - ut;
 
             (V3 r0, V3 v0) = o.RightHandedStateVectorsAtUT(ut);
             (V3 r1, V3 v1) = target.RightHandedStateVectorsAtUT(ut);
@@ -322,6 +324,28 @@ namespace MuMech
         // Nothing is plotted here, so a failure leaves the player's nodes alone.
         public static List<ManeuverParameters> ManeuversToCircularOrbit(Orbit o, double UT, double radius)
         {
+            // A hyperbola's ApR is negative. It crosses the radius ahead only on the way in, or on the way out from below it: one burn there.
+            // Otherwise the first burn, now, leaves an ellipse whose apoapsis is here and whose periapsis is at the radius (circularizing here,
+            // then lowering the periapsis, in one burn), and the second circularizes at that periapsis.
+            if (o.eccentricity >= 1)
+            {
+                if (o.PeR <= radius)
+                {
+                    double crossUT = o.NextTimeOfRadius(UT, radius);
+                    if (crossUT >= UT)
+                        return new List<ManeuverParameters> { new ManeuverParameters(DeltaVToCircularize(o, crossUT), crossUT) };
+                }
+
+                Vector3d circularize = DeltaVToCircularize(o, UT);
+                Vector3d lower = DeltaVToChangePeriapsis(o.PerturbedOrbit(UT, circularize), UT, radius);
+                Orbit descent = o.PerturbedOrbit(UT, circularize + lower);
+                double peUT = descent.NextPeriapsisTime(UT);
+                return new List<ManeuverParameters>
+                {
+                    new ManeuverParameters(circularize + lower, UT), new ManeuverParameters(DeltaVToCircularize(descent, peUT), peUT)
+                };
+            }
+
             if (o.ApR >= radius && o.PeR <= radius)
             {
                 double burnUT = o.NextTimeOfRadius(UT, radius);

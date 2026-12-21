@@ -351,7 +351,7 @@ namespace MuMech
             // create toolbar buttons for features
             if (featureButtons.Count == 0)
             {
-                MechJebModuleManeuverPlanner maneuverPlannerModule = Core.GetComputerModule<MechJebModuleManeuverPlanner>();
+                MechJebModuleManeuverPlannerWindow maneuverPlannerModule = Core.GetComputerModule<MechJebModuleManeuverPlannerWindow>();
                 if (!HighLogic.LoadedSceneIsEditor && maneuverPlannerModule != null && !maneuverPlannerModule.TechLocked)
                 {
                     // The handlers run for whichever vessel is active, not the one this menu belongs to
@@ -395,15 +395,13 @@ namespace MuMech
                         if (mj == null)
                             return;
 
-                        MechJebModuleThrustWindow w = mj.GetComputerModule<MechJebModuleThrustWindow>();
-
                         if (mj.Staging.Enabled && mj.Staging.AutostagingOnce)
                         {
                             mj.Staging.CancelAutostageOnce();
                         }
                         else
                         {
-                            mj.Staging.AutostageOnce(w);
+                            mj.Staging.AutostageOnce();
                         }
                     }, () =>
                     {

@@ -141,30 +141,30 @@ namespace MuMech
                     break;
 
                 case TimeReference.EQ_ASCENDING:
-                    if (!o.AscendingNodeEquatorialExists())
+                    if (!EquatorialAscendingAhead(o, ut))
                         throw new OperationException(_maneuverException4);
                     ut = o.TimeOfAscendingNodeEquatorial(ut);
                     break;
 
                 case TimeReference.EQ_DESCENDING:
-                    if (!o.DescendingNodeEquatorialExists())
+                    if (!EquatorialDescendingAhead(o, ut))
                         throw new OperationException(_maneuverException5);
                     ut = o.TimeOfDescendingNodeEquatorial(ut);
                     break;
 
                 case TimeReference.EQ_NEAREST_AD:
-                    if (o.AscendingNodeEquatorialExists() && o.DescendingNodeEquatorialExists())
+                    if (EquatorialAscendingAhead(o, ut) && EquatorialDescendingAhead(o, ut))
                         ut = Math.Min(o.TimeOfAscendingNodeEquatorial(ut), o.TimeOfDescendingNodeEquatorial(ut));
-                    else if (o.AscendingNodeEquatorialExists())
+                    else if (EquatorialAscendingAhead(o, ut))
                         ut = o.TimeOfAscendingNodeEquatorial(ut);
-                    else if (o.DescendingNodeEquatorialExists())
+                    else if (EquatorialDescendingAhead(o, ut))
                         ut = o.TimeOfDescendingNodeEquatorial(ut);
                     else
                         throw new OperationException(_maneuverException6);
                     break;
 
                 case TimeReference.EQ_HIGHEST_AD:
-                    if (o.AscendingNodeEquatorialExists() && o.DescendingNodeEquatorialExists())
+                    if (EquatorialAscendingAhead(o, ut) && EquatorialDescendingAhead(o, ut))
                     {
                         double anTime = o.TimeOfAscendingNodeEquatorial(ut);
                         double dnTime = o.TimeOfDescendingNodeEquatorial(ut);
@@ -172,9 +172,9 @@ namespace MuMech
                             ? anTime
                             : dnTime;
                     }
-                    else if (o.AscendingNodeEquatorialExists())
+                    else if (EquatorialAscendingAhead(o, ut))
                         ut = o.TimeOfAscendingNodeEquatorial(ut);
-                    else if (o.DescendingNodeEquatorialExists())
+                    else if (EquatorialDescendingAhead(o, ut))
                         ut = o.TimeOfDescendingNodeEquatorial(ut);
                     else
                         throw new OperationException(_maneuverException7);
@@ -193,15 +193,24 @@ namespace MuMech
             return _universalTime;
         }
 
-        // the ascending and descending nodes with the target's orbit, as the EQ_* references do with the equator
+        // On a hyperbola a node can be behind the vessel: its time is then before ut, and it counts as missing, as in
+        // OrbitalManeuverCalculator.DeltaVAndTimeToMatchPlanes.
+        private static bool EquatorialAscendingAhead(Orbit o, double ut) =>
+            o.AscendingNodeEquatorialExists() && o.TimeOfAscendingNodeEquatorial(ut) >= ut;
+
+        private static bool EquatorialDescendingAhead(Orbit o, double ut) =>
+            o.DescendingNodeEquatorialExists() && o.TimeOfDescendingNodeEquatorial(ut) >= ut;
+
+        // the ascending and descending nodes with the target's orbit (a node behind the vessel counts as missing), as the
+        // EQ_* references do with the equator
         private double RelativeNodeTime(Orbit o, double ut, MechJebModuleTargetController target)
         {
             if (!target.NormalTargetExists)
                 throw new OperationException(_maneuverException2);
 
             Orbit t = target.TargetOrbit;
-            bool anExists = o.AscendingNodeExists(t);
-            bool dnExists = o.DescendingNodeExists(t);
+            bool anExists = o.AscendingNodeExists(t) && o.TimeOfAscendingNode(t, ut) >= ut;
+            bool dnExists = o.DescendingNodeExists(t) && o.TimeOfDescendingNode(t, ut) >= ut;
 
             switch (_allowedTimeRef[_currentTimeRef])
             {

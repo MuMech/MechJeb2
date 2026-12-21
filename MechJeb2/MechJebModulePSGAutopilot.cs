@@ -8,6 +8,7 @@ extern alias JetBrainsAnnotations;
 using System;
 using System.Collections.Generic;
 using KSP.Localization;
+using MechJebLib.Primitives;
 using MechJebLib.PSG;
 using MechJebLibBindings;
 using UnityEngine;
@@ -53,6 +54,9 @@ namespace MuMech
         public double Vgo             => _machine.Vgo;
         public double CurrentPhaseTgo => _machine.CurrentPhaseTgo;
 
+        // the launch site a Solution computed on the ground is held at from liftoff, zero if the vessel wasn't seen on the ground
+        public V3 LaunchSite => _machine.LaunchSite;
+
         // The state machine owns this and can change the FlightPlan to reconcile stages.
         public Solution? Solution => _machine.Solution;
 
@@ -64,14 +68,201 @@ namespace MuMech
 
         public PSGState State => _machine.State;
 
+        /// <summary>
+        ///     The phase flown now. The burns before the coast are the turn and those after it the orbit; in a plan with no coast the
+        ///     orbit is the last stage's burn.
+        /// </summary>
+        public AscentPhase Phase
+        {
+            get
+            {
+                if (!Enabled) return AscentPhase.NONE;
+
+                switch (State)
+                {
+                    case PSGState.PRELAUNCH:
+                        return AscentPhase.LAUNCH;
+                    case PSGState.VERTICAL_ASCENT:
+                        return AscentPhase.RISE;
+                    case PSGState.PITCHOVER:
+                    case PSGState.GRAVITY_TURN:
+                        return AscentPhase.TURN;
+                    case PSGState.BURNING:
+                    case PSGState.JETTISON:
+                        return HasCoasted || (Solution != null && Solution.CoastIndex() < 0 &&
+                            Vessel.currentStage <= Solution.TerminalKSPStage())
+                            ? AscentPhase.ORBIT
+                            : AscentPhase.TURN;
+                    case PSGState.COASTING:
+                        return AscentPhase.COAST;
+                    default:
+                        return AscentPhase.ORBIT;
+                }
+            }
+        }
+
+        /// <summary>While engaged, the coast, once the Solution flown has none.</summary>
+        public bool Skips(AscentPhase phase) =>
+            Enabled && phase == AscentPhase.COAST && !HasCoasted && Solution != null && Solution.CoastIndex() < 0;
+
+        public string Diagnostics => State.ToString();
+
+        /// <summary>
+        ///     What guidance does now, with its numbers, or null where the status says it all (the pad, the vertical ascent, the
+        ///     pitch program, a jettison, the terminal cut). Made at each call: read it at the window's refresh rate, not per frame.
+        /// </summary>
+        public string? Detail
+        {
+            get
+            {
+                Solution? solution = Solution;
+                if (!Enabled || solution == null) return null;
+
+                switch (State)
+                {
+                    case PSGState.BURNING:
+                        return BurnDetail(solution);
+                    case PSGState.COASTING:
+                        int coast = solution.CoastIndex();
+                        return coast < 0
+                            ? null
+                            : Localizer.Format("#MechJeb_NewUI_AscentDetailPsgCoast", //Coasting, the next burn in <<1>>
+                                GuiUtils.TimeToDHMS(Math.Max(solution.EndTime(coast) - VesselState.MET, 0)));
+                    default:
+                        return null;
+                }
+            }
+        }
+
+        public void FillLines(string?[] lines)
+        {
+            AscentLines.Clear(lines);
+            if (!Enabled) return;
+
+            Solution? solution = Solution;
+            MechJebModulePSGSimulation sim = Core.PSGSimulation;
+            switch (State)
+            {
+                case PSGState.PRELAUNCH:
+                    if (solution == null && sim.Enabled && sim.Progress.Pass > 0)
+                    {
+                        lines[0] = Localizer.Format(_countdown.Active && _countdown.TMinus <= 0
+                            ? "#MechJeb_NewUI_AscentLineHoldingForPlan" //Liftoff waits for the plan
+                            : "#MechJeb_NewUI_AscentLineComputing"); //Computing the ascent
+                        lines[1] = AscentLines.SolveStep(sim.Progress);
+                    }
+                    else
+                    {
+                        lines[0] = solution != null && _prelaunchDone
+                            ? Localizer.Format("#MechJeb_NewUI_AscentLinePlanReady", //Plan ready, orbit at T+<<1>>
+                                GuiUtils.TimeToDHMS(Math.Max(solution.Tgo(VesselState.MET), 0)))
+                            : Status.Text;
+                        lines[1] = AscentLines.Target(sim.PeriapsisAltitude, Math.Max(sim.ApoapsisAltitude, sim.PeriapsisAltitude),
+                            _ascentSettings.DesiredInclination);
+                    }
+
+                    lines[2] = AscentLines.LiftoffIn(_countdown);
+                    break;
+                case PSGState.VERTICAL_ASCENT:
+                    lines[0] = Localizer.Format("#MechJeb_NewUI_AscentDetailRise", //Vertical ascent: <<1>> m to the turn
+                        Math.Max(_ascentSettings.PitchStartHeight - VesselState.AltitudeBottom, 0).ToString("F0"));
+                    lines[1] = AscentLines.SpeedTwr(VesselState);
+                    lines[2] = Localizer.Format("#MechJeb_NewUI_AscentLineNextPitchProgram"); //Next: the pitch program
+                    break;
+                case PSGState.PITCHOVER:
+                case PSGState.GRAVITY_TURN:
+                    lines[0] = Status.Text;
+                    lines[1] = AscentLines.SpeedTwr(VesselState);
+                    lines[2] = Localizer.Format("#MechJeb_NewUI_AscentLineNextGuidance"); //Next: the guided burns
+                    break;
+                case PSGState.BURNING:
+                case PSGState.JETTISON:
+                    lines[0] = Detail ?? Status.Text;
+                    lines[1] = Phase == AscentPhase.ORBIT
+                        ? AscentLines.OrbitNow(Orbit)
+                        : Localizer.Format("#MechJeb_NewUI_AscentLineToGo", //Orbit in <<1>>, <<2>> m/s to go
+                            GuiUtils.TimeToDHMS(Math.Max(Tgo, 0)), Math.Max(Vgo, 0).ToString("F0"));
+                    lines[2] = PlanAge(sim);
+                    break;
+                case PSGState.COASTING:
+                    lines[0] = Detail ?? Status.Text;
+                    lines[1] = Localizer.Format("#MechJeb_NewUI_AscentLineOffBurn", //Attitude <<1>>° off the burn
+                        Core.Attitude.AttitudeAngleFromTarget().ToString("F1"));
+                    lines[2] = solution != null ? NextBurn(solution) : null;
+                    break;
+                default:
+                    lines[0] = Status.Text;
+                    lines[1] = AscentLines.OrbitNow(Orbit);
+                    break;
+            }
+        }
+
+        // "Plan updated 2s ago": how old the plan flown is, which grows while re-solves fail
+        private static string PlanAge(MechJebModulePSGSimulation sim) =>
+            Localizer.Format("#MechJeb_NewUI_AscentLinePlanAge", GuiUtils.TimeToDHMS(Math.Max((int)sim.Staleness, 0))); //Plan updated <<1>> ago
+
+        // "Next: stage 4, a 1m 30s burn": the burn after the coast, all the Solution's phases in its KSP stage
+        private static string? NextBurn(Solution solution)
+        {
+            int coast = solution.CoastIndex();
+            if (coast < 0) return null;
+
+            int first = -1;
+            double end = 0;
+            for (int p = coast + 1; p < solution.Segments; p++)
+            {
+                if (solution.Skip(p)) continue;
+                if (solution.CoastPhase(p) || (first >= 0 && solution.KSPStage(p) != solution.KSPStage(first))) break;
+                if (first < 0) first = p;
+                end = solution.EndTime(p);
+            }
+
+            return first < 0
+                ? null
+                : Localizer.Format("#MechJeb_NewUI_AscentLineNextBurn", solution.KSPStage(first), //Next: stage <<1>>, a <<2>> burn
+                    GuiUtils.TimeToDHMS(Math.Max(end - solution.StartTime(first), 0)));
+        }
+
+        // "Stage 2 of 3, burn ends in 2m 05s", or "Final burn, cutoff in 34s" on the Solution's last burn. The stages counted are
+        // the KSP stages the Solution burns in (one stage may be several of its phases), the skipped ones left out; the burn ends
+        // with the stage's last phase
+        private string? BurnDetail(Solution solution)
+        {
+            int idx = solution.IndexForKSPStage(Vessel.currentStage, false);
+            if (idx < 0) return null;
+
+            if (solution.KSPStage(idx) == solution.TerminalKSPStage())
+                return Localizer.Format("#MechJeb_NewUI_AscentDetailFinalBurn", GuiUtils.TimeToDHMS(Math.Max(Tgo, 0))); //Final burn, cutoff in <<1>>
+
+            int stage = solution.KSPStage(idx);
+            int stages = 0, current = 0, last = int.MinValue;
+            double end = double.NaN;
+            for (int p = 0; p < solution.Segments; p++)
+            {
+                if (solution.Skip(p) || solution.CoastPhase(p)) continue;
+                if (solution.KSPStage(p) != last)
+                {
+                    stages++;
+                    last = solution.KSPStage(p);
+                }
+
+                if (last == stage)
+                {
+                    current = stages;
+                    end     = solution.EndTime(p);
+                }
+            }
+
+            return Localizer.Format("#MechJeb_NewUI_AscentDetailStageBurn", current, stages, //Stage <<1>> of <<2>>, burn ends in <<3>>
+                GuiUtils.TimeToDHMS(Math.Max(end - VesselState.MET, 0)));
+        }
+
         /// <summary>kOS GUIDANCESTATUS: see AscentStateMachine.GuidanceStatus.</summary>
         public string GuidanceStatus => _machine.GuidanceStatus;
 
         public bool HasSolution => Solution != null;
 
         public bool IsCoasting => _machine.IsCoasting;
-
-        public bool IsTerminal => _machine.IsTerminal;
 
         public bool IsFinished => _machine.IsFinished;
 
@@ -84,9 +275,6 @@ namespace MuMech
         // what guidance does with RCS (PSGFeedback), said once at each change
         private ScreenMessage _rcsCoastMessage = null!, _rcsTrimMessage = null!, _rcsOffMessage = null!;
 
-        // the countdown holds the throttle
-        private bool _allowThrottle;
-
         // Countdown.DrivePrelaunch is done
         private bool _prelaunchDone;
 
@@ -95,7 +283,9 @@ namespace MuMech
         private Vessel? _partIdsVessel;
         private int _partIdsCount = -1;
 
-        private string? _awaitingComputing, _awaitingProgress, _awaitingProgressFrom;
+        // the status while the first solve runs on the pad (AwaitingComputing), and what it was built from
+        private string? _awaitingStatus, _awaitingFrom;
+        private bool    _awaitingHolding;
         private string? _lockStatus, _lockStatusId;
 
         public override void OnStart(PartModule.StartState state)
@@ -125,6 +315,8 @@ namespace MuMech
             Core.Thrust.Users.Add(this);
             Core.Spinup.Users.Add(this);
             if (_ascentSettings.Autostage) Core.Staging.Users.Add(this);
+            // T-0 holds from now: the countdown may tick before this autopilot does (UpdateCountdownGate)
+            _countdown.SetLaunchHold(this, true);
             _countdown.Users.Add(this);
 
             Status.Set(Localizer.Format("#MechJeb_Ascent_status1")); //"Pre Launch"
@@ -143,7 +335,9 @@ namespace MuMech
             Core.Staging.Users.Remove(this);
             Core.Staging.AutoStageLimitRemove(this);
             Core.Spinup.Users.Remove(this);
+            Core.RCS?.Users.Remove(this);
             _countdown.Users.Remove(this);
+            _countdown.SetLaunchHold(this, false);
             _ascentSettings.ReleaseOwnValues(this);
 
             _countdown.Abort();
@@ -161,7 +355,6 @@ namespace MuMech
         {
             _machine.ResetGuidance();
             PadSolution = null;
-            _allowThrottle = false;
             _prelaunchDone = false;
         }
 
@@ -191,7 +384,7 @@ namespace MuMech
                 SetLockStatus();
         }
 
-        // the guidance needs a flight plan, which nothing else makes unless the Ascent window is open
+        // the guidance needs a flight plan, which nothing else makes unless MechJebModuleAscentLaunch has a user (the Ascent or PSG Stages window open)
         private void UpdateFlightPlan()
         {
             if (Core.PSGSimulation.FlightPlan != null)
@@ -201,22 +394,16 @@ namespace MuMech
             Core.PSGSimulation.UpdateLogicalPlan();
         }
 
-        // the optimizer starts late in a countdown (or at once without one), and the throttle waits for the countdown to end
+        // The optimizer starts late in a countdown (or at once without one), and T-0 waits until the autopilot is ready to fly.
+        // The vessel itself waits on the pad in PRELAUNCH (AscentInputs.CountdownActive).
         private void UpdateCountdownGate()
         {
-            if (_countdown.Active)
-            {
-                if (_countdown.TMinus <= Math.Max(_ascentSettings.WarpCountDown, 0))
-                    Core.PSGSimulation.Users.Add(this);
-                else
-                    Core.PSGSimulation.Users.Remove(this);
-                _allowThrottle = false;
-            }
-            else
-            {
+            if (!_countdown.Active || _countdown.TMinus <= Math.Max(_ascentSettings.WarpCountDown, 0))
                 Core.PSGSimulation.Users.Add(this);
-                _allowThrottle = true;
-            }
+            else
+                Core.PSGSimulation.Users.Remove(this);
+
+            _countdown.SetLaunchHold(this, !_prelaunchDone || Solution == null);
         }
 
         /*
@@ -235,14 +422,13 @@ namespace MuMech
                 CurrentStage     = Vessel.currentStage,
                 Grounded         = IsGrounded(),
                 LiftedOff        = LiftedOff(),
-                AltitudeBottom   = VesselState.AltitudeBottom,
-                HasAtmosphere    = MainBody.atmosphere,
                 Mass             = VesselState.Mass,
                 ThrustAvailable  = VesselState.ThrustAvailable,
                 MinThrottle      = VesselState.MinThrottle,
                 RCSThrustUp      = VesselState.RCSThrustAvailable.Up,
                 ForwardRCS       = HasForwardRCS(),
-                RCSGroup         = Vessel.ActionGroups[KSPActionGroup.RCS],
+                // a switch-off the RCS controller undid earlier in this tick still counts: it ends the TERMINAL_RCS trim
+                RCSGroup         = Vessel.ActionGroups[KSPActionGroup.RCS] && !Core.RCS.GroupSwitchedOffThisTick,
                 R                = VesselState.OrbitalPosition.WorldToV3Rotated(),
                 V                = VesselState.OrbitalVelocity.WorldToV3Rotated(),
                 A                = Vessel.acceleration_immediate.WorldToV3Rotated(),
@@ -251,11 +437,14 @@ namespace MuMech
                 VacT             = Core.StageStats.VacT,
                 PartIds          = _partIds,
                 PrelaunchDone    = _prelaunchDone,
-                AllowThrottle    = _allowThrottle,
-                PitchStartHeight = _ascentSettings.PitchStartHeight,
-                PitchRate        = _ascentSettings.PitchRate,
+                CountdownActive  = _countdown.Active,
                 UllageLeadTime   = UllageLeadTime,
-                SpinupStage      = Core.PSGSimulation.PlannedSpinupStage()
+                SpinupStage      = Core.PSGSimulation.PlannedSpinupStage(),
+                SpinupLeadTime   = _ascentSettings.SpinupLeadTime,
+                // FAR's when it is installed
+                DynamicPressure  = VesselState.DynamicPressure,
+                // the setting as it is now, which the pad solve planned the handover at too
+                QGuidance        = MainBody.atmosphere ? Core.PSGSimulation.QGuidance : 0
             };
         }
 
@@ -273,7 +462,7 @@ namespace MuMech
                 _partIds.Add(part.persistentId);
         }
 
-        // the transitions' part of the command, then (unless the countdown holds for liftoff) the tick's
+        // the transitions' part of the command, then the tick's
         private void Apply(in AscentCommand cmd)
         {
             // the forward RCS is asked for again each tick it is wanted (ApplyThrottle)
@@ -282,9 +471,6 @@ namespace MuMech
             ApplyTransition(cmd);
 
             _ascentSettings.LimitingAoA = false;
-
-            if (cmd.CheckLiftoffHold && _countdown.HoldForLiftoff(Status))
-                return;
 
             if (cmd.DriveAscentParts)
             {
@@ -319,7 +505,8 @@ namespace MuMech
 
             if (cmd.Spinup)
             {
-                Core.Spinup.AssertStart();
+                if (cmd.SpinupHoldOnly) Core.Spinup.AssertHold();
+                else Core.Spinup.AssertStart();
                 Core.Spinup.RollAngularVelocity = _ascentSettings.SpinupAngularVelocity;
             }
         }
@@ -351,8 +538,11 @@ namespace MuMech
             if ((cmd.Messages & AscentMessages.RCS_OFF) != 0)
                 ScreenMessages.PostScreenMessage(_rcsOffMessage);
 
-            if (cmd.RCSGroupOn && !Vessel.ActionGroups[KSPActionGroup.RCS])
-                Vessel.ActionGroups.SetGroup(KSPActionGroup.RCS, true);
+            // kept on through the RCS controller from the coast to the end of guidance (OnModuleDisabled), for the coast's ullage
+            // and the TERMINAL_RCS trim, and given back then. Held at the coast's start even when the group is already on
+            // (RCSGroupOn is only set when it is off): another holder's release would turn it off mid-coast.
+            if (cmd.RCSGroupOn || (cmd.Events & AscentEvents.COAST_STARTED) != 0)
+                Core.RCS.Users.Add(this);
 
             // a solve in progress is of no use now
             if ((cmd.Events & AscentEvents.FINISHED) != 0)
@@ -367,11 +557,13 @@ namespace MuMech
         {
             switch (cmd.Attitude)
             {
+                case AscentAttitude.OFF:
+                    Core.Attitude.SetAxisControl(false, false, false);
+                    break;
                 case AscentAttitude.VERTICAL:
-                    //during the vertical ascent we just thrust straight up at max throttle
-                    Core.Attitude.AttitudeToVerticalLaunch(cmd.Heading,
-                        _ascentSettings.ForceRoll && VesselState.AltitudeBottom > _ascentSettings.RollAltitude, _ascentSettings.VerticalRoll,
-                        this);
+                    // straight up, with the roll left free all the way up the vertical rise: force roll (TurnRoll) starts
+                    // with the pitchover. Classic's climb roll and its altitude (VerticalRoll, RollAltitude) aren't PSG's.
+                    Core.Attitude.AttitudeToVerticalLaunch(cmd.Heading, false, 0, this);
                     break;
                 case AscentAttitude.PITCH_HEADING:
                     Core.Attitude.LimitedAttitudeTo(cmd.Heading, cmd.Pitch, _ascentSettings.ForceRoll, _ascentSettings.TurnRoll, ApplyAoALimiter,
@@ -412,32 +604,47 @@ namespace MuMech
         {
             switch (State)
             {
-                case PSGState.VERTICAL_ASCENT:
-                    if (!LiftedOff())
+                case PSGState.PRELAUNCH:
+                    // off the pad it waits with the throttle off until there is a Solution (engaged in flight, or staged by hand
+                    // before the first one): say what is missing
+                    if (!IsGrounded())
                     {
-                        // the first solve can take minutes on a slow machine: say so, or the pad looks stuck
                         if (Solution == null)
-                            Status.Set(AwaitingComputing()); //"Awaiting liftoff: computing the ascent…"
-                        else
-                            Status.Set(Localizer.Format("#MechJeb_Ascent_status12")); //"Awaiting liftoff"
+                            Status.Set("No guidance yet, throttle off. " +
+                                PSGFeedback.OptimizerStateText(Core.PSGSimulation.State, Core.PSGSimulation.StateSeconds, true, false,
+                                    Core.PSGSimulation.LastFailureMessage != null ? Core.PSGSimulation.Staleness : 0),
+                                AscentStatusLevel.WARNING);
                         break;
                     }
 
-                    double dh = _ascentSettings.PitchStartHeight - VesselState.AltitudeBottom;
+                    // the countdown's prelaunch says what it is doing until it is done
+                    if (!_prelaunchDone)
+                        break;
+
+                    // the first solve can take minutes on a slow machine: say so, or the pad looks stuck (the optimizer only
+                    // starts late in a countdown)
+                    if (Solution == null && Core.PSGSimulation.Enabled)
+                        Status.Set(AwaitingComputing(_countdown.Active && _countdown.TMinus <= 0)); //"Awaiting liftoff: computing the ascent…"
+                    else
+                        Status.Set(Localizer.Format("#MechJeb_Ascent_status12")); //"Awaiting liftoff"
+                    break;
+                case PSGState.VERTICAL_ASCENT:
+                    // the rise ends at the plan's speed at its top, which a vessel behind the plan reaches above the pitch
+                    // start height
+                    double dh = Math.Max(_ascentSettings.PitchStartHeight - VesselState.AltitudeBottom, 0);
                     Status.Set($"Vertical ascent {dh:F2}m to go");
                     break;
-                case PSGState.PITCH_PROGRAM:
-                    double pitch = _machine.PitchProgramPitch();
-
-                    // without a solution the guidance pitch is 0, so "N° to guidance" would be the pitch itself: say what is missing
-                    // instead, since the pitch program goes on down to the horizon
-                    if (Solution == null)
-                        Status.Set($"No guidance yet, pitch program at {pitch:F0}°. " +
-                            PSGFeedback.OptimizerStateText(Core.PSGSimulation.State, Core.PSGSimulation.StateSeconds, true, false,
-                                Core.PSGSimulation.LastFailureMessage != null ? Core.PSGSimulation.Staleness : 0),
-                            AscentStatusLevel.WARNING);
-                    else
-                        Status.Set(Localizer.Format("#MechJeb_Ascent_status15", $"{pitch - Pitch:F}")); //Pitch program <<1>>° to guidance
+                // the path's pitch and heading at the vessel's speed (AscentStateMachine.Pitch, Heading)
+                case PSGState.PITCHOVER:
+                    Status.Set($"Pitchover {Pitch:F1}° at heading {Heading:F1}°");
+                    break;
+                // guidance takes over at the closed loop threshold past max Q, or at the plan's speed, whichever is first
+                case PSGState.GRAVITY_TURN:
+                    double q = VesselState.DynamicPressure, qGuidance = Core.PSGSimulation.QGuidance;
+                    Status.Set(_machine.PastMaxQ
+                        ? $"Gravity turn, Q {q:F0} Pa: guidance at {qGuidance:F0} Pa, or in {_machine.SpeedToHandover:F0} m/s"
+                        : $"Gravity turn, Q {q:F0} Pa rising: guidance at {qGuidance:F0} Pa past max Q, or in " +
+                        $"{_machine.SpeedToHandover:F0} m/s");
                     break;
                 case PSGState.JETTISON:
                     if (Solution != null)
@@ -496,50 +703,55 @@ namespace MuMech
          * Solutions
          */
 
-        // guidance flies in SI units and MET seconds, so this takes a DeNormalized() Solution
-        public void SetSolution(Solution solution)
+        /// <summary>Whether SetSolution takes a Solution now: in PRELAUNCH, BURNING and COASTING (AscentStateMachine.TakesSolution).</summary>
+        public bool TakesSolution => _machine.TakesSolution;
+
+        // guidance flies in SI units and MET seconds, so this takes a DeNormalized() Solution.  False if it was ignored
+        // (TakesSolution).
+        public bool SetSolution(Solution solution)
         {
-            if (_machine.SetSolution(solution) && solution.T0 <= 0)
+            if (!_machine.SetSolution(solution))
+                return false;
+
+            if (solution.FromPad)
                 PadSolution = solution;
+            return true;
         }
 
         /// <summary>
-        ///     Drops a Solution that no longer applies and goes back to waiting for one. Only for use on the ground, the timed launch
-        ///     buttons and kOS suffixes require a landed vessel. Does nothing while disabled, so a countdown started before engaging
-        ///     leaves the throttle alone.
+        ///     Drops a Solution that no longer applies and goes back to waiting for one, in PRELAUNCH with the throttle off, which
+        ///     runs the countdown's prelaunch again and holds T-0 until there is one. Only for use on the ground, the timed launch
+        ///     buttons and kOS suffixes require a landed vessel. Does nothing while disabled.
         /// </summary>
         public void FlushSolution()
         {
             if (!Enabled)
                 return;
 
-            bool prelaunchDone = _prelaunchDone;
             ResetGuidance();
-            _prelaunchDone = prelaunchDone;
 
-            // engaging without a countdown leaves the throttle up on the pad, and once the autopilot has left prelaunch nothing
-            // else lowers it before T-0
-            ThrustOff();
+            // T-0 holds from now: a countdown started this tick may tick before this autopilot does (UpdateCountdownGate)
+            _countdown.SetLaunchHold(this, true);
         }
 
         /*
          * Status and drawing
          */
 
-        // "Awaiting liftoff: computing the ascent, step 2 of 5 (1m 12s)", rebuilt only when the progress text changes
-        private string AwaitingComputing()
+        // "Awaiting liftoff: computing the ascent, step 2 of 5 (1m 12s of at most 2m 00s, iteration 143)", or "Holding launch for guidance: …" once T-0 waits for
+        // it, rebuilt only when the progress text or the hold changes
+        private string AwaitingComputing(bool holding)
         {
             string? progress = Core.PSGSimulation.ProgressShort;
-            if (progress == null)
-                return _awaitingComputing ??= Localizer.Format("#MechJeb_Ascent_status12") + ": computing the ascent…"; //"Awaiting liftoff"
-
-            if (!ReferenceEquals(progress, _awaitingProgressFrom) || _awaitingProgress == null)
+            if (_awaitingStatus == null || !ReferenceEquals(progress, _awaitingFrom) || holding != _awaitingHolding)
             {
-                _awaitingProgressFrom = progress;
-                _awaitingProgress     = Localizer.Format("#MechJeb_Ascent_status12") + ": " + progress;
+                _awaitingFrom    = progress;
+                _awaitingHolding = holding;
+                _awaitingStatus  = (holding ? "Holding launch for guidance" : Localizer.Format("#MechJeb_Ascent_status12")) + //"Awaiting liftoff"
+                    ": " + (progress ?? "computing the ascent…");
             }
 
-            return _awaitingProgress;
+            return _awaitingStatus;
         }
 
         // says why MechJeb can't fly the vessel while another mod has taken its controls; the string is rebuilt only when the lock
@@ -576,6 +788,7 @@ namespace MuMech
             const int SEGMENTS = 50;
 
             _trajectory.Clear();
+            // from the ground, with the vertical rise
             double dt = (Solution.Tf - Solution.T0) / SEGMENTS;
 
             for (int i = 0; i <= SEGMENTS; i++)

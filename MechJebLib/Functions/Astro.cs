@@ -225,7 +225,12 @@ namespace MechJebLib.Functions
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static double TrueAnomalyFromRadius(double l, double ecc, double radius) => SafeAcos((l / radius - 1) / ecc);
+        public static double TrueAnomalyFromRadius(double l, double ecc, double radius)
+        {
+            double y = l / radius - 1;
+            // A circular orbit is at this radius at every point, so any true anomaly fits. Return 0 rather than divide 0 by 0.
+            return ecc == 0 && y == 0 ? 0 : SafeAcos(y / ecc);
+        }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static double TrueAnomalyFromRadius(double mu, V3 r, V3 v, double radius)
@@ -500,11 +505,17 @@ namespace MechJebLib.Functions
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static double MeanMotion(double mu, double sma) => Sqrt(Abs(mu / (sma * sma * sma)));
 
-        // FIXME: hyperbolic and circular orbits
+        // FIXME: circular orbits
+        /// <summary>
+        ///     The time to the next apoapsis, NaN on an orbit that has none (ecc ≥ 1).
+        /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static double TimeToNextApoapsis(double mu, V3 r, V3 v)
         {
             (double sma, double ecc, _, _, _, double nu, _) = KeplerianFromStateVectors(mu, r, v);
+
+            if (ecc >= 1)
+                return double.NaN;
 
             double meanMotion = MeanMotion(mu, sma);
 
@@ -513,6 +524,9 @@ namespace MechJebLib.Functions
             return Clamp2Pi(PI - manom) / meanMotion;
         }
 
+        /// <summary>
+        ///     The time to the next periapsis, NaN on an orbit with ecc ≥ 1 that is already past its periapsis.
+        /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static double TimeToNextPeriapsis(double mu, V3 r, V3 v)
         {
@@ -521,6 +535,10 @@ namespace MechJebLib.Functions
             double meanMotion = MeanMotion(mu, sma);
 
             double manom = Angles.MFromNu(nu, ecc);
+
+            // the mean anomaly of an open orbit is not periodic
+            if (ecc >= 1)
+                return manom <= 0 ? -manom / meanMotion : double.NaN;
 
             return Clamp2Pi(-manom) / meanMotion;
         }
@@ -551,6 +569,9 @@ namespace MechJebLib.Functions
         public static double TimeToNextRadius(double mu, V3 r, V3 v, double radius)
         {
             double nu1 = TrueAnomalyFromRadius(mu, r, v, radius);
+            // On a circular orbit at this radius the vessel is already there.
+            if (nu1 == 0 && EccFromStateVectors(mu, r, v) == 0)
+                return 0;
             double nu2 = -nu1;
             double time1 = TimeToNextTrueAnomaly(mu, r, v, nu1);
             double time2 = TimeToNextTrueAnomaly(mu, r, v, nu2);
@@ -623,6 +644,9 @@ namespace MechJebLib.Functions
         public static double TimeToLastRadius(double mu, V3 r, V3 v, double radius)
         {
             double nu1 = TrueAnomalyFromRadius(mu, r, v, radius);
+            // On a circular orbit at this radius the vessel is already there.
+            if (nu1 == 0 && EccFromStateVectors(mu, r, v) == 0)
+                return 0;
             double nu2 = -nu1;
             double time1 = TimeToPrevTrueAnomaly(mu, r, v, nu1);
             double time2 = TimeToPrevTrueAnomaly(mu, r, v, nu2);

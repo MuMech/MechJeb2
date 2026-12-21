@@ -1,5 +1,6 @@
 using System;
 using KodeKit;
+using KodeKit.Headless;
 using MuMech.AttitudeControllers;
 using KodeUI;
 using UnityEngine;
@@ -11,7 +12,7 @@ namespace MuMech.UI
     /// The active controller's own settings are built natively (AttitudeControllerPanels), one panel per controller.
     /// The window is grouped in collapsible sections (new UI only): Controller, Numbers, Debug arrows.
     /// </summary>
-    [KodeViewFor(typeof(MechJebModuleAttitudeAdjustment))]
+    [KodeViewFor(typeof(MechJebModuleAttitudeAdjustment), Headless = true)]
     public class AttitudeAdjustmentView : KodeView
     {
         readonly MechJebModuleAttitudeAdjustment adj;
@@ -29,13 +30,12 @@ namespace MuMech.UI
         MechJebModuleAttitudeController Attitude => adj.Core.Attitude;
 
         /// <summary>label (flexible) + a live value, committed in a sync only while the numbers are shown.</summary>
-        void InfoRow(KodeWindow w, UIObject parent, string labelKey, string template, Action<CharText> fill)
+        void InfoRow(KodeWindow w, IPart parent, string labelKey, string template, Action<CharText> fill)
         {
-            Layout row = KodeWindow.Row(parent);
+            IPart row = KodeWindow.Row(parent);
             KodeWindow.Label(row, labelKey, true);
-            UIText value = KodeWindow.LiveLabel(row, template, false);
-            value.tmpText.alignment = TMPro.TextAlignmentOptions.Right;
-            var text = new CharText(value.tmpText);
+            CharText text = KodeWindow.LiveText(row, template, false, out IPart value);
+            KodeWindow.AlignRight(value);
             w.AddSync(() =>
             {
                 if (!adj.showInfos || adj.Vessel == null) return;
@@ -46,26 +46,29 @@ namespace MuMech.UI
         }
 
         /// <summary>One panel per attitude controller, the active one shown, each built the first time it is active.</summary>
-        void ControllerPanels(KodeWindow w, UIObject panels)
+        void ControllerPanels(KodeWindow w, IPart panels)
         {
             for (int i = 0; i < ControllerTypes.Length; i++)
             {
                 if (!AttitudeControllerPanels.Builders.TryGetValue(ControllerTypes[i], out var build)) continue;
                 int index = i;
-                w.LazyPanel(panels, () => Attitude.ActiveController == index, panel => build(w, panel, Attitude));
+                w.LazyPanelPart(panels, () => Attitude.ActiveController == index, panel => build(w, panel, Attitude));
             }
         }
 
         // adj.showInfos (persisted, shared with IMGUI) follows the "Numbers" section's fold
-        void FollowSection(KodeWindow w, Layout infos) =>
+        void FollowSection(KodeWindow w, IPart infos)
+        {
+            Func<bool> isOpen = KodeWindow.OpenOf(infos);
             w.AddSync(() =>
             {
-                bool open = infos.gameObject.activeSelf;
+                bool open = isOpen();
                 if (adj.showInfos != open) adj.showInfos = open;
             });
+        }
 
         // the debug arrow options, in IMGUI's order
-        static void SphereToggles(KodeWindow w, UIObject debug, MechJebModuleDebugArrows arrows)
+        static void SphereToggles(KodeWindow w, IPart debug, MechJebModuleDebugArrows arrows)
         {
             w.Toggle(debug, "#MechJeb_AttitudeAdjust_checkbox6", () => arrows.seeThrough, v => arrows.seeThrough = v); //Visible through object
             w.Toggle(debug, "#MechJeb_AttitudeAdjust_checkbox7", () => arrows.comSphereActive, v => arrows.comSphereActive = v); //Display the CoM
@@ -73,7 +76,7 @@ namespace MuMech.UI
             w.Toggle(debug, "#MechJeb_AttitudeAdjust_checkbox9", () => arrows.cotSphereActive, v => arrows.cotSphereActive = v); //Display the CoT
         }
 
-        static void ArrowToggles(KodeWindow w, UIObject debug, MechJebModuleDebugArrows arrows)
+        static void ArrowToggles(KodeWindow w, IPart debug, MechJebModuleDebugArrows arrows)
         {
             w.Toggle(debug, "#MechJeb_AttitudeAdjust_checkbox10", () => arrows.displayAtCoM, v => arrows.displayAtCoM = v); //Arrows origins at the CoM
             w.Toggle(debug, "#MechJeb_AttitudeAdjust_checkbox11", () => arrows.srfVelocityArrowActive, v => arrows.srfVelocityArrowActive = v); //Pod Surface Velocity (green)
@@ -90,19 +93,19 @@ namespace MuMech.UI
         // The controller as one choice, switches, and the numbers as an X, Y, Z grid
         protected override void BuildContents(KodeWindow w)
         {
-            UIObject r = w.Root;
+            IPart r = w.RootPart;
 
             w.SwitchRow(r, "#MechJeb_AttitudeAdjust_checkbox1", () => Attitude.RCSAuto, v => Attitude.RCSAuto = v); //RCS auto mode
 
-            Layout controller = w.Section(r, "#MechJeb_NewUI_SectionController");
+            IPart controller = w.Section(r, "#MechJeb_NewUI_SectionController");
             w.Segmented(controller, controllerNames, () => Attitude.ActiveController, i =>
             {
                 if (Attitude.ActiveController != i) Attitude.SetActiveController(i);
             }, label: "#MechJeb_NewUI_SectionController"); //Controller
-            Layout panels = KodeWindow.Panel(controller);
+            IPart panels = KodeWindow.Panel(controller);
             ControllerPanels(w, panels);
 
-            Layout infos = w.Section(r, "#MechJeb_NewUI_SectionNumbers", adj.showInfos);
+            IPart infos = w.Section(r, "#MechJeb_NewUI_SectionNumbers", adj.showInfos);
             FollowSection(w, infos);
             bool Shown() => adj.showInfos && adj.Vessel != null;
             var grid = new AttitudeControllerPanels.VectorGrid(w, infos, true);
@@ -119,14 +122,14 @@ namespace MuMech.UI
             MechJebModuleDebugArrows arrows = adj.Core.GetComputerModule<MechJebModuleDebugArrows>();
             if (arrows == null) return;
 
-            w.Section(r, "#MechJeb_NewUI_SectionDebugArrows", false, debug =>
+            w.SectionPart(r, "#MechJeb_NewUI_SectionDebugArrows", false, debug =>
             {
                 KodeWindow.PropertyGrid sizes = w.Properties(debug);
                 sizes.FlexibleColumn = 0;
-                Layout length = sizes.Row();
+                IPart length = sizes.RowPart();
                 KodeWindow.Label(length, "#MechJeb_AttitudeAdjust_Label9"); //Arrows length
                 EditUi.Field(w, length, () => arrows.arrowsLength, 50);
-                Layout radius = sizes.Row();
+                IPart radius = sizes.RowPart();
                 KodeWindow.Label(radius, "#MechJeb_AttitudeAdjust_Label10"); //Radius of Sphere
                 EditUi.Field(w, radius, () => arrows.comSphereRadius, 50);
 

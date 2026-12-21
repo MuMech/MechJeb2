@@ -1,6 +1,4 @@
-#if !CSHARP_7_3
 #nullable disable
-#endif
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -44,8 +42,61 @@ namespace KodeKit.Headless
     /// step. A value out of the range at rest (set by code, or loaded) is Invalid too, checked once per text.</item>
     /// </list>
     /// </summary>
-    public sealed class StepperModel : IPartProps
+    public sealed class StepperModel : IPartProps, IAgentControl, IAgentField
     {
+        string IAgentField.RefusalOf(string text) => ControlActions.StepperRefusal(this, text);
+
+        // ---- the agent bridge: a stepper; set text (typed, one edit, refused with why), nudge [+n|-n] [big] (its − or +, n times,
+        // each a commit; it stops at the range's end); with a Range, its bounds as the range ----
+
+        // the range's text and its formatter, both of the Range set now (null: none)
+        AgentControl.RangeText agentRange;
+        Func<double, string> agentFormat;
+
+        string IAgentControl.Kind(CommitTarget target) => "stepper";
+
+        void IAgentControl.Read(CommitTarget target, ControlInfo into)
+        {
+            into.Kind = "stepper";
+            into.Label = Label;
+            into.Value = Text;
+            into.Invalid = !Valid;
+            if (range != null) into.Range = agentRange.Of(range.Min, range.Max, agentFormat);
+            into.Actions = AgentControl.StepperActions;
+        }
+
+        bool IAgentControl.Run(CommitTarget target, string action, string[] args, ChangeSource source, out string refusal)
+        {
+            refusal = null;
+            if (action == "set")
+            {
+                string a = args[0] ?? "";
+                refusal = Type(a, source) && Valid ? null : ControlActions.StepperRefusal(this, a);
+                return true;
+            }
+            if (!AgentControl.IsNudge(action)) return false;
+            int n = action == "decrement" ? -1 : 1;
+            bool big = false;
+            foreach (string a in args)
+            {
+                if (a == "big") big = true;
+                else if (!AgentControl.NudgeWord(action, a, ref n))
+                {
+                    refusal = "nudge takes a count (+3, -1) and \"big\"";
+                    return true;
+                }
+            }
+            refusal = AgentControl.NudgeCount(n);
+            if (refusal != null) return true;
+            for (int i = 0; i < Math.Abs(n); i++)
+                if (!Nudge(Math.Sign(n), big, source))
+                {
+                    if (i == 0) refusal = "refused";
+                    return true;
+                }
+            return true;
+        }
+
         readonly Func<string> text;
         readonly Action<string, ChangeSource> setText;
         readonly Action<double, ChangeSource> add;
@@ -133,6 +184,8 @@ namespace KodeKit.Headless
             set
             {
                 range = value;
+                agentRange = value == null ? null : new AgentControl.RangeText();
+                agentFormat = value == null ? (Func<double, string>)null : value.TextOf;
                 refused = checkedText = null;
                 Touch();
             }
@@ -538,7 +591,9 @@ namespace KodeKit.Headless
 
         static readonly PartSlot[] Slots =
         {
-            new PartSlot("dec", PartRole.Button), new PartSlot("field", PartRole.SpinButton, false, true, FieldKeys), new PartSlot("inc", PartRole.Button),
+            new PartSlot("dec", PartRole.Button, style: StyleParts.StepperButton),
+            new PartSlot("field", PartRole.SpinButton, false, true, FieldKeys, style: StyleParts.StepperField),
+            new PartSlot("inc", PartRole.Button, style: StyleParts.StepperButton),
             new PartSlot("scrub", PartRole.Slider)
         };
 

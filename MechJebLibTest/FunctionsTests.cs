@@ -175,6 +175,45 @@ namespace MechJebLibTest.MathsTests
         }
 
         [Fact]
+        public void TimeToApsisIsNaNWhereAHyperbolaHasNone()
+        {
+            // an elliptic orbit still clamps a radius it doesn't reach to the nearest apsis: ecc 0.3 between radii 0.7 and
+            // 1.3, at periapsis, half a period from the apoapsis
+            var r0 = new V3(0.7, 0, 0);
+            var v0 = new V3(0, Math.Sqrt(1.3 / 0.7), 0);
+
+            Assert.Equal(Math.PI, Astro.TimeToNextRadius(1, r0, v0, 1.5), 9);
+
+            // hyperbolic, ecc 1.5, before and after the periapsis
+            var rp = new V3(1, 0, 0);
+            var vp = new V3(0, Math.Sqrt(2.5), 0);
+            (V3 rBefore, V3 vBefore) = Shepperd.Solve(1, -2, rp, vp);
+            (V3 rAfter, V3 vAfter) = Shepperd.Solve(1, 2, rp, vp);
+
+            Assert.Equal(2, Astro.TimeToNextPeriapsis(1, rBefore, vBefore), 9);
+            Assert.True(double.IsNaN(Astro.TimeToNextPeriapsis(1, rAfter, vAfter)));
+            Assert.True(double.IsNaN(Astro.TimeToNextApoapsis(1, rBefore, vBefore)));
+        }
+
+        [Fact]
+        public void TimeToRadiusOnAnExactlyCircularOrbit()
+        {
+            var r0 = new V3(1, 0, 0);
+            var v0 = new V3(0, 1, 0);
+
+            Assert.Equal(0, Astro.TrueAnomalyFromRadius(1, r0, v0, 1));
+            Assert.Equal(0, Astro.TimeToNextRadius(1, r0, v0, 1));
+            Assert.Equal(0, Astro.TimeToLastRadius(1, r0, v0, 1));
+
+            // The same orbit, seen from another point: there the vessel's true anomaly is not 0.
+            var r1 = new V3(0, 1, 0);
+            var v1 = new V3(-1, 0, 0);
+
+            Assert.Equal(0, Astro.TimeToNextRadius(1, r1, v1, 1));
+            Assert.Equal(0, Astro.TimeToLastRadius(1, r1, v1, 1));
+        }
+
+        [Fact]
         public void StateVectorsAtDistanceTest()
         {
             const double mu = 3.986004418e+14;

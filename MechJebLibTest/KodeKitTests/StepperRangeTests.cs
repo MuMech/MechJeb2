@@ -210,5 +210,55 @@ namespace MechJebLibTest.KodeKitTests
             s.Nudge(1, true, ChangeSource.Pointer);
             Assert.Equal(new[] { 50.0 }, asked);
         }
+
+        [Fact]
+        public void TheBridgeListsTheRangeOfARangedStepperOnly()
+        {
+            (_, StepperModel s) = Make();
+            string first = Read(s).Range;
+            Assert.Equal("0..150", first);
+            // read again with the same range: the same string, made once
+            Assert.Same(first, Read(s).Range);
+            // another range with the same bounds is written by its own formatter
+            s.Range = new NumberRange { Min = 0, Max = 150, Format = v => v.ToString(CultureInfo.InvariantCulture) + " m" };
+            Assert.Equal("0 m..150 m", Read(s).Range);
+            s.Range = null;
+            Assert.Null(Read(s).Range);
+        }
+
+        [Fact]
+        public void TheBridgesSetOutOfTheRangeIsRefusedNamingTheBoundAndWritesNothing()
+        {
+            (Model m, StepperModel s) = Make();
+            Assert.Equal("the field does not accept \"200\": above its maximum 150", Run(s, "set", "200"));
+            Assert.Empty(m.Sets);
+            Assert.False(Read(s).Invalid);
+            Assert.Null(Run(s, "set", "120"));
+            Assert.Equal(120, m.Value);
+            // the real-input set asks the field itself
+            Assert.Equal("the field does not accept \"-1\": below its minimum 0", ((IAgentField)s).RefusalOf("-1"));
+        }
+
+        [Fact]
+        public void TheBridgesNudgeStopsAtTheEndAndIsRefusedThere()
+        {
+            (Model m, StepperModel s) = Make();
+            Assert.Null(Run(s, "nudge", "+9"));
+            Assert.Equal(150, m.Value);
+            Assert.Equal("refused", Run(s, "nudge", "+1"));
+        }
+
+        private static ControlInfo Read(IAgentControl m)
+        {
+            var info = new ControlInfo();
+            m.Read(null, info);
+            return info;
+        }
+
+        private static string Run(IAgentControl m, string action, params string[] args)
+        {
+            Assert.True(m.Run(null, action, args, ChangeSource.Agent, out string refusal));
+            return refusal;
+        }
     }
 }

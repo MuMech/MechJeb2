@@ -26,9 +26,7 @@ namespace MuMech
                 // TimeOfTrueAnomaly takes radians, like Orbit.trueAnomaly; angleToTarget is in degrees.
                 double timeToTarget = Orbit.TimeOfTrueAnomaly(Core.vessel.orbit.trueAnomaly + angleToTarget * UtilMath.Deg2Rad, VesselState.Time) -
                     VesselState.Time;
-                double planetRotationAngle = 360 * timeToTarget / MainBody.rotationPeriod;
-                var planetRotation = Quaternion.AngleAxis((float)planetRotationAngle, MainBody.angularVelocity);
-                Vector3d targetRadialVectorOnFlyover = planetRotation * targetRadialVector;
+                Vector3d targetRadialVectorOnFlyover = MainBody.RotationOver(timeToTarget) * targetRadialVector;
                 Vector3d horizontalToTarget = Vector3d.Exclude(VesselState.Up, targetRadialVectorOnFlyover - currentRadialVector).normalized;
                 return horizontalToTarget;
             }

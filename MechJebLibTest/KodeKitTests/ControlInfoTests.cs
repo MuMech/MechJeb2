@@ -114,6 +114,55 @@ namespace MechJebLibTest.KodeKitTests
         }
 
         [Fact]
+        public void AControlInfoWrittenAgainIsTheOneMadeFreshNothingKeptFromTheLastControl()
+        {
+            CommitPath p = Path();
+            int v = 1;
+            CommitTarget<int> choice = p.Target("Segmented", () => v, x => v = x);
+            choice.Model = new ChoiceModel(3, () => v, choice.Set) { Label = "Mode", ItemLabels = new[] { "OFF", "KEEP OBT", "KEEP SURF" }, EnabledWhen = () => false };
+            string text = "10";
+            CommitTarget<string> stepper = p.Target("Stepper", () => text, x => text = x);
+            stepper.Model = new StepperModel(() => text, stepper.Set, (d, s) => { }, () => 1) { Label = "Lead time" };
+
+            var kept = new ControlInfo();
+            Assert.Same(kept, ControlInfo.Of(choice, "what it does", choice.Key, kept));
+            AssertSame(ControlInfo.Of(choice), kept, "what it does");
+            // the next control into the same one: its own fields, none of the choice's (items, disabled) left
+            ControlInfo.Of(stepper, null!, stepper.Key, kept);
+            AssertSame(ControlInfo.Of(stepper), kept, null);
+            Assert.Null(kept.Items);
+            Assert.True(kept.Enabled);
+        }
+
+        private static void AssertSame(ControlInfo fresh, ControlInfo kept, string? description)
+        {
+            Assert.Equal(fresh.Kind, kept.Kind);
+            Assert.Equal(fresh.Label, kept.Label);
+            Assert.Equal(description, kept.Description);
+            Assert.Equal(fresh.Value, kept.Value);
+            Assert.Equal(fresh.Items, kept.Items);
+            Assert.Equal(fresh.Sources, kept.Sources);
+            Assert.Equal(fresh.Actions, kept.Actions);
+            Assert.Equal(fresh.Enabled, kept.Enabled);
+            Assert.Equal(fresh.Error, kept.Error);
+            Assert.Equal(fresh.Widget, kept.Widget);
+            Assert.Equal(fresh.Id, kept.Id);
+            Assert.Equal(fresh.Key, kept.Key);
+        }
+
+        [Fact]
+        public void AHasOwnDescriptionOnlyOnceTheViewSetsOne()
+        {
+            CommitPath p = Path();
+            p.Describer = t => "looked up";
+            int v = 0;
+            CommitTarget<int> t1 = p.Target("Field", () => v, x => v = x);
+            Assert.False(t1.HasOwnDescription);
+            t1.Description = "set";
+            Assert.True(t1.HasOwnDescription);
+        }
+
+        [Fact]
         public void ChoicesDrawnAsTabsOrAListSayWhich()
         {
             CommitPath p = Path();
@@ -229,14 +278,15 @@ namespace MechJebLibTest.KodeKitTests
         [Fact]
         public void AWidgetWithNoModelIsDescribedFromItsTarget()
         {
+            // its widget kind in lower case, its label and raw value, no action: a cycle, a grid or a chip is one through its model
             CommitPath p = Path();
             int v = 3;
             CommitTarget<int> t = p.Target("ArrowSelector", () => v, x => v = x, "Node");
             ControlInfo c = ControlInfo.Of(t);
-            Assert.Equal("cycle", c.Kind);
+            Assert.Equal("arrowselector", c.Kind);
             Assert.Equal("Node", c.Label);
             Assert.Equal("3", c.Value);
-            Assert.Equal(new[] { "select", "next", "previous" }, c.Actions);
+            Assert.Empty(c.Actions);
         }
 
         [Fact]

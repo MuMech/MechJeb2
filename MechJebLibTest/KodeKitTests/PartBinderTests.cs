@@ -53,7 +53,7 @@ namespace MechJebLibTest.KodeKitTests
             var b = new PartBinder(c);
             for (int i = 0; i < 3; i++) b.Bind(ChoiceModel.ItemSlot, i, cells[i]);
             Assert.Equal(StyleFlags.None, cells[0].Flags);
-            Assert.Equal(StyleFlags.On | StyleFlags.Highlighted, cells[1].Flags);
+            Assert.Equal(StyleFlags.On, cells[1].Flags); // no keys' cursor before a key
         }
 
         [Fact]
@@ -68,7 +68,12 @@ namespace MechJebLibTest.KodeKitTests
             c.Select(2, ChangeSource.Pointer);
             Assert.True(b.Repaints > repaints);
             Assert.Equal(StyleFlags.None, cells[0].Flags);
-            Assert.Equal(StyleFlags.On | StyleFlags.Highlighted, cells[2].Flags);
+            Assert.Equal(StyleFlags.On, cells[2].Flags);
+            // a key shows the keys' cursor
+            repaints = b.Repaints;
+            c.Key(PartKey.Left, ChangeSource.Keyboard);
+            Assert.True(b.Repaints > repaints);
+            Assert.Equal(StyleFlags.On | StyleFlags.Highlighted, cells[1].Flags);
             // a sync that sees nothing new repaints nothing
             repaints = b.Repaints;
             c.Sync();

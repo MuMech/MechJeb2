@@ -31,7 +31,7 @@ Paths under `MechJeb2.UI/KodeKit/`, the tests' from the repository root:
 
 | Part | Where | Must |
 |---|---|---|
-| Model | `Headless/<Name>Model.cs` | C# 7.3 with the `#if !CSHARP_7_3` / `#nullable disable` / `#endif` header; `namespace KodeKit.Headless`; no Unity, TMPro, KSP or MuMech type; delegates to the real value; events for notifications (`+=`); time handed in by the host (`Tick(now)`), never read; a `<summary>` with a bullet list of its rules |
+| Model | `Headless/<Name>Model.cs` | C# 8 with no default interface members (no runtime support on net48) or `Index`/`Range` (no such types on net48); opens with `#nullable disable`; `namespace KodeKit.Headless`; no Unity, TMPro, KSP or MuMech type; delegates to the real value; events for notifications (`+=`); time handed in by the host (`Tick(now)`), never read; a `<summary>` with a bullet list of its rules |
 | Description | the model | `IPartProps` as above, or `[NotAWidget("why")]` on a class that is no widget |
 | View | the KodeKit factory | draws the model (an overload with `out <Name>Model` hands it out), its parts' flags through a `PartBinder`, events forwarded with `KodeWindow.Pointer` or `KodeWindow.Source(...)`, never a literal source; `KodeWindow.NoSelect` on every Selectable made by hand |
 | Look | `Headless/Skins.cs` | a `StyledPart` with a `StyleParts` name, and its rules for every skin in `Skins.Common` |

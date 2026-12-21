@@ -44,20 +44,6 @@ namespace KodeUI
             return this;
         }
 
-        public override void Style()
-        {
-            image.sprite = style.sprite;
-            image.color = style.color ?? UnityEngine.Color.white;
-            image.type = style.type ?? UnityEngine.UI.Image.Type.Sliced;
-
-            toggle.colors = style.stateColors ?? ColorBlock.defaultColorBlock;
-            toggle.transition = style.transition ?? Selectable.Transition.ColorTint;
-            if (style.stateSprites.HasValue) {
-                toggle.spriteState = style.stateSprites.Value;
-            }
-
-        }
-
         public UIToggle SetIsOnWithoutNotify(bool on)
         {
             toggle.SetIsOnWithoutNotify(on);

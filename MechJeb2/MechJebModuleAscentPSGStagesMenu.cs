@@ -23,7 +23,11 @@ namespace MuMech
 
         public List<FuelStats> VacStats => Core.StageStats.VacStats;
 
-        public bool CanEdit => !Psgs.PlanLocked && VacStats.Count > 0;
+        // edits the plan and keeps it current: this window forwards to it
+        private MechJebModuleAscentLaunch? _launch;
+        private MechJebModuleAscentLaunch Launch => _launch ??= Core.GetComputerModule<MechJebModuleAscentLaunch>();
+
+        public bool CanEdit => Launch.CanEditPlan;
 
         public bool PlanEdited => Psgs.PlanEdited;
 
@@ -32,32 +36,32 @@ namespace MuMech
         public int SelectedBurn;
         public bool CoastSelected;
 
-        /// <summary>The current plan as an editor, read from the stage stats and the saved or default plan.</summary>
-        public PlanEditor Read() => new PlanEditor(Psgs.LogicalPlan?.Plan ?? new LogicalPlan(), VacStats, Psgs.MinDeltaV);
+        /// <summary>
+        ///     The current plan as an editor, read from the stage stats and the saved or default plan. While the plan is locked,
+        ///     through a copy of the flight plan reconciled with the stage stats: the stages flown are gone from them.
+        /// </summary>
+        public PlanEditor Read()
+        {
+            FlightPlan? flown = null;
+            if (Psgs.PlanLocked && Psgs.FlightPlan != null)
+            {
+                flown = Psgs.FlightPlan.DeepCopy();
+                flown.ReconcileStages(VacStats, Core.StageStats.AtmoStats, Psgs.MinDeltaV);
+            }
+
+            return new PlanEditor(Psgs.LogicalPlan?.Plan ?? new LogicalPlan(), VacStats, Psgs.MinDeltaV, flown);
+        }
 
         /// <summary>Keeps editor's plan as the vessel's own, edited plan.</summary>
-        public void Apply(PlanEditor editor)
-        {
-            if (!CanEdit) return;
-            if (Psgs.SetEditedPlan(editor.Plan()))
-                Dirty = true;
-        }
+        public void Apply(PlanEditor editor) => Launch.SetEditedPlan(editor.Plan());
 
         /// <summary>Forgets the edits: the plan is the default one again, every burn guided with no coast.</summary>
-        public void ResetPlan()
-        {
-            if (!CanEdit) return;
-            if (Psgs.ResetPlan())
-                Dirty = true;
-        }
+        public void ResetPlan() => Launch.ResetPlan();
 
-        // the stage stats follow the vessel while the window is open, as the Ascent window does
-        public override void OnFixedUpdate()
-        {
-            if (Vessel == null || !Vessel.isActiveVessel) return;
-            Core.StageStats.RequestUpdate();
-            Psgs.UpdateLogicalPlan();
-        }
+        // the stage stats and the plan follow the vessel while the window is open, for a PSG ascent until the optimizer runs
+        protected override void OnModuleEnabled() => Launch.Users.Add(this);
+
+        protected override void OnModuleDisabled() => Launch.Users.Remove(this);
 
         public override string GetName() => "PSG Stages";
 

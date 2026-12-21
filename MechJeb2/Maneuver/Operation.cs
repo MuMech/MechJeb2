@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using KSP.Localization;
 using MechJebLib.Utils;
@@ -42,7 +43,15 @@ namespace MuMech
         // In case of error you can throw an OperationException, the message will be displayed and no node will be created.
         protected abstract List<ManeuverParameters>? MakeNodesImpl(Orbit o, double universalTime, MechJebModuleTargetController target);
 
-        public List<ManeuverParameters>? MakeNodes(Orbit o, double universalTime, MechJebModuleTargetController target)
+        public List<ManeuverParameters>? MakeNodes(Orbit o, double universalTime, MechJebModuleTargetController target) =>
+            MakeNodes(o, universalTime, target, true);
+
+        /// <summary>
+        /// The operation's burns from orbit <paramref name="o"/> at <paramref name="universalTime"/>, checked. With
+        /// <paramref name="laterPatches"/>, a burn after <paramref name="o"/>'s change of sphere of influence is planned on the next patch
+        /// (<see cref="PlanAfterSoiChange"/>).
+        /// </summary>
+        internal List<ManeuverParameters>? MakeNodes(Orbit o, double universalTime, MechJebModuleTargetController target, bool laterPatches)
         {
             ErrorMessage = "";
             try
@@ -50,6 +59,16 @@ namespace MuMech
                 List<ManeuverParameters>? nodes = MakeNodesImpl(o, universalTime, target);
 
                 NodesProblem problem = Check(nodes, o, universalTime, out ManeuverParameters? culprit);
+                if (problem == NodesProblem.EndedPatch && laterPatches)
+                {
+                    List<ManeuverParameters>? later = PlanAfterSoiChange(o, universalTime, target, out Orbit? patch);
+                    if (later != null)
+                    {
+                        ErrorMessage = AfterSoiNotice(patch!);
+                        return later;
+                    }
+                }
+
                 switch (problem)
                 {
                     case NodesProblem.Bad:
@@ -175,6 +194,47 @@ namespace MuMech
             return NodesProblem.EndedPatch;
         }
 
+        /// <summary>
+        /// Whether a burn after the planning orbit's change of sphere of influence may be planned on the next patch: only for a burn
+        /// time the user picks (an apsis, an altitude, a time from now), not one the operation computes.
+        /// </summary>
+        internal virtual bool PlansOnLaterPatches => Timing != null && Timing.TimeReference != TimeReference.COMPUTED;
+
+        /// <summary>
+        /// The burns planned again on the patch after <paramref name="o"/>'s change of sphere of influence, with the same settings: from
+        /// <paramref name="ut"/> first, so a time from now stays from now, then from the patch's start, for its next apsis. Null when
+        /// neither fits on that patch; it then throws nothing and leaves <see cref="ErrorMessage"/> as it was. <paramref name="p"/> is
+        /// that patch.
+        /// </summary>
+        private List<ManeuverParameters>? PlanAfterSoiChange(Orbit o, double ut, MechJebModuleTargetController target, out Orbit? p)
+        {
+            p = o.nextPatch;
+            // the last patch drawn at the conic patch limit isn't computed (activePatch false): no end, a stale or missing next patch
+            if (!PlansOnLaterPatches || p == null || !p.activePatch) return null;
+
+            string? message = ErrorMessage;
+            foreach (double from in new[] { ut, p.StartUT })
+            {
+                try
+                {
+                    List<ManeuverParameters>? nodes = MakeNodesImpl(p, from, target);
+                    if (nodes != null && nodes.Count > 0 && Check(nodes, p, from, out _) == NodesProblem.None && nodes.Min(n => n.UT) >= p.StartUT)
+                        return nodes;
+                }
+                catch (Exception)
+                {
+                    // the first orbit's message is the one shown
+                }
+            }
+
+            ErrorMessage = message;
+            return null;
+        }
+
+        private static string AfterSoiNotice(Orbit p) =>
+            Localizer.Format("#MechJeb_Maneu_laterPatchNotice", p.referenceBody.displayName.LocalizeRemoveGender());
+        //The burn is after the change of sphere of influence, on the orbit around <<1>>.
+
         private static string ProblemMessage(NodesProblem problem)
         {
             switch (problem)
@@ -202,18 +262,33 @@ namespace MuMech
         /// <see cref="Check"/>: a bad burn, a burn in the past, a burn after an orbit that ends at a change of sphere of influence), but
         /// it leaves the message the planner shows (<see cref="GetErrorMessage"/>) as it was, logs nothing and catches every exception
         /// quietly. It places no node. Null when the operation can't make its burns now; <paramref name="error"/> then holds the message
-        /// MakeNodes would show (null for an exception that has none), and otherwise holds the operation's warning or is empty.
+        /// MakeNodes would show (null for an exception that has none), and otherwise holds the operation's warning or is empty. Like
+        /// MakeNodes, it plans a burn after <paramref name="o"/>'s change of sphere of influence on the patch after it;
+        /// <paramref name="planned"/> is the orbit the burns were planned on.
         /// </summary>
-        internal List<ManeuverParameters>? PreviewNodes(Orbit o, double universalTime, MechJebModuleTargetController target, out string? error)
+        internal List<ManeuverParameters>? PreviewNodes(Orbit o, double universalTime, MechJebModuleTargetController target, out string? error,
+            out Orbit planned)
         {
             string? shown = ErrorMessage;
             error = null;
+            planned = o;
             try
             {
                 ErrorMessage = "";
                 List<ManeuverParameters>? nodes = MakeNodesImpl(o, universalTime, target);
                 if (nodes == null || nodes.Count == 0) return null;
                 NodesProblem problem = Check(nodes, o, universalTime, out _);
+                if (problem == NodesProblem.EndedPatch)
+                {
+                    List<ManeuverParameters>? later = PlanAfterSoiChange(o, universalTime, target, out Orbit? patch);
+                    if (later != null)
+                    {
+                        planned = patch!;
+                        error = AfterSoiNotice(patch!);
+                        return later;
+                    }
+                }
+
                 if (problem != NodesProblem.None)
                 {
                     error = ProblemMessage(problem);

@@ -274,10 +274,35 @@ namespace MuMech
             targetLongitude       = landed.longitude;
         }
 
-        // While picking a position on the map: the surface point under the pointer, and its coordinates and biome, which
+        // While picking a position on the map: the surface point under the pointer, and its coordinates, biome and slope, which
         // MechJeb2.UI shows next to the pointer. Null when the pointer isn't over the body or is over a window.
         private Coordinates _pickCoordinates;
         internal string PickLabel { get; private set; }
+
+        // The slope of the ground, in degrees, over this distance from the point: about the area a landing comes down in.
+        private const double SLOPE_RADIUS = 25;
+
+        // TerrainAltitude runs the body's PQS: a slope is asked again only when its point or its body changes
+        private sealed class SlopeCache
+        {
+            private CelestialBody _body;
+            private double        _lat = double.NaN, _lon = double.NaN, _slope;
+
+            public double At(CelestialBody body, double lat, double lon)
+            {
+                if (body == _body && lat.Equals(_lat) && lon.Equals(_lon)) return _slope;
+                _body  = body;
+                _lat   = lat;
+                _lon   = lon;
+                _slope = body != null ? body.GetPQSSlopeDegrees(lat, lon, SLOPE_RADIUS) : 0;
+                return _slope;
+            }
+        }
+
+        private readonly SlopeCache _targetSlope = new SlopeCache(), _pickSlope = new SlopeCache();
+
+        /// <summary>The steepest slope of the ground at the position target, in degrees; 0 without a target body.</summary>
+        internal double TargetSlope => _targetSlope.At(targetBody, targetLatitude, targetLongitude);
 
         public override void OnUpdate()
         {
@@ -306,7 +331,9 @@ namespace MuMech
             }
 
             string biome = MainBody.GetExperimentBiomeSafe(_pickCoordinates.Latitude, _pickCoordinates.Longitude);
-            PickLabel = _pickCoordinates.ToStringDecimal() + "\n" + biome;
+            double slope = _pickSlope.At(MainBody, _pickCoordinates.Latitude, _pickCoordinates.Longitude);
+            PickLabel = _pickCoordinates.ToStringDecimal() + "\n" + biome + "\n" +
+                        Localizer.Format("#MechJeb_NewUI_Slope", slope.ToString("F1")); //Slope: <<1>>°
         }
 
         private void DoMapView()

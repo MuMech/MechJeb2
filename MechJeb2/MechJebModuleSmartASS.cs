@@ -122,6 +122,9 @@ namespace MuMech
         private Vector3d curDirection = Vector3d.zero;
         private Quaternion curAttitude = Quaternion.identity;
 
+        // the smooth turn has reached the target: nothing left to command
+        private bool atTarget = true;
+
         [GeneralInfoItem("#MechJeb_DisableSmartACSAutomatically", InfoItem.Category.Misc)] //Disable SmartACS automatically
         public void AutoDisableSmartASS() { } //"Disable SmartACS automatically":"Disable SmartASS automatically"
 
@@ -139,6 +142,12 @@ namespace MuMech
         /// window open or closed.
         /// </summary>
         internal bool OtherUsersControlAttitude { get; private set; }
+
+        /// <summary>A user of the attitude controller other than SmartASS (the first one), or null when there is none.</summary>
+        internal object OtherAttitudeUser() => Core.Attitude.Users.OtherThan(this);
+
+        // SmartASS engaged a target since it was last OFF, so losing the attitude controller means its target is gone
+        private bool engaged;
 
         /// <summary>
         /// True while another module (not SmartASS) uses the attitude controller, as of now rather than the last tick, and without
@@ -177,13 +186,14 @@ namespace MuMech
         internal bool ShowsSurfaceAngles =>
             mode == Mode.SURFACE && (target == Target.SURFACE || target == Target.SURFACE_PROGRADE || target == Target.SURFACE_RETROGRADE);
 
-        // Smooth control exists only for the surface angle targets, and the Force pitch/yaw/roll toggles apply to them: AttitudeTo
-        // sets all three axes, so they are applied again after it, window open or closed.
+        // Smooth control exists only for the surface angle targets: the setting is kept for them while another target is selected
+        private bool SmoothControlActive => smoothControl && ShowsSurfaceAngles;
+
+        // The Force pitch/yaw/roll toggles apply to the surface angle targets: AttitudeTo sets all three axes, so they are applied
+        // again after it, window open or closed.
         private void ApplySurfaceState()
         {
-            if (!ShowsSurfaceAngles)
-                smoothControl = false;
-            else if (Core.Attitude.Users.Contains(this))
+            if (ShowsSurfaceAngles && Core.Attitude.Users.Contains(this))
                 Core.Attitude.SetAxisControl(forcePitch, forceYaw, forceRol);
         }
 
@@ -304,7 +314,7 @@ namespace MuMech
             targetReference = reference;
 
             // If smooth control is enabled, initialize current values with actual vessel orientation
-            if (smoothControl)
+            if (SmoothControlActive)
             {
                 // Get the reference rotation for the current mode
                 QuaternionD refRotation = Core.Attitude.AttitudeGetReferenceRotation(reference);
@@ -315,8 +325,8 @@ namespace MuMech
 
                 if (direction != Vector3d.zero)
                 {
-                    // For direction-based targets, the vessel's current direction is forward in its reference frame
-                    curDirection = Vector3d.forward;
+                    // For direction-based targets, start from the vessel's pointing in this reference frame
+                    curDirection = vesselAttitudeInRef * Vector3d.forward;
                     curAttitude = Quaternion.identity;
                 }
                 else
@@ -325,6 +335,8 @@ namespace MuMech
                     curDirection = Vector3d.zero;
                     curAttitude = vesselAttitudeInRef;
                 }
+
+                atTarget = false;
 
                 // Call attitudeTo with current values, smooth transition will take over in OnFixedUpdate
                 if (curDirection != Vector3d.zero)
@@ -341,6 +353,7 @@ namespace MuMech
                     Core.Attitude.AttitudeTo(attitude, reference, this);
             }
 
+            engaged = true;
             ApplySurfaceState();
 
             if (resetPID) { Core.Attitude.Controller.Reset(); }
@@ -351,8 +364,9 @@ namespace MuMech
             base.OnFixedUpdate();
 
             // A lost target or node, or the end of another autopilot, clears every attitude user: SmartASS no longer steers, so it
-            // shows OFF instead of a target nothing holds
-            if (target != Target.OFF && !Core.Attitude.Users.Contains(this))
+            // shows OFF instead of a target nothing holds. A target picked without engaging (SURF, which waits for EXECUTE) holds
+            // nothing yet and stays.
+            if (target != Target.OFF && engaged && !Core.Attitude.Users.Contains(this))
                 target = Target.OFF;
 
             bool otherUsersBefore = OtherUsersControlAttitude;
@@ -360,21 +374,26 @@ namespace MuMech
 
             // the other autopilot left the attitude controller to SmartASS (auto-disable off): steer to SmartASS's own target again,
             // not to the one that autopilot left
-            if (otherUsersBefore && !OtherUsersControlAttitude && target != Target.OFF)
+            if (otherUsersBefore && !OtherUsersControlAttitude && target != Target.OFF && Core.Attitude.Users.Contains(this))
                 Engage(false);
+
+            if (target == Target.OFF)
+                engaged = false;
 
             if (!OtherUsersControlAttitude)
                 ApplySurfaceState();
 
-            if (!smoothControl || target == Target.OFF || !Core.Attitude.Users.Contains(this))
+            // While another autopilot steers, commanding here would pull its target back to SmartASS's every tick
+            if (!SmoothControlActive || target == Target.OFF || OtherUsersControlAttitude || !Core.Attitude.Users.Contains(this))
             {
                 // Just make sure that if we randomly turn on smooth control, it won't cause weird behavior
                 // by jumping to some random attitude because the current values are out of date
                 curDirection = targetDirection;
                 curAttitude = targetAttitude;
+                atTarget = true;
             }
             // Handle smooth transitions if enabled and SmartASS is still controlling
-            else
+            else if (!atTarget)
             {
                 float degreesThisFrame = (float)degreesPerSecond * Time.fixedDeltaTime;
 
@@ -390,6 +409,7 @@ namespace MuMech
                     else
                     {
                         curDirection = targetDirection;
+                        atTarget = true;
                     }
 
                     Core.Attitude.AttitudeTo(curDirection, targetReference, this);
@@ -406,6 +426,7 @@ namespace MuMech
                     else
                     {
                         curAttitude = targetAttitude;
+                        atTarget = true;
                     }
 
                     Core.Attitude.AttitudeTo(curAttitude, targetReference, this);

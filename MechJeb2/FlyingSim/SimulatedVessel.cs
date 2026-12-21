@@ -55,7 +55,8 @@ namespace MuMech
                 for (int j = 0; j < oParts[i].Modules.Count; j++)
                 {
                     var mp = oParts[i].Modules[j] as ModuleParachute;
-                    if (mp != null && v.mainBody.atmosphere)
+                    // the chutes are simulated for the body of the reentry, which can differ from the vessel's current body
+                    if (mp != null && simCurves.Body.atmosphere)
                     {
                         special = true;
                         simulatedPart = SimulatedParachute.Borrow(mp, simCurves, startTime, limitChutesStage);
@@ -131,12 +132,13 @@ namespace MuMech
             return lift;
         }
 
-        public bool WillChutesDeploy(double altAGL, double altASL, double probableLandingSiteASL, double pressure, double shockTemp, double t,
-            double parachuteSemiDeployMultiplier)
+        public bool WillChutesDeploy(double altAGL, double altASL, double probableLandingSiteASL, double pressure, double shockTemp, double mach,
+            double density, double t, double parachuteSemiDeployMultiplier)
         {
             for (int i = 0; i < count; i++)
             {
-                if (parts[i].SimulateAndRollback(altAGL, altASL, probableLandingSiteASL, pressure, shockTemp, t, parachuteSemiDeployMultiplier))
+                if (parts[i].SimulateAndRollback(altAGL, altASL, probableLandingSiteASL, pressure, shockTemp, mach, density, t,
+                        parachuteSemiDeployMultiplier))
                 {
                     return true;
                 }
@@ -145,13 +147,13 @@ namespace MuMech
             return false;
         }
 
-        public bool Simulate(double altATGL, double altASL, double endASL, double pressure, double shockTemp, double time,
-            double semiDeployMultiplier)
+        public bool Simulate(double altATGL, double altASL, double endASL, double pressure, double shockTemp, double mach, double density,
+            double time, double semiDeployMultiplier)
         {
             bool deploying = false;
             for (int i = 0; i < count; i++)
             {
-                deploying |= parts[i].Simulate(altATGL, altASL, endASL, pressure, shockTemp, time, semiDeployMultiplier);
+                deploying |= parts[i].Simulate(altATGL, altASL, endASL, pressure, shockTemp, mach, density, time, semiDeployMultiplier);
             }
 
             return deploying;

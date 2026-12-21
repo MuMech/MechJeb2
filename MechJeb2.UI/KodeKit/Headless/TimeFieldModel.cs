@@ -1,6 +1,4 @@
-#if !CSHARP_7_3
 #nullable disable
-#endif
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -122,8 +120,59 @@ namespace KodeKit.Headless
     /// nothing written (<see cref="TextEditEnd.Disabled"/>).</item>
     /// </list>
     /// </summary>
-    public sealed class TimeFieldModel : IPartProps
+    public sealed class TimeFieldModel : IPartProps, IAgentControl
     {
+        // ---- the agent bridge: a time field; set text ("1y 23d 4:05:06", "4:05:06", "3600" seconds, "-" for none), one edit;
+        // nudge [+n|-n] [year|day|hour|minute|second]: a segment's step (the seconds when none is named), n times, each a commit ----
+
+        string IAgentControl.Kind(CommitTarget target) => "time";
+
+        void IAgentControl.Read(CommitTarget target, ControlInfo into)
+        {
+            into.Kind = "time";
+            into.Label = Label;
+            into.Value = ShownText;
+            into.Invalid = Invalid;
+            into.Actions = AgentControl.StepperActions;
+        }
+
+        bool IAgentControl.Run(CommitTarget target, string action, string[] args, ChangeSource source, out string refusal)
+        {
+            refusal = null;
+            if (action == "set")
+            {
+                string text = string.Join(" ", args);
+                refusal = SetText(text, source) ? null : $"the field does not accept \"{text}\"";
+                return true;
+            }
+            if (!AgentControl.IsNudge(action)) return false;
+            int n = action == "decrement" ? -1 : 1;
+            TimeSegment segment = TimeSegment.Second;
+            foreach (string a in args)
+            {
+                string word = (a ?? "").ToLowerInvariant();
+                if (word == "year" || word == "y") segment = TimeSegment.Year;
+                else if (word == "day" || word == "d") segment = TimeSegment.Day;
+                else if (word == "hour" || word == "h") segment = TimeSegment.Hour;
+                else if (word == "minute" || word == "m") segment = TimeSegment.Minute;
+                else if (word == "second" || word == "s") segment = TimeSegment.Second;
+                else if (!AgentControl.NudgeWord(action, a == null ? null : word, ref n))
+                {
+                    refusal = "nudge takes a count (+3, -1) and a segment (year, day, hour, minute, second)";
+                    return true;
+                }
+            }
+            refusal = AgentControl.NudgeCount(n);
+            if (refusal != null) return true;
+            for (int i = 0; i < Math.Abs(n); i++)
+                if (!Step(segment, Math.Sign(n), source))
+                {
+                    refusal = "refused";
+                    return true;
+                }
+            return true;
+        }
+
         const int Segments = 5;
         const int YearDigits = 9;
 
@@ -1012,7 +1061,7 @@ namespace KodeKit.Headless
 
         static readonly PartSlot[] Slots =
         {
-            new PartSlot("field", PartRole.TextBox, false, true, FieldKeys), new PartSlot("segment.y", PartRole.SpinButton),
+            new PartSlot("field", PartRole.TextBox, false, true, FieldKeys, style: StyleParts.Field), new PartSlot("segment.y", PartRole.SpinButton),
             new PartSlot("segment.d", PartRole.SpinButton), new PartSlot("segment.h", PartRole.SpinButton),
             new PartSlot("segment.m", PartRole.SpinButton), new PartSlot("segment.s", PartRole.SpinButton)
         };

@@ -177,3 +177,7 @@ Licensed under the [GNU General Public License, Version 3](LICENSE.md).
 
 Portions (in the "MechJebLib" directory) are placed in the public domain and are documented in
 the affected source code headers.
+
+The UI toolkit in "MechJeb2.UI/KodeUI" and "MechJeb2.UI/KodeKit" (everything under those two directories) is
+licensed under the MIT License: see [KodeUI's](MechJeb2.UI/KodeUI/LICENSE.md) and
+[KodeKit's](MechJeb2.UI/KodeKit/LICENSE.md) license files.

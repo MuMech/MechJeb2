@@ -1,5 +1,6 @@
 using System;
 using KodeKit;
+using KodeKit.Headless;
 using KodeUI;
 using KSP.Localization;
 using MechJebLibBindings;
@@ -7,20 +8,25 @@ using MechJebLibBindings;
 namespace MuMech.UI
 {
     /// <summary>
-    /// MechJebModuleManeuverPlanner ("Maneuver Planner") in KodeKit. The module keeps the state
-    /// (selected operation, create/change mode) and the node creation; each Operation's parameter rows are built once into their own
+    /// MechJebModuleManeuverPlannerWindow ("Maneuver Planner") in KodeKit. MechJebModuleManeuverPlanner keeps the state
+    /// (selected operation, create/change mode) and the node creation, the window the fold and the preview; each Operation's parameter rows are built once into their own
     /// panel by OperationPanels (another mod's operation, which has no builder, gets a note that its settings can't be shown),
     /// and the selected operation's panel is shown.
     /// With the Settings toggle on (off by default), an operation that opts in (<see cref="Operation.Previewable"/>) previews its burn
     /// while it is hovered in the list: <see cref="Preview"/> says when, the planner's <see cref="ManeuverPreview"/> draws the ghost
     /// orbit on the map, and the row's card shows its Δv and time. No node is placed and the selection doesn't change.
     /// </summary>
-    [KodeViewFor(typeof(MechJebModuleManeuverPlanner))]
+    [KodeViewFor(typeof(MechJebModuleManeuverPlannerWindow), Headless = true)]
     public class ManeuverPlannerView : KodeView
     {
+        readonly MechJebModuleManeuverPlannerWindow window;
         readonly MechJebModuleManeuverPlanner planner;
 
-        public ManeuverPlannerView(MechJebModuleManeuverPlanner planner) : base(planner) => this.planner = planner;
+        public ManeuverPlannerView(MechJebModuleManeuverPlannerWindow window) : base(window)
+        {
+            this.window = window;
+            planner = window.Planner;
+        }
 
         protected override float MinWidth => 300;
 
@@ -35,10 +41,10 @@ namespace MuMech.UI
         bool HasNode => Core.Node != null;
 
         // the node executor, as IMGUI's planner shows it: "all" with more than one node (or under Principia, which hides them)
-        void ExecuteButtons(KodeWindow w, UIObject parent) =>
+        void ExecuteButtons(KodeWindow w, IPart parent) =>
             NodeUi.ExecuteButtons(w, parent, Core, planner, "#MechJeb_Maneu_button4", "#MechJeb_Maneu_button5", "#MechJeb_Maneu_button6",
                 () => planner.PlannerNodeCount() > 0,
-                () => planner.PlannerNodeCount() > 0 && (HasVessel && planner.Vessel.patchedConicSolver.maneuverNodes.Count > 1 || ReflectionUtils.IsLoadedPrincipia),
+                planner.CanExecuteAllNodes,
                 true, ButtonRole.Normal, "#MechJeb_NewUI_NoNodeCreateAbove"); //Execute next node, Execute all nodes, Abort node execution
         // "No maneuver node: create one above."
 
@@ -50,7 +56,7 @@ namespace MuMech.UI
             if (planner.PlannerNodeCount() == 0 && planner.Mode != MechJebModuleManeuverPlanner.NodeMode.New)
                 planner.Mode = MechJebModuleManeuverPlanner.NodeMode.New;
             // a folded "Create a maneuver" has no operation on screen to update
-            if (!HasVessel || !planner.showCreation) return;
+            if (!HasVessel || !window.showCreation) return;
             // no catch: KodeView logs a BeforeSync failure once and the bindings still run
             planner.GetOrbitAndUT(out Orbit o, out double ut);
             planner.CurrentOperation.ViewUpdate(o, ut, Core.Target);
@@ -86,15 +92,30 @@ namespace MuMech.UI
 
         protected override void BuildContents(KodeWindow w)
         {
-            UIObject r = w.Root;
+            IPart r = w.RootPart;
 
             // the node creation folds away (folded by default under Principia, which plans its own maneuvers); the fold is saved
-            Layout create = w.Section(r, "#MechJeb_NewUI_CreateManeuver", planner.showCreation, c => BuildCreation(w, c)); //Create a maneuver
-            w.AddSync(() =>
+            if (w.IsHeadlessWindow)
             {
-                bool open = create.gameObject.activeSelf;
-                if (planner.showCreation != open) planner.showCreation = open;
-            });
+                // a headless section's fold is its model's
+                IPart section = w.SectionPart(r, "#MechJeb_NewUI_CreateManeuver", window.showCreation, c => BuildCreation(w, c)); //Create a maneuver
+                if (section.Node.Model is FoldModel fold)
+                    w.AddSync(() =>
+                    {
+                        if (window.showCreation != fold.IsOpen) window.showCreation = fold.IsOpen;
+                    });
+            }
+            else
+            {
+                IPart create = w.Section(r, "#MechJeb_NewUI_CreateManeuver", window.showCreation, c => BuildCreation(w, KodeWindow.PartOf(c))); //Create a maneuver
+                // the fold read from its body
+                UnityEngine.GameObject createBody = KodeWindow.UI(create).gameObject;
+                w.AddSync(() =>
+                {
+                    bool open = createBody.activeSelf;
+                    if (window.showCreation != open) window.showCreation = open;
+                });
+            }
 
             // the node executor's settings, tagged: an undo or redo of them waits while the executor flies a node
             using (w.Commits.Tagging(ExecutorTag))
@@ -113,7 +134,7 @@ namespace MuMech.UI
         static readonly string[] hintKeys = { "#MechJeb_NewUI_NodeGoesAfterLast", "#MechJeb_NewUI_NodeReplacesLast", "#MechJeb_NewUI_NodeAddedToLast" };
         //Computed after the last node. / Computed after the node before the last, which is removed. / Computed after the last node, then added to it.
 
-        void BuildCreation(KodeWindow w, UIObject r)
+        void BuildCreation(KodeWindow w, IPart r)
         {
             // the operations sorted by group (stable), so each group is listed once under its header
             Operation[] operations = planner.Operations;
@@ -137,58 +158,81 @@ namespace MuMech.UI
                 string type = operations[order[k]].GetType().Name;
                 opKeys[k] = type.StartsWith("Operation", System.StringComparison.Ordinal) ? type.Substring("Operation".Length) : type;
             }
-            var combo = new ComboBox(w, r, () => position[planner.OperationId], k => planner.OperationId = order[k], () => names, name: "#MechJeb_NewUI_Label_Operation") //Operation
+            if (w.IsHeadlessWindow)
             {
-                Group = k => groups[Group(operations[order[k]])],
-                Filter = true,
-                Keys = () => opKeys
-            };
+                // the list's model, grouped, its filter on the shown names (a page picks an entry by its name); the hover preview is a
+                // pointer's gesture on the drawn list
+                SpecRecorders.Combo(r, () => position[planner.OperationId], k => planner.OperationId = order[k], () => names, "#MechJeb_NewUI_Label_Operation", //Operation
+                    out ComboModel list);
+                list.Group = k => groups[Group(operations[order[k]])];
+                list.Filterable = true;
+            }
+            else
+            {
+                var combo = new ComboBox(w, KodeWindow.UI(r), () => position[planner.OperationId], k => planner.OperationId = order[k], () => names, name: "#MechJeb_NewUI_Label_Operation") //Operation
+                {
+                    Group = k => groups[Group(operations[order[k]])],
+                    Filter = true,
+                    Keys = () => opKeys
+                };
 
-            OperationList = combo;
-            PreviewOnHover(w, combo, operations, order, position);
+                OperationList = combo;
+                PreviewOnHover(w, combo, operations, order, position);
+            }
 
             OperationPanelsFor(w, r);
 
-            Layout problem = w.StatusBar(r, () => KodeWindow.Tone.Warn);
+            IPart problem = w.StatusBar(r, () => KodeWindow.Tone.Warn);
             OpUi.DynamicParagraph(w, problem, Problem);
-            w.Visible(problem.gameObject, () => Problem().Length > 0);
+            w.Visible(problem, () => Problem().Length > 0);
 
             // with nodes: what Create does with them, just above the buttons, and where the burn is computed from
             string[] modes =
             {
                 Localizer.Format("#MechJeb_NewUI_NodeNew"), Localizer.Format("#MechJeb_NewUI_NodeChangeLast"), Localizer.Format("#MechJeb_NewUI_NodeAddToLast")
             }; //New node, Replace last, Add to last
-            Layout mode = KodeWindow.Row(r);
+            IPart mode = KodeWindow.Row(r);
             w.Segmented(mode, modes, () => (int)planner.Mode, i => planner.Mode = (MechJebModuleManeuverPlanner.NodeMode)i, label: "#MechJeb_NewUI_Label_CreateAs"); //Create as
-            w.Visible(mode.gameObject, () => planner.PlannerNodeCount() > 0);
+            w.Visible(mode, () => planner.PlannerNodeCount() > 0);
             for (int i = 0; i < hintKeys.Length; i++)
             {
                 int m = i;
-                UIText hint = KodeWindow.Paragraph(r, hintKeys[i]);
+                IPart hint = KodeWindow.Paragraph(r, hintKeys[i]);
                 KodeWindow.ToneText(hint, KodeWindow.Tone.Dim);
-                w.Visible(hint.gameObject, () => planner.PlannerNodeCount() > 0 && (int)planner.Mode == m);
+                w.Visible(hint, () => planner.PlannerNodeCount() > 0 && (int)planner.Mode == m);
             }
 
             // destructive on the left, the main action last on the right; the create buttons say what they do to the nodes
+            // the same buttons drawn and headless (the bar's part forms); only their widths are the drawn window's
             KodeWindow.ActionBarRow bar = KodeWindow.ActionBar(r, w);
-            UIButton removeAll = bar.Danger("#MechJeb_Maneu_button3", () => planner.Vessel.RemoveAllManeuverNodes()); //Remove ALL nodes
+            IPart removeAll = bar.DangerPart("#MechJeb_Maneu_button3", () => planner.Vessel.RemoveAllManeuverNodes()); //Remove ALL nodes
             GuidanceUi.Enable(w, removeAll, () => AnyNode);
-            UIButton createExecute = bar.Normal(createExecuteKeys[0], () => CreateNodes(true));
-            w.Visible(createExecute.gameObject, () => HasNode);
-            Tooltips.Add(createExecute.gameObject, "#MechJeb_NewUI_NodeThenExecute_tooltip"); //Then executes the next node.
-            UIButton create = bar.Primary(createKeys[0], () => CreateNodes(false));
+            IPart createExecute = bar.NormalPart(createExecuteKeys[0], () => CreateNodes(true));
+            w.Visible(createExecute, () => HasNode);
+            KodeWindow.Tooltip(createExecute, "#MechJeb_NewUI_NodeThenExecute_tooltip"); //Then executes the next node.
+            IPart create = bar.PrimaryPart(createKeys[0], () => CreateNodes(false));
+            UIButton createDrawn = KodeWindow.ObjectOf(create)?.GetComponent<UIButton>();
+            UIButton createExecuteDrawn = KodeWindow.ObjectOf(createExecute)?.GetComponent<UIButton>();
             int shown = 0;
             w.AddSync(() =>
             {
                 int m = planner.PlannerNodeCount() > 0 ? (int)planner.Mode : 0;
                 if (m == shown) return;
                 shown = m;
-                create.Text(Localizer.Format(createKeys[m]));
-                createExecute.Text(Localizer.Format(createExecuteKeys[m]));
+                Relabel(create, createDrawn, Localizer.Format(createKeys[m]));
+                Relabel(createExecute, createExecuteDrawn, Localizer.Format(createExecuteKeys[m]));
             });
+            if (createDrawn == null) return;
             // each button as wide as its longest label, so the window keeps its width when the choice changes
-            WidestLabel(w, create, createKeys);
-            WidestLabel(w, createExecute, createExecuteKeys);
+            WidestLabel(w, createDrawn, createKeys);
+            WidestLabel(w, createExecuteDrawn, createExecuteKeys);
+        }
+
+        // a bar button's text: on the drawn button, else on its node (a headless bar's model reads it)
+        static void Relabel(IPart part, UIButton drawn, string text)
+        {
+            if (drawn != null) drawn.Text(text);
+            else part.Node.Text = text;
         }
 
         /// <summary>
@@ -204,8 +248,8 @@ namespace MuMech.UI
             combo.EntryLeft += preview.Leave;
             combo.Model.Closed += preview.Revert;
             combo.Picked += (k, source) => preview.Commit(source);
-            preview.Previewed += k => planner.Preview.Show(operations[order[k]]);
-            preview.Reverted += planner.Preview.Clear;
+            preview.Previewed += k => window.Preview.Show(operations[order[k]]);
+            preview.Reverted += window.Preview.Clear;
             combo.EntryCard = (k, card) => PreviewCard(operations[order[k]], card);
             w.AddSync(() =>
             {
@@ -220,7 +264,7 @@ namespace MuMech.UI
         void PreviewCard(Operation op, HoverCard card)
         {
             if (!op.Previewable || Core.Settings == null || !Core.Settings.UiPlannerPreview) return;
-            ManeuverPreview p = planner.Preview;
+            ManeuverPreview p = window.Preview;
             card.Title(op.GetName());
             card.Text("#MechJeb_NewUI_PreviewSettings", true); //A preview with its current settings: no node is placed.
             card.Value("#MechJeb_NewUI_PreviewDeltaV", ct => //Δv
@@ -241,21 +285,28 @@ namespace MuMech.UI
             if (!MapView.MapIsEnabled) card.Text("#MechJeb_NewUI_PreviewOpenMap", true); //Its orbit shows dashed in the map view.
         }
 
-        // the button's text gets the width of its longest label, measured again when the theme changes the font or its size
+        // the button's text gets the width of its longest label, measured again when the theme changes the font or its size, and on a language change
         static void WidestLabel(KodeWindow w, UIButton b, string[] keys)
         {
             TMPro.TMP_Text t = b.ChildText.tmpText;
             UnityEngine.UI.LayoutElement le = b.ChildText.GetComponent<UnityEngine.UI.LayoutElement>() ?? b.ChildText.gameObject.AddComponent<UnityEngine.UI.LayoutElement>();
             float size = -1;
             TMPro.TMP_FontAsset font = null;
+            Theme theme = null;
+            KodeWindow.Styled(b.gameObject, th =>
+            {
+                theme = th;
+                size = -1;
+            });
+            w.Behaviour.AddRelocalize(() => size = -1);
             w.AddSync(() =>
             {
-                if (t.fontSize == size && t.font == font) return;
+                if (theme == null || t.fontSize == size && t.font == font) return;
                 size = t.fontSize;
                 font = t.font;
                 float widest = 0;
                 for (int i = 0; i < keys.Length; i++)
-                    widest = UnityEngine.Mathf.Max(widest, t.GetPreferredValues(Localizer.Format(keys[i])).x);
+                    widest = UnityEngine.Mathf.Max(widest, TextMeasure.MeasureStyled(Localizer.Format(keys[i]), theme, t.fontSize, t.fontStyle).x);
                 le.minWidth = UnityEngine.Mathf.Ceil(widest);
             });
         }
@@ -269,52 +320,52 @@ namespace MuMech.UI
             return string.IsNullOrEmpty(error) ? add : add + "\n" + error;
         }
 
-        void BuildExecute(KodeWindow w, UIObject r)
+        void BuildExecute(KodeWindow w, IPart r)
         {
-            Layout exec = KodeWindow.Panel(r);
-            w.Visible(exec.gameObject, () => HasNode);
+            IPart exec = KodeWindow.Panel(r);
+            w.Visible(exec, () => HasNode);
             KodeWindow.Header(exec, "#MechJeb_NewUI_Execute"); //Execute
             ExecuteButtons(w, exec);
 
             NodeUi.AutowarpToggle(w, exec, Core, "#MechJeb_Maneu_Autowarp"); //"Auto-warp"
-            UnityEngine.UI.Toggle rcs = w.SwitchRow(exec, "#MechJeb_NewUI_RcsBurn", () => HasNode && Core.Node.RCSOnly, v => //RCS burn
+            IPart rcs = w.SwitchRow(exec, "#MechJeb_NewUI_RcsBurn", () => HasNode && Core.Node.RCSOnly, v => //RCS burn
             {
                 if (HasNode) Core.Node.RCSOnly = v;
             });
-            Tooltips.Add(rcs.transform.parent.gameObject, "#MechJeb_NewUI_RcsBurn_tooltip");
+            KodeWindow.Tooltip(rcs, "#MechJeb_NewUI_RcsBurn_tooltip");
             w.SwitchRow(exec, "#MechJeb_SmartASS_button35", () => HasNode && Core.Node.KillRollRotation, v =>
             {
                 if (HasNode) Core.Node.KillRollRotation = v;
             });
 
-            Layout lead = KodeWindow.Row(exec);
+            IPart lead = KodeWindow.Row(exec);
             KodeWindow.Label(lead, "#MechJeb_Maneu_Lead_time", true); //Lead time:
             w.Stepper(lead, () => LeadTime.Text, s =>
             {
                 if (HasNode) Core.Node.LeadTime.Text = s;
             }, d => LeadTime.Val += d, () => 1, 45, () => LeadTime.IsParsed).Range(EditUi.Range(LeadTime));
             KodeWindow.Label(lead, "s");
-            UIButton reset = KodeWindow.Button(lead, "#MechJeb_NewUI_Reset", () => LeadTime.Val = 3); //Reset
-            Tooltips.Add(reset.gameObject, "#MechJeb_NewUI_LeadTimeReset_tooltip"); //Back to the default lead time, 3 s.
+            IPart reset = KodeWindow.Button(lead, "#MechJeb_NewUI_Reset", () => LeadTime.Val = 3); //Reset
+            KodeWindow.Tooltip(reset, "#MechJeb_NewUI_LeadTimeReset_tooltip"); //Back to the default lead time, 3 s.
         }
 
         /// <summary>
         /// One panel per operation, the selected one shown. Each is built the first time it is selected: opening the planner
         /// builds one of its 18 operations, not all of them.
         /// </summary>
-        void OperationPanelsFor(KodeWindow w, UIObject parent)
+        void OperationPanelsFor(KodeWindow w, IPart parent)
         {
             Operation[] operations = planner.Operations;
             for (int i = 0; i < operations.Length; i++)
             {
                 int index = i;
                 Operation op = operations[i];
-                w.LazyPanel(parent, () => planner.OperationId == index, panel =>
+                w.LazyPanelPart(parent, () => planner.OperationId == index, panel =>
                 {
                     var ctx = new OpContext { W = w, Panel = panel, Op = op, Planner = planner };
                     if (OperationPanels.Build(ctx)) return;
                     // another mod's operation: its parameters are drawn by an IMGUI method this UI doesn't run
-                    KodeWindow.Paragraph(panel, "#MechJeb_NewUI_OpNoPanel"); //"This operation comes from another mod: its settings can't be shown here, it uses their current values"
+                    KodeWindow.Paragraph(ctx.Panel, "#MechJeb_NewUI_OpNoPanel"); //"This operation comes from another mod: its settings can't be shown here, it uses their current values"
                 });
             }
         }
