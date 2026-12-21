@@ -106,6 +106,21 @@ namespace MuMech.UI
         {
             string shown = text();
             IPart part = KodeWindow.Button(parent, shown, click, flexible);
+            if (KodeWindow.InHeadless(part))
+            {
+                // the node's text and tip follow the text shown (the width is the drawn cell's look)
+                SpecNode node = part.Node;
+                node.ReadsTip(() => TooltipTexts.For(shown));
+                w.AddSync(() =>
+                {
+                    string s = text();
+                    if ((object)s == shown || s == shown) return;
+                    shown = s;
+                    node.Text = KodeWindow.Loc(s);
+                });
+                w.OnRelocalize(() => node.Text = KodeWindow.Loc(shown));
+                return part;
+            }
             UIButton b = KodeWindow.ObjectOf(part).GetComponent<UIButton>();
             if (width > 0) b.PreferredWidth(width);
             TMP_Text label = b.GetComponentInChildren<TMP_Text>();

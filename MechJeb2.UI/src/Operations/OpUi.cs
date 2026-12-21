@@ -29,6 +29,8 @@ namespace MuMech.UI
         /// <summary>A horizontal group that does not take the free width of its row.</summary>
         public static IPart Group(IPart parent)
         {
+            // a headless window's group is a row node (taking no free width is its look)
+            if (KodeWindow.InHeadless(parent)) return SpecRecorders.Container(parent, SpecKinds.Row);
             UIObject parentObject = KodeWindow.UI(parent);
             Layout g = parentObject.Add<Layout>("Group");
             g.Horizontal().ControlChildSize(true, true).ChildForceExpand(false, false).Spacing(4).ChildAlignment(TextAnchor.MiddleLeft);
@@ -66,7 +68,7 @@ namespace MuMech.UI
         {
             KodeWindow.Label(parent, "#MechJeb_Maneu_STB"); //Schedule the burn
             IPart row = KodeWindow.Row(parent);
-            new ComboBox(w, KodeWindow.UI(row), () => ts._currentTimeRef, i => ts._currentTimeRef = i, () => ts.TimeRefNames, name: "#MechJeb_Maneu_STB"); //Schedule the burn
+            w.Combo(row, () => ts._currentTimeRef, i => ts._currentTimeRef = i, () => ts.TimeRefNames, out _, "#MechJeb_Maneu_STB"); //Schedule the burn
 
             IPart lead = Group(row);
             KodeWindow.Label(lead, "#MechJeb_of"); //"of"

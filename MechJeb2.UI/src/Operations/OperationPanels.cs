@@ -179,9 +179,9 @@ namespace MuMech.UI
 
             IPart row = KodeWindow.Row(c.Panel);
             OpUi.AngleRow(c.W, row, () => TargetLongitude(c), EditableAngle.Direction.EW, false, "#MechJeb_stationary_label1"); //Target longitude
-            KodeWindow.IconButton(row, Sprites.Arrow(Sprites.Direction.Left), () => Move(-10));
+            KodeWindow.IconButtonPart(row, Sprites.Arrow(Sprites.Direction.Left), "←", () => Move(-10)); // a headless button is named by its arrow
             KodeWindow.Label(row, "10m");
-            KodeWindow.IconButton(row, Sprites.Arrow(Sprites.Direction.Right), () => Move(10));
+            KodeWindow.IconButtonPart(row, Sprites.Arrow(Sprites.Direction.Right), "→", () => Move(10));
 
             // the biome under the target, looked up only when the target moves
             double shownLat = double.NaN, shownLon = double.NaN;

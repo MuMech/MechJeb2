@@ -25,7 +25,7 @@ namespace MuMech.UI
     /// <item>A binding whose window is gone keeps its row, under "Missing windows", with its Clear.</item>
     /// </list>
     /// </summary>
-    [KodeViewFor(typeof(MechJebModuleShortcutsWindow))]
+    [KodeViewFor(typeof(MechJebModuleShortcutsWindow), Headless = true)]
     public class ShortcutsView : KodeView
     {
         public ShortcutsView(MechJebModuleShortcutsWindow window) : base(window) { }
@@ -55,11 +55,11 @@ namespace MuMech.UI
         protected override void BuildContents(KodeWindow w)
         {
             builtActions = Shortcuts.Actions.Version;
-            IPart r = KodeWindow.PartOf(w.Root);
+            IPart r = w.RootPart;
 
             IPart search = KodeWindow.Row(r);
             KodeWindow.Label(search, "#MechJeb_NewUI_ShortcutSearch"); //Search:
-            EditFields.Field(w, KodeWindow.UI(search), () => query, s =>
+            EditFields.Field(w, search, () => query, s =>
             {
                 query = s ?? "";
                 filterVersion++;
@@ -69,6 +69,12 @@ namespace MuMech.UI
                 boundOnly = v;
                 filterVersion++;
             });
+
+            if (w.IsHeadlessWindow)
+            {
+                BuildHeadless(w, r);
+                return;
+            }
 
             // the list asks for its rows' width, so a long name widens the window instead of running under its key (its content is
             // a uGUI object: the part is the scroll view)
@@ -99,13 +105,126 @@ namespace MuMech.UI
                 return true;
             });
 
+            BuildFooter(w, r);
+        }
+
+        // "Clear all keys…", which asks first (a headless window's question is answered in the page that acted)
+        static void BuildFooter(KodeWindow w, IPart r)
+        {
             IPart footer = KodeWindow.Row(r);
             KodeWindow.Label(footer, "", true);
             IPart clearAll = null;
             clearAll = KodeWindow.Button(footer, "#MechJeb_NewUI_ShortcutClearAll", () => //Clear all keys…
-                Dialogs.Confirm(KodeWindow.ObjectOf(clearAll), "#MechJeb_NewUI_ShortcutClearAllTitle", //Clear all keyboard shortcuts?
+                Dialogs.Confirm(KodeWindow.InHeadless(clearAll) ? null : KodeWindow.ObjectOf(clearAll), "#MechJeb_NewUI_ShortcutClearAllTitle", //Clear all keyboard shortcuts?
                     "#MechJeb_NewUI_ShortcutClearAllWarning", "#MechJeb_NewUI_ShortcutClearAllConfirm", ClearAll)); //Clear all keys
             w.Visible(clearAll, () => Map.Count > 0);
+        }
+
+        // A window with no key capture: the groups as columns of rows, each row's key a field of key names (RightControl+Y) on a
+        // ShortcutKeyModel, and its options (Clear, press twice, repeat while held, why not now) on the row's lines instead of a popover.
+        // The columns' widths and the name's ellipsis are the drawn list's look.
+        void BuildHeadless(KodeWindow w, IPart r)
+        {
+            IPart list = SpecRecorders.Container(r, SpecKinds.Column);
+            var shownAny = new List<Func<bool>>();
+            IReadOnlyList<UiAction> actions = Shortcuts.Actions.All;
+            Func<bool> Group(string title, List<string> ids, List<UiAction> of)
+            {
+                if (ids.Count == 0) return () => false;
+                IPart group = w.Group(list, title);
+                var rows = new List<Row>();
+                for (int i = 0; i < ids.Count; i++) rows.Add(BuildRowHeadless(w, group, ids[i], of?[i]));
+                bool Any()
+                {
+                    for (int i = 0; i < rows.Count; i++)
+                        if (rows[i].Shown()) return true;
+                    return false;
+                }
+                w.Visible(group, Any);
+                return Any;
+            }
+            List<string> Ids(List<UiAction> a)
+            {
+                var ids = new List<string>();
+                foreach (UiAction x in a) ids.Add(x.Id);
+                return ids;
+            }
+            foreach (string g in MechJebCommands.Groups)
+            {
+                var of = new List<UiAction>();
+                for (int i = 0; i < actions.Count; i++)
+                    if (MechJebCommands.IsFlightCommand(actions[i]) && actions[i].Group == g) of.Add(actions[i]);
+                shownAny.Add(Group(Localizer.Format("#MechJeb_NewUI_ShortcutGroupFlight", GroupName(g)), Ids(of), of));
+            }
+            var windows = new List<UiAction>();
+            for (int i = 0; i < actions.Count; i++)
+                if (!MechJebCommands.IsFlightCommand(actions[i])) windows.Add(actions[i]);
+            shownAny.Add(Group(Localizer.Format("#MechJeb_NewUI_ShortcutGroupWindows"), Ids(windows), windows));
+            var missing = new List<string>();
+            foreach (ShortcutBinding b in Map.Bindings)
+                if (Map.IsOrphan(b)) missing.Add(b.ActionId);
+            shownAny.Add(Group(Localizer.Format("#MechJeb_NewUI_ShortcutGroupMissing"), missing, null)); //Missing windows
+
+            IPart none = KodeWindow.Label(list, "#MechJeb_NewUI_ShortcutNoMatch"); //No action matches.
+            w.Visible(none, () =>
+            {
+                for (int i = 0; i < shownAny.Count; i++)
+                    if (shownAny[i]()) return false;
+                return true;
+            });
+            BuildFooter(w, r);
+        }
+
+        Row BuildRowHeadless(KodeWindow w, IPart parent, string id, UiAction a)
+        {
+            var row = new Row { Id = id, Action = a, Label = a != null ? a.Label : Shortcuts.ActionName(id), Search = a?.SearchKey };
+            IPart line = KodeWindow.Row(parent);
+            IPart name = KodeWindow.Label(line, row.Label, true);
+            w.ToneText(name, () => row.Bad ? KodeWindow.Tone.Bad : KodeWindow.Tone.Normal);
+            var key = new ShortcutKeyModel(Map, id, Shortcuts.CodeName, Shortcuts.CodeOf, Shortcuts.Describe);
+            IPart field = SpecRecorders.ShortcutKey(line, key, row.Label);
+            KodeWindow.Tooltip(field, () => Localizer.Format("#MechJeb_NewUI_ShortcutKey_tooltip"));
+            IPart clear = KodeWindow.Button(line, "#MechJeb_NewUI_ShortcutClear", () => //Clear
+            {
+                if (captureFor == id) captureFor = null;
+                key.Clear();
+            });
+            w.Visible(clear, () => row.Bound);
+            w.Visible(line, row.Shown);
+
+            if (a != null && a.SecondPress != SecondPress.Never)
+            {
+                IPart twice = w.Toggle(parent, "#MechJeb_NewUI_ShortcutPressTwice", () => Map.AsksTwice(Map.Find(id)), v => Map.SetTwice(id, v)); //Press twice to run
+                KodeWindow.SwitchTooltip(twice, "#MechJeb_NewUI_ShortcutPressTwice_tooltip");
+                w.Visible(twice, () => row.Shown() && row.Bound);
+            }
+            if (a != null && a.Repeatable)
+            {
+                IPart repeat = w.Toggle(parent, "#MechJeb_NewUI_ShortcutRepeat", () => Map.Find(id)?.Repeat == true, v => Map.SetRepeat(id, v)); //Repeat while held
+                KodeWindow.SwitchTooltip(repeat, "#MechJeb_NewUI_ShortcutRepeat_tooltip");
+                w.Visible(repeat, () => row.Shown() && row.Bound && !Map.AsksTwice(Map.Find(id)));
+            }
+
+            // a refused key or a conflict with KSP's keys, as the drawn row's line under it
+            IPart why = w.BoundLabel(parent, row.Why, true);
+            KodeWindow.ToneText(why, KodeWindow.Tone.Bad);
+            w.Visible(why, () => row.Shown() && row.Why().Length > 0);
+
+            // why the action can't run now, as the drawn popover says it
+            if (a != null)
+            {
+                string reasonShown = null, reasonText = "";
+                IPart now = w.BoundLabel(parent, () =>
+                {
+                    string reason = a.Available ? "" : a.Reason ?? Localizer.Format("#MechJeb_NewUI_PaletteCantRun");
+                    if (reason == reasonShown) return reasonText;
+                    reasonShown = reason;
+                    reasonText = reason.Length > 0 ? Localizer.Format("#MechJeb_NewUI_ShortcutNotNow", reason) : "";
+                    return reasonText;
+                }, true);
+                w.Visible(now, () => row.Shown() && reasonText.Length > 0);
+            }
+            return row;
         }
 
         // the widest name a row makes room for; a custom window's name can be any length, and past this it ends in an ellipsis

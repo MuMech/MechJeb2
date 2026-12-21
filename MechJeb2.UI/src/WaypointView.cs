@@ -17,7 +17,7 @@ namespace MuMech.UI
     /// the rows in view are built and updated), the routes pooled rows in a ScrollView.
     /// The module draws the red map marker of the selected waypoint itself, through MechJebCore's post-draw queue.
     /// </summary>
-    [KodeViewFor(typeof(MechJebModuleWaypointWindow))]
+    [KodeViewFor(typeof(MechJebModuleWaypointWindow), Headless = true)]
     public class WaypointView : KodeView
     {
         const float ListHeight = 300;
@@ -88,7 +88,12 @@ namespace MuMech.UI
 
         protected override void BuildContents(KodeWindow w)
         {
-            IPart r = KodeWindow.PartOf(w.Root);
+            IPart r = w.RootPart;
+            if (w.IsHeadlessWindow)
+            {
+                BuildHeadless(w, r);
+                return;
+            }
 
             // the title text is the first child of the title bar; the "?" button goes in front of it afterwards
             titleLabel = w.TitleRow.transform.GetChild(0).GetComponent<TMP_Text>();
@@ -133,25 +138,13 @@ namespace MuMech.UI
 
             Layout limits = KodeWindow.Row(editPanel);
             KodeWindow.Label(limits, "#MechJeb_NewUI_WpRadius"); //Radius:
-            EditFields.Field(w, limits, () => m._tmpRadius, s =>
-            {
-                m._tmpRadius = s;
-                Selected(wp => { if (MechJebModuleWaypointWindow.TryParseNonNegative(s, out float v)) wp.Radius = v; });
-            }, 50);
+            EditFields.Field(w, limits, () => m._tmpRadius, SetRadius, 50);
             KodeWindow.Button(limits, "#MechJeb_NewUI_WpRadiusToRest", () => m.RadiusToRest(m.SelIndex)); //A
             KodeWindow.Label(limits, "#MechJeb_NewUI_WpSpeed"); //- Speed:
-            EditFields.Field(w, limits, () => m._tmpMinSpeed, s =>
-            {
-                m._tmpMinSpeed = s;
-                Selected(wp => { if (MechJebModuleWaypointWindow.TryParseNonNegative(s, out float v)) wp.MinSpeed = v; });
-            }, 40, label: "#MechJeb_NewUI_Label_MinSpeed"); //Min speed
+            EditFields.Field(w, limits, () => m._tmpMinSpeed, SetMinSpeed, 40, label: "#MechJeb_NewUI_Label_MinSpeed"); //Min speed
             KodeWindow.Button(limits, "#MechJeb_NewUI_WpMinSpeedToRest", () => m.MinSpeedToRest(m.SelIndex)); //A
             KodeWindow.Label(limits, " - ");
-            EditFields.Field(w, limits, () => m._tmpMaxSpeed, s =>
-            {
-                m._tmpMaxSpeed = s;
-                Selected(wp => { if (MechJebModuleWaypointWindow.TryParseNonNegative(s, out float v)) wp.MaxSpeed = v; });
-            }, 40, label: "#MechJeb_NewUI_Label_MaxSpeed"); //Max speed
+            EditFields.Field(w, limits, () => m._tmpMaxSpeed, SetMaxSpeed, 40, label: "#MechJeb_NewUI_Label_MaxSpeed"); //Max speed
             KodeWindow.Button(limits, "#MechJeb_NewUI_WpMaxSpeedToRest", () => m.MaxSpeedToRest(m.SelIndex)); //A
             KodeWindow.FlexibleSpace(limits);
             UIButton qs = KodeWindow.Button(limits, "#MechJeb_NewUI_WpQuicksave", () => m.ToggleQuicksave(m.SelIndex, Alt)); //QS
@@ -159,26 +152,54 @@ namespace MuMech.UI
 
             Layout coords = KodeWindow.Row(editPanel);
             KodeWindow.Label(coords, "#MechJeb_NewUI_WpLat"); //Lat
-            EditFields.Field(w, coords, () => m._tmpLat, s =>
-            {
-                m._tmpLat = s;
-                Selected(wp => { if (MechJebModuleWaypointWindow.TryParseCoord(s, false, out double v)) wp.Latitude = v; });
-            }, 125, label: "#MechJeb_Latitude"); //Latitude
+            EditFields.Field(w, coords, () => m._tmpLat, SetLat, 125, label: "#MechJeb_Latitude"); //Latitude
             KodeWindow.Label(coords, "-");
             KodeWindow.Label(coords, "#MechJeb_NewUI_WpLon"); //Lon
-            EditFields.Field(w, coords, () => m._tmpLon, s =>
-            {
-                m._tmpLon = s;
-                Selected(wp => { if (MechJebModuleWaypointWindow.TryParseCoord(s, true, out double v)) wp.Longitude = v; });
-            }, 125, label: "#MechJeb_Longitude"); //Longitude
+            EditFields.Field(w, coords, () => m._tmpLon, SetLon, 125, label: "#MechJeb_Longitude"); //Longitude
 #pragma warning restore CS0618
             editPanel.gameObject.SetActive(false);
 
+            BuildWaypointButtons(w, page);
+        }
+
+        // the edit panel's fields: the typed text kept, the selected waypoint's value written when it parses
+        void SetRadius(string s)
+        {
+            m._tmpRadius = s;
+            Selected(wp => { if (MechJebModuleWaypointWindow.TryParseNonNegative(s, out float v)) wp.Radius = v; });
+        }
+
+        void SetMinSpeed(string s)
+        {
+            m._tmpMinSpeed = s;
+            Selected(wp => { if (MechJebModuleWaypointWindow.TryParseNonNegative(s, out float v)) wp.MinSpeed = v; });
+        }
+
+        void SetMaxSpeed(string s)
+        {
+            m._tmpMaxSpeed = s;
+            Selected(wp => { if (MechJebModuleWaypointWindow.TryParseNonNegative(s, out float v)) wp.MaxSpeed = v; });
+        }
+
+        void SetLat(string s)
+        {
+            m._tmpLat = s;
+            Selected(wp => { if (MechJebModuleWaypointWindow.TryParseCoord(s, false, out double v)) wp.Latitude = v; });
+        }
+
+        void SetLon(string s)
+        {
+            m._tmpLon = s;
+            Selected(wp => { if (MechJebModuleWaypointWindow.TryParseCoord(s, true, out double v)) wp.Longitude = v; });
+        }
+
+        void BuildWaypointButtons(KodeWindow w, IPart page)
+        {
             IPart buttons = KodeWindow.Row(page);
             RoverUi.DynButton(w, buttons, () => Alt ? "#MechJeb_NewUI_WpReverse" : !m._waitingForPick ? "#MechJeb_NewUI_WpAdd" : "#MechJeb_NewUI_WpAbortAdd", //Reverse, Add Waypoint, Abort Adding
                 () => m.AddOrReverse(Alt), 110);
-            KodeWindow.UI(KodeWindow.Button(buttons, "#MechJeb_NewUI_WpRemove", () => m.RemoveOrClear(false))).PreferredWidth(65); //Remove
-            KodeWindow.UI(KodeWindow.Button(buttons, "#MechJeb_NewUI_WpClear", () => m.RemoveOrClear(true))).PreferredWidth(50); //Clear
+            KodeWindow.PreferredWidth(KodeWindow.Button(buttons, "#MechJeb_NewUI_WpRemove", () => m.RemoveOrClear(false)), 65); //Remove
+            KodeWindow.PreferredWidth(KodeWindow.Button(buttons, "#MechJeb_NewUI_WpClear", () => m.RemoveOrClear(true)), 50); //Clear
             RoverUi.DynButton(w, buttons, () => Alt ? "#MechJeb_NewUI_WpTop" : "#MechJeb_NewUI_WpUp", () => m.MoveUp(Alt), 57); //Top, Up
             RoverUi.DynButton(w, buttons, () => Alt ? "#MechJeb_NewUI_WpBottom" : "#MechJeb_NewUI_WpDown", () => m.MoveDown(Alt), 57); //Bottom, Down
             KodeWindow.Button(buttons, "#MechJeb_NewUI_WpRoutes", m.ShowRoutesPage, true); //Routes
@@ -368,15 +389,21 @@ namespace MuMech.UI
 
         void BuildSettingsPage(KodeWindow w, IPart page)
         {
-            // the scroll view's content is a uGUI object (the part is the scroll view)
-            settingsScroll = KodeWindow.ScrollList(page, ListHeight, out Layout content, 2);
-            ScrollAreaView.ModelOf(settingsScroll).Label = "Settings"; // the page's name, as its button and the title say it
             MechJebModuleCustomWindowEditor ed = Core.GetComputerModule<MechJebModuleCustomWindowEditor>();
+            IPart rover;
+            // a headless page's rows are in a column (the scroll view is the drawn page's look)
+            if (w.IsHeadlessWindow) rover = KodeWindow.Row(SpecRecorders.Container(page, SpecKinds.Column));
+            else
+            {
+                // the scroll view's content is a uGUI object (the part is the scroll view)
+                settingsScroll = KodeWindow.ScrollList(page, ListHeight, out Layout content, 2);
+                ScrollAreaView.ModelOf(settingsScroll).Label = "Settings"; // the page's name, as its button and the title say it
 
-            // rover: PID and traction
+                // rover: PID and traction
 #pragma warning disable CS0618 // the scroll list's content is not its part's body
-            IPart rover = KodeWindow.PartOf(KodeWindow.Row(content));
+                rover = KodeWindow.PartOf(KodeWindow.Row(content));
 #pragma warning restore CS0618
+            }
             IPart left = KodeWindow.Panel(rover);
             RoverUi.EditableRow(w, left, ed, "Editable:RoverController.hPIDp");
             RoverUi.EditableRow(w, left, ed, "Editable:RoverController.hPIDi");
@@ -400,13 +427,17 @@ namespace MuMech.UI
 
         void BuildRoutesPage(KodeWindow w, IPart page)
         {
-            // the scroll view's content is a uGUI object (the part is the scroll view)
-            routeScroll = KodeWindow.ScrollList(page, ListHeight, out routeContent, 2);
-            ScrollAreaView.ModelOf(routeScroll).Label = "Routes"; // the page's name, as its button and the title say it
+            if (w.IsHeadlessWindow) BuildRoutesHeadless(w, page);
+            else
+            {
+                // the scroll view's content is a uGUI object (the part is the scroll view)
+                routeScroll = KodeWindow.ScrollList(page, ListHeight, out routeContent, 2);
+                ScrollAreaView.ModelOf(routeScroll).Label = "Routes"; // the page's name, as its button and the title say it
+            }
 
             IPart buttons = KodeWindow.Row(page);
-            EditFields.Field(w, KodeWindow.UI(buttons), () => m._saveName, s => m._saveName = s, 150, label: "#MechJeb_NewUI_Label_RouteName", kind: FieldKind.Text); //Route name
-            KodeWindow.UI(KodeWindow.Button(buttons, "#MechJeb_NewUI_WpSave", m.SaveCurrentRoute)).PreferredWidth(50); //Save
+            EditFields.Field(w, buttons, () => m._saveName, s => m._saveName = s, 150, label: "#MechJeb_NewUI_Label_RouteName", kind: FieldKind.Text); //Route name
+            KodeWindow.PreferredWidth(KodeWindow.Button(buttons, "#MechJeb_NewUI_WpSave", m.SaveCurrentRoute), 50); //Save
             RoverUi.DynButton(w, buttons, () => Alt ? "#MechJeb_NewUI_WpRouteAdd" : "#MechJeb_NewUI_WpRouteLoad", () => m.LoadSelectedRoute(Alt), 50); //Add, Load
             KodeWindow.Button(buttons, "#MechJeb_NewUI_WpWaypoints", m.ShowWaypointsPage, true); //Waypoints
             KodeWindow.Button(buttons, "#MechJeb_NewUI_WpSettings", m.ShowSettingsPage, true); //Settings
@@ -472,6 +503,167 @@ namespace MuMech.UI
             }
         }
 
+        // ---------------- headless ----------------
+
+        // a headless window's waypoint row: the button that selects it, named by its number and place, and its stats
+        sealed class HeadlessWp
+        {
+            public SpecNode Button;
+            public CharText Stats;
+            public string Name;
+            public readonly WpRow Cache = new WpRow();
+        }
+
+        readonly List<HeadlessWp> headlessWps = new List<HeadlessWp>();
+        readonly List<SpecNode> headlessRoutes = new List<SpecNode>();
+        int headlessWpCount = -1;
+
+        // A window with no uGUI: the title a read-out heading it, the waypoints a column of rows (each a button that selects it, as a
+        // click on the drawn row does, and its stats), the selected waypoint's edit rows under the list, and the routes a column of
+        // rows, each with its Delete. The rows are built for the waypoints and routes there are, and built again when they change;
+        // the list's scroll, the rows' tones and the edit panel's place under its row are the drawn window's look.
+        void BuildHeadless(KodeWindow w, IPart r)
+        {
+            title = KodeWindow.LiveText(r, "", true);
+            LocalizeTitle();
+            w.OnRelocalize(LocalizeTitle);
+            w.TitleButtonPart("?", m.OpenPageHelp);
+
+            IPart waypoints = KodeWindow.Panel(r);
+            w.Visible(waypoints, () => m._showPage == Pages.WAYPOINTS);
+            BuildWaypointsHeadless(w, waypoints);
+
+            IPart settings = KodeWindow.Panel(r);
+            w.Visible(settings, () => m._showPage == Pages.SETTINGS);
+            BuildSettingsPage(w, settings);
+
+            IPart routes = KodeWindow.Panel(r);
+            w.Visible(routes, () => m._showPage == Pages.ROUTES);
+            BuildRoutesPage(w, routes);
+        }
+
+        void BuildWaypointsHeadless(KodeWindow w, IPart page)
+        {
+            IPart empty = KodeWindow.Paragraph(page, "#MechJeb_NewUI_NoWaypoints"); //No waypoints: Add Waypoint, then click the map.
+            w.Visible(empty, () => Ap == null || Ap.Waypoints.Count == 0);
+
+            IPart list = SpecRecorders.Container(page, SpecKinds.Column);
+            headlessWps.Clear();
+            int n = Ap?.Waypoints.Count ?? 0;
+            headlessWpCount = n;
+            for (int i = 0; i < n; i++)
+            {
+                int index = i;
+                IPart line = KodeWindow.Row(list);
+                var row = new HeadlessWp
+                {
+                    Button = KodeWindow.Button(line, "[" + (i + 1) + "]", () => m.WaypointClicked(index, Alt), true).Node,
+                    Stats = KodeWindow.LiveText(line, "", true)
+                };
+                headlessWps.Add(row);
+            }
+
+            // the selected waypoint's edit rows, as the drawn panel under its row
+            IPart edit = KodeWindow.Panel(page);
+            w.Visible(edit, () => SelectedWaypoint() != null);
+            IPart limits = KodeWindow.Row(edit);
+            KodeWindow.Label(limits, "#MechJeb_NewUI_WpRadius"); //Radius:
+            EditFields.Field(w, limits, () => m._tmpRadius, SetRadius, 50);
+            KodeWindow.Button(limits, "#MechJeb_NewUI_WpRadiusToRest", () => m.RadiusToRest(m.SelIndex)); //A
+            KodeWindow.Label(limits, "#MechJeb_NewUI_WpSpeed"); //- Speed:
+            EditFields.Field(w, limits, () => m._tmpMinSpeed, SetMinSpeed, 40, label: "#MechJeb_NewUI_Label_MinSpeed"); //Min speed
+            KodeWindow.Button(limits, "#MechJeb_NewUI_WpMinSpeedToRest", () => m.MinSpeedToRest(m.SelIndex)); //A
+            KodeWindow.Label(limits, " - ");
+            EditFields.Field(w, limits, () => m._tmpMaxSpeed, SetMaxSpeed, 40, label: "#MechJeb_NewUI_Label_MaxSpeed"); //Max speed
+            KodeWindow.Button(limits, "#MechJeb_NewUI_WpMaxSpeedToRest", () => m.MaxSpeedToRest(m.SelIndex)); //A
+            KodeWindow.Button(limits, "#MechJeb_NewUI_WpQuicksave", () => m.ToggleQuicksave(m.SelIndex, Alt)); //QS
+            IPart coords = KodeWindow.Row(edit);
+            KodeWindow.Label(coords, "#MechJeb_NewUI_WpLat"); //Lat
+            EditFields.Field(w, coords, () => m._tmpLat, SetLat, 125, label: "#MechJeb_Latitude"); //Latitude
+            KodeWindow.Label(coords, "-");
+            KodeWindow.Label(coords, "#MechJeb_NewUI_WpLon"); //Lon
+            EditFields.Field(w, coords, () => m._tmpLon, SetLon, 125, label: "#MechJeb_Longitude"); //Longitude
+
+            BuildWaypointButtons(w, page);
+        }
+
+        void BuildRoutesHeadless(KodeWindow w, IPart page)
+        {
+            routesVersion = MechJebWaypointRoutes.Version;
+            routesBody = m.Vessel != null ? m.Vessel.mainBody : null;
+            routesMode = m.Mode;
+            shownRoutes = routesBody != null ? m.BodyRoutes() : new List<MechJebWaypointRoute>();
+            nextRouteRefresh = Time.unscaledTime + 1f;
+
+            IPart list = SpecRecorders.Container(page, SpecKinds.Column);
+            headlessRoutes.Clear();
+            for (int i = 0; i < shownRoutes.Count; i++)
+            {
+                int index = i;
+                IPart line = KodeWindow.Row(list);
+                headlessRoutes.Add(KodeWindow.Button(line, shownRoutes[i].Name + " - " + shownRoutes[i].Stats, () => m.RouteClicked(index), true).Node);
+                // the Delete button belongs to the selected route only
+                IPart delete = KodeWindow.Button(line, "#MechJeb_NewUI_WpDelete", () => //Delete
+                {
+                    if (index < shownRoutes.Count) m.DeleteRoute(shownRoutes[index].Name);
+                });
+                w.Visible(delete, () => m._saveIndex == index);
+            }
+        }
+
+        // a headless window's rows: their texts written, or the window built again when the waypoints or routes changed
+        void SyncHeadless(Pages page)
+        {
+            switch (page)
+            {
+                case Pages.WAYPOINTS:
+                    List<MechJebWaypoint> wps = Ap.Waypoints;
+                    int n = wps.Count;
+                    if (n != headlessWpCount)
+                    {
+                        RebuildRequested = true;
+                        return;
+                    }
+                    if (m.SelIndex >= n) m.SelIndex = -1;
+                    double eta = 0, dist = 0;
+                    for (int i = 0; i < n; i++)
+                    {
+                        MechJebWaypoint wp = wps[i];
+                        m.AccumulateStats(i, wp, ref eta, ref dist, out double maxSpeed, out float minSpeed);
+                        HeadlessWp row = headlessWps[i];
+                        string name = NameWithCoords(row.Cache, wp);
+                        if (!ReferenceEquals(name, row.Name))
+                        {
+                            row.Name = name;
+                            row.Button.Text = "[" + (i + 1) + "] - " + name;
+                        }
+                        row.Stats.Clear().Append("R: ").Append(wp.Radius, 1).Append(" m - S: ").Append(minSpeed, 0).Append(" ~ ").Append(maxSpeed, 0)
+                            .Append(" - D: ").AppendSI(dist, -1).Append("m - ETA: ").AppendDHMS(eta, 0);
+                        row.Stats.Commit();
+                    }
+                    statDist = dist;
+                    statEta = eta;
+                    m._lastIndex = Ap.WaypointIndex;
+                    break;
+                case Pages.SETTINGS:
+                    m.SettingsPageTick();
+                    break;
+                case Pages.ROUTES:
+                    CelestialBody body = m.Vessel != null ? m.Vessel.mainBody : null;
+                    if (routesVersion != MechJebWaypointRoutes.Version || routesBody != body || routesMode != m.Mode)
+                    {
+                        RebuildRequested = true;
+                        return;
+                    }
+                    // the routes' stats follow their waypoints (a target's position moves): their texts now and then
+                    if (Time.unscaledTime < nextRouteRefresh) return;
+                    nextRouteRefresh = Time.unscaledTime + 1f;
+                    for (int i = 0; i < headlessRoutes.Count && i < shownRoutes.Count; i++)
+                        headlessRoutes[i].Text = shownRoutes[i].Name + " - " + shownRoutes[i].Stats;
+                    break;
+            }
+        }
+
         // ---------------- per frame ----------------
 
         protected override void BeforeSync()
@@ -482,6 +674,12 @@ namespace MuMech.UI
             m.ProcessWaypointPick(Alt);
 
             Pages page = m._showPage;
+            if (Window != null && Window.IsHeadlessWindow)
+            {
+                SyncHeadless(page);
+                if (!RebuildRequested) UpdateTitle(page);
+                return;
+            }
             if (page != lastPage)
             {
                 // IMGUI resets the shared scroll position when the page changes
