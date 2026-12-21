@@ -424,8 +424,18 @@ namespace MuMech.UI
         public static void AddRule(Action<KodeKit.Headless.StyleSheet> rule)
         {
             if (rule == null) throw new ArgumentNullException(nameof(rule));
+            if (rules.Contains(rule)) return; // the same rule twice (a mod adding its rule at each scene) runs once
             rules.Add(rule);
             if (Theme.Current != null) Theme.Current.AddRule(rule);
+        }
+
+        /// <summary>Takes a rule out of MechJeb's themes: the next themes <see cref="ThemeFor"/> builds, and the live one, which
+        /// restyles. False when it wasn't there.</summary>
+        public static bool RemoveRule(Action<KodeKit.Headless.StyleSheet> rule)
+        {
+            if (!rules.Remove(rule)) return false;
+            Theme.Current?.RemoveRule(rule);
+            return true;
         }
 
         /// <summary>The theme of a new UI skin, at MechJeb's COMPACT or normal spacing and a window opacity (also for tests).</summary>

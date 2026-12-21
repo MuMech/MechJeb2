@@ -214,7 +214,10 @@ th.AddRule(s => s.Rule(StyleParts.ListRow, StyleFlags.Hover).Tint(new StyleColor
   rest but not its hover, on, highlighted or disabled looks, which the skin's rules name a state for: a rule that should beat a
   state rule names the state.
 - **On a live theme,** add a rule with `th.AddRule(...)`, not `th.Rules.Add(...)`: it drops the sheet and restyles the windows.
-  Nothing else rebuilds the sheet.
+  Nothing else rebuilds the sheet. `th.RemoveRule(rule)` takes one out the same way. Both run on the main thread (they restyle at
+  once). Keep the rule in a field if you'll remove it.
+- **A rule that throws** is logged and dropped; the sheet is built with the others. A rule only adds rules to the sheet it is
+  given: one that adds or removes the theme's rules is refused.
 - **Copies.** `Theme.Compact(th)` shares `th`'s rules and sheet (a rule added to either restyles both); a skin made from `th`
   (`Theme.Flat(th)`…) starts with a copy of its rules. A window's own theme (`WindowBehaviour.ThemeOverride`) takes its own rules.
 - **A host that builds its themes again** (a skin setting) puts its rules on each theme it builds, or they go with the old

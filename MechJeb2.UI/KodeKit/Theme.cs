@@ -83,7 +83,9 @@ namespace KodeKit
         // the theme's own rules and the sheet built from the skin's rules over this theme's colours and them (Styling.SheetOf), made
         // at the first use; a Compact copy shares them (the same look at another spacing), a new skin made from this theme (Copy)
         // takes the same rules and makes its own sheet. The sprites the sheet names are kept with the sheet they were read from.
-        internal Headless.AuthorRules authored = new Headless.AuthorRules();
+        internal Headless.AuthorRules authored = new Headless.AuthorRules(RuleFailed);
+
+        static void RuleFailed(Action<Headless.StyleSheet> rule, Exception e) => KodeLog.Error("a theme style rule threw and was dropped:", e);
         internal Sprite[] styleSprites;
         internal Headless.StyleSheet styleSpritesOf;
 
@@ -98,13 +100,24 @@ namespace KodeKit
 
         /// <summary>
         /// Adds a rule to a live theme: drops its sheet (and its Compact copies', which share it) and restyles every window, which
-        /// paint from the sheet made again with the rule. Nothing else rebuilds the sheet.
+        /// paint from the sheet made again with the rule. Nothing else rebuilds the sheet. Main thread only (it restyles at once). A rule
+        /// that throws is logged and dropped; a rule must not add or remove rules.
         /// </summary>
         public void AddRule(Action<Headless.StyleSheet> rule)
         {
             authored.Add(rule);
             Version++;
             Changed?.Invoke();
+        }
+
+        /// <summary>Takes a rule out of a live theme (and its Compact copies) and restyles every window; false when it wasn't there.
+        /// Main thread only, as <see cref="AddRule"/>.</summary>
+        public bool RemoveRule(Action<Headless.StyleSheet> rule)
+        {
+            if (!authored.Remove(rule)) return false;
+            Version++;
+            Changed?.Invoke();
+            return true;
         }
 
         // the tinted role looks, made once per role and Button (Role is called on every restyle of every role button)

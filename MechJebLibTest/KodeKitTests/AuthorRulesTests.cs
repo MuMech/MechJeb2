@@ -104,6 +104,51 @@ namespace MechJebLibTest.KodeKitTests
         }
 
         [Fact]
+        public void ARuleThatThrowsIsDroppedAndTheOthersStillBuildTheSheet()
+        {
+            var failed = new System.Collections.Generic.List<Exception>();
+            var rules = new AuthorRules((r, e) => failed.Add(e));
+            rules.Rules.Add(s => throw new InvalidOperationException("bad"));
+            rules.Rules.Add(s => s.Rule(StyleParts.ListRow).Text(Gold));
+            StyleSheet sheet = rules.Build(Skins.For("Flat"));
+            Assert.Single(failed);
+            Assert.Single(rules.Rules);
+            Assert.Equal(StyleLayer.Library, sheet.Layer);
+            Assert.Equal(Gold, sheet.Resolve(StyleParts.ListRow, StyleFlags.None).Text);
+            Assert.Same(sheet, rules.Build(Skins.For("Flat"))); // kept: the bad rule doesn't run again
+        }
+
+        [Fact]
+        public void ARuleCannotAddRulesWhileTheSheetIsBuilt()
+        {
+            var failed = new System.Collections.Generic.List<Exception>();
+            var rules = new AuthorRules((r, e) => failed.Add(e));
+            rules.Rules.Add(s => rules.Add(x => { })); // through Add: refused, so the rule throws and is dropped
+            rules.Rules.Add(s => rules.Rules.Add(x => { })); // straight into the list: what it added is dropped
+            rules.Rules.Add(s => s.Rule(StyleParts.ListRow).Text(Gold));
+            StyleSheet sheet = rules.Build(Skins.For("Flat"));
+            Assert.Equal(2, failed.Count);
+            Assert.Equal(2, rules.Rules.Count);
+            Assert.Equal(Gold, sheet.Resolve(StyleParts.ListRow, StyleFlags.None).Text);
+            Assert.Same(sheet, rules.Sheet);
+        }
+
+        [Fact]
+        public void ARemovedRuleDropsTheSheet()
+        {
+            var rules = new AuthorRules();
+            Action<StyleSheet> gold = s => s.Rule(StyleParts.ListRow).Text(Gold);
+            rules.Add(gold);
+            Assert.Equal(Gold, rules.Build(Skins.For("Flat")).Resolve(StyleParts.ListRow, StyleFlags.None).Text);
+            int v = rules.Version;
+            Assert.True(rules.Remove(gold));
+            Assert.Null(rules.Sheet);
+            Assert.True(rules.Version > v);
+            Assert.NotEqual(Gold, rules.Build(Skins.For("Flat")).Resolve(StyleParts.ListRow, StyleFlags.None).Text);
+            Assert.False(rules.Remove(gold));
+        }
+
+        [Fact]
         public void AFlaglessThemeRuleDoesNotBeatALibraryStateRule()
         {
             foreach (string name in Skins.Names)
