@@ -17,6 +17,8 @@ The images of the opt-in widgets (Numbers, Choices, Panels, Trees, Time field, M
 shot the same way on the launch pad, in English, each widget in a state worth seeing: a menu or a drop-down open, a sorted table, a
 checked tree, a form showing its errors. A popup is cropped with the window it opens from.
 
+Generated from the code: [REFERENCE.md](REFERENCE.md) (each model's slots, flags and agent surface, each style part's flags).
+
 ## Another mod's copy (KodeKitHost)
 
 KodeKit and KodeUI are shared as source, not as a DLL: a mod that uses them copies `KodeKit/` and `KodeUI/` into its own project

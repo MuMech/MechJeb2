@@ -5,6 +5,8 @@ layer built on KodeUI. MechJeb's own windows have no IMGUI drawing code, so each
 only draws another mod's windows; another mod's info item shows as its name only, and another mod's maneuver operation
 gets a note that its settings can't be shown (their IMGUI methods aren't run inside the new windows).
 
+Generated from the code: [KodeKit/REFERENCE.md](KodeKit/REFERENCE.md) (each model's slots, flags and agent surface).
+
 ## How a view is wired
 
 1. Create `src/<Name>View.cs`: a class deriving from `KodeView`, marked `[KodeViewFor(typeof(MechJebModuleX))]`,
