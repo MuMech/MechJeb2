@@ -38,6 +38,7 @@ namespace KodeKit
             public LayoutElement Size;
             public readonly List<UIText> Cells = new List<UIText>();
             public readonly List<CharText> Texts = new List<CharText>();
+            public readonly List<StyledPart> Parts = new List<StyledPart>();
             public Image SortMark;
             public int SortShown;
             public RectTransform Edge;
@@ -263,6 +264,9 @@ namespace KodeKit
                 t.tmpText.alignment = AlignmentOf(c.Model);
                 if (c.Truncating) TruncateText(t.tmpText);
                 c.Cells.Add(t);
+                // its colour is the skin's: the text, the accent on the row of now (Highlighted); the part sits on a holder under the
+                // cell, off the pointer's path (a StyledPart handles pointer-down, the window's drag needs it)
+                c.Parts.Add(StyledPart.Add(StyledPart.Holder(t.transform), Headless.StyleParts.TableCell, null, null, new[] { t.tmpText }));
                 c.Texts.Add(new CharText(t.tmpText, model.Cell(c.Cells.Count - 1, c.Model.Index)));
                 if (rowCard != null) AttachRowCard(t, c.Cells.Count - 1);
             }
@@ -354,7 +358,6 @@ namespace KodeKit
                     if (c.AppliedUserWidth != c.Model.UserWidth) ApplyUserWidth(c);
             }
 
-            Theme th = Theme.Current;
             int current = model.Highlight;
             foreach (Column c in columns)
             {
@@ -364,9 +367,8 @@ namespace KodeKit
                 for (int row = 0; row < rows && row < c.Texts.Count; row++)
                 {
                     c.Texts[row].Commit();
-                    Color want = row == current ? th.Accent : th.Text;
+                    c.Parts[row].Set(Headless.StyleFlags.Highlighted, row == current);
                     TMP_Text t = c.Cells[row].tmpText;
-                    if (t.color != want) t.color = want;
                     FontStyles style = model.IsEmphasised(row) ? t.fontStyle | FontStyles.Bold : t.fontStyle & ~FontStyles.Bold;
                     if (t.fontStyle != style) t.fontStyle = style;
                 }

@@ -771,19 +771,17 @@ namespace KodeKit
             }
             TMP_Text label = b.GetComponentInChildren<TMP_Text>();
             StyledPart part = Part(b.GetComponent<Button>(), b.GetComponent<Image>(), Headless.StyleParts.Chip, new[] { label });
-            // the pill's On from the model's part props; the dot is drawn here
-            new Headless.PartBinder(model).Bind(0, 0, part);
-
-            void Look(Theme th)
+            // the pill's On from the model's part props, and the dot's: its series colour is its own fill, the skin dims it while off
+            var binder = new Headless.PartBinder(model).Bind(0, 0, part);
+            if (dotImg != null)
             {
-                if (dotImg == null) return;
-                dotImg.color = Alpha(dot.Value, model.On ? 1 : 0.35f);
+                StyledPart dotPart = StyledPart.Add(dotImg.gameObject, Headless.StyleParts.ChipDot, dotImg);
+                dotPart.OwnFill = Alpha(dot.Value, 1);
+                binder.Bind(0, 0, dotPart);
                 var le = dotImg.GetComponent<LayoutElement>();
-                le.minWidth = le.preferredWidth = le.minHeight = le.preferredHeight = Mathf.Round(th.FontSize * 0.6f);
+                Styled(b.gameObject, th => le.minWidth = le.preferredWidth = le.minHeight = le.preferredHeight = Mathf.Round(th.FontSize * 0.6f));
             }
 
-            Styled(b.gameObject, Look);
-            model.ValueChanged += _ => Look(Th);
             syncs.Add(() => model.Sync());
             // the button's own node (a plain button's) is replaced by the chip's
             UnrecordIn(parent, b.gameObject);

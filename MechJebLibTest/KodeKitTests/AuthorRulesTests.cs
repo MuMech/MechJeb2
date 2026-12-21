@@ -14,8 +14,9 @@ namespace MechJebLibTest.KodeKitTests
     public class AuthorRulesTests
     {
         // every look of every part KodeKit draws, in every skin normal and COMPACT, as one number: the tables before the author layer
-        // was added gave this value
-        private const ulong TodaysTables = 7011164928951547781;
+        // was added gave 7011164928951547781 for the parts before button.chosen, chip-dot, field-text.inline and table-cell, which
+        // those parts still give; this is the value with them
+        private const ulong TodaysTables = 6874727566718515429;
 
         private static ulong Fingerprint(Func<SkinPalette, StyleSheet> build)
         {

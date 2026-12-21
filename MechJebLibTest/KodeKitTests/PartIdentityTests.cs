@@ -39,7 +39,10 @@ namespace MechJebLibTest.KodeKitTests
             StyleParts.ButtonSelected, StyleParts.TitleIcon, StyleParts.TitleClose, StyleParts.TitleBox, StyleParts.HeaderButton, StyleParts.TreeBranch,
             StyleParts.SwitchKnob, StyleParts.TabAttention, StyleParts.TabLine, StyleParts.PaletteBar, StyleParts.ComboCheck, StyleParts.MenuBar,
             StyleParts.Pip, StyleParts.Spinner, StyleParts.TreeCheck, StyleParts.TreeCheckTick, StyleParts.TreeCheckDash, StyleParts.Kbd,
-            StyleParts.BusyBar, StyleParts.FieldText
+            StyleParts.BusyBar, StyleParts.FieldText,
+            // a chosen grid cell or the current waypoint (a selection grid's choice declares it per instance), a chip's legend dot, an
+            // inline edit's text, a table's cells (TableModel has no part props)
+            StyleParts.ButtonChosen, StyleParts.ChipDot, StyleParts.InlineText, StyleParts.TableCell
         };
 
         [Fact]

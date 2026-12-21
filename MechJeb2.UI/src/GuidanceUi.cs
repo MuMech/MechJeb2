@@ -246,15 +246,6 @@ namespace MuMech.UI
             return sb.ToString();
         }
 
-        /// <summary>The first user of a controller other than <paramref name="self"/> (null: none).</summary>
-        public static object OtherUser(UserPool users, object self)
-        {
-            if (users == null) return null;
-            foreach (object u in users)
-                if (!ReferenceEquals(u, self)) return u;
-            return null;
-        }
-
         /// <summary>GuiUtils.TimeToDHMS(seconds, decimalPlaces) without allocations, with the game's day and year lengths.</summary>
         public static CharText AppendDHMS(this CharText ct, double seconds, int decimalPlaces) =>
             ct.AppendDHMS(seconds, decimalPlaces, KSPUtil.dateTimeFormatter.Day, KSPUtil.dateTimeFormatter.Year);

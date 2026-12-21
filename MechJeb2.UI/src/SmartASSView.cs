@@ -261,7 +261,7 @@ namespace MuMech.UI
 
             // another autopilot steers: the body stays in view, greyed, and the bar says who
             GuidanceUi.AutoBar(w, r,KodeWindow.ObjectOf(body), "#MechJeb_SmartASS_button57", () => otherUsers, //"AUTO"
-                () => GuidanceUi.OtherUser(ss.Core.Attitude.Users, ss));
+                ss.OtherAttitudeUser);
         }
 
     }

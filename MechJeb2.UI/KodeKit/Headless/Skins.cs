@@ -29,6 +29,12 @@ namespace KodeKit.Headless
         /// <summary>A selected choice (<c>ButtonRole.Selected</c>: a state button whose mode is on).</summary>
         public const string ButtonSelected = "button.selected";
 
+        /// <summary>
+        /// A button that keeps the theme's look and whose fill turns green while On (IMGUI's <c>GUI.backgroundColor</c>): a selection
+        /// grid's chosen cell, the current waypoint's row. Only its fill is painted (<c>StyledPart.PaintFill</c>).
+        /// </summary>
+        public const string ButtonChosen = "button.chosen";
+
         /// <summary>A switch's pill track (On: on), also <c>Switch3</c>'s (On: the right position).</summary>
         public const string Switch = "switch";
 
@@ -58,6 +64,9 @@ namespace KodeKit.Headless
 
         /// <summary>An on/off chip (On: on).</summary>
         public const string Chip = "chip";
+
+        /// <summary>A chip's legend dot: its series colour (the part's own fill), dimmed while the chip is off.</summary>
+        public const string ChipDot = "chip-dot";
 
         /// <summary>A borderless title-bar button.</summary>
         public const string TitleIcon = "title-icon";
@@ -171,6 +180,15 @@ namespace KodeKit.Headless
         /// </summary>
         public const string FieldText = "field-text";
 
+        /// <summary>
+        /// An inline edit's text: a field's text while it is edited (Focus; the bad tone while Invalid), the theme's text as a read-out
+        /// (a read-out's own colour is the part's own text).
+        /// </summary>
+        public const string InlineText = "field-text.inline";
+
+        /// <summary>A table's cell text: the theme's text, the accent on the row of now (Highlighted: the row's PartFlags.Current).</summary>
+        public const string TableCell = "table-cell";
+
         /// <summary>A folding section's chevron: the header colour, pointing right while folded and down while open (Highlighted: the binder paints Expanded as it).</summary>
         public const string FoldHeader = "fold-header";
 
@@ -193,7 +211,7 @@ namespace KodeKit.Headless
             StepperButton, Chip, TitleIcon, TitleClose, TitleBox, ListRow, HeaderButton, TreeBranch, FocusFrame, ComboRow, PaletteRow, PaletteBar,
             RangeThumb, RangeSlider, Slider, ComboChip, ComboCheck, Kbd, HoldFill, ListStatus, MenuEntry, MenuBar, BusyBar, Spinner, Pip, PipFill, Swatch, SplitHandle,
             TreeCheck, TreeCheckTick, TreeCheckDash, Crumb, CheckBox, Field, FieldText, FoldHeader, ComboCaret, CanvasArea, CanvasNode, CanvasPort,
-            CanvasLink
+            CanvasLink, ButtonChosen, ChipDot, InlineText, TableCell
         };
     }
 
@@ -369,7 +387,12 @@ namespace KodeKit.Headless
             // the wash of the cell the keys highlight, as light as a press, and its hover and press a step above
             HighlightHoverWash = new StyleColor(1, 1, 1, 0.26f), HighlightPressWash = new StyleColor(1, 1, 1, 0.34f),
             RowHover = new StyleColor(1, 1, 1, 0.12f), RowPress = new StyleColor(1, 1, 1, 0.2f),
-            CloseRed = new StyleColor(0.85f, 0.25f, 0.2f, 0.85f), RowSelected = new StyleColor(0.95f, 0.82f, 0.35f);
+            CloseRed = new StyleColor(0.85f, 0.25f, 0.2f, 0.85f), RowSelected = new StyleColor(0.95f, 0.82f, 0.35f),
+            // IMGUI's GUI.backgroundColor green of a chosen button
+            ChosenFill = new StyleColor(0.5f, 1f, 0.5f);
+
+        /// <summary>The alpha of a chip's legend dot while the chip is off.</summary>
+        public const float LegendOffAlpha = 0.35f;
 
         /// <summary>How far a drop-down's highlighted entry's fill moves toward the accent.</summary>
         public const float ComboHighlightMix = 0.6f;
@@ -673,6 +696,19 @@ namespace KodeKit.Headless
             s.Rule(StyleParts.CanvasPort, StyleFlags.On).Fill(p.Accent);
             s.Rule(StyleParts.CanvasLink).Fill(p.Dim.WithAlpha(0.9f));
             s.Rule(StyleParts.CanvasLink, StyleFlags.On).Fill(p.Accent);
+
+            // a chosen cell or the current waypoint: the plain button's fill, green while On (its sprite, tints and fade stay the button's)
+            s.Rule(StyleParts.ButtonChosen).Fill(p.NormalFill);
+            s.Rule(StyleParts.ButtonChosen, StyleFlags.On).Fill(ChosenFill);
+            // a chip's legend dot: its own colour, at 35 % while the chip is off
+            s.Rule(StyleParts.ChipDot).Fill(white.WithAlpha(LegendOffAlpha));
+            s.Rule(StyleParts.ChipDot, StyleFlags.On).Fill(white);
+            // an inline edit's text: a field's text while edited (Focus), the plain text as a read-out
+            s.Rule(StyleParts.InlineText, StyleFlags.None, StyleFlags.Focus).Text(p.Text);
+            s.Rule(StyleParts.InlineText, StyleFlags.Invalid).Text(p.Bad);
+            // a table's cells: the text colour, the accent on the row of now
+            s.Rule(StyleParts.TableCell).Text(p.Text);
+            s.Rule(StyleParts.TableCell, StyleFlags.Highlighted).Text(p.Accent);
         }
 
         /// <summary>Every skin's sheet, normal and COMPACT, with the default palettes (for tests).</summary>

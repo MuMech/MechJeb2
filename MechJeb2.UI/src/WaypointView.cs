@@ -65,7 +65,7 @@ namespace MuMech.UI
         {
             public Layout Item;
             public TMP_Text Label;
-            public Image Background;
+            public StyledPart Background;
             public CharText Text;
             public int Tone = -1; // 0 normal, 1 selected, 2 quicksave
             public bool Current;
@@ -219,7 +219,9 @@ namespace MuMech.UI
             }, true);
 #pragma warning restore CS0618
             row.Label = b.GetComponentInChildren<TMP_Text>();
-            row.Background = b.GetComponent<Image>();
+            // the current waypoint's button is filled green (GUI.backgroundColor) by the skin: its part's On
+            row.Background = b.GetComponent<StyledPart>().PaintFill(b.GetComponent<Image>());
+            row.Background.Part = StyleParts.ButtonChosen;
             // a fixed-size cell with no layout group, so the distance and ETA changing every frame don't relayout the list
             UnityEngine.Object.DestroyImmediate(b.Content.layoutGroup);
             UnityEngine.Object.DestroyImmediate(b.GetComponent<AnchorLayoutGroup>());
@@ -273,8 +275,8 @@ namespace MuMech.UI
         void PaintRow(WpRow row)
         {
             row.Label.color = ToneColor(Math.Max(0, row.Tone));
-            // GUI.backgroundColor of the current waypoint's button
-            row.Background.color = row.Current ? new Color(0.5f, 1f, 0.5f) : Theme.Current.Button.Tint;
+            // the skin fills the current waypoint's button green (GUI.backgroundColor)
+            row.Background.Set(StyleFlags.On, row.Current);
         }
 
         static string NameWithCoords(WpRow row, MechJebWaypoint wp)

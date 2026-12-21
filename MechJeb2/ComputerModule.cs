@@ -380,6 +380,14 @@ namespace MuMech
             if (!_controlledModule.HasUsers) _controlledModule.Enabled = false;
         }
 
+        /// <summary>A user of the pool other than <paramref name="self"/> (the first one), or null when there is none.</summary>
+        internal object OtherThan(object self)
+        {
+            for (int i = 0; i < Count; i++)
+                if (!ReferenceEquals(this[i], self)) return this[i];
+            return null;
+        }
+
         // reused by every call: the menu asks every frame, for each of its entries
         [ThreadStatic]
         private static HashSet<UserPool> _visited;

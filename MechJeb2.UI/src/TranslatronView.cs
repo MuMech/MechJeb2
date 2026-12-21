@@ -67,7 +67,7 @@ namespace MuMech.UI
             KodeWindow.Tooltip(KodeWindow.PartOf(p), () => tr.Aborting ? "#MechJeb_Trans_NOPANIC_tooltip" : "#MechJeb_Trans_PANIC_tooltip");
             KodeWindow.NameButton(p, "#MechJeb_Trans_PANIC");
 
-            GuidanceUi.AutoBar(w, r,KodeWindow.ObjectOf(body), "#MechJeb_Trans_auto", () => tr.AutoMode, () => GuidanceUi.OtherUser(Thrust.Users, tr));
+            GuidanceUi.AutoBar(w, r,KodeWindow.ObjectOf(body), "#MechJeb_Trans_auto", () => tr.AutoMode, () => Thrust.Users.OtherThan(tr));
         }
     }
 }

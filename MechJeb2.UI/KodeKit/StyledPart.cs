@@ -159,6 +159,10 @@ namespace KodeKit
             BoundItem = item;
         }
         Image image;
+        // a fade-only part that also paints this image's fill (PaintFill): nothing else of the image is written
+        Image fillImage;
+        // the part's own colours (data, not a state): the fill multiplied by OwnFill, the text OwnText instead of its rules'
+        Color? ownFill, ownText;
         Selectable selectable;
         TMP_Text[] labels;
         Image[] icons;
@@ -230,6 +234,18 @@ namespace KodeKit
         public Image Image => image;
 
         /// <summary>
+        /// An empty object under <paramref name="graphic"/> to hold a part that paints it: off the pointer's path (events go up from
+        /// the graphic hit, never down), so a raycast text keeps its press for its parents (a window's drag, a tooltip's hover).
+        /// </summary>
+        public static GameObject Holder(Transform graphic)
+        {
+            var go = new GameObject("Style", typeof(RectTransform));
+            go.layer = graphic.gameObject.layer;
+            go.transform.SetParent(graphic, false);
+            return go;
+        }
+
+        /// <summary>
         /// Paints <paramref name="img"/> (on <paramref name="go"/>, which gets the part) as <paramref name="partName"/>, with
         /// <paramref name="s"/>'s states when given, and the texts and icons whose colour the part's rules set. Registers with the
         /// window, which repaints it after a skin switch.
@@ -261,6 +277,7 @@ namespace KodeKit
             labels = texts ?? NoLabels;
             icons = iconImages ?? NoIcons;
             fadeOnly = fade;
+            fillImage = null;
             group = null;
             if (s != null && isActiveAndEnabled) Track(true);
         }
@@ -281,6 +298,55 @@ namespace KodeKit
             p.Register();
             return p;
         }
+
+        /// <summary>
+        /// A fade-only part (<see cref="Fade"/>) that also paints <paramref name="img"/>'s fill from its rules: a state look on a
+        /// button that keeps the theme's sprite and its Selectable's transition (a selection grid's chosen cell, the current waypoint).
+        /// Only the fill is written, the sprite, the tint and the texts stay the theme's. A whole part is left as it is.
+        /// </summary>
+        public StyledPart PaintFill(Image img)
+        {
+            if (!fadeOnly || img == fillImage) return this;
+            fillImage = img;
+            if (theme != null) Paint(true);
+            return this;
+        }
+
+        /// <summary>
+        /// The part's own colour, multiplied into the fill its rules give (data, not a state: a legend's series colour); null: the rules'
+        /// fill alone.
+        /// </summary>
+        public Color? OwnFill
+        {
+            get => ownFill;
+            set
+            {
+                if (value == ownFill) return;
+                ownFill = value;
+                Image target = image ?? fillImage;
+                if (table != null && target != null) target.color = FillOf(look);
+            }
+        }
+
+        /// <summary>
+        /// The part's own text colour, shown instead of the text its rules give (data, not a state: a custom window's read-out colour);
+        /// null: the rules' text.
+        /// </summary>
+        public Color? OwnText
+        {
+            get => ownText;
+            set
+            {
+                if (value == ownText) return;
+                ownText = value;
+                if (table == null || !(look.SetsText || value.HasValue)) return;
+                Color c = ownText ?? Styling.C(look.Text);
+                for (int k = 0; k < labels.Length; k++) labels[k].color = c;
+                for (int k = 0; k < icons.Length; k++) icons[k].color = c;
+            }
+        }
+
+        Color FillOf(StyleLook l) => ownFill.HasValue ? ownFill.Value * Styling.C(l.Fill) : Styling.C(l.Fill);
 
         /// <summary>
         /// The keyboard-focus frame of a field or a dialog's button: one sprite and the accent in every skin
@@ -476,13 +542,14 @@ namespace KodeKit
                     image.type = sp != null && sp.border != Vector4.zero ? Image.Type.Sliced : Image.Type.Simple;
                 }
                 // the fill only when it changes: a click's flash (ClickFlash) fades the fill and must not be cut by a hover
-                if (all || l.Fill != old.Fill) image.color = Styling.C(l.Fill);
+                if (all || l.Fill != old.Fill) image.color = FillOf(l);
                 if (all || l.Tint != old.Tint) image.canvasRenderer.SetColor(Styling.C(l.Tint));
                 if (l.SetsHidden && (all || l.Hidden != old.Hidden)) image.enabled = !l.Hidden;
             }
+            else if (fillImage != null && (all || l.Fill != old.Fill)) fillImage.color = FillOf(l);
             if (l.SetsText && (all || l.Text != old.Text))
             {
-                Color c = Styling.C(l.Text);
+                Color c = ownText ?? Styling.C(l.Text);
                 for (int k = 0; k < labels.Length; k++) labels[k].color = c;
                 for (int k = 0; k < icons.Length; k++) icons[k].color = c;
             }

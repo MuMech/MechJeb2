@@ -44,7 +44,7 @@ namespace MuMech.UI
         void ExecuteButtons(KodeWindow w, IPart parent) =>
             NodeUi.ExecuteButtons(w, parent, Core, planner, "#MechJeb_Maneu_button4", "#MechJeb_Maneu_button5", "#MechJeb_Maneu_button6",
                 () => planner.PlannerNodeCount() > 0,
-                () => planner.PlannerNodeCount() > 0 && (HasVessel && planner.Vessel.patchedConicSolver.maneuverNodes.Count > 1 || ReflectionUtils.IsLoadedPrincipia),
+                planner.CanExecuteAllNodes,
                 true, ButtonRole.Normal, "#MechJeb_NewUI_NoNodeCreateAbove"); //Execute next node, Execute all nodes, Abort node execution
         // "No maneuver node: create one above."
 

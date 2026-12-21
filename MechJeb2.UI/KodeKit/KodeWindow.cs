@@ -1516,7 +1516,7 @@ namespace KodeKit
             label = label ?? LabelBefore(parent);
             Headless.CommitTarget<int> target = Target("SelectionGrid", get, set);
             // the behaviour (what is selected, what a click does) is Headless.ChoiceModel, which this draws
-            var choice = new Headless.ChoiceModel(items.Length, get, target.Set) { ItemLabels = new string[items.Length], ItemStyle = Headless.StyleParts.Button };
+            var choice = new Headless.ChoiceModel(items.Length, get, target.Set) { ItemLabels = new string[items.Length], ItemStyle = Headless.StyleParts.ButtonChosen };
             model = choice;
             void ItemLabels()
             {
@@ -1527,8 +1527,8 @@ namespace KodeKit
             LabelTarget(target, label);
             // the items follow a language switch, like their buttons
             Behaviour.AddRelocalize(ItemLabels);
-            var images = new Image[items.Length];
-            // the cells' interactable from the model's Disabled (the choice's EnabledWhen); each cell's own part fades it from there
+            // the cells' interactable from the model's Disabled (the choice's EnabledWhen), and their parts' On: each cell's own part fades
+            // it while disabled and fills the chosen one green (StyleParts.ButtonChosen), its sprite and tints staying the theme's
             var binder = new Headless.PartBinder(choice);
             GameObject firstCell = null;
             for (int i = 0; i < items.Length; i++)
@@ -1538,30 +1538,16 @@ namespace KodeKit
                 if (i == 0) target.Control = b;
                 if (i == 0) firstCell = b.gameObject;
                 if (padding > 0) Padded(b, padding);
-                images[i] = b.GetComponent<Image>();
-                binder.Bind(Headless.ChoiceModel.ItemSlot, i, (StyledPart)null, b.GetComponent<Button>());
+                StyledPart cell = b.GetComponent<StyledPart>().PaintFill(b.GetComponent<Image>());
+                cell.Part = Headless.StyleParts.ButtonChosen;
+                binder.Bind(Headless.ChoiceModel.ItemSlot, i, cell, b.GetComponent<Button>());
                 // the cells are the choice's, not buttons of their own: one node stands for the grid, on its first cell
                 UnrecordIn(parent, b.gameObject);
             }
             // spec: the grid has no container object (its cells sit in the parent), so its node's view is its first cell
             Record(parent, firstCell, target.Kind, choice, target: target);
 
-            // the green is written in the window's sync, a frame after the model changed: the buttons' own state tints (pressed,
-            // selected) are written by the click itself, and a green written before them would be lost until the value changes again
-            int painted = -2; // the first sync always paints, whatever the value
-            Action paint = () =>
-            {
-                for (int i = 0; i < images.Length; i++)
-                    images[i].color = i == painted ? new Color(0.5f, 1f, 0.5f) : T.Button.Tint;
-            };
-            Behaviour.AddRestyle(paint);
-            syncs.Add(() =>
-            {
-                choice.Sync();
-                if (choice.Shown == painted) return;
-                painted = choice.Shown;
-                paint();
-            });
+            syncs.Add(() => choice.Sync());
         }
 
         /// <summary>Shows a live or bound label's cell (or a plain label) while <paramref name="visible"/> holds.</summary>

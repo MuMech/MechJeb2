@@ -126,6 +126,10 @@ namespace MechJebLibTest.KodeKitTests
             S("Toggle group (Joined)", StyleParts.Segment, IT, Selectable, O | D | L, All, "KodeWindow.Choices.cs ToggleGroup", true),
             S("Toggle group (Chips)", StyleParts.Chip, IT, Selectable, O | D | L, All, "KodeWindow.Choices.cs ToggleGroup", true),
             S("Chip", StyleParts.Chip, IT, Selectable, O | D, All, "KodeWindow.Layouts.cs Chip (binder without its control)"),
+            Follow("Chip", StyleParts.ChipDot, Img, "KodeWindow.Layouts.cs Chip: the legend dot (its series colour its own fill)"),
+            // a selection grid's cells: the plain button's look and fade, the fill green on the chosen one (PaintFill)
+            S("Selection grid", StyleParts.ButtonChosen, Img, Selectable, O | D, All, "KodeWindow.cs SelectionGrid: the cell's Fade part with PaintFill", true)
+                .Shows(H | P, ThemeTransition),
 
             // a stepper: its field (the field's Invalid is its text part's, from the field's own model) and its two buttons; the
             // stepper's binder paints the three parts and writes their controls' interactable from the model's Disabled
@@ -157,6 +161,10 @@ namespace MechJebLibTest.KodeKitTests
             S("Edit field", StyleParts.Field, Ch.Alpha, Selectable, F | I, F | I, "EditField.cs: StyledPart.Fade, BindField").Shows(H | P | F | I, FieldLooks),
             S("Edit field", StyleParts.FieldText, Txt, N, F | I, F | I, "EditField.cs BindField: the field's text"),
             S("Edit field", StyleParts.FocusFrame, Img, N, F | I, F | I, "EditField.cs BindField: the frame (Focus)"),
+            // an inline edit's text: its field slot's Focus (there while editing) and Invalid
+            S("Inline edit", StyleParts.InlineText, Txt, N, F | I, F | I, "InlineEdit.cs: the text (field slot, mask Focus | Invalid)"),
+            // a table's cells: the row of now (Set)
+            S("Table cell", StyleParts.TableCell, Txt, N, L, L, "TableGrid.cs: cells (Highlighted: the row of now)"),
             S("Dialog button", StyleParts.FocusFrame, Img, N, F | D, F, "Dialog.cs: stop frames (mask Focus), Confirm's interactable", true),
             S("Dialog button", StyleParts.ButtonPrimary, IT, Selectable, N, N, "Dialog.cs: the stop's button"),
             S("Dialog input", StyleParts.FocusFrame, Img, N, F | I, F, "Dialog.cs: the input's frame (mask Focus; Invalid is EditField's text colour)").Shows(I, FieldText),
@@ -439,6 +447,11 @@ namespace MechJebLibTest.KodeKitTests
             "invisible: Button (Primary): Focus over rest",
             "invisible: Button (Selected): Focus over rest",
             "invisible: Button (plain): Focus over rest",
+            "invisible: Selection grid: Focus over On",
+            "invisible: Selection grid: Focus over rest",
+            // the edit starting shows in the field itself; its text keeps the read-out's colour where a skin's field text is the text
+            "invisible: Inline edit: Focus over rest",
+            "invisible: Inline edit: Focus over Invalid",
             "invisible: Canvas node remove: Focus over rest",
             "invisible: Check box: Focus over rest",
             "invisible: Chip: Focus over On",
@@ -578,10 +591,11 @@ namespace MechJebLibTest.KodeKitTests
             { "EditField.cs", 4 },
             { "FilePicker.cs", 1 },
             { "Graphs.cs", 1 },
+            { "InlineEdit.cs", 2 },
             { "KodeWindow.Choices.cs", 1 },
             { "KodeWindow.Feedback.cs", 7 },
             { "KodeWindow.Forms.cs", 1 },
-            { "KodeWindow.Layouts.cs", 16 },
+            { "KodeWindow.Layouts.cs", 17 },
             { "KodeWindow.MenuWidgets.cs", 6 },
             { "KodeWindow.Numbers.cs", 3 },
             { "KodeWindow.Split.cs", 2 },
@@ -590,6 +604,7 @@ namespace MechJebLibTest.KodeKitTests
             { "NodeCanvas.cs", 6 },
             // the binder's own bind: it adds the part a slot declares (PartSlot.Style), whose looks are its widget's sites above
             { "PartBinding.cs", 1 },
+            { "TableGrid.cs", 1 },
             { "TreeList.cs", 4 },
             { "VirtualList.cs", 1 }
         };
