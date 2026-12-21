@@ -116,8 +116,7 @@ namespace MechJebLibTest.KodeKitTests
             ["src/PSGSolutionGraphView.cs"]          = "the solution graph's phase and stage colours (data)",
             ["src/ResizeGrip.cs"]                    = "the grip's sprite at build and its theme colour",
             ["src/SmartASSView.cs"]                  = "a marker icon's colour, fixed per marker at build",
-            ["src/WaypointView.cs"] =
-                "violation, to fix: PaintRow paints the current waypoint's row green by hand (a Current flag with a skin rule); the label's tone stays",
+            ["src/WaypointView.cs"]                  = "a row's label in its tone (selected, quicksave); the current row's green is the skin's (button.chosen)",
             // KodeKit's Unity side
             ["KodeKit/StyledPart.cs"]                = "the binder itself: a styled part writes its look",
             ["KodeKit/InstantTint.cs"]               = "the binder's tint: the ColorBlock it paints from",
@@ -129,21 +128,18 @@ namespace MechJebLibTest.KodeKitTests
             ["KodeKit/GraphReadout.cs"]              = "the read-out cursor's colour",
             ["KodeKit/Graphs.cs"]                    = "the graphs' series, axes, outline and selection colours (data and setup)",
             ["KodeKit/HoverCard.cs"]                 = "a row's colour swatch (data)",
-            ["KodeKit/InlineEdit.cs"] =
-                "violation, to fix: the text takes the bad colour by hand while the draft is invalid (field-text has that rule); the hit area's clear fill and the rule line stay",
+            ["KodeKit/InlineEdit.cs"]                = "the hit area's clear fill and the read-out rule's theme colour (the text's is the skin's field-text.inline)",
             ["KodeKit/KodeWindow.Attention.cs"]      = "the attention frame and dot in the theme's caution colour (shown or hidden, not recoloured)",
             ["KodeKit/KodeWindow.Feedback.cs"]       = "the swatch, spinner and pip sprites at build; the jump chevron's theme colour",
-            ["KodeKit/KodeWindow.Layouts.cs"] =
-                "violation, to fix: Chip dims its legend dot by hand while the chip is off; the rest stays (knob sprites, rules, tone texts, tone pills and banners, a gauge's rating colour)",
+            ["KodeKit/KodeWindow.Layouts.cs"]        = "knob sprites, rules, tone texts, tone pills and banners, a gauge's rating colour",
             ["KodeKit/KodeWindow.MenuWidgets.cs"]    = "the click blocker's clear fill",
             ["KodeKit/KodeWindow.Numbers.cs"]        = "the range slider's blocker, thumb sprites, and track and fill theme colours",
             ["KodeKit/KodeWindow.cs"] =
-                "violation, to fix: SelectionGrid paints its chosen cell green by hand; the rest stays (the flash animation, slider, scroll bar and list theme colours, a list row's bar and separators, a title icon)",
+                "the click flash animation, slider, scroll bar and list theme colours, a list row's bar and separators, a title icon",
             ["KodeKit/ListDrag.cs"]                  = "the drop indicator's accent and the drag ghost's fill",
             ["KodeKit/MenuPopup.cs"]                 = "the popup panel's fill and the submenu arrow's theme colour",
             ["KodeKit/NodeCanvas.cs"]                = "the remove cross's sprite; a link's line copies its carrier's colour, which the binder paints",
-            ["KodeKit/TableGrid.cs"] =
-                "violation, to fix: the row of now (PartFlags.Current) takes the accent text by hand; the rest stays (theme text, clear cell fill, the sort arrow's content)",
+            ["KodeKit/TableGrid.cs"]                 = "the sort mark's theme colour and its arrow (content), the clear cell fill",
             ["KodeKit/Timeline.cs"]                  = "the timeline's items, lanes, now line and selection (data drawing; an item past now fades)",
             ["KodeKit/Toasts.cs"]                    = "a toast's severity strip (a tone), the close cross's sprite and dim colour",
             ["KodeKit/TreeList.cs"]                  = "the chevron and tick sprites at build, the chevron's theme header colour",
@@ -229,17 +225,13 @@ namespace MechJebLibTest.KodeKitTests
 
         private static readonly Regex Chain = new Regex(@"(?<![\w.])(?>[a-z_]\w*(?:\.[A-Za-z_]\w*){3,})(?!\s*[\(\w])");
 
-        // by "file|chain": a plain field path (a null guard at most), a chain that is no module's, and the violations not fixed yet
+        // by "file|chain": a plain field path (a null guard at most), and a chain that is no module's
         private static readonly Dictionary<string, string> ChainAllowed = new Dictionary<string, string>
         {
             ["src/AttitudeControllerPanels.cs|p.C.KWlimit.Val"] = "a plain field path: the controller's setting, behind a null guard",
             ["src/CustomInfoWindowView.cs|w.Behaviour.Theme.Padding"] = "not a module: the window's theme padding, read at build",
             ["src/CustomWindowEditorView.cs|ed.editedWindow.items.Count"] = "a plain field path: the edited window's item count, behind a null guard",
-            ["src/NodeEditorView.cs|ed.Vessel.patchedConicRenderer.relativityMode"] = "a plain field path: the game's relativity mode, read and written as is",
-            ["src/ManeuverPlannerView.cs|planner.Vessel.patchedConicSolver.maneuverNodes.Count"] =
-                "violation, to fix: \"execute all nodes\" is enabled from the node count and Principia, combined in the view (a planner member)",
-            ["src/SmartASSView.cs|ss.Core.Attitude.Users"] =
-                "violation, to fix (borderline): the AUTO bar looks through the attitude's users for another holder (GuidanceUi.OtherUser), a module member's question"
+            ["src/NodeEditorView.cs|ed.Vessel.patchedConicRenderer.relativityMode"] = "a plain field path: the game's relativity mode, read and written as is"
         };
 
         [Fact]

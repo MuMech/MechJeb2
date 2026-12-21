@@ -531,6 +531,7 @@ Skins: Classic, Flat, Glass, ZTheme. A part whose flags differ between skins nam
 |---|---|---|---|
 | `busy-bar` | — | Busy | — |
 | `button` | — | Hover, Press, Focus, Disabled, Highlighted | ButtonModel.button, FilePickerModel.confirm, FormModel.apply, FormModel.defaults, FormModel.revert, PopoverModel.trigger, SplitButtonModel.arrow, SplitButtonModel.button |
+| `button.chosen` | `button` | Hover, Press, Focus, On, Disabled, Highlighted | — |
 | `button.danger` | `button` | Hover, Press, Focus, Disabled, Highlighted | ToolbarModel.danger |
 | `button.normal` | `button` | Hover, Press, Focus, Disabled, Highlighted | ToolbarModel.normal |
 | `button.primary` | `button` | Hover, Press, Focus, Disabled, Highlighted | ToolbarModel.primary |
@@ -541,6 +542,7 @@ Skins: Classic, Flat, Glass, ZTheme. A part whose flags differ between skins nam
 | `canvas-port` | — | Hover, On | CanvasModel.port |
 | `check-box` | — | Disabled | ToggleModel.checkbox |
 | `chip` | — | Hover, Press, Focus, On, Disabled, Highlighted | ToggleModel.chip |
+| `chip-dot` | — | On | — |
 | `combo-caret` | — | Invalid | ComboModel.button |
 | `combo-check` | — | On | — |
 | `combo-chip` | — | Hover, Press, Focus, Disabled | ComboModel.chip |
@@ -548,6 +550,7 @@ Skins: Classic, Flat, Glass, ZTheme. A part whose flags differ between skins nam
 | `crumb` | — | Hover, Press, Focus, On, Disabled, Highlighted | BreadcrumbModel.crumb, BreadcrumbModel.more |
 | `field` | — | Disabled | InlineEditModel.field, NumberModel.field, TextFieldModel.field, TimeFieldModel.field |
 | `field-text` | — | Invalid | — |
+| `field-text.inline` | `field-text` | Focus, Invalid | — |
 | `focus-frame` | — | Focus | DialogModel.stop |
 | `fold-header` | — | Highlighted | FoldModel.header |
 | `hold-fill` | — | On | ButtonModel.hold |
@@ -577,6 +580,7 @@ Skins: Classic, Flat, Glass, ZTheme. A part whose flags differ between skins nam
 | `swatch` | — | Hover, Focus, Disabled | ColorModel.preset, ColorModel.recent |
 | `switch` | — | Hover, Press, Focus, On, Disabled | Switch3Model.position, ToggleModel.switch |
 | `switch-knob` | — | On | — |
+| `table-cell` | — | Highlighted | — |
 | `title-box` | — | Hover, Press, Focus, Disabled | — |
 | `title-icon` | — | Hover, Press, Focus, Disabled | — |
 | `title-icon.close` | `title-icon` | Hover, Press, Focus, Disabled | — |
