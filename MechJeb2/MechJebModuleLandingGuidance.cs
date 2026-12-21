@@ -26,6 +26,31 @@ namespace MuMech
         /// <summary>Forwards to MechJebLandingSites.UseRealKscSites.</summary>
         public static void UseRealKscSites() => MechJebLandingSites.UseRealKscSites();
 
+        /// <summary>
+        ///     Makes the landing site chosen in the list the position target. <see cref="_landingSiteIdx" /> counts only the sites of the
+        ///     vessel's body, and is clamped to them; nothing happens when that body has none. The site's position is read after
+        ///     <see cref="UseRealKscSites" />, since the KSC sites move once the game knows where its buildings are.
+        /// </summary>
+        internal void SetTargetToChosenSite()
+        {
+            List<MechJebLandingSites.LandingSite> all = MechJebLandingSites.Sites;
+            CelestialBody body = Core.vessel != null ? Core.vessel.mainBody : null;
+            int count = all?.Count ?? 0;
+            int wanted = _landingSiteIdx < 0 ? 0 : _landingSiteIdx;
+            int index = -1, found = 0;
+            for (int i = 0; i < count; i++)
+            {
+                if (all[i].Body != body) continue;
+                index = i;
+                if (found++ == wanted) break;
+            }
+
+            if (index < 0) return;
+            MechJebLandingSites.UseRealKscSites();
+            MechJebLandingSites.LandingSite site = MechJebLandingSites.Sites[index];
+            Core.Target.SetPositionTarget(body, site.Latitude, site.Longitude);
+        }
+
         // a step in longitude is divided by cos(latitude): the parallels shrink towards the poles
         internal void MoveByMeter(ref EditableAngle angle, double distance, double alt, bool longitude)
         {
