@@ -66,7 +66,7 @@ namespace MuMech.UI
     /// launch Engage starts and the countdown), Engage, the buttons of the ascent's windows, PSG's solver numbers in a fold, and
     /// the status bars last. Both ascent types are built once; the rows that only apply to one of them are shown or hidden.
     /// </summary>
-    [KodeViewFor(typeof(MechJebModuleAscentMenu))]
+    [KodeViewFor(typeof(MechJebModuleAscentMenu), Headless = true)]
     public class AscentView : KodeView
     {
         readonly MechJebModuleAscentMenu menu;
@@ -133,7 +133,7 @@ namespace MuMech.UI
 
         protected override void BuildContents(KodeWindow w)
         {
-            IPart r = KodeWindow.PartOf(w.Root);
+            IPart r = w.RootPart;
             // the strings of the status labels exist before the first sync (the cells are sized from them)
             menu.UpdateStrings();
 
@@ -143,13 +143,11 @@ namespace MuMech.UI
             BuildLaunch(w, r);
 
             IPart engageRow = KodeWindow.Row(r);
-            IPart disengage = KodeWindow.Button(engageRow, "#MechJeb_Ascent_button1", () => menu._autopilot.Users.Clear(), true); //Disengage autopilot: whoever engaged it (a kOS script too)
+            IPart disengage = KodeWindow.Button(engageRow, "#MechJeb_Ascent_button1", () => menu._autopilot.Users.Clear(), ButtonRole.Danger, true); //Disengage autopilot: whoever engaged it (a kOS script too)
             w.Visible(disengage, () => menu._autopilot.Enabled);
-            IPart engage = KodeWindow.Button(engageRow, "#MechJeb_Ascent_button2", menu.Engage, true); //Engage autopilot
+            IPart engage = KodeWindow.Button(engageRow, "#MechJeb_Ascent_button2", menu.Engage, ButtonRole.Primary, true); //Engage autopilot
             w.Visible(engage, () => !menu._autopilot.Enabled);
-            GuidanceUi.Enable(w, ButtonOf(engage), () => menu.LaunchChoiceReady);
-            KodeWindow.Role(ButtonOf(engage), ButtonRole.Primary);
-            KodeWindow.Role(ButtonOf(disengage), ButtonRole.Danger);
+            GuidanceUi.Enable(w, engage, () => menu.LaunchChoiceReady);
 
             // the ascent's windows and the solver's numbers, then the status bars at the end of the window, where they stay put
             BuildWindowButtons(w, r);
@@ -158,7 +156,7 @@ namespace MuMech.UI
             // RefreshRateGUI
             IPart refresh = KodeWindow.Row(r);
             KodeWindow.Label(refresh, "#MechJeb_NewUI_UpdateInterval"); //Update Interval
-            EditFields.Field(w, KodeWindow.UI(refresh), () => menu._refreshRate.Text, s =>
+            EditFields.Field(w, refresh, () => menu._refreshRate.Text, s =>
             {
                 int old = menu._refreshRate;
                 menu._refreshRate.Text = s;
@@ -192,8 +190,6 @@ namespace MuMech.UI
             BuildGuidanceStatus(w, r);
         }
 
-        static UIButton ButtonOf(IPart part) => KodeWindow.ObjectOf(part).GetComponent<UIButton>();
-
         static readonly string[] phaseKeys =
         {
             "#MechJeb_NewUI_AscentPhaseLaunch", "#MechJeb_NewUI_AscentPhaseRise", "#MechJeb_NewUI_AscentPhaseTurn",
@@ -212,14 +208,16 @@ namespace MuMech.UI
             {
                 var phase = (AscentPhase)(i + 1);
                 IPart t = KodeWindow.Label(strip, phaseKeys[i], true);
-                // the label's text, its style written by the sync below
-                TMPro.TMP_Text text = KodeWindow.TextOf(t);
-                text.alignment = TMPro.TextAlignmentOptions.Center;
                 w.ToneText(t, () =>
                 {
                     AscentPhase now = menu._autopilot.Phase;
                     return now == phase ? Tone.Good : now > phase ? Tone.Normal : Tone.Dim;
                 });
+                // the centring and the strike-through are the drawn label's look
+                if (KodeWindow.InHeadless(t)) continue;
+                // the label's text, its style written by the sync below
+                TMPro.TMP_Text text = KodeWindow.TextOf(t);
+                text.alignment = TMPro.TextAlignmentOptions.Center;
                 // read against the label's own style each frame, so a restyle that resets it is struck through again
                 w.AddSync(() =>
                 {
@@ -262,7 +260,13 @@ namespace MuMech.UI
             KodeWindow.Tooltip(type, () => menu._autopilot.Enabled
                 ? KodeWindow.Loc("#MechJeb_NewUI_AscentTypeLocked") //The ascent type can't change while the ascent autopilot is engaged.
                 : KodeWindow.Loc("#MechJeb_NewUI_AscentTypeTooltip")); //Classic: the Classic Ascent Profile. PSG: Polynomial SQP Guidance (RSS/RO).
-            // locked: the group turns the cells' interaction off, and the cells fade themselves (their skin's disabled look)
+            // locked: the group turns the cells' interaction off, and the cells fade themselves (their skin's disabled look); a
+            // headless choice refuses input while locked
+            if (KodeWindow.InHeadless(type))
+            {
+                w.EnableWhen(type, () => !menu._autopilot.Enabled);
+                return;
+            }
             GameObject typeObject = KodeWindow.ObjectOf(type);
             CanvasGroup group = typeObject.GetComponent<CanvasGroup>() ?? typeObject.AddComponent<CanvasGroup>();
             bool locked = false;
@@ -329,7 +333,7 @@ namespace MuMech.UI
             IPart inc = KodeWindow.Row(box);
             KodeWindow.Label(inc, "#MechJeb_Ascent_label6"); //Orbit inc.
             // the edited setting is the PSG one or the classic one
-            EditFields.Field(w, KodeWindow.UI(inc), () => menu.InclinationSetting.Text, s => menu.InclinationSetting.Text = s, 75,
+            EditFields.Field(w, inc, () => menu.InclinationSetting.Text, s => menu.InclinationSetting.Text = s, 75,
                 () => menu.InclinationSetting.IsParsed, range: EditUi.Range(menu.InclinationSetting)).History("ascent.inclination");
             KodeWindow.Label(inc, "°");
             IPart current = KodeWindow.Button(inc, "#MechJeb_Ascent_button13", () => menu.SetInclinationToLatitude(menu.InclinationSetting)); //Current
@@ -338,7 +342,7 @@ namespace MuMech.UI
             IPart below = w.BoundLabel(box, DeltaText, true);
             KodeWindow.ToneText(below, Tone.Bad);
             w.Visible(below, () => 2.001 < incDelta);
-            w.Attention(KodeWindow.ObjectOf(inc).GetComponent<Layout>(), () => 2.001 < incDelta);
+            w.Attention(inc, () => 2.001 < incDelta);
         }
 
         // ---- LAUNCH: on the ground, the launch Engage starts ----
@@ -394,13 +398,13 @@ namespace MuMech.UI
             w.Visible(idle, () => !anyPlaneControl);
             IPart choiceRow = KodeWindow.Row(idle);
             IPart choiceLabel = KodeWindow.Label(choiceRow, "#MechJeb_NewUI_Launch"); //Launch
-            var choice = new ComboBox(w, KodeWindow.UI(choiceRow), () => (int)Choice, i => menu.LaunchChoice = (int)launchKinds[i], LaunchNames);
+            IPart choicePart = w.Combo(choiceRow, () => (int)Choice, i => menu.LaunchChoice = (int)launchKinds[i], LaunchNames, out ComboBox choice);
             w.Behaviour.AddRelocalize(() => launchNames = null);
-            // each entry's card in the open list, and the chosen one's text on the row (its label's key is the header's too)
-            choice.EntryCard = (i, card) => card.Text(LaunchTooltips[(int)launchKinds[i]]);
-            KodeWindow.TextOf(choiceLabel).raycastTarget = true;
+            // each entry's card in the open list (a drawn box's), and the chosen one's text on the row (its label's key is the header's too)
+            if (choice != null) choice.EntryCard = (i, card) => card.Text(LaunchTooltips[(int)launchKinds[i]]);
+            if (!KodeWindow.InHeadless(choiceLabel)) KodeWindow.TextOf(choiceLabel).raycastTarget = true;
             KodeWindow.Tooltip(choiceLabel, () => LaunchTooltips[(int)Choice]);
-            Tooltips.Add(choice.Button.gameObject, () => LaunchTooltips[(int)Choice]);
+            KodeWindow.Tooltip(choicePart, () => LaunchTooltips[(int)Choice]);
 
             IPart offset = AscentUi.SimpleBox(w, idle, "#MechJeb_NewUI_LanOffset", Settings.LaunchLANDifference, "°", 60); //LAN offset
             w.Visible(offset, () => TargetChoice);
@@ -426,8 +430,7 @@ namespace MuMech.UI
             IPart launching = KodeWindow.Panel(box);
             w.Visible(launching, () => anyPlaneControl);
             w.BoundLabel(launching, () => string.IsNullOrEmpty(menu.launchTimer) ? " " : menu.launchTimer, true);
-            IPart abort = KodeWindow.Button(launching, "#MechJeb_Ascent_button17", menu.AbortTimedLaunch); //Abort
-            KodeWindow.Role(ButtonOf(abort), ButtonRole.Danger);
+            KodeWindow.Button(launching, "#MechJeb_Ascent_button17", menu.AbortTimedLaunch, ButtonRole.Danger); //Abort
         }
 
         // PSG: guidance's status and its last failure stay in view; the solver's numbers fold away (BuildGuidanceDetails)
@@ -458,10 +461,10 @@ namespace MuMech.UI
             IPart buttons = KodeWindow.Row(r);
             // the PSG warnings on the button of the window that has their setting
             IPart settingsButton = WindowButton(w, buttons, "#MechJeb_NewUI_AscentSettingsButton", menu._settingsMenu); //Settings
-            w.Badge(ButtonOf(settingsButton), () => psg && (PsgAttention.ArefUnset(Core) || PsgAttention.QaClamped(Core)));
+            w.Badge(settingsButton,() => psg && (PsgAttention.ArefUnset(Core) || PsgAttention.QaClamped(Core)));
             IPart stages = WindowButton(w, buttons, "#MechJeb_NewUI_Stages", Core.GetComputerModule<MechJebModuleAscentPSGStagesMenu>()); //Stages
             w.Visible(stages, () => psg);
-            w.Badge(ButtonOf(stages), () => PsgAttention.CoastTimesInverted(Core) || PsgAttention.CoastNoRelight(Core));
+            w.Badge(stages,() => PsgAttention.CoastTimesInverted(Core) || PsgAttention.CoastNoRelight(Core));
             IPart solution = WindowButton(w, buttons, "#MechJeb_NewUI_SolutionButton", Core.GetComputerModule<MechJebModulePSGSolutionGraph>()); //Solution
             w.Visible(solution, () => psg);
             IPart path = WindowButton(w, buttons, "#MechJeb_NewUI_PathButton", menu._classicPathMenu); //Path
@@ -472,7 +475,7 @@ namespace MuMech.UI
         static IPart WindowButton(KodeWindow w, IPart parent, string text, DisplayModule window)
         {
             IPart b = KodeWindow.Button(parent, text, () => window.Enabled = !window.Enabled, true);
-            w.BindRole(ButtonOf(b), () => window.Enabled ? ButtonRole.Selected : ButtonRole.Normal);
+            w.BindRole(b,() => window.Enabled ? ButtonRole.Selected : ButtonRole.Normal);
             return b;
         }
 
@@ -482,12 +485,11 @@ namespace MuMech.UI
             IPart fold = KodeWindow.Panel(r);
             w.Visible(fold, () => psg);
             IPart box = w.Section(fold, "#MechJeb_NewUI_GuidanceDetails", menu.GuidanceDetailsOpen); //Guidance details
-            // the fold read from its body, as before the parts
-            GameObject boxBody = KodeWindow.UI(box).gameObject;
             // the fold's state is the module's saved one: follow the header's clicks into it
+            Func<bool> isOpen = KodeWindow.OpenOf(box);
             w.AddSync(() =>
             {
-                bool open = boxBody.activeSelf;
+                bool open = isOpen();
                 if (menu.GuidanceDetailsOpen != open) menu.GuidanceDetailsOpen = open;
             });
 

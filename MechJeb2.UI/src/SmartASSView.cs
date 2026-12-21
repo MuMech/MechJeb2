@@ -13,7 +13,7 @@ namespace MuMech.UI
     /// MechJebModuleSmartASSWindow in KodeKit. MechJebModuleSmartASS keeps the state and the Engage logic;
     /// the "other autopilot is using the attitude controller" check and the per-frame side effects are shared methods on the module.
     /// </summary>
-    [KodeViewFor(typeof(MechJebModuleSmartASSWindow))]
+    [KodeViewFor(typeof(MechJebModuleSmartASSWindow), Headless = true)]
     public class SmartASSView : KodeView
     {
         readonly MechJebModuleSmartASS ss;
@@ -107,6 +107,8 @@ namespace MuMech.UI
         /// <summary>Make a widget as wide as the widest of <paramref name="texts"/> plus <paramref name="padding"/>, measured in the window's theme.</summary>
         static void FixedWidth(IPart part, float padding, params string[] texts)
         {
+            // a width is a look: a headless window has none
+            if (KodeWindow.InHeadless(part)) return;
             GameObject go = KodeWindow.ObjectOf(part);
             var le = go.GetComponent<LayoutElement>() ?? go.AddComponent<LayoutElement>();
             KodeWindow.Styled(go, th =>
@@ -183,17 +185,53 @@ namespace MuMech.UI
             return b;
         }
 
+        /// <summary>A target tile in a part: in a headless window, a button selected while it is the target (its marker is a look).</summary>
+        IPart Tile(KodeWindow w, IPart parent, Target bt, Sprites.Marker? marker = null, bool engage = true)
+        {
+            if (!KodeWindow.InHeadless(parent)) return KodeWindow.PartOf(Tile(w, KodeWindow.UI(parent), bt, marker, engage));
+            IPart b = KodeWindow.Button(parent, TargetKey(bt), () =>
+            {
+                ss.target = bt;
+                if (engage) ss.Engage();
+            }, true);
+            w.BindRole(b, () => ss.target == bt ? ButtonRole.Selected : ButtonRole.Normal);
+            return b;
+        }
+
+        // the orbital tiles as on the navball (a compass); in a headless window, which has no places, in the compass's order
+        void OrbitalTiles(KodeWindow w, IPart obt)
+        {
+            if (KodeWindow.InHeadless(obt))
+            {
+                IPart grid = KodeWindow.UniformGrid(obt, 3);
+                Tile(w, grid, Target.NORMAL_PLUS, Sprites.Marker.Normal);
+                Tile(w, grid, Target.RADIAL_MINUS, Sprites.Marker.RadialIn);
+                Tile(w, grid, Target.PROGRADE, Sprites.Marker.Prograde);
+                Tile(w, grid, Target.RADIAL_PLUS, Sprites.Marker.RadialOut);
+                Tile(w, grid, Target.NORMAL_MINUS, Sprites.Marker.AntiNormal);
+                Tile(w, grid, Target.RETROGRADE, Sprites.Marker.Retrograde);
+                return;
+            }
+            KodeWindow.CompassGrid c = KodeWindow.Compass(obt);
+            Tile(w, c[Dir.N], Target.NORMAL_PLUS, Sprites.Marker.Normal);
+            Tile(w, c[Dir.W], Target.RADIAL_MINUS, Sprites.Marker.RadialIn);
+            Tile(w, c[Dir.C], Target.PROGRADE, Sprites.Marker.Prograde);
+            Tile(w, c[Dir.E], Target.RADIAL_PLUS, Sprites.Marker.RadialOut);
+            Tile(w, c[Dir.S], Target.NORMAL_MINUS, Sprites.Marker.AntiNormal);
+            Tile(w, c[Dir.SE], Target.RETROGRADE, Sprites.Marker.Retrograde);
+        }
+
         static readonly string[] modeKeys = { ModeKey(Mode.ORBITAL), ModeKey(Mode.SURFACE), ModeKey(Mode.TARGET), ModeKey(Mode.ADVANCED) };
 
         protected override void BuildContents(KodeWindow w)
         {
-            IPart r = KodeWindow.PartOf(w.Root);
+            IPart r = w.RootPart;
             IPart body = KodeWindow.Panel(r);
 
             IPart top = KodeWindow.UniformGrid(body, 3);
-            Tile(w, KodeWindow.UI(top), Target.OFF);
-            Tile(w, KodeWindow.UI(top), Target.KILLROT);
-            IPart node = KodeWindow.PartOf(Tile(w, KodeWindow.UI(top), Target.NODE));
+            Tile(w, top, Target.OFF);
+            Tile(w, top, Target.KILLROT);
+            IPart node = Tile(w, top, Target.NODE);
             w.Visible(node, () => PatchedConics);
 
             KodeWindow.Header(body, "#MechJeb_SmartASS_label1"); //"Mode:"
@@ -201,56 +239,46 @@ namespace MuMech.UI
             w.Segmented(body, modeKeys, () => (int)ss.mode, i => ss.mode = (Mode)i, ChoiceStyle.Tabs);
 
             // orbital: placed as on the navball, normal up, radial left and right, prograde in the centre
-            w.LazyPanel(body, () => ss.mode == Mode.ORBITAL, b =>
+            w.LazyPanelPart(body, () => ss.mode == Mode.ORBITAL, obt =>
             {
-                IPart obt = KodeWindow.PartOf(b);
-                KodeWindow.CompassGrid c = KodeWindow.Compass(obt);
-                Tile(w, c[Dir.N], Target.NORMAL_PLUS, Sprites.Marker.Normal);
-                Tile(w, c[Dir.W], Target.RADIAL_MINUS, Sprites.Marker.RadialIn);
-                Tile(w, c[Dir.C], Target.PROGRADE, Sprites.Marker.Prograde);
-                Tile(w, c[Dir.E], Target.RADIAL_PLUS, Sprites.Marker.RadialOut);
-                Tile(w, c[Dir.S], Target.NORMAL_MINUS, Sprites.Marker.AntiNormal);
-                Tile(w, c[Dir.SE], Target.RETROGRADE, Sprites.Marker.Retrograde);
+                OrbitalTiles(w, obt);
                 ForceRoll(w, obt);
             });
 
-            w.LazyPanel(body, () => ss.mode == Mode.SURFACE, b =>
+            w.LazyPanelPart(body, () => ss.mode == Mode.SURFACE, srf =>
             {
-                IPart srf = KodeWindow.PartOf(b);
                 IPart sg = KodeWindow.UniformGrid(srf, 3);
-                Tile(w, KodeWindow.UI(sg), Target.SURFACE_PROGRADE, Sprites.Marker.Prograde);
-                Tile(w, KodeWindow.UI(sg), Target.SURFACE_RETROGRADE, Sprites.Marker.Retrograde);
-                Tile(w, KodeWindow.UI(sg), Target.SURFACE, null, false); // TargetButtonNoEngage
-                Tile(w, KodeWindow.UI(sg), Target.HORIZONTAL_PLUS);
-                Tile(w, KodeWindow.UI(sg), Target.HORIZONTAL_MINUS);
-                Tile(w, KodeWindow.UI(sg), Target.VERTICAL_PLUS);
+                Tile(w, sg, Target.SURFACE_PROGRADE, Sprites.Marker.Prograde);
+                Tile(w, sg, Target.SURFACE_RETROGRADE, Sprites.Marker.Retrograde);
+                Tile(w, sg, Target.SURFACE, null, false); // TargetButtonNoEngage
+                Tile(w, sg, Target.HORIZONTAL_PLUS);
+                Tile(w, sg, Target.HORIZONTAL_MINUS);
+                Tile(w, sg, Target.VERTICAL_PLUS);
                 SurfaceAngles(w, srf);
             });
 
-            w.LazyPanel(body, () => ss.mode == Mode.TARGET, b =>
+            w.LazyPanelPart(body, () => ss.mode == Mode.TARGET, tgt =>
             {
-                IPart tgt = KodeWindow.PartOf(b);
                 IPart has = KodeWindow.Panel(tgt);
                 IPart tg = KodeWindow.UniformGrid(has, 3);
-                Tile(w, KodeWindow.UI(tg), Target.TARGET_PLUS);
-                Tile(w, KodeWindow.UI(tg), Target.RELATIVE_PLUS);
-                Tile(w, KodeWindow.UI(tg), Target.PARALLEL_PLUS);
-                Tile(w, KodeWindow.UI(tg), Target.TARGET_MINUS);
-                Tile(w, KodeWindow.UI(tg), Target.RELATIVE_MINUS);
-                Tile(w, KodeWindow.UI(tg), Target.PARALLEL_MINUS);
+                Tile(w, tg, Target.TARGET_PLUS);
+                Tile(w, tg, Target.RELATIVE_PLUS);
+                Tile(w, tg, Target.PARALLEL_PLUS);
+                Tile(w, tg, Target.TARGET_MINUS);
+                Tile(w, tg, Target.RELATIVE_MINUS);
+                Tile(w, tg, Target.PARALLEL_MINUS);
                 ForceRoll(w, has);
                 w.Visible(has, TargetExists);
                 IPart none = KodeWindow.Label(tgt, "#MechJeb_SmartASS_label2"); //"Please select a target"
                 w.Visible(none, () => !TargetExists());
             });
 
-            w.LazyPanel(body, () => ss.mode == Mode.ADVANCED, b =>
+            w.LazyPanelPart(body, () => ss.mode == Mode.ADVANCED, adv =>
             {
-                IPart adv = KodeWindow.PartOf(b);
                 KodeWindow.Header(adv, "#MechJeb_SmartASS_label3"); //"Reference:"
-                new ComboBox(w, KodeWindow.UI(adv), () => (int)ss.advReference, i => ss.advReference = (AttitudeReference)i, () => ReferenceTexts);
+                w.Combo(adv, () => (int)ss.advReference, i => ss.advReference = (AttitudeReference)i, () => ReferenceTexts, out _);
                 KodeWindow.Header(adv, "#MechJeb_SmartASS_label4"); //"Direction:"
-                new ComboBox(w, KodeWindow.UI(adv), () => (int)ss.advDirection, i => ss.advDirection = (Vector6.Direction)i, () => directionTexts);
+                w.Combo(adv, () => (int)ss.advDirection, i => ss.advDirection = (Vector6.Direction)i, () => directionTexts, out _);
                 ForceRoll(w, adv);
                 KodeWindow.Button(adv, "#MechJeb_SmartASS_button58", () => //"EXECUTE"
                 {

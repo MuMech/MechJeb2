@@ -72,15 +72,19 @@ namespace MuMech.UI
         /// One row of an outcome's table: a label, and a value refilled every frame without allocating. <paramref name="shown"/>
         /// both shows the row and lets its value be filled.
         /// </summary>
-        static UIText Row(KodeWindow w, KodeWindow.PropertyGrid g, string labelKey, string template, Action<CharText> fill, Func<bool> shown)
+        static IPart Row(KodeWindow w, KodeWindow.PropertyGrid g, string labelKey, string template, Action<CharText> fill, Func<bool> shown)
         {
-            Layout row = g.Row();
-            UIEmpty empty = row.Add<UIEmpty>("Empty"); // the grid's switch column
-            empty.Finish();
-            KodeWindow.RecordIn(row, empty.gameObject, KodeKit.Headless.SpecKinds.Space);
-            IPart rowPart = KodeWindow.PartOf(row);
+            IPart rowPart = g.RowPart();
+            // the grid's switch column, a drawn grid's cell (a headless row has no columns)
+            if (!KodeWindow.InHeadless(rowPart))
+            {
+                Layout row = KodeWindow.ObjectOf(rowPart).GetComponent<Layout>();
+                UIEmpty empty = row.Add<UIEmpty>("Empty");
+                empty.Finish();
+                KodeWindow.RecordIn(row, empty.gameObject, KodeKit.Headless.SpecKinds.Space);
+            }
             KodeWindow.Label(rowPart, labelKey);
-            UIText value = GuidanceUi.Live(w, rowPart, template, true, fill, shown);
+            IPart value = GuidanceUi.LivePart(w, rowPart, template, true, fill, shown);
             w.Visible(rowPart, shown);
             return value;
         }
@@ -118,7 +122,7 @@ namespace MuMech.UI
             Func<bool> isLanded = () => PredictionIs(ReentrySimulation.Outcome.LANDED);
             KodeWindow.PropertyGrid landed = w.Properties(on);
             landed.FlexibleColumn = 2; // the values take the room: a flexible live cell has no width of its own
-            w.Visible(landed.Table.gameObject, isLanded);
+            w.Visible(landed.Part, isLanded);
             Row(w, landed, "#MechJeb_NewUI_PredLandsAt", "00°00'00\" N  000°00'00\" W", ct => //Lands at
             {
                 ReentrySimulation.Result res = Result;
@@ -126,7 +130,7 @@ namespace MuMech.UI
                 double lon = MechJebLib.Utils.Statics.Clamp180(res.EndPosition.Longitude);
                 ct.AppendDMS(lat).Append(lat > 0 ? " N  " : " S  ").AppendDMS(lon).Append(lon > 0 ? " E" : " W");
             }, isLanded);
-            UIText place = Row(w, landed, "", "Shores of the Northern Sea · -1.234 km", ct =>
+            IPart place = Row(w, landed, "", "Shores of the Northern Sea · -1.234 km", ct =>
             {
                 ReentrySimulation.Result res = Result;
                 string biome = ResultBiome(res);
@@ -153,7 +157,7 @@ namespace MuMech.UI
             KodeWindow.PropertyGrid aero = w.Properties(on);
             aero.FlexibleColumn = 2;
             // a table with all its rows hidden still keeps its padding
-            w.Visible(aero.Table.gameObject, isAero);
+            w.Visible(aero.Part, isAero);
             var hyperbolic = new GuidanceUi.Parts("#MechJeb_NewUI_PredHyperbolic"); //hyperbolic, e <<1>>
             Row(w, aero, "#MechJeb_NewUI_PredAfterAerobraking", "-1.234 Mm × 12.345 Mm", ct => //After aerobraking
             {
@@ -170,7 +174,7 @@ namespace MuMech.UI
             var aboveAir = new GuidanceUi.Parts("#MechJeb_NewUI_PredNoLandingAir"); //No landing: periapsis <<1>>, above the atmosphere
             Func<bool> noReentry = () => PredictionIs(ReentrySimulation.Outcome.NO_REENTRY);
             // flexible: the sentence takes the window's width and never widens it
-            UIText none = GuidanceUi.Live(w, on, aboveAir.Pre + "-1.234 Mm" + aboveAir.Post, true, ct =>
+            IPart none = GuidanceUi.LivePart(w, on, aboveAir.Pre + "-1.234 Mm" + aboveAir.Post, true, ct =>
             {
                 GuidanceUi.Parts parts = Body.atmosphere ? aboveAir : aboveGround;
                 ct.Append(parts.Pre).AppendSI(guidance.Orbit.PeA, 3).Append('m').Append(parts.Post);

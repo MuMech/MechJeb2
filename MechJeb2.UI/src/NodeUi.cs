@@ -31,7 +31,7 @@ namespace MuMech.UI
             else
             {
                 w.Visible(one, Idle);
-                GuidanceUi.Enable(w, KodeWindow.ObjectOf(one).GetComponent<UIButton>(), canOne);
+                GuidanceUi.Enable(w, one, canOne);
                 IPart why = KodeWindow.Paragraph(parent, noNodeKey);
                 KodeWindow.ToneText(why, KodeWindow.Tone.Dim);
                 w.Visible(why, () => Idle() && !canOne());

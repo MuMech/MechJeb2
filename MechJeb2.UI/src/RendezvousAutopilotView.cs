@@ -6,7 +6,7 @@ using KSP.Localization;
 namespace MuMech.UI
 {
     /// <summary>MechJebModuleRendezvousAutopilotWindow ("Rendezvous Autopilot") in KodeKit.</summary>
-    [KodeViewFor(typeof(MechJebModuleRendezvousAutopilotWindow))]
+    [KodeViewFor(typeof(MechJebModuleRendezvousAutopilotWindow), Headless = true)]
     public class RendezvousAutopilotView : KodeView
     {
         readonly MechJebModuleRendezvousAutopilotWindow window;
@@ -37,7 +37,7 @@ namespace MuMech.UI
 
         protected override void BuildContents(KodeWindow w)
         {
-            IPart r = KodeWindow.PartOf(w.Root);
+            IPart r = w.RootPart;
 
             //"Select a target to rendezvous with.", "Rendezvous target must be in the same sphere of influence."
             IPart main = GuidanceUi.RendezvousGate(w, r, Mode, "#MechJeb_RZauto_label1", "#MechJeb_RZauto_label2");
@@ -46,15 +46,14 @@ namespace MuMech.UI
             GuidanceUi.Pair(w, main, "#MechJeb_RZauto_label3", "Kerbin Station Alpha Mk2", ct => ct.Append(targetName.Get(Core.Target)), () => Mode() == 2);
 
             IPart engage = KodeWindow.Button(main, "#MechJeb_RZauto_button1", () => Autopilot.Users.Add(window)); //"Engage autopilot"
-            UIButton engageButton = KodeWindow.ObjectOf(engage).GetComponent<UIButton>();
-            w.BindRole(engageButton, () => problem == null ? ButtonRole.Primary : ButtonRole.Normal);
-            GuidanceUi.Enable(w, engageButton, () => problem == null);
+            w.BindRole(engage, () => problem == null ? ButtonRole.Primary : ButtonRole.Normal);
+            GuidanceUi.Enable(w, engage, () => problem == null);
             w.Visible(engage, () => Autopilot != null && !Autopilot.Enabled);
             // why it can't start, under it, before it is pressed (it would stop at once with the same reason)
             IPart cant = KodeWindow.WrapToWidth(w.BoundLabel(main, () => problem ?? "", true));
             KodeWindow.ToneText(cant, KodeWindow.Tone.Dim);
             // the label inside its cell, not the cell: the cell keeps its place while the label is hidden
-            w.Visible(KodeWindow.TextOf(cant).gameObject, () => problem != null);
+            w.VisibleText(cant, () => problem != null);
             IPart disengage = KodeWindow.Button(main, "#MechJeb_RZauto_button2", () => Autopilot.Users.Clear(), ButtonRole.Danger); //"Disengage autopilot", also a run kOS started
             w.Visible(disengage, () => Autopilot != null && Autopilot.Enabled);
 

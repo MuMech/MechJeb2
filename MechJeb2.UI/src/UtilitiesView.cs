@@ -11,7 +11,7 @@ namespace MuMech.UI
     /// MechJebModuleThrustWindow ("Utilities") in KodeKit. The limiter and autostage rows
     /// are the general info items' native builders (GeneralItemBuilders), shared with the custom windows.
     /// </summary>
-    [KodeViewFor(typeof(MechJebModuleThrustWindow))]
+    [KodeViewFor(typeof(MechJebModuleThrustWindow), Headless = true)]
     public class UtilitiesView : KodeView
     {
         readonly MechJebModuleThrustWindow window;
@@ -26,15 +26,15 @@ namespace MuMech.UI
         // The same options in property grids (switches on the left, fields dimmed when off), under headers
         protected override void BuildContents(KodeWindow w)
         {
-            IPart r = KodeWindow.PartOf(w.Root);
+            IPart r = w.RootPart;
 
             IPart g = w.Group(r, "#MechJeb_NewUI_ThrottleLimits"); //Throttle limits
             KodeWindow.PropertyGrid limits = OptionRows.ThrustLimits(w, g, Thrust, Thrust, OptionRows.GeneralLimitsApply(Thrust),
                 out IPart minThrottle, null, false);
             // greyed while an autopilot flies with its own throttle limits: these apply again when it stops. The landing has only its
             // own minimum throttle and keeps the general other limits, so only that row greys then
-            limits.Dim(limits.Table.gameObject, null, () => Thrust.LimitsOverrideUser != null && !(Thrust.Limits is ThrustLimitsWithOwnMinThrottle));
-            limits.Dim(KodeWindow.ObjectOf(minThrottle), null, () => Thrust.Limits is ThrustLimitsWithOwnMinThrottle);
+            limits.Dim(limits.Part, null, () => Thrust.LimitsOverrideUser != null && !(Thrust.Limits is ThrustLimitsWithOwnMinThrottle));
+            limits.Dim(minThrottle, null, () => Thrust.Limits is ThrustLimitsWithOwnMinThrottle);
             Meters(w, g);
             // not one of the limits an autopilot replaces: its own grid, never greyed
             KodeWindow.PropertyGrid diff = w.Properties(g);
@@ -70,7 +70,7 @@ namespace MuMech.UI
             IPart settings = w.Section(g, KSP.Localization.Localizer.Format("#MechJeb_NewUI_AutostageRules"), false, "UtilitiesAutostageRules"); //Autostage rules
             KodeWindow.PropertyGrid rules = OptionRows.AutostageSettings(w, settings, Core.Staging, Core.Staging);
             // greyed while an autopilot stages by its own rules
-            rules.Dim(rules.Table.gameObject, null, () => Core.Staging.RulesOverrideUser != null);
+            rules.Dim(rules.Part, null, () => Core.Staging.RulesOverrideUser != null);
 
             IPart statusBar = w.StatusBar(g, () => KodeWindow.Tone.Normal);
             w.BoundLabel(statusBar, AutostageStatus(), true);
@@ -93,7 +93,7 @@ namespace MuMech.UI
         {
             // under the limits, in their group; a hidden meter isn't read
             IPart box = KodeWindow.Panel(parent);
-            KodeWindow.ObjectOf(box).name = "Meters";
+            KodeWindow.ObjectName(box, "Meters");
             w.Visible(box, () => Core.Settings != null && Core.Settings.UiMeters);
             // one grid: the two bars start at one column
             KodeWindow.PropertyGrid grid = w.Properties(box);
@@ -133,20 +133,17 @@ namespace MuMech.UI
             // both walk every deployable part: read five times a second
             bool retracts = c.ToggleRetracts, moving = c.Moving;
             float next = 0;
-            UIButton b = KodeWindow.ObjectOf(KodeWindow.Button(row, retracts ? retract : extend, c.ToggleDeploy)).GetComponent<UIButton>();
-            // its text is the action a press does now: the bridge names it by its row
-            KodeWindow.NameButton(b, autoKey + "/Deploy");
-            GuidanceUi.Enable(w, b, () => !moving);
             w.AddSync(() =>
             {
                 if (UnityEngine.Time.unscaledTime < next) return;
                 next = UnityEngine.Time.unscaledTime + 0.2f;
                 moving = c.Moving;
-                bool now = moving ? retracts : c.ToggleRetracts; // while parts move, the button keeps the action that moves them
-                if (now == retracts) return;
-                retracts = now;
-                b.Text(now ? retract : extend);
+                if (!moving) retracts = c.ToggleRetracts; // while parts move, the button keeps the action that moves them
             });
+            // its text is the action a press does now, refreshed by the sync above: the bridge names it by its row
+            IPart b = w.BoundButton(row, () => retracts ? retract : extend, c.ToggleDeploy);
+            KodeWindow.NameButton(b, autoKey + "/Deploy");
+            GuidanceUi.Enable(w, b, () => !moving);
         }
 
         bool DifferentialFailed() =>

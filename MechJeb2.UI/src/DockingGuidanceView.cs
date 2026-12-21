@@ -14,7 +14,7 @@ namespace MuMech.UI
     /// The target port selector's model and the docking-axis check are internal methods of the module, shared with IMGUI.
     /// The checks that walk the vessel's parts and targetables run five times a second, not every frame.
     /// </summary>
-    [KodeViewFor(typeof(MechJebModuleDockingGuidance))]
+    [KodeViewFor(typeof(MechJebModuleDockingGuidance), Headless = true)]
     public class DockingGuidanceView : KodeView
     {
         readonly MechJebModuleDockingGuidance guidance;
@@ -88,7 +88,7 @@ namespace MuMech.UI
         // state in a status bar at the bottom
         protected override void BuildContents(KodeWindow w)
         {
-            IPart r = KodeWindow.PartOf(w.Root);
+            IPart r = w.RootPart;
 
             IPart main = TargetGate(w, r);
 
@@ -180,8 +180,8 @@ namespace MuMech.UI
         // "In use  10.00 m": the distance the autopilot works with, overridden or computed
         static void InUse(KodeWindow.PropertyGrid g, Func<float> value)
         {
-            IPart row = KodeWindow.PartOf(g.Value("#MechJeb_NewUI_DockInUse", Memo.Of(value, v => v.ToString("F2") + " m"))); //In use
-            foreach (UIText t in KodeWindow.ObjectOf(row).GetComponentsInChildren<UIText>(true)) KodeWindow.ToneText(t, KodeWindow.Tone.Dim);
+            g.Value("#MechJeb_NewUI_DockInUse", Memo.Of(value, v => v.ToString("F2") + " m")); //In use
+            KodeWindow.ToneTexts(g.LastRow, KodeWindow.Tone.Dim);
         }
 
         void RunningLabels(KodeWindow w, IPart running)
@@ -223,10 +223,10 @@ namespace MuMech.UI
             // The target vessel's free compatible ports in a dropdown, by name. The combo shows itself as
             // [<] entry [>] when MechJeb's "no drop-down menus" setting is on, so its own row is shown and hidden here
             IPart combo = KodeWindow.Row(row);
-            KodeWindow.UI(combo).FlexibleLayout(true, false);
-            new ComboBox(w, KodeWindow.UI(combo), () => guidance.currentPortIndex < 0 ? 0 : guidance.currentPortIndex, SelectPort, PortNames, name: "#MechJeb_Docking_targetPort"); //Target port
+            KodeWindow.Flexible(combo, true, false);
+            w.Combo(combo, () => guidance.currentPortIndex < 0 ? 0 : guidance.currentPortIndex, SelectPort, PortNames, out _, "#MechJeb_Docking_targetPort"); //Target port
             w.Visible(combo, ready);
-            foreach (UIButton b in KodeWindow.ObjectOf(combo).GetComponentsInChildren<UIButton>(true)) GuidanceUi.Enable(w, b, canSelect);
+            w.InteractableAll(combo, canSelect);
         }
 
         // the dropdown's entries: "name (n/m)" per port, after "Select a port (m available)" while none is chosen. Rebuilt

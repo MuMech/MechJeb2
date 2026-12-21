@@ -82,9 +82,15 @@ namespace MuMech.UI
         /// </summary>
         public static UIText Live(KodeWindow w, IPart parent, string template, bool flexible, Action<CharText> fill, Func<bool> active = null)
         {
-            CharText text = KodeWindow.LiveText(parent, template, flexible, out IPart cell);
+            IPart cell = LivePart(w, parent, template, flexible, fill, active);
             // a headless window's read-out has no text object: its node reads the characters
-            UIText t = KodeWindow.InHeadless(parent) ? null : KodeWindow.TextOf(cell).GetComponent<UIText>();
+            return KodeWindow.InHeadless(parent) ? null : KodeWindow.TextOf(cell).GetComponent<UIText>();
+        }
+
+        /// <summary><see cref="Live"/>, returning the read-out's part (its cell) in a drawn or a headless window.</summary>
+        public static IPart LivePart(KodeWindow w, IPart parent, string template, bool flexible, Action<CharText> fill, Func<bool> active = null)
+        {
+            CharText text = KodeWindow.LiveText(parent, template, flexible, out IPart cell);
             w.AddSync(() =>
             {
                 if (active != null && !active()) return;
@@ -94,7 +100,7 @@ namespace MuMech.UI
                 fill(text);
                 text.Commit();
             });
-            return t;
+            return cell;
         }
 
         /// <summary>A label on the left, a live value on the right.</summary>
@@ -172,6 +178,9 @@ namespace MuMech.UI
                 if (button.interactable != e) button.interactable = e;
             });
         }
+
+        /// <summary>Enable or disable a button part following a condition, in a drawn or a headless window.</summary>
+        public static void Enable(KodeWindow w, IPart button, Func<bool> enabled) => w.Interactable(button, enabled);
 
         /// <summary>Make a button at least this wide (GUILayout.Width on a button).</summary>
         public static void MinWidth(UIButton b, float width)

@@ -70,7 +70,6 @@ namespace MuMech.UI
         {
             readonly KodeWindow w;
             public readonly IPart Parent;
-            readonly UIObject parentUI;
             KodeWindow.PropertyGrid grid;
 
             readonly bool magnitudeColumn;
@@ -80,41 +79,55 @@ namespace MuMech.UI
             {
                 this.w = w;
                 Parent = parent;
-                parentUI = KodeWindow.UI(parent);
                 this.magnitudeColumn = magnitudeColumn;
             }
 
-            static UIText Cell(IPart row, string text, bool dim)
+            // a column's heading, drawn in a cell as wide as the numbers' template, flush right and dim
+            static void HeadCell(IPart row, string text)
             {
+                if (KodeWindow.InHeadless(row))
+                {
+                    KodeWindow.Label(row, text);
+                    return;
+                }
                 UIText t = KodeWindow.TextOf(KodeWindow.LiveLabel(row, text, false)).GetComponent<UIText>();
                 t.tmpText.alignment = TMPro.TextAlignmentOptions.Right;
-                t.Text(dim ? text : "");
-                if (dim) KodeWindow.ToneText(t, KodeWindow.Tone.Dim);
-                return t;
+                t.Text(text);
+                KodeWindow.ToneText(t, KodeWindow.Tone.Dim);
+            }
+
+            // a number's cell, sized from its template, flush right, empty until the first fill
+            static CharText Cell(IPart row, string template)
+            {
+                CharText text = KodeWindow.LiveText(row, template, false, out IPart cell);
+                if (KodeWindow.InHeadless(row)) return text;
+                KodeWindow.AlignRight(cell);
+                KodeWindow.TextOf(cell).GetComponent<UIText>().Text("");
+                return text;
             }
 
             /// <summary>A row; its numbers are refilled every frame while <paramref name="active"/> holds.</summary>
             public void Row(string label, Func<bool> active, Func<Vector3d> get, bool sci, bool magnitude)
             {
                 // a new table when something else was added after the last one
-                if (grid == null || grid.Table.transform.GetSiblingIndex() != parentUI.transform.childCount - 1)
+                if (grid == null || !KodeWindow.IsLastIn(grid.Part, Parent))
                 {
                     grid = w.Properties(Parent);
                     grid.FlexibleColumn = 0;
-                    IPart head = KodeWindow.PartOf(grid.Row());
+                    IPart head = grid.RowPart();
                     KodeWindow.Label(head, "");
                     // the columns take the width of the numbers below
-                    foreach (string axis in new[] { "X", "Y", "Z" }) Cell(head, axis, true);
-                    if (magnitude || magnitudeColumn) Cell(head, "|v|", true);
+                    foreach (string axis in new[] { "X", "Y", "Z" }) HeadCell(head, axis);
+                    if (magnitude || magnitudeColumn) HeadCell(head, "|v|");
                 }
 
-                IPart row = KodeWindow.PartOf(grid.Row());
+                IPart row = grid.RowPart();
                 KodeWindow.Label(row, label);
                 string t = sci ? "-9.99E+07" : "-9999.999";
-                var x = new CharText(Cell(row, t, false).tmpText);
-                var y = new CharText(Cell(row, t, false).tmpText);
-                var z = new CharText(Cell(row, t, false).tmpText);
-                CharText m = magnitude ? new CharText(Cell(row, "9999.999", false).tmpText) : null;
+                CharText x = Cell(row, t);
+                CharText y = Cell(row, t);
+                CharText z = Cell(row, t);
+                CharText m = magnitude ? Cell(row, "9999.999") : null;
                 w.AddSync(() =>
                 {
                     if (!active()) return;
@@ -199,11 +212,19 @@ namespace MuMech.UI
             public IPart Tog(IPart parent, string text, Func<T, bool> get, Action<T, bool> set) =>
                 w.Toggle(parent, text, Getter(get), Setter(set));
 
-            /// <summary>A toggle in a uGUI object with no node of its own (a grid's fixed-width column).</summary>
-            public Toggle Tog(UIObject column, string text, Func<T, bool> get, Action<T, bool> set)
+            /// <summary>
+            /// A switch alone in a fixed-width column of a grid row (<see cref="Column"/>), named <paramref name="name"/>: drawn in a uGUI
+            /// object with no node of its own, in a headless window in a row node of its own.
+            /// </summary>
+            public void ColumnTog(IPart row, float width, string name, Func<T, bool> get, Action<T, bool> set)
             {
+                if (KodeWindow.InHeadless(row))
+                {
+                    w.Named(Tog(KodeWindow.Row(row), "", get, set), name);
+                    return;
+                }
 #pragma warning disable CS0618 // a column made by Column has no node of its own: its part would be the row
-                return w.Toggle(column, text, Getter(get), Setter(set));
+                w.Named(w.Toggle(Column(row, width), "", Getter(get), Setter(set)), name);
 #pragma warning restore CS0618
             }
 
@@ -212,7 +233,7 @@ namespace MuMech.UI
             /// <summary>[field] on the active controller's editable; <paramref name="label"/> names it (null: the label right before it).</summary>
             public void Fld(IPart row, Func<T, EditableDoubleMult> ed, float width, string label = null)
             {
-                EditFields.Field(w, KodeWindow.UI(row), () =>
+                EditFields.Field(w, row, () =>
                 {
                     T c = C;
                     return c == null ? "" : ed(c).Text;
@@ -279,9 +300,8 @@ namespace MuMech.UI
             public void Value(IPart row, Func<T, Vector3d> get, Action<CharText, Vector3d> format = null, string template = null)
             {
                 format ??= Plain;
-                TMPro.TMP_Text value = KodeWindow.TextOf(KodeWindow.LiveLabel(row, template ?? PlainTemplate, false));
-                value.alignment = TMPro.TextAlignmentOptions.Right;
-                var text = new CharText(value);
+                CharText text = KodeWindow.LiveText(row, template ?? PlainTemplate, false, out IPart value);
+                KodeWindow.AlignRight(value);
                 w.AddSync(() =>
                 {
                     T c = C;
@@ -438,8 +458,8 @@ namespace MuMech.UI
             // "Clegg" once, as the row's label, a toggle under each of the Velocity and Position fields
             IPart clegg = p.Row();
             Cell(clegg, "#MechJeb_NewUI_BetterClegg", COL1, true); //Clegg
-            p.W.Named(p.Tog(Column(clegg, COL), "", c => c.VelClegg, (c, v) => c.VelClegg = v), "Clegg (velocity)");
-            p.W.Named(p.Tog(Column(clegg, COL), "", c => c.PosClegg, (c, v) => c.PosClegg = v), "Clegg (position)");
+            p.ColumnTog(clegg, COL, "Clegg (velocity)", c => c.VelClegg, (c, v) => c.VelClegg = v);
+            p.ColumnTog(clegg, COL, "Clegg (position)", c => c.PosClegg, (c, v) => c.PosClegg = v);
 
             p.Edit("#MechJeb_NewUI_BetterSmoothTorque", c => c.SmoothTorque, 50); //Smooth torque
             p.Edit("#MechJeb_NewUI_BetterSoften", c => c.Soften, 50); //Soften
@@ -479,6 +499,8 @@ namespace MuMech.UI
         static IPart Cell(IPart row, string text, float width, bool flexible)
         {
             IPart t = KodeWindow.Label(row, text, flexible);
+            // its width is the drawn grid's look only
+            if (KodeWindow.InHeadless(t)) return t;
             GameObject go = KodeWindow.ObjectOf(t);
             var le = go.GetComponent<LayoutElement>() ?? go.AddComponent<LayoutElement>();
             le.minWidth = flexible ? 60 : width;

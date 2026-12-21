@@ -10,7 +10,7 @@ namespace MuMech.UI
     /// MechJebModuleRendezvousGuidanceWindow ("Rendezvous Planner") in KodeKit.
     /// The maneuver planning actions are internal methods of the logic module, MechJebModuleRendezvousGuidance.
     /// </summary>
-    [KodeViewFor(typeof(MechJebModuleRendezvousGuidanceWindow))]
+    [KodeViewFor(typeof(MechJebModuleRendezvousGuidanceWindow), Headless = true)]
     public class RendezvousGuidanceView : KodeView
     {
         readonly MechJebModuleRendezvousGuidance guidance;
@@ -70,7 +70,7 @@ namespace MuMech.UI
 
         protected override void BuildContents(KodeWindow w)
         {
-            IPart r = KodeWindow.PartOf(w.Root);
+            IPart r = w.RootPart;
 
             //"Select a target to rendezvous with.", "Rendezvous target must be in the same sphere of influence."
             IPart main = GuidanceUi.RendezvousGate(w, r, Mode, "#MechJeb_RZplan_label1", "#MechJeb_RZplan_label2");
@@ -99,20 +99,20 @@ namespace MuMech.UI
             // the planning buttons, off while a vessel is on the ground (the warning above says so)
             KodeWindow.Header(main, "#MechJeb_NewUI_PlanAManeuver"); //Plan a maneuver
             bool CanPlan() => !guidance.OnTheGround;
-            GuidanceUi.Enable(w, ButtonOf(KodeWindow.Button(main, "#MechJeb_RZplan_button1", Plan(guidance.AlignPlanes))), CanPlan); //"Align Planes"
+            GuidanceUi.Enable(w, KodeWindow.Button(main, "#MechJeb_RZplan_button1", Plan(guidance.AlignPlanes)), CanPlan); //"Align Planes"
 
             IPart orbit = KodeWindow.Row(main);
-            GuidanceUi.Enable(w, ButtonOf(KodeWindow.Button(orbit, "#MechJeb_RZplan_button2", Plan(guidance.EstablishNewOrbit), true)), CanPlan); //"Establish new orbit at"
-            EditFields.Field(w, KodeWindow.UI(orbit), () => guidance.phasingOrbitAltitude.Text, s => guidance.phasingOrbitAltitude.Text = s, 70,
+            GuidanceUi.Enable(w, KodeWindow.Button(orbit, "#MechJeb_RZplan_button2", Plan(guidance.EstablishNewOrbit), true), CanPlan); //"Establish new orbit at"
+            EditFields.Field(w, orbit, () => guidance.phasingOrbitAltitude.Text, s => guidance.phasingOrbitAltitude.Text = s, 70,
                 () => guidance.phasingOrbitAltitude.IsParsed, label: "#MechJeb_RZplan_button2", range: EditUi.Range(guidance.phasingOrbitAltitude)); //"Establish new orbit at"
             KodeWindow.Label(orbit, "km");
 
             IPart unsafeOrbit = GuidanceUi.Warning(w, main, "#MechJeb_RZplan_unsafeOrbit"); //"That altitude meets the atmosphere, the terrain, a moon or the edge of the sphere of influence."
             w.Visible(unsafeOrbit, () => Mode() == 2 && !guidance.PhasingOrbitIsSafe);
 
-            GuidanceUi.Enable(w, ButtonOf(KodeWindow.Button(main, "#MechJeb_RZplan_button3", Plan(guidance.InterceptWithHohmann))), CanPlan); //"Intercept with Hohmann transfer"
-            GuidanceUi.Enable(w, ButtonOf(KodeWindow.Button(main, "#MechJeb_RZplan_button4", Plan(guidance.MatchVelocitiesAtClosestApproach))), CanPlan); //"Match velocities at closest approach"
-            GuidanceUi.Enable(w, ButtonOf(KodeWindow.Button(main, "#MechJeb_RZplan_button5", Plan(guidance.GetCloser))), CanPlan); //"Get closer"
+            GuidanceUi.Enable(w, KodeWindow.Button(main, "#MechJeb_RZplan_button3", Plan(guidance.InterceptWithHohmann)), CanPlan); //"Intercept with Hohmann transfer"
+            GuidanceUi.Enable(w, KodeWindow.Button(main, "#MechJeb_RZplan_button4", Plan(guidance.MatchVelocitiesAtClosestApproach)), CanPlan); //"Match velocities at closest approach"
+            GuidanceUi.Enable(w, KodeWindow.Button(main, "#MechJeb_RZplan_button5", Plan(guidance.GetCloser)), CanPlan); //"Get closer"
 
             // the executor, its buttons stacked; Auto-warp, and Remove ALL nodes small at the end of its row, off without nodes
             IPart node = KodeWindow.Panel(main);
@@ -124,10 +124,7 @@ namespace MuMech.UI
             NodeUi.AutowarpToggle(w, warpRow, Core, "#MechJeb_RZplan_checkbox"); //"Auto-warp"
             KodeWindow.FlexibleSpace(warpRow);
             IPart removeAll = KodeWindow.Button(warpRow, "#MechJeb_RZplan_button9", () => guidance.Vessel.RemoveAllManeuverNodes(), ButtonRole.Danger); //Remove ALL nodes
-            GuidanceUi.Enable(w, ButtonOf(removeAll), () => NodeCount > 0);
+            GuidanceUi.Enable(w, removeAll, () => NodeCount > 0);
         }
-
-        // the button a part stands for, for GuidanceUi.Enable
-        static UIButton ButtonOf(IPart part) => KodeWindow.ObjectOf(part).GetComponent<UIButton>();
     }
 }

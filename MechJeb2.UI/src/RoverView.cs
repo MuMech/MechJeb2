@@ -12,7 +12,7 @@ namespace MuMech.UI
     /// MechJebModuleRoverWindow ("Rover Autopilot") in KodeKit.
     /// The registry items it draws (toggles, editable fields, values) are rebuilt from the same InfoItems.
     /// </summary>
-    [KodeViewFor(typeof(MechJebModuleRoverWindow))]
+    [KodeViewFor(typeof(MechJebModuleRoverWindow), Headless = true)]
     public class RoverView : KodeView
     {
         readonly MechJebModuleRoverWindow window;
@@ -30,8 +30,8 @@ namespace MuMech.UI
 
         protected override void BuildContents(KodeWindow w)
         {
-            IPart r = KodeWindow.PartOf(w.Root);
-            w.TitleButton("?", window.OpenHelp);
+            IPart r = w.RootPart;
+            w.TitleButtonPart("?", window.OpenHelp);
             MechJebModuleCustomWindowEditor ed = Core.GetComputerModule<MechJebModuleCustomWindowEditor>();
 
             KodeWindow.Header(r, "#MechJeb_NewUI_RoverHeading"); //Heading
@@ -49,10 +49,8 @@ namespace MuMech.UI
             // the speed the controller asks for now (the setting, slowed for turns and slopes)
             IPart tgt = KodeWindow.Row(r);
             KodeWindow.Label(tgt, "#MechJeb_NewUI_RoverCommandedSpeed", true); //Commanded speed
-            IPart tgtValue = KodeWindow.LiveLabel(tgt, "000.0", false);
-            TMP_Text tgtValueText = KodeWindow.TextOf(tgtValue);
-            tgtValueText.alignment = TextAlignmentOptions.Right;
-            var tgtText = new CharText(tgtValueText);
+            CharText tgtText = KodeWindow.LiveText(tgt, "000.0", false, out IPart tgtValue);
+            KodeWindow.AlignRight(tgtValue);
             w.AddSync(() =>
             {
                 tgtText.Clear().Append(Ap?.tgtSpeed ?? 0, 1);
@@ -73,10 +71,8 @@ namespace MuMech.UI
             KodeWindow.Header(r, "#MechJeb_Rover_label2"); //Waypoints
             IPart index = KodeWindow.Row(r);
             KodeWindow.Label(index, "#MechJeb_NewUI_RoverWaypoint", true); //Waypoint
-            IPart indexValue = KodeWindow.LiveLabel(index, "000 of 000", false);
-            TMP_Text indexValueText = KodeWindow.TextOf(indexValue);
-            indexValueText.alignment = TextAlignmentOptions.Right;
-            var indexText = new CharText(indexValueText);
+            CharText indexText = KodeWindow.LiveText(index, "000 of 000", false, out IPart indexValue);
+            KodeWindow.AlignRight(indexValue);
             w.AddSync(() =>
             {
                 indexText.Clear();
@@ -91,12 +87,10 @@ namespace MuMech.UI
             w.Visible(targets, HasTarget);
 
             IPart drive = KodeWindow.Row(r);
-            IPart go = KodeWindow.Button(drive, "#MechJeb_Rover_button3", () => window.Drive(Alt), true); // "Drive"
+            IPart go = KodeWindow.Button(drive, "#MechJeb_Rover_button3", () => window.Drive(Alt), ButtonRole.Primary, true); // "Drive"
             w.Visible(go, () => Ap != null && Ap.Waypoints.Count > 0 && (!Ap.ControlHeading || !Ap.ControlSpeed));
-            IPart stop = KodeWindow.Button(drive, "#MechJeb_Rover_button4", window.Stop, true); // "Stop"
+            IPart stop = KodeWindow.Button(drive, "#MechJeb_Rover_button4", window.Stop, ButtonRole.Danger, true); // "Stop"
             w.Visible(stop, () => Ap != null && Ap.Waypoints.Count > 0 && Ap.ControlHeading && Ap.ControlSpeed);
-            KodeWindow.Role(KodeWindow.ObjectOf(go).GetComponent<UIButton>(), ButtonRole.Primary);
-            KodeWindow.Role(KodeWindow.ObjectOf(stop).GetComponent<UIButton>(), ButtonRole.Danger);
             KodeWindow.Button(drive, "#MechJeb_Rover_button5", window.ToggleWaypointWindow, true); // "Waypoints"
         }
     }
@@ -155,8 +149,7 @@ namespace MuMech.UI
         {
             if (!(Find(ed, id) is ToggleInfoItem item)) return null;
             IPart row = w.Toggle(parent, item.name, get ?? (() => item.Value), v => item.Value = v);
-            UnityEngine.UI.Toggle t = KodeWindow.ObjectOf(row).GetComponentInChildren<UnityEngine.UI.Toggle>(true);
-            Tooltips.Add(KodeWindow.LabelOf(t).gameObject, item.localizedTooltip);
+            KodeWindow.SwitchTooltip(row, item.localizedTooltip, true);
             return row;
         }
 
@@ -195,11 +188,10 @@ namespace MuMech.UI
             if (!(Find(ed, id) is ValueInfoItem item)) return;
             IPart row = KodeWindow.Row(parent);
             IPart label = KodeWindow.Label(row, item.name, true);
-            TMP_Text valueText = KodeWindow.TextOf(KodeWindow.LiveLabel(row, template, false));
-            valueText.alignment = TextAlignmentOptions.Right;
+            CharText text = KodeWindow.LiveText(row, template, false, out IPart value);
+            KodeWindow.AlignRight(value);
             KodeWindow.Tooltip(label, item.localizedTooltip);
 
-            var text = new CharText(valueText);
             string units = item.Units ?? "";
             string format = item.Format ?? "";
             bool si = format == ValueInfoItem.SI;
