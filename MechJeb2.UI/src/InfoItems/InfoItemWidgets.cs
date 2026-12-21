@@ -69,7 +69,13 @@ namespace MuMech.UI
                     AddValue(parent, v);
                     break;
                 case ActionInfoItem a:
-                    UIButton b = KodeWindow.ObjectOf(KodeWindow.Button(parent, item.localizedName, a.Invoke, true)).GetComponent<UIButton>();
+                    IPart button = KodeWindow.Button(parent, item.localizedName, a.Invoke, true);
+                    if (KodeWindow.InHeadless(button))
+                    {
+                        ActionHeadless(button, a);
+                        break;
+                    }
+                    UIButton b = KodeWindow.ObjectOf(button).GetComponent<UIButton>();
                     Tooltip(b.gameObject, item);
                     if (a.EngagedModule != null) EngageForm(b, a);
                     else ApplyColor(b.GetComponentInChildren<TMP_Text>(), true);
@@ -105,23 +111,43 @@ namespace MuMech.UI
             });
         }
 
+        // the same action in a headless window: its tip on its node, and the engaged form's role and text
+        void ActionHeadless(IPart button, ActionInfoItem a)
+        {
+            Tooltip(button, a);
+            if (a.EngagedModule == null) return;
+            w.BindRole(button, () => a.EngagedModule.Enabled ? ButtonRole.Danger : ButtonRole.Primary);
+            w.AddSync(() =>
+            {
+                string text = a.EngagedModule.Enabled ? a.LocalizedEngagedName : a.localizedName;
+                if (!ReferenceEquals(button.Node.Text, text)) button.Node.Text = text;
+            });
+        }
+
         static void Tooltip(GameObject go, InfoItem item)
         {
             if (!string.IsNullOrEmpty(item.localizedTooltip)) Tooltips.Add(go, item.localizedTooltip);
+        }
+
+        static void Tooltip(IPart part, InfoItem item)
+        {
+            if (!string.IsNullOrEmpty(item.localizedTooltip)) KodeWindow.Tooltip(part, item.localizedTooltip);
         }
 
         /// <summary>A header item: its text (the header style) over a hairline, or the line alone.</summary>
         void AddHeader(IPart parent, HeaderInfoItem h)
         {
             IPart header = KodeWindow.Header(parent, h.Text, true);
-            TMP_Text text = KodeWindow.TextOf(header);
+            // a headless header's text is its node's
+            TMP_Text text = KodeWindow.InHeadless(header) ? null : KodeWindow.TextOf(header);
             // the editor changes the text in place (the header drops a trailing colon, as when it was built); no text, no header
             string shown = h.Text;
             w.AddSync(() =>
             {
                 if (ReferenceEquals(h.Text, shown)) return;
                 shown = h.Text;
-                text.text = shown.TrimEnd(':', ' ', ' ');
+                if (text == null) header.Node.Text = shown.TrimEnd(':', ' ', '\u00A0');
+                else text.text = shown.TrimEnd(':', ' ', ' ');
             });
             w.Visible(header, () => shown.Length > 0);
             KodeWindow.Rule(parent);
@@ -147,7 +173,14 @@ namespace MuMech.UI
                 // a custom window is a read-out: its editable values show as text in the window's colour, edited in place when clicked
                 row = EditUi.Inline(grid, item.localizedName, ed, e.rightLabel, e.width, TextColor);
                 // the item's id names its field: a window rebuilt with items added or moved gives an edit in progress back to it
-                if (item.id != null) row.GetComponentInChildren<TMP_InputField>(true).Named("item:" + item.id);
+                if (item.id != null && row != null) row.GetComponentInChildren<TMP_InputField>(true).Named("item:" + item.id);
+            }
+
+            // a headless grid's row is a node (its colour a look): the item's tip goes on it
+            if (row == null)
+            {
+                Tooltip(grid.LastRow, item);
+                return;
             }
 
             // cells: switch (or an empty cell), label, then a field row's field and unit
@@ -162,6 +195,11 @@ namespace MuMech.UI
         void AddValue(IPart parent, ValueInfoItem item)
         {
             IPart row = KodeWindow.Row(parent);
+            if (KodeWindow.InHeadless(row))
+            {
+                AddValueHeadless(row, item);
+                return;
+            }
             UIText label = KodeWindow.ObjectOf(KodeWindow.Label(row, item.localizedName, true)).GetComponent<UIText>();
             Tooltip(label.gameObject, item);
 
@@ -299,6 +337,45 @@ namespace MuMech.UI
                 Func<ValueInfoItem, Func<string>, List<KodeKit.Headless.MenuEntry>> menu = ValueMenu;
                 KodeWindow.ContextMenu(KodeWindow.ObjectOf(row), () => item.localizedName, () => menu(item, fullText));
             }
+        }
+
+        // a value row in a headless window: its label and its read-out, refreshed as drawn; the cell's width and wrap are looks
+        void AddValueHeadless(IPart row, ValueInfoItem item)
+        {
+            Tooltip(KodeWindow.Label(row, item.localizedName, true), item);
+            Func<CharText, int> native = NativeString(item);
+            Func<double> number = native == null ? NumberGetter(item) : null;
+            Func<string> fullText;
+            if (native != null || number != null && Formattable(item, out _))
+            {
+                CharText ct = KodeWindow.LiveText(row, "0", false);
+                fullText = ct.ToString;
+                if (native != null)
+                    refresh.Add(() =>
+                    {
+                        native(ct.Clear());
+                        ct.Commit();
+                    });
+                else
+                    refresh.Add(() =>
+                    {
+                        Format(ct.Clear(), item, number());
+                        ct.Commit();
+                    });
+            }
+            else
+            {
+                string shown = item.StringValue;
+                IPart value = KodeWindow.LiveLabel(row, shown ?? "0", false);
+                value.Node.ReadsValue(() => shown);
+                fullText = () => shown;
+                refresh.Add(() =>
+                {
+                    item.UpdateItem();
+                    shown = item.StringValue;
+                });
+            }
+            shownTexts[item] = fullText;
         }
 
         /// <summary>

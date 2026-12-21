@@ -119,14 +119,17 @@ namespace MuMech.UI
             // a part's blacklist can leave the core without the controller
             if (c == null) return;
             w.Toggle(parent, autoKey, () => c.AutoDeploy, v => c.AutoDeploy = v);
-            UIButton b = KodeWindow.ObjectOf(KodeWindow.Button(parent, c.CurrentButtonText ?? " ", c.ToggleDeploy, true)).GetComponent<UIButton>();
+            IPart button = KodeWindow.Button(parent, c.CurrentButtonText ?? " ", c.ToggleDeploy, true);
+            // a headless button's text is its node's
+            UIButton b = KodeWindow.InHeadless(button) ? null : KodeWindow.ObjectOf(button).GetComponent<UIButton>();
             string shown = c.CurrentButtonText;
             w.AddSync(() =>
             {
                 string s = c.CurrentButtonText;
                 if ((object)s == shown) return; // the controller swaps between cached strings
                 shown = s;
-                b.Text(s ?? " ");
+                if (b != null) b.Text(s ?? " ");
+                else button.Node.Text = s ?? " ";
             });
         }
 
@@ -140,7 +143,7 @@ namespace MuMech.UI
         {
             IPart row = KodeWindow.Row(parent);
             KodeWindow.Label(row, CachedLocalizer.Instance.MechJebAscentLabel44, true); //"Clamp AutoStage Thrust "
-            EditFields.Field(w, KodeWindow.UI(row), () => s.ClampAutoStageThrustPct.Text, x => OptionRows.SetClamp(s, x), 50, () => s.ClampAutoStageThrustPct.IsParsed,
+            EditFields.Field(w, row, () => s.ClampAutoStageThrustPct.Text, x => OptionRows.SetClamp(s, x), 50, () => s.ClampAutoStageThrustPct.IsParsed,
                 kind: FieldKind.Number, range: EditUi.Range(s.ClampAutoStageThrustPct));
             KodeWindow.Label(row, "%");
         }

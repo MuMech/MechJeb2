@@ -20,7 +20,7 @@ namespace MuMech.UI
     /// the Spin column, with up and down arrows to move it through the places a coast can go and a cross to remove it; without
     /// one, "Add coast". Every plan change goes through PlanEditor.
     /// </summary>
-    [KodeViewFor(typeof(MechJebModuleAscentPSGStagesMenu))]
+    [KodeViewFor(typeof(MechJebModuleAscentPSGStagesMenu), Headless = true)]
     public class PSGStagesTableView : KodeView
     {
         readonly MechJebModuleAscentPSGStagesMenu m;
@@ -62,7 +62,7 @@ namespace MuMech.UI
 
         protected override void BuildContents(KodeWindow w)
         {
-            IPart r = KodeWindow.PartOf(w.Root);
+            IPart r = w.RootPart;
             ed = m.Read();
             builtShape = Shape(ed, m.CanEdit, m.PlanEdited);
 
@@ -233,7 +233,7 @@ namespace MuMech.UI
         {
             KodeWindow.PropertyGrid g = w.Properties(parent);
             g.FlexibleColumn = -1;
-            g.Table.FlexibleLayout(false, false);
+            if (!KodeWindow.InHeadless(parent)) g.Table.FlexibleLayout(false, false);
             return g;
         }
 
@@ -245,23 +245,23 @@ namespace MuMech.UI
             KodeWindow.Header(r, "#MechJeb_NewUI_PlanOptions"); //Plan options
             // two blocks side by side, each field next to its label: the burns and coasts on the left, ullage and spin on the right
             IPart blocks = KodeWindow.Row(r);
-            KodeWindow.ObjectOf(blocks).GetComponent<Layout>().ChildAlignment(TextAnchor.UpperLeft).Spacing(24);
+            if (!KodeWindow.InHeadless(blocks)) KodeWindow.ObjectOf(blocks).GetComponent<Layout>().ChildAlignment(TextAnchor.UpperLeft).Spacing(24);
             KodeWindow.PropertyGrid left = Block(w, blocks), right = Block(w, blocks);
             KodeWindow.FlexibleSpace(blocks);
             Tip(OptionRows.Field(left, "#MechJeb_NewUI_PsgMinDv", psgs.MinDeltaV, "m/s", 50), "#MechJeb_NewUI_PsgMinDv_tooltip"); //Min ΔV
             IPart minCoast = Tip(OptionRows.Field(left, "#MechJeb_NewUI_PsgMinCoast", psgs.MinCoast, "s", 50), "#MechJeb_NewUI_PsgCoast_tooltip"); //Min coast
-            w.Attention(KodeWindow.ObjectOf(minCoast).GetComponent<Layout>(), () => PsgAttention.CoastTimesInverted(core));
+            w.Attention(minCoast, () => PsgAttention.CoastTimesInverted(core));
             IPart maxCoast = Tip(OptionRows.Field(left, "#MechJeb_NewUI_PsgMaxCoast", psgs.MaxCoast, "s", 50), "#MechJeb_NewUI_PsgCoast_tooltip"); //Max coast
-            w.Attention(KodeWindow.ObjectOf(maxCoast).GetComponent<Layout>(), () => PsgAttention.CoastTimesInverted(core));
+            w.Attention(maxCoast, () => PsgAttention.CoastTimesInverted(core));
             Tip(OptionRows.Field(right, "#MechJeb_NewUI_PsgUllageLead", core.PSGAutopilot.UllageLeadTime, "s", 50), "#MechJeb_NewUI_PsgUllageLead_tooltip"); //Ullage lead time
             Tip(OptionRows.Field(right, "ω", core.AscentSettings.SpinupAngularVelocity, "rpm", 50), "#MechJeb_NewUI_PsgSpin_tooltip");
             // the note under both blocks, across the window
             KodeWindow.PropertyGrid g = w.Properties(r);
-            IPart relight = KodeWindow.PartOf(g.Note("#MechJeb_NewUI_PsgRelightNote")); //An engine of the coast stage can't light again…
+            IPart relight = g.NotePart("#MechJeb_NewUI_PsgRelightNote"); //An engine of the coast stage can't light again…
             KodeWindow.ToneText(relight, Tone.Caution);
             KodeWindow.WrapToWidth(relight);
             // the note's row, which holds the note across the grid
-            w.Visible(KodeWindow.PartOf(KodeWindow.ObjectOf(relight).transform.parent), () => PsgAttention.CoastNoRelight(core));
+            w.Visible(g.LastRow, () => PsgAttention.CoastNoRelight(core));
         }
 
         // a coast flown after this burn (AFTER, or DURING it) is drawn above its row; one flown before it (BEFORE) below
@@ -279,27 +279,19 @@ namespace MuMech.UI
 
         void StageRow(KodeWindow w, IPart parent, PlanEditor.Row row)
         {
-            IPart line = KodeWindow.Row(parent);
             int burn = row.BurnIndex;
 
             // a dedicated coast takes the place of its engine-less row
             if (ed.Coast is { Kind: PlanEditor.CoastKind.DEDICATED } d && d.VacIndex == row.VacIndex)
             {
-                GameObject lineObject = KodeWindow.ObjectOf(line);
-                KodeWindow.UnrecordIn(KodeWindow.UI(parent), lineObject);
-                UnityEngine.Object.Destroy(lineObject);
                 CoastRow(w, parent, d, row);
                 return;
             }
 
             // an engine-less stage is only a place for a dedicated coast: listed only when the coast is there
-            if (row.Kind == PlanEditor.RowKind.NO_ENGINE)
-            {
-                GameObject lineObject = KodeWindow.ObjectOf(line);
-                KodeWindow.UnrecordIn(KodeWindow.UI(parent), lineObject);
-                UnityEngine.Object.Destroy(lineObject);
-                return;
-            }
+            if (row.Kind == PlanEditor.RowKind.NO_ENGINE) return;
+
+            IPart line = KodeWindow.Row(parent);
 
             if (row.Kind != PlanEditor.RowKind.BURN)
             {
@@ -320,7 +312,8 @@ namespace MuMech.UI
             if (!row.Planned)
             {
                 Blank(line, spinColumn ? 3 : 2);
-                foreach (UIText t in KodeWindow.ObjectOf(line).GetComponentsInChildren<UIText>()) KodeWindow.ToneText(t, Tone.Dim);
+                if (!KodeWindow.InHeadless(line))
+                    foreach (UIText t in KodeWindow.ObjectOf(line).GetComponentsInChildren<UIText>()) KodeWindow.ToneText(t, Tone.Dim);
                 IPart planHere = Action(line);
                 if (m.CanEdit) KodeWindow.Button(planHere, "#MechJeb_NewUI_PsgPlanUpToHere", () => Edit(e => e.EndAt(burn))); //Plan up to here
                 KodeWindow.FlexibleSpace(line);
@@ -363,7 +356,7 @@ namespace MuMech.UI
         static IPart Action(IPart line)
         {
             IPart cell = KodeWindow.Row(line);
-            FixWidth(KodeWindow.ObjectOf(cell).transform, line, ActionWidth);
+            FixWidth(cell, line, ActionWidth);
             return cell;
         }
 
@@ -383,10 +376,11 @@ namespace MuMech.UI
             TableColumn c = columns?.ColumnOf((int)col);
             // named by the column's English name (Guided, Full, Spin): an agent's name is the same in every language
             IPart box = w.CheckBox(line, "", get, set, name: $"{col} ({where})");
-            // the check box's toggle, whose commit target it describes (the part is its row)
-            UnityEngine.UI.Toggle t = KodeWindow.ObjectOf(box).GetComponentInChildren<UnityEngine.UI.Toggle>(true);
-            if (describe && c?.Tooltip != null && w.Commits.Find(t) is CommitTarget target) target.Description = c.Tooltip;
-            FixWidth(KodeWindow.ObjectOf(box).transform, line, OptionWidth);
+            // the check box's commit target, which the column describes: a headless node's, or found from the drawn toggle (the part is its row)
+            CommitTarget target = KodeWindow.InHeadless(box) ? box.Node.Target
+                : w.Commits.Find(KodeWindow.ObjectOf(box).GetComponentInChildren<UnityEngine.UI.Toggle>(true));
+            if (describe && c?.Tooltip != null && target != null) target.Description = c.Tooltip;
+            FixWidth(box, line, OptionWidth);
             return box;
         }
 
@@ -397,7 +391,7 @@ namespace MuMech.UI
             // the description runs over the Stage to TWR cells (the same four cells as a stage row, so the next columns line up),
             // and the coast's Guided sits in the Guided column
             IPart label = Cell(line, "   " + where, NameWidth);
-            KodeWindow.TextOf(label).overflowMode = TMPro.TextOverflowModes.Overflow;
+            if (!KodeWindow.InHeadless(label)) KodeWindow.TextOf(label).overflowMode = TMPro.TextOverflowModes.Overflow;
             KodeWindow.ToneText(label, Tone.Caution);
             for (int i = 0; i < 3; i++) Cell(line, "", NumberWidth);
 
@@ -426,6 +420,16 @@ namespace MuMech.UI
 
             int at = ed.SlotIndex(c);
             IPart buttons = Action(line);
+            if (KodeWindow.InHeadless(buttons))
+            {
+                // the arrow and cross icons are a look: named buttons, off where the coast can't move
+                IPart moveUp = KodeWindow.Button(buttons, "#MechJeb_NewUI_WpUp", () => Edit(e => e.MoveCoast(+1))); //Up
+                moveUp.Node.EnableWhen(() => at < ed.Slots.Count - 1);
+                IPart moveDown = KodeWindow.Button(buttons, "#MechJeb_NewUI_WpDown", () => Edit(e => e.MoveCoast(-1))); //Down
+                moveDown.Node.EnableWhen(() => at > 0);
+                KodeWindow.Button(buttons, "#MechJeb_NewUI_WpRemove", () => Edit(e => e.RemoveCoast())); //Remove
+                return;
+            }
             // the table is top-down: up is later in the flight
             IPart up = KodeWindow.IconButton(buttons, Sprites.Arrow(Sprites.Direction.Up), () => Edit(e => e.MoveCoast(+1)));
             KodeWindow.ObjectOf(up).GetComponent<UnityEngine.UI.Button>().interactable = at < ed.Slots.Count - 1;
@@ -441,14 +445,15 @@ namespace MuMech.UI
         static IPart Cell(IPart parent, string text, float width)
         {
             IPart t = KodeWindow.Label(parent, text);
-            FixWidth(KodeWindow.ObjectOf(t).transform, parent, width);
+            FixWidth(t, parent, width);
             return t;
         }
 
-        // the width goes on the element's ancestor that is the row's own child: the one the row's layout sizes
-        static void FixWidth(Transform t, IPart parent, float width)
+        // the width goes on the element's ancestor that is the row's own child: the one the row's layout sizes; a look only
+        static void FixWidth(IPart element, IPart parent, float width)
         {
-            Transform cell = t;
+            if (KodeWindow.InHeadless(element)) return;
+            Transform cell = KodeWindow.ObjectOf(element).transform;
             while (cell.parent != null && cell.parent != KodeWindow.UI(parent).transform) cell = cell.parent;
             var le = cell.GetComponent<UnityEngine.UI.LayoutElement>() ?? cell.gameObject.AddComponent<UnityEngine.UI.LayoutElement>();
             le.minWidth = le.preferredWidth = width;

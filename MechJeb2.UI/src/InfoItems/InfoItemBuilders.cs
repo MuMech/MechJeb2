@@ -33,7 +33,7 @@ namespace MuMech.UI
 
             var chars = new CharText[3];
             for (int i = 0; i < 3; i++)
-                chars[i] = new CharText(KodeWindow.TextOf(KodeWindow.LiveLabel(panel, prefixes[i] + template + suffixes[i], false)));
+                chars[i] = KodeWindow.LiveText(panel, prefixes[i] + template + suffixes[i], false);
 
             var values = new double[3];
 
@@ -116,7 +116,7 @@ namespace MuMech.UI
         {
             IPart panel = KodeWindow.Panel(parent);
             IPart title = KodeWindow.Label(panel, planets ? "#MechJeb_InfoItems_label6" : "#MechJeb_InfoItems_label7", true); //"Planet phase angles" "Moon phase angles"
-            KodeWindow.TextOf(title).alignment = TextAlignmentOptions.Center;
+            KodeWindow.AlignCenter(title);
 
             var rows = new LabelValueRows(panel, "-360.00°");
             MechJebCore core = items.Core;
@@ -216,8 +216,8 @@ namespace MuMech.UI
             IPart panel = KodeWindow.Panel(parent);
             KodeWindow.Label(panel, "#MechJeb_NewUI_TorqueSources"); //Torque sources
             IPart row = KodeWindow.Row(panel);
-            Layout names = InfoText.Column(row, true);
-            Layout values = InfoText.Column(row, false);
+            IPart names = InfoText.Column(row, true);
+            IPart values = InfoText.Column(row, false);
             string[] labels =
             {
                 "#MechJeb_NewUI_TorqueWheels", "RCS", "#MechJeb_NewUI_TorqueSurfaces", "#MechJeb_NewUI_TorqueGimbal", //Reaction wheels, Control surfaces, Gimbal
@@ -226,10 +226,8 @@ namespace MuMech.UI
             var chars = new CharText[labels.Length];
             for (int i = 0; i < labels.Length; i++)
             {
-#pragma warning disable CS0618 // the columns are uGUI objects with no node of their own: their part would be the row
                 KodeWindow.Label(names, labels[i]);
-                chars[i] = new CharText(KodeWindow.LiveLabel(values, "[ -99999.999, -99999.999, -99999.999 ]", false).tmpText);
-#pragma warning restore CS0618
+                chars[i] = KodeWindow.LiveText(values, "[ -99999.999, -99999.999, -99999.999 ]", false);
             }
 
             refresh.Add(() =>
@@ -389,10 +387,10 @@ namespace MuMech.UI
             // runs when the item comes into view, the mode changes or Tf changes (Equals: a NaN Tf is not a change)
             bool pushed = false, pushedManual = false;
             double pushedTf = 0;
-            GameObject panelObject = KodeWindow.ObjectOf(panel);
+            Func<bool> panelShown = KodeWindow.ShownOf(panel);
             w.AddSync(() =>
             {
-                if (!panelObject.activeInHierarchy)
+                if (!panelShown())
                 {
                     pushed = false;
                     return;
