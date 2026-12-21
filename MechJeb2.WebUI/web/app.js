@@ -95,6 +95,8 @@ const segmentKinds = new Set(["choice", "tabs", "cycle", "switch3", "grid"]);
 const fieldKinds = new Set(["number", "stepper", "text", "time", "inline"]);
 const numberOf = v => (v != null && v !== "" && isFinite(+v) ? +v : null);
 const holds = e => e.contains(document.activeElement);
+// a window's box being replaced by its rebuild (render): the fields that leave with it commit nothing
+let replacing = false;
 const sameItems = (a, b) => (a || []).length === (b || []).length && (a || []).every((x, i) => x === b[i]);
 
 // An item is chosen by its index ("#n"), never by its text: two items may share one (two vessels of one name). The index shown
@@ -150,9 +152,17 @@ function ctlOf(c) {
       ui = el("ui-select", { class: "ctl" },
         el("ui-select-trigger", {}, el("button", {}, el("ui-select-value"))),
         el("ui-select-content", {}, ...items.map((it, i) => el("ui-select-item", { value: String(i) }, it))));
-      ui.addEventListener("valuechange", e => { last = +e.detail.value; actOn(c, "select", ["#" + e.detail.value]); });
+      // picked: a pick was sent; from then on the game's value (the pick, or what it kept when it refused it) shows even while the
+      // select keeps the focus, until its list is opened again
+      let picked = false;
+      ui.addEventListener("valuechange", e => { last = +e.detail.value; picked = true; actOn(c, "select", ["#" + e.detail.value]); });
       set = c => {
-        if (!holds(ui)) { last = itemIndex(items, c.value, last); ui.value = last >= 0 ? String(last) : null; }
+        if (ui.open) picked = false;
+        else if (picked || !holds(ui)) {
+          last = itemIndex(items, c.value, last);
+          const v = last >= 0 ? String(last) : null;
+          if (ui.value !== v) ui.value = v;
+        }
         ui.disabled = !!c.disabled;
       };
       break;
@@ -172,9 +182,15 @@ function ctlOf(c) {
       // digits as the game writes them, with no thousands separator
       ui.format = { useGrouping: false, maximumFractionDigits: 20 };
       // committed: the game's answer (its value, perhaps clamped) is shown even while the field keeps the focus, until typed in again
+      // typed (data-typed on the input): typed in since its last commit, as text put back after a rebuild is (restoreInput)
       let committed = false;
-      input.addEventListener("input", () => { committed = false; });
-      ui.addEventListener("valuecommit", e => { if (e.detail.value != null) { committed = true; actOn(c, "set", [e.detail.value]); } });
+      input.addEventListener("input", () => { committed = false; input.dataset.typed = ""; });
+      ui.addEventListener("valuecommit", e => {
+        // taken out of the page by a rebuild: its text goes to the new field (restoreInput), not to the game
+        if (replacing) return;
+        delete input.dataset.typed;
+        if (e.detail.value != null) { committed = true; actOn(c, "set", [e.detail.value]); }
+      });
       set = c => { const n = numberOf(c.value); if ((committed || !holds(ui)) && n !== null && ui.value !== n) ui.value = n; ui.disabled = !!c.disabled; };
       return finish(c, ui, set, input);
     }
@@ -233,18 +249,29 @@ function ctlOf(c) {
   return finish(c, ui, set);
 }
 
-// a text field: the game gets it when it's committed (Enter, or leaving it changed); from then on the game's value (perhaps
-// clamped or reformatted) shows even while the field keeps the focus, until it is typed in again
+// a text field: the game gets it when it's committed (Enter, or leaving it typed in and different from the game's value); from
+// then on the game's value (perhaps clamped or reformatted) shows even while the field keeps the focus, until it is typed in again.
+// typed is the field's own mark (an input event, also the one restoreInput sends for text put back after a rebuild, which the
+// browser's change event would not count)
 function textCtl(c) {
   const input = el("input");
   const ui = el("ui-input", { class: "ctl" }, input);
-  let committed = false;
-  input.addEventListener("input", () => { committed = false; });
-  input.addEventListener("change", () => { committed = true; actOn(c, "set", [input.value]); });
+  let committed = false, typed = false, game = c.value ?? "";
+  input.addEventListener("input", () => { committed = false; typed = true; input.dataset.typed = ""; });
+  const commit = () => {
+    if (!typed) return;
+    typed = false;
+    delete input.dataset.typed;
+    if (input.value === game) return;
+    committed = true;
+    actOn(c, "set", [input.value]);
+  };
+  input.addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing) commit(); });
+  input.addEventListener("blur", () => { if (!replacing) commit(); });
   // a value set through the field's api (an agent's setValue) is whole at once: the game gets it now
   ui.addEventListener("valuechange", e => { if (e.detail.reason === "imperative") actOn(c, "set", [e.detail.value]); });
   return finish(c, ui, c => {
-    const v = c.value ?? "";
+    const v = game = c.value ?? "";
     if ((committed || document.activeElement !== input) && input.value !== v) input.value = v;
     input.disabled = !!c.disabled;
     input.setAttribute("aria-invalid", c.invalid ? "true" : "false");
@@ -328,9 +355,11 @@ function apply(snap) {
   for (const w of snap.windows || []) {
     listed.add(w.ref);
     let held = windows.get(w.ref);
-    if (!held) { held = { head: w, order: [], controls: new Map(), layout: null, view: null, box: null }; windows.set(w.ref, held); }
+    if (!held) { held = { head: w, order: [], controls: new Map(), layout: null, view: null, box: null, listed: false }; windows.set(w.ref, held); }
     held.head = w;
-    if (w.full || held.order.length === 0) {
+    // listed: its first whole list came (a window with no control has an empty one, and isn't drawn again at each poll)
+    if (w.full || !held.listed) {
+      held.listed = true;
       held.controls.clear();
       held.order = (w.controls || []).map(c => { held.controls.set(c.ref, c); return c.ref; });
       held.layout = w.layout || null;
@@ -481,19 +510,29 @@ function heldInput(view) {
     const field = a.tagName === "INPUT" ? a : null;
     return {
       ref, inField: !!field, path: field ? null : [...x.el.querySelectorAll("button, input")].indexOf(a),
+      typed: field ? "typed" in field.dataset : false,
       text: field?.value, start: field?.selectionStart, end: field?.selectionEnd, open: x.el.open === true,
     };
   }
   return null;
 }
+// Text the person typed goes back as typed: an input event marks the new field typed in, so Enter or leaving it sends it as it
+// would have before the rebuild. A field only focused keeps the game's value, which may be newer.
 function restoreInput(view, h) {
   const x = h && view.ctls.get(h.ref);
   if (!x || !x.el) return;
   if (h.inField) {
     const field = x.el.querySelector("input");
     if (!field) return;
-    field.value = h.text;
     field.focus();
+    // a new ui-sdk field binds its input once it is in the page, after this, and writes the game's value into it then: the text
+    // goes back after that
+    if (h.typed) queueMicrotask(() => {
+      if (document.activeElement !== field) return;
+      field.value = h.text;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      try { field.setSelectionRange(h.start, h.end); } catch { /* a number input has no selection */ }
+    });
     try { field.setSelectionRange(h.start, h.end); } catch { /* a number input has no selection */ }
   } else {
     const t = [...x.el.querySelectorAll("button, input")][h.path];
@@ -505,10 +544,17 @@ function restoreInput(view, h) {
 function render() {
   const fresh = [];
   for (const [, held] of windows) {
+    // a window being dragged is drawn again after the drag: a new box would lose the pointer, and the drag's end with it
+    if (!held.view && held.box && held.box.querySelector(".head.dragging")) continue;
     if (!held.view) {
       const keep = heldInput(held.box && held.oldView);
       const v = build(held);
-      if (held.box) { keepPlace(main, held.box, v.box); held.box.replaceWith(v.box); }
+      if (held.box) {
+        keepPlace(main, held.box, v.box);
+        // the focused field leaves the page here (blur and the browser's change come first): its text goes to the new field, not to the game
+        replacing = true;
+        try { held.box.replaceWith(v.box); } finally { replacing = false; }
+      }
       held.box = v.box;
       held.view = held.oldView = v;
       // its controls take the game's values first, then the person's text goes back over the focused one
