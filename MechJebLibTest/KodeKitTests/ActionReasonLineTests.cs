@@ -21,7 +21,7 @@ namespace MechJebLibTest.KodeKitTests
 
         private ActionReasonLine Line(string reason) =>
             new ActionReasonLine(new UiAction("cmd:x", UiActionKind.Command, () => "X", () => { }).When(() => can, () => reason),
-                () => now, () => { fallbacks++; return "can't run now"; }, r => { formats++; return "Not now: " + r; });
+                () => now, () => { fallbacks++; return "Can't run now."; }, r => { formats++; return "Not now: " + r; });
 
         [Fact]
         public void TheConditionAloneShowsTheLineWhenTheActionCantRun()
@@ -57,11 +57,11 @@ namespace MechJebLibTest.KodeKitTests
         }
 
         [Fact]
-        public void AnActionWithNoReasonGetsTheFallbackMadeOnce()
+        public void AnActionWithNoReasonGetsTheWholeFallbackLineMadeOnce()
         {
             ActionReasonLine line = Line(null);
             can = false;
-            Assert.Equal("Not now: can't run now", line.Text);
+            Assert.Equal("Can't run now.", line.Text);
             for (int i = 1; i < 5; i++)
             {
                 now = i;
@@ -69,6 +69,17 @@ namespace MechJebLibTest.KodeKitTests
                 _ = line.Text;
             }
             Assert.Equal(1, fallbacks);
+            Assert.Equal(0, formats);
+        }
+
+        [Fact]
+        public void AnEmptyReasonIsNoReason()
+        {
+            ActionReasonLine line = Line("");
+            can = false;
+            Assert.True(line.Shown);
+            Assert.Equal("Can't run now.", line.Text);
+            Assert.Equal(0, formats);
         }
     }
 }

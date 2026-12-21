@@ -271,8 +271,8 @@ namespace KodeKit.Headless
 
     /// <summary>
     /// Why an action can't run now, as a line under its row ("Not now: …"): <see cref="Text"/>, empty while it can run. The action is
-    /// asked at most once per <see cref="Interval"/>; the line is formatted again only when the reason changes, and the fallback for an
-    /// action with no reason of its own is made once. Read <see cref="Text"/> from both the line's text and its visible condition: a
+    /// asked at most once per <see cref="Interval"/>; the line is formatted again only when the reason changes. An action with no
+    /// reason of its own (null or empty) gets the whole fallback line ("Can't run now."), made once and not formatted. Read <see cref="Text"/> from both the line's text and its visible condition: a
     /// hidden line is never synced, so a condition that waits for the text to be read would keep it hidden.
     /// </summary>
     [NotAWidget("data: the reason line of a shortcut row, read by its label and its visible condition")]
@@ -292,7 +292,7 @@ namespace KodeKit.Headless
 
         /// <param name="action">The action.</param>
         /// <param name="clock">The time in seconds (unscaled).</param>
-        /// <param name="cantRun">The reason for an action that gives none ("it can't run now"), made on first use.</param>
+        /// <param name="cantRun">The whole line for an action that gives no reason ("Can't run now."), made on first use.</param>
         /// <param name="format">The line for a reason ("Not now: {0}").</param>
         public ActionReasonLine(UiAction action, Func<float> clock, Func<string> cantRun, Func<string, string> format)
         {
@@ -310,10 +310,13 @@ namespace KodeKit.Headless
                 float now = clock();
                 if (now < nextRead) return text;
                 nextRead = now + Interval;
-                string reason = action.Available ? "" : action.Reason ?? (fallback ??= cantRun?.Invoke() ?? "");
+                // null: the action can run; "": it gives no reason
+                string reason = action.Available ? null : action.Reason ?? "";
                 if (reason == reasonShown) return text;
                 reasonShown = reason;
-                text        = reason.Length > 0 ? format(reason) : "";
+                if (reason == null) text = "";
+                else if (reason.Length > 0) text = format(reason);
+                else text = fallback ??= cantRun?.Invoke() ?? "";
                 return text;
             }
         }
