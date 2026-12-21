@@ -7,9 +7,18 @@ const KEY = "mechjeb-window-places";
 const GAP = 12;
 let places = {};
 try { places = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch { places = {}; }
+// places kept by a window's ref (w12) by older pages: a ref is the launch's own, so they only piled up
+for (const k of Object.keys(places)) if (/^w\d+$/.test(k)) delete places[k];
 let top = 1;
 
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(places)); } catch { /* private mode: places last the visit */ } };
+// a window with no id or title is placed, under a key of its own for this visit, but not remembered
+let unnamed = 0;
+const remembered = id => !id.startsWith("\u0001");
+const save = () => {
+  const kept = {};
+  for (const [k, v] of Object.entries(places)) if (remembered(k)) kept[k] = v;
+  try { localStorage.setItem(KEY, JSON.stringify(kept)); } catch { /* private mode: places last the visit */ }
+};
 
 function moveTo(box, x, y) {
   box.style.left = Math.max(0, Math.round(x)) + "px";
@@ -39,6 +48,7 @@ function freeSpot(main, box) {
  * spot, which is kept too, so a reload finds every window where it was. Each is draggable by its title row.
  */
 export function placeWindows(main, fresh) {
+  fresh = fresh.map(([box, id]) => [box, id || "\u0001" + ++unnamed]);
   const kept = fresh.filter(([, id]) => places[id]), rest = fresh.filter(([, id]) => !places[id]);
   for (const [box, id] of kept) { moveTo(box, places[id][0], places[id][1]); box.dataset.place = id; }
   for (const [box, id] of rest) {

@@ -13,7 +13,14 @@ header b { font-size:14px; }
 #login { padding:12px; max-width:560px; }
 #login input { width:100%; margin:6px 0; }
 /* the windows are placed (move.js): dragged by their title row, kept per window in this browser */
-main { position:relative; }
+main { position:relative; isolation:isolate; }
+/* the last refused act, beside the status line */
+#acterr { max-width:50vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+/* an arrow selector: [<] its value [>]; a multi-select: a toggle per item */
+.ctl.cycle { display:flex; align-items:center; gap:var(--mj-gap); }
+.ctl.cycle > .cycle-val { flex:1 1 auto; text-align:center; }
+.ctl.cycle > ui-button > button { width:auto; }
+.ctl.toggles { display:flex; flex-wrap:wrap; gap:var(--mj-gap); }
 /* the page's own menu (webmenu.js), under the header, above the windows */
 #menu { position:fixed; top:38px; right:12px; z-index:100000; max-height:calc(100vh - 50px); overflow:auto; box-shadow:0 4px 16px #0008; }
 .menu-cols { display:flex; gap:16px; align-items:flex-start; }

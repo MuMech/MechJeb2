@@ -14,29 +14,41 @@ import { applyTheme } from "./theme.js";
 import { placeWindows, keepPlace, fitMain, arrange } from "./move.js";
 import { setupMenu } from "./webmenu.js";
 
-const POLL_MS = 500;
+// a poll twice a second while the page is seen; in a hidden tab one every 5 s only, which still tells the game a page is there (a
+// question asked in the page only waits for it); after a failed poll, longer and longer waits, up to 5 s
+const POLL_MS = 500, HIDDEN_POLL_MS = 5000, MAX_BACKOFF_MS = 5000;
+// how long a refused act's message stays, unless the next accepted act clears it first
+const ACT_ERROR_MS = 6000;
 const $ = id => document.getElementById(id);
-const main = $("main"), conn = $("conn"), login = $("login");
+const main = $("main"), conn = $("conn"), login = $("login"), actErr = $("acterr");
 $("arrange").addEventListener("click", () => arrange(main));
 const menu = setupMenu($("winmenu"), $("menu"), () => token);
 
 // The token: from the URL's fragment (which the browser never sends), then kept for this tab only, and taken off the address bar.
-// A URL with a new token on the open page (only its fragment changed) is no new load: hashchange takes it.
+// A URL with a new token on the open page (only its fragment changed) is no new load: hashchange takes it. A token is printable
+// ASCII (a header can carry nothing else); a malformed one is refused, and the page asks for one.
 let token = null;
+const validToken = t => typeof t === "string" && /^[\x21-\x7e]+$/.test(t);
 function tokenFromHash() {
   const m = /(?:^#|&)token=([^&]+)/.exec(location.hash);
   if (!m) return false;
-  token = decodeURIComponent(m[1]);
-  sessionStorage.setItem("mechjeb-token", token);
+  let t = null;
+  try { t = decodeURIComponent(m[1]); } catch { t = null; }
   history.replaceState(null, "", location.pathname + location.search);
+  if (!validToken(t)) { status("the token in the address is malformed", "bad"); return false; }
+  token = t;
+  sessionStorage.setItem("mechjeb-token", token);
   return true;
 }
-if (!tokenFromHash()) token = sessionStorage.getItem("mechjeb-token");
+if (!tokenFromHash()) {
+  const kept = sessionStorage.getItem("mechjeb-token");
+  token = validToken(kept) ? kept : null;
+}
 
 // What the page holds: each window's head and its controls by ref, in the order of its last full list.
 // view: the window's elements, made again (null) when its list changes; box: its element on the page.
 const windows = new Map(); // ref -> { head, order: [ref], controls: Map(ref -> control), view, box }
-let since = 0, session = null, timer = null, inFlight = false, dialogShown = null, themeShown = null;
+let since = 0, session = null, timer = null, inFlight = false, dialogShown = null, themeShown = null, failures = 0, lastPageError = null;
 
 const el = (tag, attrs, ...kids) => {
   const e = document.createElement(tag);
@@ -50,7 +62,17 @@ function status(text, cls) {
   conn.className = "stat " + (cls || "");
 }
 
-// Sends steps to /act; a refusal shows in the status line. The next poll shows what the game made of it.
+// The last refused act, in its own place beside the status line (which the next poll rewrites): it stays until the next accepted
+// act, or a few seconds
+let actErrTimer = null;
+function actError(text) {
+  clearTimeout(actErrTimer);
+  actErr.textContent = text || "";
+  actErr.hidden = !text;
+  if (text) actErrTimer = setTimeout(() => actError(null), ACT_ERROR_MS);
+}
+
+// Sends steps to /act; a refusal shows beside the status line. The next poll shows what the game made of it.
 async function act(steps) {
   try {
     const r = await fetch("/act", {
@@ -60,18 +82,27 @@ async function act(steps) {
     });
     if (r.status === 403) { stop("the token was refused"); return; }
     const j = await r.json();
-    if (j.error) status(j.error.message || String(j.error), "bad");
+    actError(j.error ? j.error.message || String(j.error) : null);
   } catch (e) {
-    status("no game", "bad");
+    actError("the act did not reach the game");
   }
   poll();
 }
 const actOn = (c, action, args) => act([{ ref: c.ref, action, args }]);
 
-const segmentKinds = new Set(["choice", "tabs", "cycle", "switch3", "toggles"]);
+// "grid" is listed by the bridge with no items (a selection grid's entries aren't named): drawn as its value until it has some
+const segmentKinds = new Set(["choice", "tabs", "cycle", "switch3", "grid"]);
 const fieldKinds = new Set(["number", "stepper", "text", "time", "inline"]);
 const numberOf = v => (v != null && v !== "" && isFinite(+v) ? +v : null);
 const holds = e => e.contains(document.activeElement);
+const sameItems = (a, b) => (a || []).length === (b || []).length && (a || []).every((x, i) => x === b[i]);
+
+// An item is chosen by its index ("#n"), never by its text: two items may share one (two vessels of one name). The index shown
+// is the one last chosen while it still has the game's value, else the first item with that value.
+function itemIndex(items, value, last) {
+  if (last >= 0 && last < items.length && items[last] === value) return last;
+  return items.indexOf(value);
+}
 
 // One control's element, drawn with a ui-sdk component and without its label (the window's layout shows the label as its own text);
 // its update(c) writes the game's value without an event.
@@ -114,11 +145,16 @@ function ctlOf(c) {
       break;
     }
     case "combo": case "list": {
+      const items = c.items || [];
+      let last = -1;
       ui = el("ui-select", { class: "ctl" },
         el("ui-select-trigger", {}, el("button", {}, el("ui-select-value"))),
-        el("ui-select-content", {}, ...(c.items || []).map(it => el("ui-select-item", { value: it }, it))));
-      ui.addEventListener("valuechange", e => actOn(c, "select", [e.detail.value]));
-      set = c => { if (!holds(ui)) ui.value = c.value; ui.disabled = !!c.disabled; };
+        el("ui-select-content", {}, ...items.map((it, i) => el("ui-select-item", { value: String(i) }, it))));
+      ui.addEventListener("valuechange", e => { last = +e.detail.value; actOn(c, "select", ["#" + e.detail.value]); });
+      set = c => {
+        if (!holds(ui)) { last = itemIndex(items, c.value, last); ui.value = last >= 0 ? String(last) : null; }
+        ui.disabled = !!c.disabled;
+      };
       break;
     }
     case "number": case "stepper": {
@@ -135,22 +171,60 @@ function ctlOf(c) {
           steps ? el("ui-number-input-increment", {}, el("button", { "aria-label": "Increase" })) : null));
       // digits as the game writes them, with no thousands separator
       ui.format = { useGrouping: false, maximumFractionDigits: 20 };
-      ui.addEventListener("valuecommit", e => { if (e.detail.value != null) actOn(c, "set", [e.detail.value]); });
-      set = c => { const n = numberOf(c.value); if (!holds(ui) && n !== null) ui.value = n; ui.disabled = !!c.disabled; };
+      // committed: the game's answer (its value, perhaps clamped) is shown even while the field keeps the focus, until typed in again
+      let committed = false;
+      input.addEventListener("input", () => { committed = false; });
+      ui.addEventListener("valuecommit", e => { if (e.detail.value != null) { committed = true; actOn(c, "set", [e.detail.value]); } });
+      set = c => { const n = numberOf(c.value); if ((committed || !holds(ui)) && n !== null && ui.value !== n) ui.value = n; ui.disabled = !!c.disabled; };
       return finish(c, ui, set, input);
+    }
+    case "cycle": {
+      // an arrow selector: [<] its value [>], each arrow the game's previous and next
+      if ((c.items || []).length) break;
+      const prev = el("button", { "aria-label": "Previous" }, "◂"), next = el("button", { "aria-label": "Next" }, "▸");
+      const val = el("span", { class: "cycle-val" });
+      ui = el("div", { class: "ctl cycle" }, el("ui-button", { class: "btn" }, prev), val, el("ui-button", { class: "btn" }, next));
+      prev.addEventListener("click", () => actOn(c, "previous"));
+      next.addEventListener("click", () => actOn(c, "next"));
+      set = c => {
+        const t = c.value == null ? "" : String(c.value);
+        if (val.textContent !== t) val.textContent = t;
+        prev.disabled = next.disabled = !!c.disabled;
+      };
+      return finish(c, ui, set);
+    }
+    case "toggles": {
+      // a multi-select: each item a toggle, on when the game lists it in its value; a press turns that item over (select #n)
+      const items = c.items || [];
+      if (!items.length) break;
+      const bs = items.map((it, i) => {
+        const b = el("button");
+        b.textContent = it;
+        const t = el("ui-toggle", { class: "chip" }, b);
+        t.addEventListener("pressedchange", () => actOn(c, "select", ["#" + i]));
+        return t;
+      });
+      ui = el("div", { class: "ctl toggles" }, ...bs);
+      set = c => {
+        const on = new Set(String(c.value || "").split(", "));
+        bs.forEach((t, i) => { t.pressed = on.has(items[i]); t.firstElementChild.disabled = !!c.disabled; });
+      };
+      return finish(c, ui, set);
     }
     // a shortcut's key: its key names (RightControl+Y), set as text
     case "text": case "time": case "inline": case "key": case "slider": case "range":
       return textCtl(c);
-    default: {
-      if (segmentKinds.has(c.kind) && (c.items || []).length) {
-        ui = el("ui-segmented-control", { class: "ctl" },
-          el("ui-segmented-control-indicator"),
-          ...c.items.map(it => el("ui-segmented-control-item", { value: it }, it)));
-        ui.addEventListener("valuechange", e => actOn(c, "select", [e.detail.value]));
-        set = c => { ui.value = c.value; ui.disabled = !!c.disabled; };
-        break;
-      }
+  }
+  if (!ui) {
+    if (segmentKinds.has(c.kind) && (c.items || []).length) {
+      const items = c.items;
+      let last = -1;
+      ui = el("ui-segmented-control", { class: "ctl" },
+        el("ui-segmented-control-indicator"),
+        ...items.map((it, i) => el("ui-segmented-control-item", { value: String(i) }, it)));
+      ui.addEventListener("valuechange", e => { last = +e.detail.value; actOn(c, "select", ["#" + e.detail.value]); });
+      set = c => { last = itemIndex(items, c.value, last); ui.value = last >= 0 ? String(last) : null; ui.disabled = !!c.disabled; };
+    } else {
       // a read-out, and any kind the page has no component for: its value
       ui = el("div", { class: "ctl val" });
       set = c => { const t = c.value == null ? "" : String(c.value); if (ui.textContent !== t) ui.textContent = t; };
@@ -159,15 +233,19 @@ function ctlOf(c) {
   return finish(c, ui, set);
 }
 
-// a text field: the game gets it when it's committed (Enter, or leaving it changed)
+// a text field: the game gets it when it's committed (Enter, or leaving it changed); from then on the game's value (perhaps
+// clamped or reformatted) shows even while the field keeps the focus, until it is typed in again
 function textCtl(c) {
   const input = el("input");
   const ui = el("ui-input", { class: "ctl" }, input);
-  input.addEventListener("change", () => actOn(c, "set", [input.value]));
+  let committed = false;
+  input.addEventListener("input", () => { committed = false; });
+  input.addEventListener("change", () => { committed = true; actOn(c, "set", [input.value]); });
   // a value set through the field's api (an agent's setValue) is whole at once: the game gets it now
   ui.addEventListener("valuechange", e => { if (e.detail.reason === "imperative") actOn(c, "set", [e.detail.value]); });
   return finish(c, ui, c => {
-    if (document.activeElement !== input) input.value = c.value ?? "";
+    const v = c.value ?? "";
+    if ((committed || document.activeElement !== input) && input.value !== v) input.value = v;
     input.disabled = !!c.disabled;
     input.setAttribute("aria-invalid", c.invalid ? "true" : "false");
   }, input);
@@ -184,7 +262,7 @@ function finish(c, ui, set, named) {
   if (fieldKinds.has(c.kind) && numberOf(c.value) !== null) ui.classList.add("num");
   if (c.id === "Close") ui.classList.add("close");
   return {
-    el: ui, err,
+    el: ui, err, kind: c.kind, items: c.items || null,
     update: c => {
       set(c);
       (named || ui).setAttribute("aria-label", c.label || iconText(c));
@@ -199,28 +277,36 @@ function finish(c, ui, set, named) {
 
 // a button with no text (an icon in the game): the close cross, else its tooltip's first word ("Edit this window": Edit)
 // The game's icons (GET /icons), each a CSS image of its PNG, by index; an index never changes, so only new ones are asked for.
-// An icon is a mask filled with the text colour (the theme's for its style part), as the game tints its icon image.
+// An icon is a mask filled with the text colour (the theme's for its style part), as the game tints its icon image. A failed
+// fetch is tried again a few seconds later, at a poll.
 const icons = [];
-let iconsLoading = false;
+let iconsLoading = false, iconsWanted = false, iconsRetryAt = 0;
 function iconEl(i) {
   const e = el("span", { class: "icon", "aria-hidden": "true" });
   e.dataset.icon = i;
   if (icons[i]) e.style.setProperty("--icon", icons[i]);
-  else loadIcons();
+  else { iconsWanted = true; loadIcons(); }
   return e;
 }
 async function loadIcons() {
-  if (iconsLoading || !token) return;
+  if (iconsLoading || !token || Date.now() < iconsRetryAt) return;
   iconsLoading = true;
   try {
     const r = await fetch("/icons?from=" + icons.length, { headers: { "X-Agent-Token": token }, cache: "no-store" });
+    if (!r.ok) throw new Error("icons: " + r.status);
     const j = await r.json();
+    if (j.error) throw new Error(String(j.error.message || j.error));
     for (const x of j.icons || []) icons.push(`url("data:image/png;base64,${x.png}")`);
+    iconsWanted = false;
     for (const e of document.querySelectorAll(".icon[data-icon]")) {
       const u = icons[+e.dataset.icon];
-      if (u && !e.style.getPropertyValue("--icon")) e.style.setProperty("--icon", u);
+      if (!u) iconsWanted = true;
+      else if (!e.style.getPropertyValue("--icon")) e.style.setProperty("--icon", u);
     }
-  } catch { /* an older bridge: the buttons stay blank until it answers */ }
+  } catch {
+    // the game busy or an older bridge: the buttons stay blank, and a later poll asks again
+    iconsRetryAt = Date.now() + 5000;
+  }
   iconsLoading = false;
 }
 
@@ -231,7 +317,7 @@ function iconText(c) {
 }
 
 // Applies one answer: a window marked full (or new to the page) comes with all its controls and its layout, any other with the
-// controls that changed; a window not listed is gone.
+// controls that changed; a window not listed is gone. A control whose kind or items changed is drawn again (with its window).
 function apply(snap) {
   // a new session is a new launch of the game, perhaps with another MechJeb: load the page it serves (the token stays in the tab)
   if (session !== null && snap.session !== session) { location.reload(); return; }
@@ -253,7 +339,12 @@ function apply(snap) {
       held.widths = w.widths || null;
       held.icons = w.icons || null;
       held.view = null;
-    } else for (const c of w.controls || []) held.controls.set(c.ref, c);
+    } else for (const c of w.controls || []) {
+      held.controls.set(c.ref, c);
+      // its items (landing sites after a body change, the targets) or its kind changed: what was drawn for it is out of date
+      const x = held.view?.ctls.get(c.ref);
+      if (x && x.el && (x.kind !== c.kind || !sameItems(x.items, c.items))) held.view = null;
+    }
   }
   for (const ref of [...windows.keys()]) if (!listed.has(ref)) { const h = windows.get(ref); if (h.box) h.box.remove(); windows.delete(ref); }
   render();
@@ -380,14 +471,49 @@ function build(held) {
   return v;
 }
 
+// What a person is doing in a window drawn again (it came whole: a row appeared, a fold opened): the control that has the focus,
+// by its ref, with the text typed in it and its selection, and whether its list is open. Put back on the same ref in the new view.
+function heldInput(view) {
+  const a = document.activeElement;
+  if (!view || !a || !view.box.contains(a)) return null;
+  for (const [ref, x] of view.ctls) {
+    if (!x.el || !x.el.contains(a)) continue;
+    const field = a.tagName === "INPUT" ? a : null;
+    return {
+      ref, inField: !!field, path: field ? null : [...x.el.querySelectorAll("button, input")].indexOf(a),
+      text: field?.value, start: field?.selectionStart, end: field?.selectionEnd, open: x.el.open === true,
+    };
+  }
+  return null;
+}
+function restoreInput(view, h) {
+  const x = h && view.ctls.get(h.ref);
+  if (!x || !x.el) return;
+  if (h.inField) {
+    const field = x.el.querySelector("input");
+    if (!field) return;
+    field.value = h.text;
+    field.focus();
+    try { field.setSelectionRange(h.start, h.end); } catch { /* a number input has no selection */ }
+  } else {
+    const t = [...x.el.querySelectorAll("button, input")][h.path];
+    if (t) t.focus();
+  }
+  if (h.open && "open" in x.el) x.el.open = true;
+}
+
 function render() {
   const fresh = [];
   for (const [, held] of windows) {
     if (!held.view) {
+      const keep = heldInput(held.box && held.oldView);
       const v = build(held);
       if (held.box) { keepPlace(main, held.box, v.box); held.box.replaceWith(v.box); }
       held.box = v.box;
-      held.view = v;
+      held.view = held.oldView = v;
+      // its controls take the game's values first, then the person's text goes back over the focused one
+      for (const [ref, x] of v.ctls) { const c = held.controls.get(ref); if (c) x.update(c); }
+      if (keep) restoreInput(v, keep);
     }
     const v = held.view;
     v.title.textContent = held.head.title || held.head.ref;
@@ -395,24 +521,33 @@ function render() {
     // the game's dialog's own window (marked dialog): the alert dialog shows it
     v.box.hidden = !!held.head.dialog;
     for (const [ref, x] of v.ctls) { const c = held.controls.get(ref); if (c) x.update(c); }
-    // a window new in the page goes to its kept place or the first free spot; the others stay where they are
-    if (v.box.parentNode !== main) { main.append(v.box); fresh.push([v.box, held.head.id || held.head.title || held.head.ref]); }
+    // a window new in the page goes to its kept place or the first free spot; the others stay where they are. Its place is kept
+    // by its module (id), else its title; a window with neither is placed but not remembered
+    if (v.box.parentNode !== main) { main.append(v.box); fresh.push([v.box, held.head.id || held.head.title || null]); }
   }
   if (fresh.length) placeWindows(main, fresh);
   else fitMain(main);
 }
 
 // The game's dialog (a confirmation, a prompt, a message), as a ui-sdk alert dialog. While it is open the game takes acts only
-// from it. Its buttons come in the bridge's order: confirm, then other when there is one, then cancel.
+// from it. Its buttons come in the bridge's order: confirm, then other when there is one, then cancel. Each step names the dialog
+// by its id (one per dialog): a second click, or one sent after the dialog was answered, can't answer the next dialog in the queue,
+// which the game refuses. A click turns the buttons off until the next snapshot is drawn.
 const dialog = $("dialog");
-let dialogInput = null;
+let dialogInput = null, dialogNow = null;
+const dialogStep = (d, action, args) => (d && d.id ? { id: d.id, action, args } : { ref: "dialog", action, args });
 dialog.addEventListener("openchange", e => {
   // Escape: the game's dialog stays until the game closes it; cancel asks it to
-  if (!e.detail.value && dialogShown) { e.preventDefault(); act([{ ref: "dialog", action: "cancel" }]); }
+  if (!e.detail.value && dialogShown) { e.preventDefault(); act([dialogStep(dialogNow, "cancel")]); }
 });
 
+function dialogButtons(on) {
+  for (const b of $("dialog-buttons").querySelectorAll("button")) b.disabled = !on;
+}
+
 function showDialog(d) {
-  const key = d ? [d.label, d.description, (d.items || []).join("\u0001"), (d.actions || []).join(",")].join("|") : null;
+  const key = d ? [d.id, d.label, d.description, (d.items || []).join("\u0001"), (d.actions || []).join(",")].join("|") : null;
+  dialogNow = d || null;
   if (key !== dialogShown) {
     dialogShown = key;
     if (d) {
@@ -432,17 +567,20 @@ function showDialog(d) {
       buttons.push(["cancel", items[has("other") ? 2 : 1] || "Close"]);
       $("dialog-buttons").textContent = "";
       for (const [action, text] of buttons) {
-        const ui = el("ui-button", {}, el("button", {}, text));
+        const b = el("button", {}, text);
+        const ui = el("ui-button", {}, b);
         ui.addEventListener("action", () => {
+          if (b.disabled) return;
+          dialogButtons(false);
           const steps = [];
-          if (action === "confirm" && dialogInput && dialogInput.value !== (d.value ?? "")) steps.push({ ref: "dialog", action: "type", args: [dialogInput.value] });
-          steps.push({ ref: "dialog", action });
+          if (action === "confirm" && dialogInput && dialogInput.value !== (d.value ?? "")) steps.push(dialogStep(d, "type", [dialogInput.value]));
+          steps.push(dialogStep(d, action));
           act(steps);
         });
         $("dialog-buttons").append(ui);
       }
     }
-  }
+  } else if (d) dialogButtons(true);
   dialog.open = !!d;
 }
 
@@ -459,26 +597,51 @@ async function loadTheme(version) {
   }
 }
 
+// The game's answer, then the page's drawing of it, each failing on its own: a game that doesn't answer is "no game" (and the next
+// poll asks for everything again); a fault in the page's own drawing is "page error", logged once in the console, and the polls go on.
 async function poll() {
   if (inFlight || !token) return;
   inFlight = true;
+  let j = null;
   try {
-    const r = await fetch("/snapshot?layout=true&since=" + since, { headers: { "X-Agent-Token": token }, cache: "no-store" });
-    if (r.status === 403) { stop("the token was refused"); return; }
-    const j = await r.json();
-    if (j.error) { status(j.error, "bad"); return; }
-    status("live", "ok");
-    apply(j);
-    menu.poll();
+    // client=page: the game knows a page is still there (a question asked in the page only waits for one)
+    const r = await fetch("/snapshot?layout=true&client=page&since=" + since, { headers: { "X-Agent-Token": token }, cache: "no-store" });
+    if (r.status === 403) { inFlight = false; stop("the token was refused"); return; }
+    j = await r.json();
   } catch (e) {
     // the game closed, a scene loading (503), or a network error: start again from a whole snapshot
     status("no game", "bad");
     since = 0;
+    failures++;
+    inFlight = false;
+    return;
+  }
+  try {
+    if (j.error) { status(String(j.error.message || j.error), "bad"); failures++; return; }
+    failures = 0;
+    apply(j);
+    status("live", "ok");
+    lastPageError = null;
+    menu.poll();
+    if (iconsWanted) loadIcons();
+  } catch (e) {
+    const what = String(e && e.message || e);
+    if (what !== lastPageError) { lastPageError = what; console.error("MechJeb page: drawing the snapshot failed", e); }
+    status("page error: " + what, "bad");
   } finally { inFlight = false; }
 }
 
+// the next poll: soon while the tab is seen, every few seconds while it is hidden, later after each failure
+function schedule() {
+  clearTimeout(timer);
+  if (!token) { timer = null; return; }
+  const wait = document.hidden ? HIDDEN_POLL_MS : failures ? Math.min(MAX_BACKOFF_MS, POLL_MS * 2 ** failures) : POLL_MS;
+  timer = setTimeout(async () => { await poll(); schedule(); }, wait);
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && token) { poll(); schedule(); } });
+
 function stop(why) {
-  clearInterval(timer);
+  clearTimeout(timer);
   timer = null;
   sessionStorage.removeItem("mechjeb-token");
   token = null;
@@ -487,22 +650,23 @@ function stop(why) {
 }
 
 function start() {
-  clearInterval(timer);
   login.hidden = true;
   since = 0;
+  failures = 0;
   menu.probe();
   poll();
-  timer = setInterval(poll, POLL_MS);
+  schedule();
 }
 
 login.addEventListener("submit", e => {
   e.preventDefault();
-  token = $("token").value.trim();
-  if (!token) return;
+  const t = $("token").value.trim();
+  if (!validToken(t)) { status(t ? "the token is malformed" : "no token", "bad"); return; }
+  token = t;
   sessionStorage.setItem("mechjeb-token", token);
   start();
 });
 
 window.addEventListener("hashchange", () => { if (tokenFromHash()) start(); });
 
-if (token) start(); else { status("no token", "bad"); login.hidden = false; }
+if (token) start(); else { if (!conn.textContent.startsWith("the token")) status("no token", "bad"); login.hidden = false; }
