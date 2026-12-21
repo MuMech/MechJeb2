@@ -1,5 +1,6 @@
 using System;
 using KodeKit;
+using KodeKit.Headless;
 using KodeUI;
 using MechJebLibBindings;
 using static MuMech.MechJebModuleThrustController;
@@ -25,10 +26,10 @@ namespace MuMech.UI
         // The same options in property grids (switches on the left, fields dimmed when off), under headers
         protected override void BuildContents(KodeWindow w)
         {
-            UIObject r = w.Root;
+            IPart r = KodeWindow.PartOf(w.Root);
 
-            UIObject g = w.Group(r, "#MechJeb_NewUI_ThrottleLimits"); //Throttle limits
-            KodeWindow.PropertyGrid limits = OptionRows.ThrustLimits(w, g, Thrust, Thrust, OptionRows.GeneralLimitsApply(Thrust),
+            IPart g = w.Group(r, "#MechJeb_NewUI_ThrottleLimits"); //Throttle limits
+            KodeWindow.PropertyGrid limits = OptionRows.ThrustLimits(w, KodeWindow.UI(g), Thrust, Thrust, OptionRows.GeneralLimitsApply(Thrust),
                 out Layout minThrottle, null, false);
             // greyed while an autopilot flies with its own throttle limits: these apply again when it stops. The landing has only its
             // own minimum throttle and keeps the general other limits, so only that row greys then
@@ -39,9 +40,9 @@ namespace MuMech.UI
             KodeWindow.PropertyGrid diff = w.Properties(g);
             OptionRows.Switch(diff, "#MechJeb_Ascent_checkbox19", () => Thrust.DifferentialThrottle, LimiterTones.SetDifferential(Thrust),
                 tone: () => LimiterTones.Differential(Thrust)); //"Differential throttle"
-            Layout diffBar = w.StatusBar(g, () => KodeWindow.Tone.Warn);
-            OpUi.DynamicParagraph(w, diffBar, DifferentialStatus());
-            w.Visible(diffBar.gameObject, DifferentialFailed);
+            IPart diffBar = w.StatusBar(g, () => KodeWindow.Tone.Warn);
+            OpUi.DynamicParagraph(w, KodeWindow.UI(diffBar), DifferentialStatus());
+            w.Visible(diffBar, DifferentialFailed);
 
             g = w.Group(r, "#MechJeb_NewUI_Jets"); //Jet engines
             KodeWindow.PropertyGrid jets = w.Properties(g);
@@ -59,21 +60,21 @@ namespace MuMech.UI
             }
 
             g = w.Group(r, "#MechJeb_NewUI_Autostage"); //Autostage
-            Layout auto = KodeWindow.Row(g);
+            IPart auto = KodeWindow.Row(g);
             // the staging controller's switch, which works with the window closed
-            UnityEngine.UI.Toggle autostage = w.SwitchRow(auto, "#MechJeb_Utilities_checkbox1", () => Core.Staging.Autostage, v => Core.Staging.Autostage = v); //"Autostage"
-            UIButton once = KodeWindow.Button(auto, "#MechJeb_Utilities_button1", () => Core.Staging.AutostageOnce()); //"Autostage once"
-            w.Visible(once.gameObject, () => !Core.Staging.Enabled);
+            w.SwitchRow(auto, "#MechJeb_Utilities_checkbox1", () => Core.Staging.Autostage, v => Core.Staging.Autostage = v); //"Autostage"
+            IPart once = KodeWindow.Button(auto, "#MechJeb_Utilities_button1", () => Core.Staging.AutostageOnce()); //"Autostage once"
+            w.Visible(once, () => !Core.Staging.Enabled);
 
             // the rules can be set before autostage is turned on; folded, the window keeps its size when it turns on
-            Layout settings = w.Section(g, KSP.Localization.Localizer.Format("#MechJeb_NewUI_AutostageRules"), false, "UtilitiesAutostageRules"); //Autostage rules
-            KodeWindow.PropertyGrid rules = OptionRows.AutostageSettings(w, settings, Core.Staging, Core.Staging);
+            IPart settings = w.Section(g, KSP.Localization.Localizer.Format("#MechJeb_NewUI_AutostageRules"), false, "UtilitiesAutostageRules"); //Autostage rules
+            KodeWindow.PropertyGrid rules = OptionRows.AutostageSettings(w, KodeWindow.UI(settings), Core.Staging, Core.Staging);
             // greyed while an autopilot stages by its own rules
             rules.Dim(rules.Table.gameObject, null, () => Core.Staging.RulesOverrideUser != null);
 
-            Layout statusBar = w.StatusBar(g, () => KodeWindow.Tone.Normal);
+            IPart statusBar = w.StatusBar(g, () => KodeWindow.Tone.Normal);
             w.BoundLabel(statusBar, AutostageStatus(), true);
-            w.Visible(statusBar.gameObject, () => Core.Staging.Enabled);
+            w.Visible(statusBar, () => Core.Staging.Enabled);
         }
 
         /// <summary>
@@ -88,12 +89,12 @@ namespace MuMech.UI
         /// tolerance), so a bar at its mark reads as the limit acting, not as over it.</item>
         /// </list>
         /// </summary>
-        void Meters(KodeWindow w, UIObject parent)
+        void Meters(KodeWindow w, IPart parent)
         {
             // under the limits, in their group; a hidden meter isn't read
-            Layout box = KodeWindow.Panel(parent);
-            box.name = "Meters";
-            w.Visible(box.gameObject, () => Core.Settings != null && Core.Settings.UiMeters);
+            IPart box = KodeWindow.Panel(parent);
+            KodeWindow.ObjectOf(box).name = "Meters";
+            w.Visible(box, () => Core.Settings != null && Core.Settings.UiMeters);
             // one grid: the two bars start at one column
             KodeWindow.PropertyGrid grid = w.Properties(box);
             grid.FlexibleColumn = 1;
@@ -123,16 +124,16 @@ namespace MuMech.UI
         }
 
         /// <summary>[switch] Auto-deploy ... [Extend | Retract]: the button says what a press does now.</summary>
-        static void DeployRow(KodeWindow w, UIObject parent, MechJebModuleDeployableController c, string autoKey, string extend, string retract)
+        static void DeployRow(KodeWindow w, IPart parent, MechJebModuleDeployableController c, string autoKey, string extend, string retract)
         {
             // a part's blacklist can leave the core without the controller
             if (c == null) return;
-            Layout row = KodeWindow.Row(parent);
+            IPart row = KodeWindow.Row(parent);
             w.SwitchRow(row, autoKey, () => c.AutoDeploy, v => c.AutoDeploy = v);
             // both walk every deployable part: read five times a second
             bool retracts = c.ToggleRetracts, moving = c.Moving;
             float next = 0;
-            UIButton b = KodeWindow.Button(row, retracts ? retract : extend, c.ToggleDeploy);
+            UIButton b = KodeWindow.ObjectOf(KodeWindow.Button(row, retracts ? retract : extend, c.ToggleDeploy)).GetComponent<UIButton>();
             // its text is the action a press does now: the bridge names it by its row
             KodeWindow.NameButton(b, autoKey + "/Deploy");
             GuidanceUi.Enable(w, b, () => !moving);

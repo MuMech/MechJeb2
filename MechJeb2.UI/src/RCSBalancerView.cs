@@ -1,5 +1,6 @@
 using System;
 using KodeKit;
+using KodeKit.Headless;
 using KodeUI;
 
 namespace MuMech.UI
@@ -16,17 +17,17 @@ namespace MuMech.UI
 
         MechJebModuleRCSBalancer Balancer => window.Balancer;
 
-        static void SimpleBox(KodeWindow w, UIObject parent, string key, Func<EditableDoubleMult> ed, string unit = null) =>
-            EditUi.Row(w, parent, key, ed, unit);
+        static void SimpleBox(KodeWindow w, IPart parent, string key, Func<EditableDoubleMult> ed, string unit = null) =>
+            EditUi.Row(w, KodeWindow.UI(parent), key, ed, unit);
 
         protected override void BuildContents(KodeWindow w)
         {
-            UIObject r = w.Root;
+            IPart r = KodeWindow.PartOf(w.Root);
 
             w.Toggle(r, "#MechJeb_RCSBalancer_checkbox1", () => Balancer.smartTranslation, v => Balancer.smartTranslation = v); //"Smart translation"
 
-            Layout smart = KodeWindow.Panel(r);
-            w.Visible(smart.gameObject, () => Balancer.smartTranslation);
+            IPart smart = KodeWindow.Panel(r);
+            w.Visible(smart, () => Balancer.smartTranslation);
 
             // Overdrive
             SimpleBox(w, smart, "#MechJeb_RCSBalancer_label1", () => Balancer.overdrive, "%"); //"Overdrive"
@@ -44,8 +45,8 @@ namespace MuMech.UI
 
             // Advanced options
             w.Toggle(smart, "#MechJeb_RCSBalancer_checkbox2", () => Balancer.advancedOptions, v => Balancer.advancedOptions = v); //"Advanced options"
-            Layout advanced = KodeWindow.Panel(smart);
-            w.Visible(advanced.gameObject, () => Balancer.advancedOptions);
+            IPart advanced = KodeWindow.Panel(smart);
+            w.Visible(advanced, () => Balancer.advancedOptions);
             SimpleBox(w, advanced, "#MechJeb_RCSBalancer_label3", () => Balancer.overdriveScale); //"Overdrive scale"
             SimpleBox(w, advanced, "#MechJeb_RCSBalancer_label4", () => Balancer.tuningParamFactorTorque); //"torque factor"
             SimpleBox(w, advanced, "#MechJeb_RCSBalancer_label5", () => Balancer.tuningParamFactorTranslate); //"Translate factor"

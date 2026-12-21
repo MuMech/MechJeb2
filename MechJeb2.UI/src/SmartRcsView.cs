@@ -1,4 +1,5 @@
 using KodeKit;
+using KodeKit.Headless;
 using KodeUI;
 
 namespace MuMech.UI
@@ -25,33 +26,34 @@ namespace MuMech.UI
         // The two targets as tiles, switches, and the AUTO status bar (the body stays in view, greyed)
         protected override void BuildContents(KodeWindow w)
         {
-            UIObject r = w.Root;
-            Layout body = KodeWindow.Panel(r);
+            IPart r = KodeWindow.PartOf(w.Root);
+            IPart body = KodeWindow.Panel(r);
 
-            UIText choose = KodeWindow.Label(body, "#MechJeb_SmartRcs_label1"); //"No target: select a vessel."
+            IPart choose = KodeWindow.Label(body, "#MechJeb_SmartRcs_label1"); //"No target: select a vessel."
             KodeWindow.ToneText(choose, KodeWindow.Tone.Dim);
-            w.Visible(choose.gameObject, NoTarget);
-            Layout targets = KodeWindow.UniformGrid(body, 2);
-            w.Visible(targets.gameObject, () => !NoTarget());
+            w.Visible(choose, NoTarget);
+            IPart targets = KodeWindow.UniformGrid(body, 2);
+            w.Visible(targets, () => !NoTarget());
             Tile(w, targets, "#MechJeb_SmartRcs_button1", MechJebModuleSmartRcs.Target.OFF); //"OFF"
             Tile(w, targets, "#MechJeb_SmartRcs_button2", MechJebModuleSmartRcs.Target.ZERO_RVEL); //"ZERO RVEL"
 
             w.SwitchRow(body, "#MechJeb_SmartRcs_checkbox2", () => Core.RCS.rcsThrottle, v => Core.RCS.rcsThrottle = v); //" RCS throttle when engines are offline"
-            UIText throttleNote = KodeWindow.Paragraph(body, "#MechJeb_SmartRcs_rcsThrottleNote");
-            w.Visible(throttleNote.gameObject, () => Core.RCS.rcsThrottle);
+            IPart throttleNote = KodeWindow.Paragraph(body, "#MechJeb_SmartRcs_rcsThrottleNote");
+            w.Visible(throttleNote, () => Core.RCS.rcsThrottle);
             w.SwitchRow(body, "#MechJeb_SmartRcs_checkbox3", () => Core.RCS.rcsForRotation, v => Core.RCS.rcsForRotation = v); // " Use RCS for rotation"
             w.SwitchRow(body, "#MechJeb_rcsGimbalOnly", () => Core.RCS.rcsGimbalOnly, v => Core.RCS.rcsGimbalOnly = v); // "Gimbals before RCS"
 
-            GuidanceUi.AutoBar(w, r, body.gameObject, "#MechJeb_SmartRcs_button3", () => blocked, () => GuidanceUi.OtherUser(Core.RCS.VelocityUsers, smart)); //"AUTO"
+            GuidanceUi.AutoBar(w, KodeWindow.UI(r), KodeWindow.ObjectOf(body), "#MechJeb_SmartRcs_button3", () => blocked, () => GuidanceUi.OtherUser(Core.RCS.VelocityUsers, smart)); //"AUTO"
         }
 
-        void Tile(KodeWindow w, UIObject parent, string key, MechJebModuleSmartRcs.Target bt)
+        void Tile(KodeWindow w, IPart parent, string key, MechJebModuleSmartRcs.Target bt)
         {
-            UIButton b = KodeWindow.Padded(KodeWindow.Button(parent, key, () =>
+            IPart tile = KodeWindow.Button(parent, key, () =>
             {
                 smart.target = bt;
                 smart.Engage();
-            }, true), 6);
+            }, true);
+            UIButton b = KodeWindow.Padded(KodeWindow.ObjectOf(tile).GetComponent<UIButton>(), 6);
             w.BindRole(b, () => smart.target == bt ? ButtonRole.Selected : ButtonRole.Normal);
         }
 
