@@ -188,16 +188,28 @@ namespace KodeKit.Agent
             headlessButtonIds.Clear();
             headlessButtons.Clear();
             buttonNames.Clear();
-            foreach (SpecNode n in w.Spec.Root.Descendants())
-                if (n.Kind == SpecKinds.Button && !n.Removed)
-                {
-                    headlessButtons.Add(n);
-                    buttonNames.Add(n.Name ?? n.TextKey);
-                }
+            AddButtonNodes(w.Spec.Root);
             NumberButtons(w);
             for (int i = 0; i < headlessButtons.Count; i++) headlessButtonIds[headlessButtons[i]] = buttonIds[i];
             headlessButtons.Clear();
             buttonNames.Clear();
+        }
+
+        // the button nodes under parent, in the description's order, hidden ones too (not the removed ones)
+        static void AddButtonNodes(SpecNode parent)
+        {
+            IReadOnlyList<SpecNode> kids = parent.Children;
+            for (int i = 0; i < kids.Count; i++)
+            {
+                SpecNode n = kids[i];
+                if (n.Removed) continue;
+                if (n.Kind == SpecKinds.Button)
+                {
+                    headlessButtons.Add(n);
+                    buttonNames.Add(n.Name ?? n.TextKey);
+                }
+                AddButtonNodes(n);
+            }
         }
 
         static Control HeadlessControl(KodeWindow w, string wref, SpecNode n)

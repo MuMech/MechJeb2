@@ -115,8 +115,11 @@ namespace KodeKit.Agent
         // when a client (the page, or an agent) last asked for anything (unscaled seconds)
         static float clientSeenAt = float.NegativeInfinity;
 
-        /// <summary>How long the clients may go without a request before none counts as there (a hidden page still polls every 5 s).</summary>
-        public const float PageTimeout = 15;
+        /// <summary>
+        /// How long the clients may go without a request before none counts as there: past a browser's throttling of a hidden tab (Chrome
+        /// wakes one once a minute after a few minutes) and an agent's pause between two calls.
+        /// </summary>
+        public const float PageTimeout = 120;
 
         /// <summary>
         /// A client (the page served here, or an agent) polled or acted within <see cref="PageTimeout"/>: something can still answer a

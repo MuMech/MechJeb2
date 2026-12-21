@@ -2681,11 +2681,13 @@ optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, 
   dialog asked by a page act with no owner (`Dialogs.Show(d, null)`, no `StyleFrom`) is answered in the page only
   (`Dialogs.InPageOnly`): no view, no key lock, no blocker on the game's clicks, and a sticky notice in the game
   (`#MechJeb_NewUI_DialogInPage`) until it ends. It is dismissed when no client (the page or an agent) has asked the bridge anything
-  for `AgentServer.PageTimeout` (15 s; the page polls every 5 s even in a hidden tab). The dialog's control has the id `dialog:<serial>`
+  for `AgentServer.PageTimeout` (120 s: the page polls every 5 s even in a hidden tab, which a browser may throttle to once a
+  minute). The dialog's control has the id `dialog:<serial>`
   (`DialogModel.Serial`): a step that names it by that id can't answer the next dialog in the queue.
   A headless window's controls are read node by node: a getter that throws makes that node an error read-out (logged once), not
   the poll fail. Its buttons' ids are numbered as the drawn window's (`ControlMatch.ButtonIds`, hidden ones included), so a button
-  keeps its id when the window moves between the game and the page.
+  node keeps its id when the window moves between the game and the page (a plain button a table, list or canvas draws inside
+  its own content is no node: one sharing a name with a button node before it can shift that name's `/n` in the drawn form).
   MechJeb's host (`KodeHost`) builds a `[KodeViewFor(..., Headless = true)]` view headless while its module is `WebOnly` and a
   page is served; a module whose headless build throws (`NotSupportedException` or any other) is logged and kept as the hidden
   uGUI window instead, that module only. `WebOnly` is one saved flag, while `Enabled` is saved per scene: a window web-only in

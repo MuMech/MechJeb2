@@ -604,9 +604,8 @@ async function poll() {
   inFlight = true;
   let j = null;
   try {
-    // every request tells the game a client is still there (a question asked in the page only waits for one); client=page names
-    // the poll as the page's
-    const r = await fetch("/snapshot?layout=true&client=page&since=" + since, { headers: { "X-Agent-Token": token }, cache: "no-store" });
+    // every request tells the game a client is still there (a question asked in the page only waits for one)
+    const r = await fetch("/snapshot?layout=true&since=" + since, { headers: { "X-Agent-Token": token }, cache: "no-store" });
     if (r.status === 403) { inFlight = false; stop("the token was refused"); return; }
     j = await r.json();
   } catch (e) {

@@ -47,8 +47,8 @@ namespace MuMech.UI
         readonly HashSet<DisplayModule> wasEnabled = new HashSet<DisplayModule>();
         // the modules open at the end of the last Update, whether shown or not: one open now and not then opened in between
         readonly HashSet<DisplayModule> openLastFrame = new HashSet<DisplayModule>();
-        // the frame the core changed or its modules were recreated
-        int modulesNewAt = -1;
+        // openLastFrame holds this core's modules: their loop ran since the core changed or its modules were recreated
+        bool modulesSeen;
 
         // views whose per-frame update threw, logged once each; the other windows still update
         readonly HashSet<KodeView> failedSync = new HashSet<KodeView>();
@@ -159,16 +159,14 @@ namespace MuMech.UI
             {
                 DestroyViews();
                 core = c;
-                openLastFrame.Clear();
-                modulesNewAt = Time.frameCount;
+                ForgetModules();
             }
             // a new core, or "Restore factory default settings", which recreates every module of the same core (this one too)
             MechJebModuleSettings s = core?.Settings;
             if (s != settings)
             {
                 settings = s;
-                openLastFrame.Clear();
-                modulesNewAt = Time.frameCount;
+                ForgetModules();
                 positionScale = GuiUtils.Scale;
                 Toasts.Scale = GuiUtils.Scale;
                 CommandPalette.Scale = GuiUtils.Scale;
@@ -203,9 +201,9 @@ namespace MuMech.UI
             bool show = core.ShowGui && ours;
             bool pages = KodeKit.Agent.AgentServer.ServesPages;
             // the bridge's requests ran at the top of this Update: a window that opened in them, by an act from the page, opened there
-            // (not on the first frame of a new core or of recreated modules: none of them was seen open last frame, so every open window
-            // would count as opened from the page)
-            bool pageActed = pages && KodeKit.Agent.AgentServer.PageActedThisFrame && modulesNewAt != Time.frameCount;
+            // (not before the loop below has seen a new core's or recreated modules once: none of them was seen open, so every open
+            // window would count as opened from the page)
+            bool pageActed = pages && KodeKit.Agent.AgentServer.PageActedThisFrame && modulesSeen;
 
             // picking a target position on the map: its coordinates and biome next to the pointer
             Tooltips.FollowPointer(show ? core.Target?.PickLabel : null);
@@ -285,6 +283,15 @@ namespace MuMech.UI
                 if (!want) continue;
                 SyncView(v, m);
             }
+            modulesSeen = true;
+        }
+
+        // a new core, or its modules recreated: what was kept per module is of the old ones
+        void ForgetModules()
+        {
+            openLastFrame.Clear();
+            headlessFailed.Clear();
+            modulesSeen = false;
         }
 
         void SyncView(KodeView v, DisplayModule m)
