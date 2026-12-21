@@ -29,8 +29,7 @@ namespace KodeKit.Headless
     /// </summary>
     public static class SpecRecorders
     {
-        static readonly Dictionary<string, SpecRecorder> recorders = new Dictionary<string, SpecRecorder>();
-        static readonly HashSet<string> own = new HashSet<string>();
+        static readonly SpecRegistry<SpecRecorder> recorders = new SpecRegistry<SpecRecorder>();
 
         /// <summary>A recorder that adds nothing to the node Draw recorded (a label, a row).</summary>
         public static void Plain(SpecNode node) { }
@@ -78,11 +77,7 @@ namespace KodeKit.Headless
             AddSync(n, m.Sync);
         }
 
-        static void Own(string kind, SpecRecorder record)
-        {
-            own.Add(kind);
-            recorders[kind] = record;
-        }
+        static void Own(string kind, SpecRecorder record) => recorders.Own(kind, record);
 
         static T Input<T>(SpecNode n) where T : class =>
             n.Model as T ?? throw new ArgumentException("a " + n.Kind + " is drawn from a " + typeof(T).Name + " as its model, not "
@@ -92,26 +87,19 @@ namespace KodeKit.Headless
         /// Registers how a node of a mod's <paramref name="kind"/> is set up in a headless window (<c>KodeWindow.Draw</c>), and what its nodes
         /// must carry (<see cref="SpecKinds.Register"/>). KodeKit's own kinds can't be taken; registering a kind again replaces its recorder.
         /// </summary>
-        public static void Register(string kind, SpecNeeds needs, SpecRecorder record)
-        {
-            if (string.IsNullOrEmpty(kind)) throw new ArgumentException("a kind needs a name", nameof(kind));
-            if (SpecKinds.IsBuiltIn(kind) || own.Contains(kind)) throw new ArgumentException("\"" + kind + "\" is one of KodeKit's own kinds", nameof(kind));
-            if (record == null) throw new ArgumentNullException(nameof(record));
-            SpecKinds.Register(kind, needs);
-            recorders[kind] = record;
-        }
+        public static void Register(string kind, SpecNeeds needs, SpecRecorder record) => recorders.Register(kind, needs, record);
 
         /// <summary>Takes a mod's <paramref name="kind"/> off (KodeKit's own kinds stay).</summary>
-        public static void Unregister(string kind)
-        {
-            if (kind != null && !own.Contains(kind)) recorders.Remove(kind);
-        }
+        public static void Unregister(string kind) => recorders.Unregister(kind);
 
         /// <summary>Whether a node of <paramref name="kind"/> can be drawn in a headless window.</summary>
-        public static bool Has(string kind) => kind != null && recorders.ContainsKey(kind);
+        public static bool Has(string kind) => recorders.Has(kind);
 
         /// <summary>The recorder of <paramref name="kind"/> (null: none).</summary>
-        public static SpecRecorder Of(string kind) => kind != null && recorders.TryGetValue(kind, out SpecRecorder r) ? r : null;
+        public static SpecRecorder Of(string kind) => recorders.Of(kind);
+
+        /// <summary>The kinds that can be drawn in a headless window (KodeKit's and the mods').</summary>
+        public static IEnumerable<string> Kinds => recorders.Kinds;
 
         /// <summary>
         /// What a factory with no headless form throws in a headless window: its name, so the view that called it is found at its

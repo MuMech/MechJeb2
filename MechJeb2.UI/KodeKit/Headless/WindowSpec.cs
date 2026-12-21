@@ -115,6 +115,44 @@ namespace KodeKit.Headless
         /// <summary>The kinds named here.</summary>
         public static IEnumerable<string> Named => needs.Keys;
 
+        /// <summary>
+        /// The kinds KodeKit's uGUI renderer draws (its <c>SpecRenderers</c>, one function each): <c>KodeWindow.Draw</c> draws each from
+        /// a node, and the kind's factories that return a part draw through that function once a mod replaced it. The kinds a
+        /// factory records that are not here are in <see cref="NotDrawn"/>, with the reason.
+        /// </summary>
+        public static readonly IReadOnlyList<string> Drawn = new[]
+        {
+            Label, Header, Paragraph, Readout, Rule, Row, Panel, Box, Button, "Switch", "CheckBox", "Field",
+            Column, Grid, Flow, Space, Section, Group,
+            Badge, Status, Pips,
+            "Switch3", "Segmented", "SelectionGrid", "ArrowSelector", "Chip", "ToggleGroup", "Slider", "Stepper"
+        };
+
+        /// <summary>
+        /// The kinds KodeKit's factories record that its uGUI renderer does not draw from a node, and why: each is drawn by its
+        /// factory alone.
+        /// </summary>
+        public static readonly IReadOnlyDictionary<string, string> NotDrawn = new Dictionary<string, string>
+        {
+            { Window, "the window's root, built by the window itself, not by a factory in a parent" },
+            { Custom, "a widget of its own drawn by its factory (a breadcrumb, a menu bar, a split button, a resize grip): a hook by design" },
+            { Scroll, "its factory returns the scroll view and its content, which the view fills with uGUI objects" },
+            { Columns, "its factory returns a property grid, which the view adds rows to" },
+            { Meter, "its factory returns a handle the view sizes and reads (MeterHandle)" },
+            { Bar, "its factory returns the action bar's two button rows (ActionBarRow), which the view fills" },
+            { Table, "its factory returns the table (TableGrid), whose columns and rows the view adds" },
+            { List, "its factory returns the virtual list, whose rows the view binds" },
+            { Split, "its factory returns the split view, whose panels the view fills" },
+            { Canvas, "a graph, a node canvas or a timeline: its factory returns the view the caller draws on" },
+            { "RangeSlider", "its factory returns the range slider's view (RangeSliderView)" },
+            { "ComboBox", "built by the ComboBox class, which the view holds" },
+            { "TimeField", "its factory returns the input field" },
+            { "InlineEdit", "its factory returns the input field" },
+            { "ColorPicker", "built by the ColorPicker class, which the view holds" },
+            { "Form", "its factory returns the form's view, whose fields the view adds" },
+            { "MasterDetail", "its factory returns the detail panel the view builds in, beside the list it draws" }
+        };
+
         static readonly HashSet<string> builtIn = new HashSet<string>(needs.Keys);
 
         /// <summary>Whether <paramref name="kind"/> is one of KodeKit's own kinds named here (not one a mod registered).</summary>
