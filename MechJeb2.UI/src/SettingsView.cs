@@ -10,7 +10,7 @@ namespace MuMech.UI
     /// <summary>
     /// MechJebModuleSettings ("Settings") in KodeKit. Shown in flight and in the editor.
     /// </summary>
-    [KodeViewFor(typeof(MechJebModuleSettings))]
+    [KodeViewFor(typeof(MechJebModuleSettings), Headless = true)]
     public class SettingsView : KodeView
     {
         readonly MechJebModuleSettings settings;
@@ -30,18 +30,18 @@ namespace MuMech.UI
         // four groups: how the windows look, how they behave, the menu, and the two flight options; the restore button last
         protected override void BuildContents(KodeWindow w)
         {
-            UIObject r = w.Root;
+            IPart r = w.RootPart;
             MechJebModuleCustomWindowEditor editor = Core.GetComputerModule<MechJebModuleCustomWindowEditor>();
             MechJebModuleMenu menu = Core.GetComputerModule<MechJebModuleMenu>();
 
-            UIObject look = w.Group(r, "#MechJeb_NewUI_Appearance"); //Appearance
-            Layout scale = KodeWindow.Row(look);
+            IPart look = w.Group(r, "#MechJeb_NewUI_Appearance"); //Appearance
+            IPart scale = KodeWindow.Row(look);
             KodeWindow.Label(scale, "#MechJeb_Settings_label2", true); //"UI Scale:"
             for (int i = 0; i < MechJebModuleSettings.UiScalePresets.Length; i++)
             {
                 double preset = MechJebModuleSettings.UiScalePresets[i];
                 string name = MechJebModuleSettings.UiScaleNames[i];
-                UIButton b = KodeWindow.Button(scale, name, () =>
+                IPart b = KodeWindow.Button(scale, name, () =>
                 {
                     settings.UIScale.Text = name;
                     Changed();
@@ -60,17 +60,17 @@ namespace MuMech.UI
             }, 60, () => settings.UIScale.IsParsed, label: "#MechJeb_Settings_label2", range: scaleRange); //"UI Scale:"
 
             // the new UI's look: its skin, spacing and section headers (KodeHost rebuilds the windows when the headers change)
-            Layout skin = KodeWindow.Row(look);
+            IPart skin = KodeWindow.Row(look);
             KodeWindow.Label(skin, "#MechJeb_NewUI_Skin");
             string[] skins = Locs("#MechJeb_NewUI_SkinClassic", "#MechJeb_NewUI_SkinFlat", "#MechJeb_NewUI_SkinGlass", "#MechJeb_NewUI_SkinZTheme");
-            new ComboBox(w, skin, () => settings.UiSkin, i =>
+            w.Combo(skin, () => settings.UiSkin, i =>
             {
                 settings.UiSkin = i;
                 Changed();
-            }, () => skins);
+            }, () => skins, out _);
 
             // the new UI's window opacity (KodeHost applies it to the theme)
-            Layout opacity = KodeWindow.Row(look);
+            IPart opacity = KodeWindow.Row(look);
             KodeWindow.Label(opacity, "#MechJeb_NewUI_Opacity");
             w.Slider(opacity, () => settings.UiOpacity, v =>
             {
@@ -79,7 +79,8 @@ namespace MuMech.UI
             }, 0.3f, 1f);
             int shownPct = -1;
             string pctText = "";
-            w.BoundLabel(opacity, () =>
+            // the part is the label's cell, which holds its width
+            KodeWindow.PreferredWidth(w.BoundLabel(opacity, () =>
             {
                 int pct = Mathf.RoundToInt(settings.UiOpacity * 100);
                 if (pct != shownPct)
@@ -88,7 +89,7 @@ namespace MuMech.UI
                     pctText = pct + "%";
                 }
                 return pctText;
-            }).transform.parent.GetComponent<UnityEngine.UI.LayoutElement>().preferredWidth = 40;
+            }), 40);
 
             w.Toggle(look, "#MechJeb_NewUI_Compact", () => settings.UiCompact, v =>
             {
@@ -102,7 +103,7 @@ namespace MuMech.UI
                 Changed();
             });
 
-            UIObject windows = w.Group(r, "#MechJeb_NewUI_Windows"); //Windows
+            IPart windows = w.Group(r, "#MechJeb_NewUI_Windows"); //Windows
             RoverUi.ToggleRow(w, windows, editor, "Toggle:Settings.UseTitlebarDragging");
             w.Toggle(windows, "#MechJeb_Settings_checkbox1", () => settings.DontUseDropDownMenu, v => //"Replace drop down menu with arrow selector"
             {
@@ -110,47 +111,48 @@ namespace MuMech.UI
                 Changed();
             });
             // it shows the refresh rate of Ascent Guidance and the custom windows, nothing else: named for that
-            UnityEngine.UI.Toggle refresh = w.Toggle(windows, "#MechJeb_NewUI_ShowRefreshRate", () => settings.ShowAdvancedWindowSettings, v => //Show refresh-rate settings
+            IPart refresh = w.Toggle(windows, "#MechJeb_NewUI_ShowRefreshRate", () => settings.ShowAdvancedWindowSettings, v => //Show refresh-rate settings
             {
                 settings.ShowAdvancedWindowSettings = v;
                 Changed();
             });
-            Tooltips.Add(refresh.gameObject, "#MechJeb_NewUI_ShowRefreshRate_tooltip");
-            UnityEngine.UI.Toggle snap = w.Toggle(windows, "#MechJeb_NewUI_SnapWindows", () => settings.UiSnapWindows, v => //Snap windows to edges
+            KodeWindow.SwitchTooltip(refresh, "#MechJeb_NewUI_ShowRefreshRate_tooltip");
+            IPart snap = w.Toggle(windows, "#MechJeb_NewUI_SnapWindows", () => settings.UiSnapWindows, v => //Snap windows to edges
             {
                 settings.UiSnapWindows = v;
                 Changed();
             });
-            Tooltips.Add(snap.gameObject, "#MechJeb_NewUI_SnapWindows_tooltip");
+            KodeWindow.SwitchTooltip(snap, "#MechJeb_NewUI_SnapWindows_tooltip");
             // off by default: a hovered planner operation draws its ghost orbit on the map (no node is placed)
-            UnityEngine.UI.Toggle preview = w.Toggle(windows, "#MechJeb_NewUI_PlannerPreview", () => settings.UiPlannerPreview, v => //Preview maneuvers on the map
+            IPart preview = w.Toggle(windows, "#MechJeb_NewUI_PlannerPreview", () => settings.UiPlannerPreview, v => //Preview maneuvers on the map
             {
                 settings.UiPlannerPreview = v;
                 Changed();
             });
-            Tooltips.Add(preview.gameObject, "#MechJeb_NewUI_PlannerPreview_tooltip");
+            KodeWindow.SwitchTooltip(preview, "#MechJeb_NewUI_PlannerPreview_tooltip");
             // off by default: Utilities draws the throttle and the acceleration as meters against their limits (display only)
-            UnityEngine.UI.Toggle meters = w.Toggle(windows, "#MechJeb_NewUI_ShowMeters", () => settings.UiMeters, v => //Show throttle and acceleration meters
+            IPart meters = w.Toggle(windows, "#MechJeb_NewUI_ShowMeters", () => settings.UiMeters, v => //Show throttle and acceleration meters
             {
                 settings.UiMeters = v;
                 Changed();
             });
-            Tooltips.Add(meters.gameObject, "#MechJeb_NewUI_ShowMeters_tooltip");
+            KodeWindow.SwitchTooltip(meters, "#MechJeb_NewUI_ShowMeters_tooltip");
 
             RoverUi.ToggleRow(w, windows, editor, "Toggle:Settings.HideBrakeOnEject");
 
-            UIObject menuGroup = w.Group(r, "#MechJeb_MenuHeader"); //Menu
+            IPart menuGroup = w.Group(r, "#MechJeb_MenuHeader"); //Menu
             RoverUi.ToggleRow(w, menuGroup, editor, "Toggle:Menu.useAppLauncher");
-            GameObject hideButton = RoverUi.ToggleRow(w, menuGroup, editor, "Toggle:Menu.hideButton");
+            IPart hideButton = RoverUi.ToggleRow(w, menuGroup, editor, "Toggle:Menu.hideButton");
             if (hideButton != null) w.Visible(hideButton, () => ToolbarManager.ToolbarAvailable || menu.useAppLauncher);
             MenuView.BuildMenuPosition(w, menuGroup, menu);
             // how long the menu takes to slide open or closed
-            Layout anim = KodeWindow.Row(menuGroup);
+            IPart anim = KodeWindow.Row(menuGroup);
             KodeWindow.Label(anim, "#MechJeb_MenuAnimationTime");
             w.Slider(anim, () => settings.MenuAnimationTime, v => settings.MenuAnimationTime = Mathf.Round(v * 20) / 20, 0f, 1f);
             float shownTime = -1;
             string timeText = "";
-            w.BoundLabel(anim, () =>
+            // the part is the label's cell, which holds its width
+            KodeWindow.PreferredWidth(w.BoundLabel(anim, () =>
             {
                 if (settings.MenuAnimationTime != shownTime)
                 {
@@ -158,11 +160,11 @@ namespace MuMech.UI
                     timeText = shownTime.ToString("0.00") + " s";
                 }
                 return timeText;
-            }).transform.parent.GetComponent<UnityEngine.UI.LayoutElement>().preferredWidth = 40;
-            Tooltips.Add(anim.gameObject, "#MechJeb_MenuAnimationTime_tooltip");
+            }), 40);
+            KodeWindow.Tooltip(anim, "#MechJeb_MenuAnimationTime_tooltip");
 
 
-            UIObject flight = w.Group(r, "#MechJeb_NewUI_Flight"); //Flight
+            IPart flight = w.Group(r, "#MechJeb_NewUI_Flight"); //Flight
             RoverUi.ToggleRow(w, flight, editor, "Toggle:Settings.RssMode");
             w.Toggle(flight, "#MechJeb_Settings_checkbox2", () => Core.Warp.activateSASOnWarp, v => Core.Warp.activateSASOnWarp = v); //"Activate SAS on Warp"
 
@@ -177,11 +179,11 @@ namespace MuMech.UI
         /// The Shortcuts group: how many keys are bound, and the button that opens the Keyboard shortcuts window, where every window
         /// and flight command gets its key and options (<see cref="ShortcutsView"/>). None is bound by default.
         /// </summary>
-        void BuildShortcuts(KodeWindow w, UIObject r)
+        void BuildShortcuts(KodeWindow w, IPart r)
         {
-            UIObject keys = w.Group(r, "#MechJeb_NewUI_Shortcuts"); //Keyboard shortcuts
+            IPart keys = w.Group(r, "#MechJeb_NewUI_Shortcuts"); //Keyboard shortcuts
             MechJebModuleShortcutsWindow window = Core.GetComputerModule<MechJebModuleShortcutsWindow>();
-            Layout row = KodeWindow.Row(keys);
+            IPart row = KodeWindow.Row(keys);
             int countAt = -1;
             string countText = "";
             w.BoundLabel(row, () =>
@@ -192,19 +194,19 @@ namespace MuMech.UI
                 return countText;
             }, true);
             if (window == null) return;
-            UIButton open = KodeWindow.Button(row, "#MechJeb_NewUI_ShortcutsOpen", () => window.Enabled = !window.Enabled); //Keyboard shortcuts…
-            Tooltips.Add(open.gameObject, "#MechJeb_NewUI_ShortcutsHint");
+            IPart open = KodeWindow.Button(row, "#MechJeb_NewUI_ShortcutsOpen", () => window.Enabled = !window.Enabled); //Keyboard shortcuts…
+            KodeWindow.Tooltip(open, "#MechJeb_NewUI_ShortcutsHint");
         }
 
         /// <summary>
         /// "Restore factory default settings" deletes the global settings and this vessel type's, and can't be undone: it is the
         /// last row, and asks in a dialog (the confirm button in the Danger colour, Cancel the default) before it does.
         /// </summary>
-        void BuildRestore(KodeWindow w, UIObject r)
+        void BuildRestore(KodeWindow w, IPart r)
         {
-            UIButton ask = null;
+            IPart ask = null;
             ask = KodeWindow.Button(r, "#MechJeb_NewUI_RestoreDefaults", () => //Restore factory default settings…
-                Dialogs.Confirm(ask.gameObject, "#MechJeb_NewUI_RestoreTitle", //Restore factory default settings?
+                Dialogs.Confirm(KodeWindow.ObjectOf(ask), "#MechJeb_NewUI_RestoreTitle", //Restore factory default settings?
                     "#MechJeb_NewUI_RestoreWarning", //This deletes all MechJeb settings, ...
                     "#MechJeb_NewUI_RestoreConfirm", () => //Delete all MechJeb settings
                     {

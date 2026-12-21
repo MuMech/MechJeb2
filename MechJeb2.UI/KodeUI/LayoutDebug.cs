@@ -63,12 +63,12 @@ namespace KodeUI
 
 		public void LogValues ()
 		{
-			Debug.Log("[LayoutDebug] minWidth: {minWidth} from {minWidthSource}");
-			Debug.Log("[LayoutDebug] preferredWidth: {preferredWidth} from {preferredWidthSource}");
-			Debug.Log("[LayoutDebug] flexibleWidth: {flexibleWidth} from {flexibleWidthSource}");
-			Debug.Log("[LayoutDebug] minHeight: {minHeight} from {minHeightSource}");
-			Debug.Log("[LayoutDebug] preferredHeight: {preferredHeight} from {preferredHeightSource}");
-			Debug.Log("[LayoutDebug] flexibleHeight: {flexibleHeight} from {flexibleHeightSource}");
+			Debug.Log($"[LayoutDebug] minWidth: {minWidth} from {minWidthSource}");
+			Debug.Log($"[LayoutDebug] preferredWidth: {preferredWidth} from {preferredWidthSource}");
+			Debug.Log($"[LayoutDebug] flexibleWidth: {flexibleWidth} from {flexibleWidthSource}");
+			Debug.Log($"[LayoutDebug] minHeight: {minHeight} from {minHeightSource}");
+			Debug.Log($"[LayoutDebug] preferredHeight: {preferredHeight} from {preferredHeightSource}");
+			Debug.Log($"[LayoutDebug] flexibleHeight: {flexibleHeight} from {flexibleHeightSource}");
 		}
 	}
 }

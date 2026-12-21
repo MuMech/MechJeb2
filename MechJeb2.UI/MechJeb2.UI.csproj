@@ -5,8 +5,10 @@
       Ships as GameData/MechJeb2/Plugins/MechJeb2.UI.dll; MechJeb's windows have no other UI, so it is required.
       KodeUI and KodeKit are compiled into this assembly (KSP binds assemblies by name, so a separate
       KodeUI.dll could collide with another mod's copy). KodeKit (widgets, bindings, themes on top of
-      KodeUI) lives in KodeKit/ here; KodeUI/ is a copy of the sources of https://github.com/sarbian/KodeUI
-      at 028950f (5fca133 plus extra padding on UIText), with only their UTF-8 BOMs removed.
+      KodeUI) lives in KodeKit/ here; KodeUI/ is MechJeb's own element and layout layer, maintained here with no
+      upstream sync (it started from https://github.com/sarbian/KodeUI; PORTING.md, "Building"). src/KodeKitHost.cs holds this copy's
+      settings (its text key prefix, agent argument, overlay offset): another mod's copy has its own (KodeKit/LAYOUTS.md,
+      "Another mod's copy").
     -->
 
     <PropertyGroup>

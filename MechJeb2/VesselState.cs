@@ -83,6 +83,60 @@ namespace MuMech
         // Torque from different components
         public readonly Vector6 TorqueReactionWheel = new Vector6(); // torque available from Reaction wheels
 
+        // AnalyzeParts runs every physics tick over every module of every part, and most modules
+        // (resources, science, animations, FX...) match none of its type checks. Which modules can
+        // match depends only on their types, so each part's list of those modules is kept here and
+        // rebuilt when the part's module list or the vessel's part count changes. The values
+        // (isEnabled, torque, thrust) are still read every tick from the modules themselves.
+        private sealed class AnalyzedModules
+        {
+            public          int              ModuleCount;
+            public          PartModule?      FirstModule;
+            public          bool             AllModules;
+            public readonly List<PartModule> Modules = new List<PartModule>();
+        }
+
+        private readonly Dictionary<Part, AnalyzedModules> _modulesToAnalyze = new Dictionary<Part, AnalyzedModules>();
+        private          Vessel?                           _modulesToAnalyzeVessel;
+        private          int                               _modulesToAnalyzePartCount = -1;
+
+        // The modules of p that AnalyzeParts acts on: every module when a mod has registered a
+        // per-module extension (it must see them all), otherwise only those of a type it handles.
+        private List<PartModule> ModulesToAnalyze(Part p)
+        {
+            bool all   = VesselStatePartModuleExtensions.Count > 0;
+            int  count = p.Modules.Count;
+            if (_modulesToAnalyze.TryGetValue(p, out AnalyzedModules? cached) && cached.ModuleCount == count && cached.AllModules == all &&
+                (count == 0 || cached.FirstModule == p.Modules[0]))
+                return cached.Modules;
+
+            if (cached == null)
+            {
+                cached               = new AnalyzedModules();
+                _modulesToAnalyze[p] = cached;
+            }
+
+            cached.ModuleCount = count;
+            cached.FirstModule = count > 0 ? p.Modules[0] : null;
+            cached.AllModules  = all;
+            cached.Modules.Clear();
+            for (int m = 0; m < count; m++)
+            {
+                PartModule pm = p.Modules[m];
+                if (all || IsAnalyzedModule(pm))
+                    cached.Modules.Add(pm);
+            }
+
+            return cached.Modules;
+        }
+
+        // Mirrors the type checks in AnalyzeParts' module loop. ModuleRCS is left out: the loop
+        // skips it on purpose (RCS is handled earlier), before the generic ITorqueProvider case.
+        private static bool IsAnalyzedModule(PartModule pm) =>
+            pm is ModuleLiftingSurface || pm is ModuleReactionWheel || pm is ModuleEngines || pm is ModuleResourceIntake ||
+            pm is ModuleParachute || pm is ModuleControlSurface || pm is ModuleGimbal ||
+            (!(pm is ModuleRCS) && pm is ITorqueProvider);
+
         public readonly List<VesselStatePartExtension> VesselStatePartExtensions = new List<VesselStatePartExtension>();
         public readonly List<VesselStatePartModuleExtension> VesselStatePartModuleExtensions = new List<VesselStatePartModuleExtension>();
         private double _altitudeBottom;
@@ -432,6 +486,9 @@ namespace MuMech
         // lowestUllage is always VeryStable without RealFuels installed
         public double LowestUllage => _einfo.LowestUllage;
 
+        // temperature / maxTemp of the hottest running engine's part, 0 with none running
+        public double MaxEngineTempRatio => _einfo.MaxTempRatio;
+
         // for the new UI's torque comparison item
         internal Vector6 DifferentialThrottleTorque => _einfo.TorqueDifferentialThrottle;
 
@@ -562,7 +619,21 @@ namespace MuMech
 
             UpdateMoIAndAngularMom();
 
+            UpdateLibVectors();
+
             return true;
+        }
+
+        // MechJebLib's copies of the vectors, in its rotated frame (WorldToV3Rotated), turned once a tick for every reader
+        public V3 UpV3, ForwardV3, OrbitalVelocityV3, SurfaceVelocityV3, ThrustVectorMaxThrottleV3;
+
+        private void UpdateLibVectors()
+        {
+            UpV3                      = Up.WorldToV3Rotated();
+            ForwardV3                 = Forward.WorldToV3Rotated();
+            OrbitalVelocityV3         = OrbitalVelocity.WorldToV3Rotated();
+            SurfaceVelocityV3         = SurfaceVelocity.WorldToV3Rotated();
+            ThrustVectorMaxThrottleV3 = ThrustVectorMaxThrottle.WorldToV3Rotated();
         }
 
         // TODO memo for later. egg found out that vessel.pos is actually 1 frame in the future while vessel.obt_vel is not.
@@ -835,10 +906,22 @@ namespace MuMech
                         if (!countTorque)
                             continue;
 
-                        Vector3d thrusterTorque = Vector3.Cross(thrusterPosition, thrusterThrust);
+                        // Each axis gets the nozzle's torque at the throttle stock gives it for that axis commanded alone, in vessel
+                        // local coordinates: x pitch, y roll, z yaw
+                        Transform vesselTransform = Vessel.GetTransform();
+                        Vector3d localPosition = vesselTransform.InverseTransformDirection(thrusterPosition);
+                        Vector3d localDirection = vesselTransform.InverseTransformDirection(thrustDirection);
+                        Vector3d thrusterTorque = vesselTransform.InverseTransformDirection(Vector3.Cross(thrusterPosition, thrusterThrust));
 
-                        // Convert in vessel local coordinate
-                        RCSTorqueAvailable.Add(Vector3.Scale(Vessel.GetTransform().InverseTransformDirection(thrusterTorque), attitudeControl));
+                        for (int axis = 0; axis < 3; axis++)
+                        {
+                            if (attitudeControl[axis] == 0)
+                                continue;
+
+                            Vector3d torque = Vector3d.zero;
+                            torque[axis] = thrusterTorque[axis] * RCSRotationThrottle(rcs, localPosition, localDirection, axis);
+                            RCSTorqueAvailable.Add(torque);
+                        }
                     }
                 }
             }
@@ -915,6 +998,13 @@ namespace MuMech
             CoTWeightSum = 0;
             ThrustForward = Vector3d.zero;
 
+            if (Vessel != _modulesToAnalyzeVessel || Vessel.parts.Count != _modulesToAnalyzePartCount)
+            {
+                _modulesToAnalyze.Clear();
+                _modulesToAnalyzeVessel    = Vessel;
+                _modulesToAnalyzePartCount = Vessel.parts.Count;
+            }
+
             foreach (Part p in Vessel.parts)
             {
                 Vector3d partPureLift = Vector3.zero;
@@ -956,7 +1046,7 @@ namespace MuMech
                 _engines.Clear();
                 _gimbals.Clear();
 
-                PartModuleList modules = p.Modules;
+                List<PartModule> modules = ModulesToAnalyze(p);
                 for (int mi = 0; mi < modules.Count; mi++)
                 {
                     PartModule pm = modules[mi];
@@ -1040,9 +1130,7 @@ namespace MuMech
                                     // main gimbal and roll verniers, so all of them are reset for the CoT calculation.
                                     _gimbals.Add(gimbal);
 
-                                    gimbal.GetPotentialTorque(out Vector3 pos, out Vector3 neg);
-
-                                    // GetPotentialTorque reports the same value for pos & neg on ModuleGimbal
+                                    GimbalTorque(gimbal, out Vector3 pos, out Vector3 neg);
 
                                     TorqueGimbal.Add(pos);
                                     TorqueGimbal.Add(-neg);
@@ -1237,6 +1325,105 @@ namespace MuMech
             MaxEngineResponseTime = einfo.MaxResponseTime;
         }
 
+        // The throttle stock gives an RCS nozzle for a full command on one axis alone (ModuleRCS.FixedUpdate): the cosine between
+        // the nozzle's thrust and the way that rotation moves the nozzle, from the axis through the CoM, clamped to 0..1. A nozzle
+        // that fires for one sign of the command fires for the other with the same cosine reversed, so the absolute value serves
+        // both signs: the torque it gives goes to the side its sign says. With "full thrust" a nozzle at or above fullThrustMin
+        // fires at 1. The position and direction are in the vessel's frame (pitch x, roll y, yaw z), relative to the CoM.
+        private static double RCSRotationThrottle(ModuleRCS rcs, Vector3d position, Vector3d direction, int axis)
+        {
+            Vector3d lever = position;
+            lever[axis] = 0;
+            double distance = lever.magnitude;
+            if (distance < 1e-5)
+                return 0;
+
+            Vector3d rotationAxis = Vector3d.zero;
+            rotationAxis[axis] = 1;
+            double throttle = Math.Min(Math.Abs(Vector3d.Dot(direction, Vector3d.Cross(rotationAxis, lever / distance))), 1);
+            if (rcs.fullThrust && throttle >= rcs.fullThrustMin)
+                throttle = 1;
+            return throttle;
+        }
+
+        // The torque a full command on each axis gives through a gimbal (pitch x, roll y, yaw z, magnitudes, kN m), from the
+        // deflection the gimbal takes for that command. Stock's ModuleGimbal.GetPotentialTorque adds the sines of the deflections on
+        // the gimbal's own two axes and takes the whole distance to the CoM as the lever: on an engine whose gimbal axes are turned
+        // from pitch and yaw (radial engines at 60 degrees) that is up to 41 % too much, more on roll. Here the force of each thrust
+        // transform the gimbal moves is turned by the deflection, from the gimbal at rest, and the change of its moment about the CoM
+        // is taken.
+        //
+        // Each figure is for that axis commanded alone. A gimbal's deflection is clamped on each of its own two axes, a square in the
+        // gimbal's frame (ModuleGimbal.GimbalRotation), and roll is added into those same two axes on an engine off the roll axis.
+        // Where the square is lined up with pitch and yaw, pitch and yaw together reach its corner and keep their torque; where it is
+        // turned (an engine mounted at 60 degrees around a core), or roll is asked as well, the command is clipped and each axis
+        // gets less: on a core with six radial engines, about 0.9 of it for pitch with yaw, 0.67 to 0.8 with all three axes.
+        private static readonly Vector3[] _gimbalCommands = { Vector3.right, Vector3.up, Vector3.forward };
+
+        private void GimbalTorque(ModuleGimbal gimbal, out Vector3 pos, out Vector3 neg)
+        {
+            pos = neg = Vector3.zero;
+            if (gimbal.gimbalLock || !gimbal.moduleIsEnabled || gimbal.gimbalTransforms == null || gimbal.initRots == null)
+                return;
+
+            Transform reference = Vessel.ReferenceTransform;
+            Vector3 com = Vessel.CurrentCoM;
+            Vector3 localCoM = reference.InverseTransformPoint(com);
+            Vector3 yAxis = gimbal.flipYZ ? Vector3.forward : Vector3.up;
+
+            for (int i = 0; i < gimbal.gimbalTransforms.Count && i < gimbal.initRots.Count; i++)
+            {
+                Transform t = gimbal.gimbalTransforms[i];
+                if (t == null)
+                    continue;
+
+                // the gimbal at rest, and the rotation that takes it from where it is now to rest
+                Quaternion rest = (t.parent != null ? t.parent.rotation : Quaternion.identity) * gimbal.initRots[i];
+                Quaternion toRest = rest * Quaternion.Inverse(t.rotation);
+
+                for (int m = 0; m < gimbal.part.Modules.Count; m++)
+                {
+                    if (!(gimbal.part.Modules[m] is ModuleEngines engine) || engine.finalThrust <= 0)
+                        continue;
+
+                    for (int j = 0; j < engine.thrustTransforms.Count && j < engine.thrustTransformMultipliers.Count; j++)
+                    {
+                        Transform thrustTransform = engine.thrustTransforms[j];
+                        if (thrustTransform == null || !thrustTransform.IsChildOf(t))
+                            continue;
+
+                        // KSP pushes along -forward of each thrust transform, at its position. The gimbal turns both about its
+                        // pivot, so the line of the force always passes through the pivot: the lever is the pivot's, not the
+                        // thrust transform's
+                        float thrust = engine.finalThrust * engine.thrustTransformMultipliers[j];
+                        Vector3 restForce = toRest * -thrustTransform.forward * thrust;
+                        Vector3 arm = toRest * (thrustTransform.position - t.position);
+                        Vector3 restMoment = Vector3.Cross(t.position + arm - com, restForce);
+
+                        for (int axis = 0; axis < 3; axis++)
+                        {
+                            bool enabled = axis == 0 ? gimbal.enablePitch : axis == 1 ? gimbal.enableRoll : gimbal.enableYaw;
+                            if (!enabled)
+                                continue;
+
+                            for (int sign = -1; sign <= 1; sign += 2)
+                            {
+                                Vector3 deflection = gimbal.GimbalRotation(t, sign * _gimbalCommands[axis], localCoM);
+                                Quaternion turned = rest * Quaternion.AngleAxis(deflection.x, gimbal.xMult * Vector3.right) *
+                                                    Quaternion.AngleAxis(deflection.y, gimbal.yMult * yAxis) * Quaternion.Inverse(rest);
+                                Vector3 moment = Vector3.Cross(t.position + turned * arm - com, turned * restForce);
+                                Vector3 torque = reference.InverseTransformDirection(moment - restMoment);
+                                if (sign > 0)
+                                    pos[axis] += Mathf.Abs(torque[axis]);
+                                else
+                                    neg[axis] += Mathf.Abs(torque[axis]);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         [GeneralInfoItem("#MechJeb_Torque", InfoItem.Category.Vessel, showInEditor = true)] //Torque
         public void TorqueCompare() { }
 
@@ -1380,6 +1567,7 @@ namespace MuMech
             // Don't wait for Update, set it now so we don't invite a race condition.
             public double LowestUllage = 1.0;
             public double MaxResponseTime;
+            public double MaxTempRatio;
             public Vector3d ThrustCurrent; // thrust at throttle achieved last frame
             public Vector3d ThrustMax; // thrust at full throttle
             public Vector3d ThrustMin; // thrust at zero throttle
@@ -1390,6 +1578,7 @@ namespace MuMech
                 ThrustMax = Vector3d.zero;
                 ThrustMin = Vector3d.zero;
                 MaxResponseTime = 0;
+                MaxTempRatio = 0;
 
                 TorqueDifferentialThrottle.Reset();
 
@@ -1473,6 +1662,8 @@ namespace MuMech
                 }
 
                 if (!e.isOperational) return;
+
+                MaxTempRatio = Math.Max(MaxTempRatio, e.part.temperature / e.part.maxTemp);
 
                 float thrustLimiter = e.thrustPercentage / 100f;
 

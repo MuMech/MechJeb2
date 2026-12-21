@@ -5,30 +5,45 @@ layer built on KodeUI. MechJeb's own windows have no IMGUI drawing code, so each
 only draws another mod's windows; another mod's info item shows as its name only, and another mod's maneuver operation
 gets a note that its settings can't be shown (their IMGUI methods aren't run inside the new windows).
 
+Generated from the code: [KodeKit/REFERENCE.md](KodeKit/REFERENCE.md) (each model's slots, flags and agent surface).
+
 ## How a view is wired
 
 1. Create `src/<Name>View.cs`: a class deriving from `KodeView`, marked `[KodeViewFor(typeof(MechJebModuleX))]`,
    with a public constructor taking the module. `KodeHost` finds it by reflection; nothing else to register.
 2. Override `MinWidth` and `BuildContents(KodeWindow w)`,
    called **once**. Build every row there; things that come and go use `w.Visible(go, () => condition)`.
-3. Per-frame model work (selecting a node, refreshing a cache,
-   pushing settings into a controller each frame) goes in `protected override void BeforeSync()`.
+3. Per-frame work goes in `protected override void BeforeSync()`. Work on module state (selecting a node, refreshing a
+   module's cache, pushing settings into a controller) is a module member that it calls ("Keep the logic in MechJeb"); the
+   view's own checks (a rebuild against what it built, a polling throttle) stay in it.
 4. If the structure must change at runtime (a list grows), set `RebuildRequested = true`; the host rebuilds the view. A field
    being edited keeps the keyboard, its text, caret and edit across it (focus recovery, LAYOUTS.md), found again by its stable
    name or its place in the build. Fields whose number or order can change (one per list item) take a name from the view,
    `field.Named("item:" + id)`, and are found by it wherever they moved; a field found by its place must also still show the
    same value, so a rebuild that adds or removes fields above it hands the edit to no one rather than to another value's field:
    the edit ends there. A field that must follow its edit across such a rebuild takes a view name (`Named`).
+5. **Headless (web page only).** A view that builds from `w.RootPart` through the `IPart` overloads only (no `UIObject`,
+   `GameObject`, `GetComponent` or TMP object of its own) can also be built with no uGUI object, for a window shown only in the
+   web page: mark it `[KodeViewFor(typeof(X), Headless = true)]`. Use the part helpers that work both ways: `w.EnableWhen(part,
+   cond)` (not a `CanvasGroup`), `KodeWindow.LiveText` (not a `CharText` on a TMP object), `KodeWindow.LazyPanelPart` and
+   `SectionPart` (not `LazyPanel(Layout)`), `KodeWindow.PreferredWidth`, `w.BindRole`. A factory with no headless form throws
+   `NotSupportedException` naming it; the host then keeps that window as a hidden uGUI one, so test the headless build
+   (LAYOUTS.md, "Headless windows"). Any titled window can be web-only; one not so marked is built as a hidden uGUI window there.
 
 Examples: `UtilitiesView` (toggles with tones, fields, shared info item builders), `NodeEditorView` (selectors, repeat
 buttons, state in the module), `SettingsView` (registry toggles, title, skin buttons).
 
 ## Keep the logic in MechJeb
 
-Texts are `#MechJeb_...` keys: pass the key string, and KodeKit localizes it and re-localizes on language switch. If
-a view computes something that isn't drawing, it belongs in an `internal` method on the module, where kOS and other
-views can reach it too. Make private fields/methods `internal` when the view needs them
-(`InternalsVisibleTo("MechJeb2.UI")` is set).
+Texts are `#MechJeb_...` keys: pass the key string, and KodeKit localizes it and re-localizes on language switch. A view
+builds widgets and binds them: its getters, setters, conditions and button actions read or write module members as they
+are, and comparing one member with a constant or negating it is still binding. If a view works on module or game state
+(combines members, calculates, clamps, checks a setting, does what a button does), even in one line, that belongs in an
+`internal` member on the module, where kOS and other views can reach it too. How a control behaves (what a field
+accepts, a key, a click) is a headless model's instead ("A widget's behaviour: headless models" below). The view's own
+work stays in it: formatting a value for display, a null guard that keeps a binding from throwing, a rebuild check, view
+state and display caches, mapping state to a `Tone`, a confirm dialog, undo wiring. Make private fields/methods
+`internal` when the view needs them (`InternalsVisibleTo("MechJeb2.UI")` is set).
 
 ## Widget map (KodeKit, `KodeWindow w`, parent `UIObject p`)
 
@@ -71,8 +86,9 @@ views can reach it too. Make private fields/methods `internal` when the view nee
 | an effect shown while a choice is hovered, before it is picked (the planner's ghost orbit) | `var m = new PreviewModel<int>(() => committed, k => hasPreview(k))`; `combo.EntryHovered += (k, s) => m.Hover(k, s, Time.unscaledTime)`, `combo.EntryLeft += m.Leave`, `combo.Model.Closed += m.Revert`, `combo.Picked += (k, s) => m.Commit(s)`; draw on `m.Previewed`, remove on `m.Reverted`, `m.Tick(now)` in a sync. Never call the setter or place a node for a preview; off by default behind a setting; a drawing that outlives its window, vessel or scene is wrong information (LAYOUTS.md, "Previews") |
 | a tooltip with live values or several lines (a rich tooltip) | `Tooltips.Add(gameObject, card => { card.Title(...); card.Value("#label", ct => ct.Append(...)); card.Text(...); }, key, Tooltips.BesideWindow(row))`: a hover card, its values written 4 times a second without garbage, beside the window at its scale (LAYOUTS.md, "Hover cards"); a value a card shows must be computed anyway: never enable a module or call a getter only for a card (`InfoItemCard.Computed`) |
 | a notice after a click (a copy, a delete) that has nowhere to show | `Toasts.Show("#key", ToastSeverity.Success)` (KSP's `ScreenMessages` stay for in-flight notices); after a confirmed destructive action, post it from the dialog's confirm action, once the action ran (Delete window, Restore factory defaults) |
+| a popup the player must read (an action refused and why, a long list), an IMGUI `PopupDialog` with one button | `Dialogs.Message(window.Root.gameObject, "#title", text)`: OK alone, not tied to the window (it stays when the window closes), a long text scrolls; a toast that must stay until read: `Toasts.Show(text, severity, sticky: true)` |
 | title-bar extra button | `w.TitleIcon(Sprites.Edit, "#tooltip key", action)` (an icon, also an entry of the title's context menu); `w.TitleButton("E", action)` for a text |
-| a section that folds, or a group of rows under a title | `w.Section(p, "#title", open)` (or with a build callback: built the first time it opens) and `w.Group(p, "#title")`: a `Headless.FoldModel` keeps the open state for the session (LAYOUTS.md, "Folding sections") |
+| a section that folds, or a group of rows under a title | `w.Section(p, "#title", open)` (or with a build callback: built the first time it opens; with a `summary` getter too, the header ends in one line, cut with "…", of what it holds) and `w.Group(p, "#title")`: a `Headless.FoldModel` keeps the open state for the session (LAYOUTS.md, "Folding sections") |
 | pages of one window | `Layout[] pages = w.Tabs(p, new[] { "#a", "#b" })`, or `w.Segmented(..., ChoiceStyle.Tabs)` over panels with `w.Visible` (LAYOUTS.md, "Tabs") |
 | the buttons at the bottom of a window | `KodeWindow.ActionBar(p)`: `bar.Danger`, `bar.Normal`, `bar.Primary` (LAYOUTS.md, "ActionBar") |
 | a warning or who is in control | `w.StatusBar(p, () => tone)` with labels inside it, `w.Badge(row, "AUTO", tone)` (LAYOUTS.md, "Badge and StatusBar") |
@@ -163,7 +179,7 @@ executor flies the node).
 "Names and descriptions"). A control with a label right before it in its row is named by it; one after a switch, a button, a
 cell or another field, one alone on its row, or a drop-down or segmented bar with no text before it needs a name: pass
 `label:` (`name:` for `ComboBox`, `ArrowSelector` and an empty `CheckBox`), a `'#key'` where one exists, or a new
-`#MechJeb_NewUI_Label_*` key in `en-us.cfg` and `zh-cn.cfg`. The pattern checks fail on a model without a name (in
+`#MechJeb_NewUI_Label_*` key in all five language files (en-us, es-es, fr-fr, ru, zh-cn). The pattern checks fail on a model without a name (in
 MechJebLibTest, and in game over the bridge's controls). A control's tooltip is
 its description: put a tooltip on the control or its row (`Tooltips.Add`), or add `key + "_tooltip"` for its label's key.
 
@@ -181,7 +197,8 @@ KodeKit widgets draw models in `KodeKit/Headless/` that hold their behaviour wit
 colour picker, and so on), tested in MechJebLibTest. A view rarely makes one itself: it gets one from the widget (an
 overload with an `out` model, a commit target's `Model`, `ScrollAreaView.ModelOf`, `bar.Model`) or passes one in where the
 widget asks (`TableModel`, `GaugeModel`, `PreviewModel`, `TreeCollection`, `TimelineModel`, `SelectionSet`). A new widget, or
-new behaviour on an existing one, goes in a model there first: the rules (C# 7.3, no Unity type, `IPartProps` or
+new behaviour on an existing one, goes in a model there first: the rules (C# 8 with no default interface members or
+`Index`/`Range`, which net48 can't take, no Unity type, `IPartProps` or
 `[NotAWidget]`, events for notifications, its tests and the test-side registrations) and an index of every model are in
 `KodeKit/LAYOUTS.md`, "The headless pattern". The models share one shape ("The common shape" there): a view that repaints on a
 change subscribes to `ValueChanged` (old, new, source and reason), reads `Enabled`, `ReadOnly`, `Invalid` and `Highlight`, and
@@ -247,7 +264,13 @@ dotnet build MechJeb2.sln -c Debug -p:KspDir= -p:KspData='<KSP>\KSP_x64_Data'
 On Linux and macOS `MechJeb2/copy_build.sh` always copies, to `KspDir` or Steam's folder. A worktree has no
 `Directory.Build.props.user`: copy it from the main checkout, or pass the properties.
 
-The tests, the headless models' included, copy nothing: `dotnet test MechJebLibTest/MechJebLibTest.csproj` (the build compiles
-`KodeKit/Headless` at C# 7.3 too, `Tools/HeadlessCSharp73`). `KodeUI/` is a copy of the sources of
-https://github.com/sarbian/KodeUI (MIT, see `KodeUI/LICENSE.md`): change KodeUI there and copy it back, without the
-UTF-8 BOMs its files have, which CI rejects.
+The tests, the headless models' included, copy nothing: `dotnet test MechJebLibTest/MechJebLibTest.csproj`.
+KodeKit and KodeUI are shared with other mods as source: a value that must differ between two mods' copies (a text key, a
+launch argument, an overlay order) goes in `src/KodeKitHost.cs`, never in `KodeKit/` (LAYOUTS, "Another mod's copy").
+
+**`KodeUI/` is MechJeb's own element and layout layer**, maintained here, with no upstream sync. It started as a copy of
+https://github.com/sarbian/KodeUI `master` 318be46 with sarbian/KodeUI#3 (MIT, see `KodeUI/LICENSE.md`), without the UTF-8
+BOMs, which CI rejects; the files changed or removed since are in this repository's git history. Change KodeUI here, never
+upstream; KodeKit's consumers copy it together with `KodeKit/` (USING, step 1). It creates uGUI elements from code, lays them
+out, and loads sprites and images, and writes no look (no skin, no style, uGUI's and TextMeshPro's own defaults); KodeKit owns
+every widget with behaviour and every look (its theme, `StyleSheet` and `StyledPart`).

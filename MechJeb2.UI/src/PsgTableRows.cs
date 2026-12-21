@@ -48,14 +48,14 @@ namespace MuMech.UI
             }
         }
 
-        /// <summary>A coast's line, as the table draws it in the Stage to TWR cells.</summary>
-        public static string CoastText(PlanEditor.CoastKind kind, int kspStage) =>
+        /// <summary>The localization key of a coast's line (its &lt;&lt;1&gt;&gt; the KSP stage), as the table draws it in the Stage to TWR cells.</summary>
+        public static string CoastKey(PlanEditor.CoastKind kind) =>
             kind switch
             {
-                PlanEditor.CoastKind.BEFORE => $"Coast, then burn stage {kspStage}",
-                PlanEditor.CoastKind.DURING => $"Coast during stage {kspStage} (splits its burn)",
-                PlanEditor.CoastKind.AFTER  => $"Coast after stage {kspStage}, before staging",
-                _                           => $"Coast at stage {kspStage} (no engines)"
+                PlanEditor.CoastKind.BEFORE => "#MechJeb_NewUI_PsgCoastBefore", //Coast, then burn stage <<1>>
+                PlanEditor.CoastKind.DURING => "#MechJeb_NewUI_PsgCoastDuring", //Coast during stage <<1>> (splits its burn)
+                PlanEditor.CoastKind.AFTER  => "#MechJeb_NewUI_PsgCoastAfter",  //Coast after stage <<1>>, before staging
+                _                           => "#MechJeb_NewUI_PsgCoastDedicated" //Coast at stage <<1>> (no engines)
             };
     }
 }

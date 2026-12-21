@@ -50,8 +50,16 @@ namespace MechJebLibTest.KodeKitTests
         public void AHeaderPipeIsEscapedToo()
         {
             var sb = new StringBuilder();
-            MarkdownTable.Header(sb, new List<string> { "in|out" }, null);
+            MarkdownTable.Header(sb, new List<string> { "in|out" }, (IReadOnlyList<bool>)null);
             Assert.Equal("| in\\|out |\n| --- |\n", sb.ToString());
+        }
+
+        [Fact]
+        public void TheAlignmentRowFollowsEachColumnsAlignmentAndAMissingOneIsRight()
+        {
+            var sb = new StringBuilder();
+            MarkdownTable.Header(sb, new[] { "Site", "Mid", "Δv", "Extra" }, new[] { TableAlignment.Left, TableAlignment.Center, TableAlignment.Right });
+            Assert.Equal("| Site | Mid | Δv | Extra |\n| :--- | :---: | ---: | ---: |\n", sb.ToString());
         }
 
         // ---- a table model's copies (Delta-V Stats, PSG Stages) ----
@@ -102,6 +110,24 @@ namespace MechJebLibTest.KodeKitTests
             string md = Markdown(t, out int rows);
             Assert.Equal(3, rows);
             Assert.Equal("| Stage | Mass | Δv\\|vac |\n| ---: | ---: | ---: |\n| 2 | 10.5 t | 1050 m/s |\n| 1 | 4.3 t | 425 m/s |\n| 0 | 1.0 t | 100 m/s |\n", md);
+        }
+
+        [Fact]
+        public void AColumnIsRightAlignedUnlessSet()
+        {
+            var t = new TableModel(() => 0, (int row, int key, CharBuffer into, ref string unit) => { });
+            Assert.Equal(TableAlignment.Right, t.AddColumn(0, "Δv").Alignment);
+        }
+
+        [Fact]
+        public void TheMarkdownAlignsEachColumnAsItIsSet()
+        {
+            var s = new Stages();
+            TableModel t = s.Make();
+            t.Columns[0].Alignment = TableAlignment.Left;
+            t.Columns[1].Alignment = TableAlignment.Center;
+            t.Sync();
+            Assert.StartsWith("| Stage | Mass | Δv\\|vac |\n| :--- | :---: | ---: |\n", Markdown(t, out _));
         }
 
         [Fact]

@@ -1,3 +1,5 @@
+// KodeKit's own uGUI factories build on each other: their [Obsolete] (for other mods' views) is not for KodeKit itself
+#pragma warning disable CS0618
 using System;
 using System.Collections.Generic;
 using KodeKit.Headless;
@@ -29,8 +31,7 @@ namespace KodeKit
     /// the node and everything under it. <see cref="Reorder"/> lets a drag on a row move it among its siblings
     /// (<see cref="TreeReorder{T}"/> through <see cref="ListDrag.ForReorder"/>: the rows of other parents are walls).</item>
     /// </list>
-    /// KodeUI's <c>TreeView</c> (a copy of KodeUI's sources, unused by MechJeb) is not this tree's view: it builds a row per item,
-    /// takes its look from KodeUI skin styles that KodeKit's themes don't set, and KodeUI compiles alone, without KodeKit's models.
+    /// KodeUI has no tree widget: it compiles alone, without KodeKit's models.
     /// </summary>
     public sealed class TreeList<T>
     {
@@ -89,6 +90,9 @@ namespace KodeKit
             this.leafClick = leafClick;
             shownVersion = tree.Version;
             List = new VirtualList<UIButton>(w, parent, height, RowCount, Create, b => b.rectTransform, Bind);
+            // the list's node is the tree's: its model is the collection
+            KodeKit.Headless.SpecNode node = w.NodeOf(List.View.gameObject);
+            if (node != null) node.Model = tree;
             KodeWindow.Styled(List.View.gameObject, th =>
             {
                 theme = th;

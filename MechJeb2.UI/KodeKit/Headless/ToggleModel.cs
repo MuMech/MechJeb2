@@ -1,6 +1,4 @@
-#if !CSHARP_7_3
 #nullable disable
-#endif
 using System;
 using System.Collections.Generic;
 
@@ -27,8 +25,44 @@ namespace KodeKit.Headless
     /// a <see cref="PartRole.Button"/>; a switch's and a check box's have their own roles.</item>
     /// </list>
     /// </summary>
-    public sealed class ToggleModel : IPartProps
+    public sealed class ToggleModel : IPartProps, IAgentControl
     {
+        // ---- the agent bridge: a switch, a check box or a chip; flip (its press, as a click) and set true|false ----
+
+        string IAgentControl.Kind(CommitTarget target) => Kind == ToggleKind.CheckBox ? "checkbox" : Kind == ToggleKind.Chip ? "chip" : "switch";
+
+        void IAgentControl.Read(CommitTarget target, ControlInfo into)
+        {
+            into.Kind = ((IAgentControl)this).Kind(target);
+            into.Label = Label;
+            into.Value = On ? "true" : "false";
+            into.Actions = AgentControl.SwitchActions;
+        }
+
+        bool IAgentControl.Run(CommitTarget target, string action, string[] args, ChangeSource source, out string refusal)
+        {
+            refusal = null;
+            switch (action)
+            {
+                case "flip":
+                case "toggle":
+                    refusal = AgentControl.Refused(Press(0, 0, source));
+                    return true;
+                case "set":
+                    if (!bool.TryParse(args[0] ?? "", out bool on))
+                    {
+                        refusal = "set takes true or false";
+                        return true;
+                    }
+                    // a chip's state is read live (a program may have changed it since the last sync)
+                    bool now = Kind == ToggleKind.Chip && target?.Read() is bool live ? live : On;
+                    refusal = AgentControl.Refused(now == on || Set(on, source));
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
         /// <summary>A toggle on <paramref name="get"/> and <paramref name="set"/>, drawn as <paramref name="kind"/>.</summary>
         public ToggleModel(ToggleKind kind, Func<bool> get, Action<bool, ChangeSource> set, Func<bool> enabled = null)
         {
@@ -98,9 +132,9 @@ namespace KodeKit.Headless
 
         // ---- part props: one part, the switch or the check box ----
 
-        static readonly PartSlot[] SwitchSlots = { new PartSlot("switch", PartRole.Switch) };
-        static readonly PartSlot[] CheckBoxSlots = { new PartSlot("checkbox", PartRole.CheckBox) };
-        static readonly PartSlot[] ChipSlots = { new PartSlot("chip", PartRole.Button) };
+        static readonly PartSlot[] SwitchSlots = { new PartSlot("switch", PartRole.Switch, style: StyleParts.Switch) };
+        static readonly PartSlot[] CheckBoxSlots = { new PartSlot("checkbox", PartRole.CheckBox, style: StyleParts.CheckBox) };
+        static readonly PartSlot[] ChipSlots = { new PartSlot("chip", PartRole.Button, style: StyleParts.Chip) };
         readonly PartsClock clock = new PartsClock();
 
         void Touch() => clock.Touch(PartsClock.Mix(PartsClock.Mix(On ? 1 : 0, Value.Enabled ? 1 : 0), Value.ReadOnly ? 1 : 0));
@@ -144,12 +178,34 @@ namespace KodeKit.Headless
     /// (<see cref="ShownName"/> is empty).</item>
     /// <item>Left and Right move by one (no wrap), Home and End jump (<see cref="Key"/>), for a host that routes keys through a
     /// keyboard scope; KodeKit routes none.</item>
+    /// <item><see cref="Step"/> (a keyboard Submit) moves to the next position and wraps from the last to the first.</item>
     /// <item>Its parts (<see cref="IPartProps"/>): the group (Disabled and ReadOnly as the value) and one radio per position (On: the
     /// position shown; Disabled with the group); a press on a position picks it.</item>
     /// </list>
     /// </summary>
-    public sealed class Switch3Model : IPartProps
+    public sealed class Switch3Model : IPartProps, IAgentControl
     {
+        // ---- the agent bridge: switch3, its positions as the items; select one (its press, unless it is the one shown) ----
+
+        string IAgentControl.Kind(CommitTarget target) => "switch3";
+
+        void IAgentControl.Read(CommitTarget target, ControlInfo into)
+        {
+            into.Kind = "switch3";
+            into.Label = Label;
+            into.Items = Names;
+            into.Value = ShownName;
+            into.Actions = AgentControl.SelectActions;
+        }
+
+        bool IAgentControl.Run(CommitTarget target, string action, string[] args, ChangeSource source, out string refusal)
+        {
+            refusal = null;
+            if (action != "select") return false;
+            refusal = AgentControl.Pick(Names, -1, args, out int k) ?? AgentControl.Refused(Shown == k || Press(PositionSlot, k, source));
+            return true;
+        }
+
         /// <summary>A switch of <paramref name="names"/>.Length positions on <paramref name="get"/> and <paramref name="set"/>.</summary>
         public Switch3Model(string[] names, Func<int> get, Action<int, ChangeSource> set, Func<bool> enabled = null)
         {
@@ -187,7 +243,7 @@ namespace KodeKit.Headless
         /// <summary>The source of the last set that reached the setter.</summary>
         public ChangeSource LastSource => Value.LastSource;
 
-        /// <summary>The reason of the last set that reached the setter: ItemPress for a pick, ListNavigation for a key.</summary>
+        /// <summary>The reason of the last set that reached the setter: ItemPress for a pick, ListNavigation for a key, Enter for a step.</summary>
         public ChangeReason LastReason => Value.LastReason;
 
         /// <summary>The drawn position changed (<see cref="ValueModel{T}.ValueChanged"/>).</summary>
@@ -201,6 +257,11 @@ namespace KodeKit.Headless
         /// Moves to position <paramref name="i"/> (an item press). False when it is already shown, outside the positions, or refused.
         /// </summary>
         public bool Pick(int i, ChangeSource source) => Pick(i, source, ChangeReason.ItemPress);
+
+        /// <summary>
+        /// A Submit: moves to the next position, the last one to the first (reason Enter). False when refused.
+        /// </summary>
+        public bool Step(ChangeSource source) => Pick(Shown >= 0 && Shown < Count - 1 ? Shown + 1 : 0, source, ChangeReason.Enter);
 
         bool Pick(int i, ChangeSource source, ChangeReason reason)
         {
@@ -239,7 +300,7 @@ namespace KodeKit.Headless
         /// <summary>The slot of the positions.</summary>
         public const int PositionSlot = 1;
 
-        static readonly PartSlot[] Slots = { new PartSlot("group", PartRole.Group), new PartSlot("position", PartRole.Radio, true) };
+        static readonly PartSlot[] Slots = { new PartSlot("group", PartRole.Group), new PartSlot("position", PartRole.Radio, true, style: StyleParts.Switch) };
         readonly PartsClock clock = new PartsClock();
 
         void Touch() => clock.Touch(PartsClock.Mix(PartsClock.Mix(Shown, Value.Enabled ? 1 : 0), Value.ReadOnly ? 1 : 0));

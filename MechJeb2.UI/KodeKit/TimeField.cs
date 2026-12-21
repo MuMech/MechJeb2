@@ -80,6 +80,9 @@ namespace KodeKit
             model = time;
             input.onSubmit.AddListener(_ => entered = true);
             w.LabelTarget(target, label);
+            // the field's node (recorded by the shared builder) takes the name
+            KodeKit.Headless.SpecNode fieldNode = w.NodeOf(input.gameObject);
+            if (fieldNode != null && string.IsNullOrEmpty(fieldNode.Text)) fieldNode.Text = target.Label;
             Segments(w, time);
 
             var shown = input.GetComponent<FieldText>();
@@ -163,9 +166,9 @@ namespace KodeKit
         // the segments' names the parts carry, in the player's language, again after a language switch
         static void Segments(KodeWindow w, Headless.TimeFieldModel time)
         {
-            void Names() => time.SetSegmentLabels(KodeWindow.ShownLabel("#MechJeb_NewUI_TimeField_Year"), KodeWindow.ShownLabel("#MechJeb_NewUI_TimeField_Day"),
-                KodeWindow.ShownLabel("#MechJeb_NewUI_TimeField_Hour"), KodeWindow.ShownLabel("#MechJeb_NewUI_TimeField_Minute"),
-                KodeWindow.ShownLabel("#MechJeb_NewUI_TimeField_Second"));
+            void Names() => time.SetSegmentLabels(KodeWindow.ShownLabel(KodeKitHost.LocPrefix + "TimeField_Year"), KodeWindow.ShownLabel(KodeKitHost.LocPrefix + "TimeField_Day"),
+                KodeWindow.ShownLabel(KodeKitHost.LocPrefix + "TimeField_Hour"), KodeWindow.ShownLabel(KodeKitHost.LocPrefix + "TimeField_Minute"),
+                KodeWindow.ShownLabel(KodeKitHost.LocPrefix + "TimeField_Second"));
             Names();
             w.Behaviour.AddRelocalize(Names);
         }

@@ -12,6 +12,10 @@ namespace MuMech
         {
             private bool _deorbitBurnTriggered;
 
+            // the burn starts once off (how many degrees the target is past where the new orbit lands) falls below this
+            private const double OFF_TRIGGER = 0.5;
+            private const double WARP_MARGIN = 10;
+
             // How far along the ground track the vessel flies in the air past where its vacuum orbit reaches the ground, or its periapsis
             // above it, in degrees: from a simulation of the orbit a burn made now would give, every GLIDE_INTERVAL seconds. A steep
             // entry falls a few degrees past; a shallow one glides tens of degrees.
@@ -38,8 +42,9 @@ namespace MuMech
             public override AutopilotStep OnFixedUpdate()
             {
                 //if we don't want to deorbit but we're already on a reentry trajectory, we can't wait until the ideal point
-                //in the orbit to deorbt; we already have deorbited.
-                if (Orbit.ApA < MainBody.RealMaxAtmosphereAltitude())
+                //in the orbit to deorbt; we already have deorbited. ApA is negative on a hyperbola: it has deorbited once its
+                //periapsis is in the atmosphere, or under the ground on an airless body.
+                if (Orbit.eccentricity < 1 ? Orbit.ApA < MainBody.RealMaxAtmosphereAltitude() : Orbit.PeA < MainBody.RealMaxAtmosphereAltitude())
                 {
                     Core.Thrust.ThrustOff();
                     return new CourseCorrection(Core);
@@ -60,13 +65,10 @@ namespace MuMech
                         ? forwardDeorbitTrajectory.NextTimeOfRadius(VesselState.Time, MainBody.Radius)
                         : forwardDeorbitTrajectory.NextPeriapsisTime(VesselState.Time)) -
                     VesselState.Time;
-                double planetRotationDuringFreefall =
-                    360 * freefallTime / MainBody.rotationPeriod; //Find how many degrees the planet will rotate during that time
                 Vector3d currentTargetRadialVector = MainBody.GetWorldSurfacePosition(Core.Target.targetLatitude, Core.Target.targetLongitude, 0) -
                     MainBody.position; //Find the current vector from the planet center to the target landing site
-                var freefallPlanetRotation =
-                    Quaternion.AngleAxis((float)planetRotationDuringFreefall,
-                        MainBody.angularVelocity); //Construct a quaternion representing the rotation of the planet found above
+                Quaternion freefallPlanetRotation =
+                    MainBody.RotationOver(freefallTime); //Construct a quaternion representing the rotation of the planet during that time
                 Vector3d
                     freefallEndTargetRadialVector =
                         freefallPlanetRotation *
@@ -103,11 +105,12 @@ namespace MuMech
                     Vector3d.Angle(currentHorizontalVelocity, heading); //The plane change required to get onto the deorbit trajectory, in degrees
 
                 //If the target is basically almost normal to our orbit, it doesn't matter when we deorbit; might as well do it now
-                //Otherwise, wait until the target is as far ahead as the new orbit carries the vessel, within 15 degrees. The steep default
-                //entry hits the ground about a quarter of an orbit after the burn.
+                //Otherwise, wait until the target is as far ahead as the new orbit carries the vessel. The steep default entry hits the
+                //ground about a quarter of an orbit after the burn. off only falls as the vessel flies on, so the burn starts when it
+                //reaches 0; up to 15 degrees past it (an engage just after) the burn starts at once.
 
                 // the window waits for the first estimate of the glide
-                if (targetAngleToOrbitNormal < 10 || (_glideKnown && Math.Abs(off) < 15 && planeChangeAngle < 90))
+                if (targetAngleToOrbitNormal < 10 || (_glideKnown && off < OFF_TRIGGER && off > -15 && planeChangeAngle < 90))
                 {
                     _deorbitBurnTriggered = true;
                 }
@@ -129,12 +132,30 @@ namespace MuMech
                 else
                 {
                     Core.Attitude.AttitudeTo(Vector3d.back, AttitudeReference.ORBIT, Core.Landing);
-                    if (Core.Landing.Autowarp) Core.Warp.WarpRegularAtRate((float)(Orbit.period / 10));
+                    if (Core.Landing.Autowarp) WarpToBurn(off);
 
                     Status = Localizer.Format("#MechJeb_LandingGuidance_Status8"); //"Moving to high deorbit burn point"
                 }
 
                 return this;
+            }
+
+            // Warps to the time off falls to OFF_TRIGGER and is out of warp WARP_MARGIN seconds before it: a rate warp ran past the
+            // trigger by degrees while it slowed down. off falls at the orbit's angular speed less the body's rotation.
+            private void WarpToBurn(double off)
+            {
+                double offRate = 360 / Orbit.period - (MainBody.rotates ? 360 / MainBody.rotationPeriod : 0);
+                if (!_glideKnown || offRate <= 0)
+                {
+                    Core.Warp.WarpRegularAtRate((float)(Orbit.period / 10));
+                    return;
+                }
+
+                double timeToBurn = ((off - OFF_TRIGGER) % 360 + 360) % 360 / offRate;
+                if (timeToBurn > WARP_MARGIN)
+                    Core.Warp.AutopilotWarpToUT(VesselState.Time + timeToBurn - WARP_MARGIN);
+                else if (!MuUtils.PhysicsRunning())
+                    Core.Warp.MinimumWarp();
             }
 
             // Takes the last glide simulation's result and starts the next one. The glide is the angle along the track from where the

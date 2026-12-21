@@ -212,10 +212,10 @@ namespace MechJebLibTest.KodeKitTests
             Assert.True(v);
             OneAgentCommit(h);
             int i = 0;
+            // an int with no model takes no select: its entries are its model's
             CommitTarget<int> arrows = h.Path.Target("ArrowSelector", () => i, x => i = x, "Node");
-            Assert.Null(ControlActions.Run(arrows, "select", new[] { "#2" }));
-            Assert.Equal(2, i);
-            Assert.Contains("#n", ControlActions.Run(arrows, "select", new[] { "second" }));
+            Assert.Contains("no action \"select\"", ControlActions.Run(arrows, "select", new[] { "#2" }));
+            Assert.Equal(0, i);
         }
 
         [Fact]
@@ -224,7 +224,7 @@ namespace MechJebLibTest.KodeKitTests
             var h = new Host();
             int i = 0;
             CommitTarget<int> arrows = h.Path.Target("ArrowSelector", () => i, x => i = x, "Node");
-            arrows.Model = new IndexChoice(() => 3);
+            arrows.Model = new ChoiceModel(3, () => i, arrows.Set) { Listing = ChoiceListing.Cycle };
             Assert.Null(ControlActions.Run(arrows, "select", new[] { "#2" }));
             Assert.Equal(2, i);
             Assert.Contains("3 items", ControlActions.Run(arrows, "select", new[] { "#99999" }));

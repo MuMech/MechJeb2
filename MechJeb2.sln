@@ -29,6 +29,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RussellTableGenerator", "To
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MechJeb2.UI", "MechJeb2.UI\MechJeb2.UI.csproj", "{3B6C1E0A-6F3E-4C2B-9A8E-2D5F7C41A9B3}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MechJeb2.WebUI", "MechJeb2.WebUI\MechJeb2.WebUI.csproj", "{7D2E4B19-5A3C-4F81-B6E0-9C14A8D3F257}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -99,6 +101,14 @@ Global
 		{3B6C1E0A-6F3E-4C2B-9A8E-2D5F7C41A9B3}.Debug-kOS|Any CPU.Build.0 = Debug|Any CPU
 		{3B6C1E0A-6F3E-4C2B-9A8E-2D5F7C41A9B3}.Release-kOS|Any CPU.ActiveCfg = Release|Any CPU
 		{3B6C1E0A-6F3E-4C2B-9A8E-2D5F7C41A9B3}.Release-kOS|Any CPU.Build.0 = Release|Any CPU
+		{7D2E4B19-5A3C-4F81-B6E0-9C14A8D3F257}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{7D2E4B19-5A3C-4F81-B6E0-9C14A8D3F257}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{7D2E4B19-5A3C-4F81-B6E0-9C14A8D3F257}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{7D2E4B19-5A3C-4F81-B6E0-9C14A8D3F257}.Release|Any CPU.Build.0 = Release|Any CPU
+		{7D2E4B19-5A3C-4F81-B6E0-9C14A8D3F257}.Debug-kOS|Any CPU.ActiveCfg = Debug|Any CPU
+		{7D2E4B19-5A3C-4F81-B6E0-9C14A8D3F257}.Debug-kOS|Any CPU.Build.0 = Debug|Any CPU
+		{7D2E4B19-5A3C-4F81-B6E0-9C14A8D3F257}.Release-kOS|Any CPU.ActiveCfg = Release|Any CPU
+		{7D2E4B19-5A3C-4F81-B6E0-9C14A8D3F257}.Release-kOS|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

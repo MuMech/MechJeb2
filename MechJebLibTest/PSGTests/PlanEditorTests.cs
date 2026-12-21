@@ -45,6 +45,10 @@ namespace MechJebLibTest.PSGTests
 
         private static string Describe(FlightPlan plan) => string.Join(" ", plan.Stages.Select(s => $"{s.StageType}:{s.MJStage}"));
 
+        // the burn rows: KSP stage, guided or unguided, full or optimized
+        private static string Describe(PlanEditor editor) =>
+            string.Join(", ", editor.BurnRows.Select(r => $"S{r.KSPStage} {(r.Guided ? "g" : "u")}/{(r.FullBurn ? "f" : "o")}"));
+
         private static FlightPlan Fly(LogicalPlan plan, List<FuelStats> rows)
         {
             FlightPlan? flight = FlightPlan.FromLogicalPlan(plan, rows, rows, MIN_DV);
@@ -67,16 +71,17 @@ namespace MechJebLibTest.PSGTests
             return plan;
         }
 
-        // the plans of RoundTrip, top-down (the top stage, KSP stage 0, first), with stage 2 unguided and stage 1 a full burn
+        // the plans of RoundTrip, top-down (the top stage, KSP stage 0, first), with stage 0 unguided and stage 1 a full burn
+        // (split by a coast during it, unguided too); stage 2, the first burn, is always guided
         private static LogicalPlan RoundTripPlan(string name) =>
             name switch
             {
-                "before 1"           => Sanitized(Burn(), Burn(full: true), Coast(StageType.COAST_BEFORE, full: true), Burn(true)),
-                "during 1"           => Sanitized(Burn(), Burn(full: true), Coast(StageType.COAST_DURING, full: true), Burn(full: true), Burn(true)),
-                "after 1, spin-up"   => Sanitized(Burn(), Coast(StageType.COAST_AFTER, spinup: true, full: true), Burn(full: true), Burn(true)),
-                "before 1, unguided" => Sanitized(Burn(), Burn(full: true), Coast(StageType.COAST_BEFORE, unguided: true, full: true), Burn(true)),
-                "during 2"           => Sanitized(Burn(), Burn(full: true), Burn(true), Coast(StageType.COAST_DURING), Burn(true)),
-                _                    => Sanitized(Burn(), Burn(full: true), Burn(true))
+                "before 1"           => Sanitized(Burn(true), Burn(full: true), Coast(StageType.COAST_BEFORE, full: true), Burn()),
+                "during 1"           => Sanitized(Burn(true), Burn(true, full: true), Coast(StageType.COAST_DURING, full: true), Burn(true, full: true), Burn()),
+                "after 1, spin-up"   => Sanitized(Burn(true), Coast(StageType.COAST_AFTER, spinup: true, full: true), Burn(full: true), Burn()),
+                "before 1, unguided" => Sanitized(Burn(true), Burn(full: true), Coast(StageType.COAST_BEFORE, unguided: true, full: true), Burn()),
+                "during 2"           => Sanitized(Burn(true), Burn(full: true), Burn(), Coast(StageType.COAST_DURING), Burn()),
+                _                    => Sanitized(Burn(true), Burn(full: true), Burn())
             };
 
         // reading a plan into the editor and writing it back gives the same plan, flags included
@@ -176,10 +181,35 @@ namespace MechJebLibTest.PSGTests
             List<FuelStats> rows = ThreeStages();
             PlanEditor editor = Editor(rows);
 
-            editor.SetGuided(0, false);
+            editor.SetGuided(2, false);
             editor.SetFullBurn(1, true);
 
-            Assert.Equal("BURN:T BURN/f:T BURN/u:T", Describe(editor.Plan()));
+            Assert.Equal("BURN/u:T BURN/f:T BURN:T", Describe(editor.Plan()));
+        }
+
+        [Fact]
+        public void TheFirstBurnIsAlwaysGuided()
+        {
+            List<FuelStats> rows = ThreeStages();
+            PlanEditor editor = Editor(rows);
+
+            Assert.False(PlanEditor.CanUnguide(0));
+            Assert.True(PlanEditor.CanUnguide(1));
+
+            // turning the first burn's Guided off is refused, a later burn's isn't
+            editor.SetGuided(0, false);
+            editor.SetGuided(1, false);
+            Assert.True(editor.BurnRows[0].Guided);
+            Assert.Equal("BURN:T BURN/u:T BURN:T", Describe(editor.Plan()));
+
+            // a coast during the first burn splits it: both parts stay guided
+            Assert.True(editor.SetCoast(new PlanEditor.CoastSlot(PlanEditor.CoastKind.DURING, 2)));
+            Assert.Equal("BURN:T BURN/u:T BURN:T COAST_DURING:F BURN:F", Describe(editor.Plan()));
+
+            // a saved or hand-edited plan with the first burn unguided reads back guided
+            LogicalPlan saved = Sanitized(Burn(), Burn(), Burn(true));
+            Assert.False(saved.Stages[2].Unguided);
+            Assert.True(new PlanEditor(saved, rows, MIN_DV).BurnRows[0].Guided);
         }
 
         [Fact]
@@ -302,6 +332,117 @@ namespace MechJebLibTest.PSGTests
             LogicalPlan bad = Sanitized(Burn(), Coast(StageType.COAST_BEFORE, unguided: true, spinup: true), Burn(), Burn());
             Assert.False(new PlanEditor(bad, rows, MIN_DV).CoastSpinup);
             Assert.False(bad.Stages[1].Spinup);
+        }
+
+        // a coast during a stage can't spin up: the rest of its stage burns guided after it, so the spin would start under thrust
+        [Fact]
+        public void SpinupNotOnACoastDuringAStage()
+        {
+            List<FuelStats> rows = ThreeStages();
+            PlanEditor editor = Editor(rows);
+            editor.AddCoast(); // BEFORE 0
+            editor.SetCoastSpinup(true);
+            Assert.True(editor.CanSpinup);
+
+            // moving it after stage 1 keeps the spin-up, during stage 1 drops it
+            editor.MoveCoast(-1);
+            Assert.Equal("AFTER 1", editor.Coast!.Value.ToString());
+            Assert.True(editor.CoastSpinup);
+            editor.MoveCoast(-1);
+            Assert.Equal("DURING 1", editor.Coast!.Value.ToString());
+            Assert.False(editor.CanSpinup);
+            Assert.False(editor.CoastSpinup);
+
+            // and it can't be turned on there
+            editor.SetCoastSpinup(true);
+            Assert.False(editor.CoastSpinup);
+            Assert.False(editor.Plan().Stages.Single(s => s.StageType != StageType.BURN).Spinup);
+
+            // SetCoast drops it too
+            editor.MoveCoast(+1);
+            editor.SetCoastSpinup(true);
+            Assert.True(editor.SetCoast(new PlanEditor.CoastSlot(PlanEditor.CoastKind.DURING, 1)));
+            Assert.False(editor.CoastSpinup);
+
+            // a plan saved before the rule loads without it
+            LogicalPlan saved = Sanitized(Burn(), Burn(full: true), Coast(StageType.COAST_DURING, spinup: true, full: true), Burn(full: true), Burn());
+            Assert.False(saved.Stages.Single(s => s.StageType == StageType.COAST_DURING).Spinup);
+            var raw = new LogicalPlan();
+            raw.Stages.AddRange(new[] { Burn(), Burn(full: true), Coast(StageType.COAST_DURING, spinup: true, full: true), Burn(full: true), Burn() });
+            Assert.False(new PlanEditor(raw, rows, MIN_DV).CoastSpinup);
+        }
+
+        // a guided coast after stage 2's burn with the spin-up, then stages 1 and 0 unguided and full: KSP stage 3 decouples
+        // stage 4, the first burn, and 5 holds the clamps
+        private static List<FuelStats> SpinStages() =>
+            new List<FuelStats> { Row(0, 2366, 1), Row(1, 1920, 2), Row(2, 1597, 3), Row(3, 0), Row(4, 2828, 4), Row(5, 0) };
+
+        private static LogicalPlan SpinPlan() =>
+            Sanitized(Burn(true, true), Burn(true, true), Coast(StageType.COAST_AFTER, spinup: true, full: true), Burn(full: true), Burn(full: true));
+
+        // in flight the window reads the locked plan through the flight plan: the stages left keep their flags and the coast
+        [Fact]
+        public void LockedPlanReadsThroughTheFlightPlanAfterStaging()
+        {
+            List<FuelStats> pad = SpinStages();
+            LogicalPlan plan = SpinPlan();
+            FlightPlan flight = Fly(plan, pad);
+            List<FuelStats> flying = pad.Take(3).ToList();
+            flight.ReconcileStages(flying, flying, MIN_DV);
+            Assert.True(flight.Stages[4].Done);
+            Assert.False(flight.Stages.Single(s => s.StageType == StageType.COAST_AFTER).Done);
+
+            // without the flight plan, the plan doesn't map onto the stages left
+            Assert.False(new PlanEditor(plan, flying, MIN_DV).Fits);
+
+            var editor = new PlanEditor(plan, flying, MIN_DV, flight);
+
+            Assert.True(editor.Fits);
+            Assert.Equal(3, editor.PlannedCount);
+            Assert.Equal("S2 g/f, S1 u/f, S0 u/f", Describe(editor));
+            Assert.Equal(new PlanEditor.CoastSlot(PlanEditor.CoastKind.AFTER, 2), editor.Coast);
+            Assert.True(editor.CoastGuided);
+            Assert.True(editor.CoastSpinup);
+
+            // stage 2 burned out with no coast (PSG gave it no length): the coast isn't moved onto stage 1
+            List<FuelStats> later = pad.Take(2).ToList();
+            flight.ReconcileStages(later, later, MIN_DV);
+            editor = new PlanEditor(plan, later, MIN_DV, flight);
+
+            Assert.True(editor.Fits);
+            Assert.Null(editor.Coast);
+            Assert.False(editor.CoastSpinup);
+            Assert.Equal("S1 u/f, S0 u/f", Describe(editor));
+        }
+
+        // staged into the stage of a coast before a burn, or of a dedicated one: in flight the window still shows the coast, though
+        // no editable slot is left above the first burn
+        [Theory]
+        [InlineData(PlanEditor.CoastKind.BEFORE, 2)]
+        [InlineData(PlanEditor.CoastKind.DEDICATED, 3)]
+        public void LockedPlanShowsTheCoastOfTheCurrentStage(PlanEditor.CoastKind kind, int coastStage)
+        {
+            List<FuelStats> pad = SpinStages();
+            var made = new PlanEditor(new LogicalPlan(), pad, MIN_DV);
+            for (int i = made.BurnRows.Count - 3; i < made.BurnRows.Count; i++)
+            {
+                made.SetGuided(i, false);
+                made.SetFullBurn(i, true);
+            }
+
+            Assert.True(made.SetCoast(new PlanEditor.CoastSlot(kind, coastStage)));
+            made.SetCoastSpinup(true);
+            LogicalPlan plan = made.Plan();
+            FlightPlan flight = Fly(plan, pad);
+            List<FuelStats> flying = pad.Take(coastStage + 1).ToList();
+            flight.ReconcileStages(flying, flying, MIN_DV);
+
+            var editor = new PlanEditor(plan, flying, MIN_DV, flight);
+
+            Assert.True(editor.Fits);
+            Assert.Equal("S2 u/f, S1 u/f, S0 u/f", Describe(editor));
+            Assert.Equal(new PlanEditor.CoastSlot(kind, coastStage), editor.Coast);
+            Assert.True(editor.CoastSpinup);
         }
 
         [Fact]

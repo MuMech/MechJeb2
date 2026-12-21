@@ -127,6 +127,14 @@ UpgradeLog*.XML
 
 /MechJeb2/.vs/MechJeb2/v15/Server/sqlite3
 MechJeb2-Unity/Temp
+# the Unity project keeps Assets (with their .meta files, so a rebuild keeps the same GUIDs), Packages and ProjectSettings
+!/MechJeb2-Unity/Packages/
+!/MechJeb2-Unity/Assets/**/*.meta
+!/MechJeb2-Unity/Assets/*.meta
+/MechJeb2-Unity/Logs/
+/MechJeb2-Unity/Build/
+/MechJeb2-Unity/UserSettings/
+/MechJeb2-Unity/obj/
 
 # Syncthing garbage files
 *sync-conflict*

@@ -26,6 +26,8 @@ namespace KodeKit
         {
             this.target = target;
             Chars = chars ?? throw new ArgumentNullException(nameof(chars));
+            // a read-out's node reads its value from these characters, not from the TMP text (which a char array never reaches)
+            KodeWindow.CharsIn(target, Chars);
         }
 
         /// <summary>The characters, formatted by <see cref="Headless.CharBuffer"/> (no Unity there, tested in MechJebLibTest).</summary>
@@ -107,6 +109,8 @@ namespace KodeKit
             // cut, in a box of another width than at the push, push it again (TMP then cuts it afresh, or shows all of it).
             // A box that keeps its width costs nothing more, cut or not, but for one push a second while it shows cut: the box can
             // narrow and come back to the same width between two commits, which leaves the text cut where it fits.
+            // a headless window's read-out: its node reads the characters, nothing to push
+            if (target == null) return false;
             int len = Chars.Length;
             if (Chars.SameAs(shown, shownLen) &&
                 (!ShowsEllipsis() || target.rectTransform.rect.width == pushWidth && Time.realtimeSinceStartup - pushTime < RepushInterval))
@@ -116,9 +120,14 @@ namespace KodeKit
             shownLen = len;
             pushWidth = target.rectTransform.rect.width;
             pushTime = Time.realtimeSinceStartup;
-            target.SetCharArray(Chars.Chars, 0, len);
+            // TMP's SetCharArray ignores a length of 0 and keeps what it showed (a table cell's "0", a label's last value): an empty
+            // text goes as one zero-width space, which every TMP font asset holds and which draws nothing
+            if (len == 0) target.SetCharArray(ZeroWidthSpace, 0, 1);
+            else target.SetCharArray(Chars.Chars, 0, len);
             return true;
         }
+
+        static readonly char[] ZeroWidthSpace = { '​' };
 
         bool ShowsEllipsis()
         {

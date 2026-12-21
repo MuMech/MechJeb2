@@ -10,7 +10,9 @@ SubShader {
 	LOD 200
 
 CGPROGRAM
-#pragma surface surf Lambert
+// MechJeb's debug arrows and spheres: lit by the main light only, no shadows (their renderers neither cast nor receive any),
+// no lightmaps, forward rendering only. Each option left out is a set of shader variants not compiled for every graphics API.
+#pragma surface surf Lambert noshadow noforwardadd nolightmap nodynlightmap nodirlightmap nometa exclude_path:deferred exclude_path:prepass
 
 sampler2D _MainTex;
 fixed4 _Color;

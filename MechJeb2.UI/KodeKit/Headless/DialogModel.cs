@@ -1,6 +1,4 @@
-#if !CSHARP_7_3
 #nullable disable
-#endif
 using System;
 using System.Collections.Generic;
 
@@ -30,6 +28,8 @@ namespace KodeKit.Headless
     /// dialog); Left and Right move between the buttons only.</item>
     /// <item>The focus starts on the input for a prompt, else on <see cref="Default"/>: Confirm, or Cancel for a destructive dialog unless
     /// the default is set, so a stray Enter doesn't destroy anything.</item>
+    /// <item>A dialog whose <see cref="CancelText"/> is null has no cancel button (a message: OK alone); Escape and
+    /// <see cref="Cancel"/> then dismiss it, so no action runs.</item>
     /// <item>Enter presses the focused stop; Enter on the input confirms. Escape cancels, whatever has the focus. The host keeps the
     /// input's keyboard focus with the model's: the field is focused while <see cref="Highlight"/> is the input, and Tab in it moves on.</item>
     /// <item>An exception thrown by the action goes to <see cref="ActionFailed"/> when it is set (KodeKit logs it with the title), else on
@@ -41,8 +41,58 @@ namespace KodeKit.Headless
     /// <item><see cref="Version"/> changes whenever something drawn changes (the focus, the input, its validity, the result).</item>
     /// </list>
     /// </summary>
-    public sealed class DialogModel : IPartProps
+    public sealed class DialogModel : IPartProps, IAgentControl
     {
+        // ---- the agent bridge: the open dialog, its input (or its file picker's selection) as the value; confirm, cancel, other, type,
+        // and a file picker's select, open and go (ControlActions.Picker). The texts shown (title, message, buttons) are the host's to
+        // localize ----
+
+        string IAgentControl.Kind(CommitTarget target) => "dialog";
+
+        void IAgentControl.Read(CommitTarget target, ControlInfo into)
+        {
+            var actions = new List<string> { "confirm", "cancel" };
+            if (OtherText != null) actions.Add("other");
+            if (HasInput) actions.Add("type");
+            FilePickerModel picker = Subject as FilePickerModel;
+            if (picker != null) actions.AddRange(ControlActions.PickerActions);
+            into.Kind = "dialog";
+            into.Label = Title;
+            into.Description = Message;
+            into.Value = HasInput ? Input : picker?.Selected;
+            into.Actions = actions.ToArray();
+        }
+
+        bool IAgentControl.Run(CommitTarget target, string action, string[] args, ChangeSource source, out string refusal)
+        {
+            switch (action)
+            {
+                case "confirm":
+                    refusal = Press(DialogStop.Confirm, source) ? null : "the dialog can't be confirmed now" + (HasInput ? " (its input is not valid)" : "");
+                    break;
+                case "cancel":
+                    // as Escape: a message, which has no Cancel button, is dismissed (no action)
+                    refusal = Cancel(source) ? null : "the dialog can't be cancelled";
+                    break;
+                case "other":
+                    refusal = Press(DialogStop.Other, source) ? null : "the dialog has no third answer";
+                    break;
+                case "type":
+                    refusal = HasInput ? null : "the dialog has no input";
+                    if (HasInput) Input = args.Length > 0 ? args[0] ?? "" : "";
+                    break;
+                case "select":
+                case "open":
+                case "go":
+                    refusal = Subject is FilePickerModel picker ? ControlActions.Picker(picker, action, args) : "this dialog has no file picker";
+                    break;
+                default:
+                    refusal = "a dialog takes confirm, cancel, other or type" + (Subject is FilePickerModel ? ", or select, open or go in its file picker" : "");
+                    break;
+            }
+            return true;
+        }
+
         string label;
 
         /// <summary>What the dialog is called, for <see cref="IDescribeParts"/>: its title unless set.</summary>
@@ -65,19 +115,23 @@ namespace KodeKit.Headless
         /// Takes a stamp of what its parts show (the focused stop, the input's validity, the result). True when their flags changed. It
         /// reads the focus as stored: the default focus is chosen at its first read, once the dialog is set up. Every change of the
         /// input, the focus or the result moves <see cref="Version"/>, so a frame where neither it nor the stored focus moved asks
-        /// nothing (a prompt's validator runs on a change, not every frame).
+        /// nothing but <see cref="ConfirmWhen"/> (a prompt's validator runs on a change, not every frame). <see cref="ConfirmWhen"/> is
+        /// asked at each Sync while the dialog is open (its owner changes the answer without telling the dialog), so an answer that
+        /// changes alone repaints Confirm at the next one.
         /// </summary>
         public bool Sync()
         {
             int focus = focused.HasValue ? (int)focused.Value : -1;
-            if (synced && Version == syncedVersion && focus == syncedFocus) return false;
+            bool when = Result == DialogResult.None && (ConfirmWhen == null || ConfirmWhen());
+            if (synced && Version == syncedVersion && focus == syncedFocus && when == syncedWhen) return false;
             synced = true;
             syncedVersion = Version;
             syncedFocus = focus;
-            return clock.Touch(PartsClock.Mix(PartsClock.Mix(Version, CanConfirm ? 1 : 0), focus));
+            syncedWhen = when;
+            return clock.Touch(PartsClock.Mix(PartsClock.Mix(Version, when && Valid ? 1 : 0), focus));
         }
 
-        bool synced;
+        bool synced, syncedWhen;
         int syncedVersion, syncedFocus;
 
         // ---- part props: the dialog (slot 0) and its focus stops (slot 1: the input, then the buttons) ----
@@ -91,7 +145,8 @@ namespace KodeKit.Headless
 
         PartSlot StopPart =>
             stopSlot ?? (stopSlot = new PartSlot("stop", PartRole.Button, true, true, ButtonKeys, i => NameOf(Stops[i]),
-                i => Stops[i] == DialogStop.Input ? PartRole.TextBox : PartRole.Button, i => Stops[i] == DialogStop.Input ? InputKeys : ButtonKeys));
+                i => Stops[i] == DialogStop.Input ? PartRole.TextBox : PartRole.Button, i => Stops[i] == DialogStop.Input ? InputKeys : ButtonKeys,
+                StyleParts.FocusFrame));
 
         static string NameOf(DialogStop stop) =>
             stop == DialogStop.Input ? "input" : stop == DialogStop.Confirm ? "confirm" : stop == DialogStop.Other ? "other" : "cancel";
@@ -145,7 +200,16 @@ namespace KodeKit.Headless
         {
             Title   = title;
             Message = message;
+            Serial  = System.Threading.Interlocked.Increment(ref lastSerial);
         }
+
+        static int lastSerial;
+
+        /// <summary>
+        /// This dialog's number, never given to another in the session: a client that answers a dialog names it by this (the bridge's
+        /// <c>dialog:&lt;serial&gt;</c> id), so a second click can't answer the next dialog in the queue.
+        /// </summary>
+        public int Serial { get; }
 
         public string Title   { get; }
         public string Message { get; }
@@ -153,7 +217,26 @@ namespace KodeKit.Headless
         /// <summary>The confirm button's text (KodeKit draws a '#key' localized).</summary>
         public string ConfirmText = "OK";
 
-        public string CancelText = "Cancel";
+        string cancelText = "Cancel";
+
+        /// <summary>The cancel button's text; null: no cancel button (a message: OK alone, Escape dismisses it).</summary>
+        public string CancelText
+        {
+            get => cancelText;
+            set
+            {
+                if (value == cancelText) return;
+                cancelText = value;
+                stops      = null;
+                Version++;
+            }
+        }
+
+        /// <summary>
+        /// Where the view takes its scale and theme from when the dialog has no <see cref="Owner"/> (a message whose window may close
+        /// first: KodeKit's <c>Dialogs.Message</c>). Not an owner: the dialog doesn't end when it goes, and keeps the last scale it took.
+        /// </summary>
+        public object StyleFrom;
 
         string otherText;
 
@@ -271,7 +354,7 @@ namespace KodeKit.Headless
         List<DialogStop> stops;
         DialogStop?      focused;
 
-        /// <summary>The focus stops in order: the input (a prompt), Confirm, the third button, Cancel.</summary>
+        /// <summary>The focus stops in order: the input (a prompt), Confirm, the third button, Cancel (when it has one).</summary>
         public IReadOnlyList<DialogStop> Stops
         {
             get
@@ -281,7 +364,7 @@ namespace KodeKit.Headless
                 if (HasInput) stops.Add(DialogStop.Input);
                 stops.Add(DialogStop.Confirm);
                 if (OtherText != null) stops.Add(DialogStop.Other);
-                stops.Add(DialogStop.Cancel);
+                if (CancelText != null) stops.Add(DialogStop.Cancel);
                 return stops;
             }
         }
@@ -354,7 +437,8 @@ namespace KodeKit.Headless
         /// <summary>Confirms (the action runs), unless the dialog ended or the prompt's input is not valid.</summary>
         public bool Confirm(ChangeSource source = ChangeSource.Program) => CanConfirm && End(DialogResult.Confirmed, source);
 
-        public bool Cancel(ChangeSource source = ChangeSource.Program) => End(DialogResult.Cancelled, source);
+        /// <summary>Cancels (<see cref="OnCancel"/> runs); a dialog without a cancel button is dismissed instead (no action runs).</summary>
+        public bool Cancel(ChangeSource source = ChangeSource.Program) => End(Has(DialogStop.Cancel) ? DialogResult.Cancelled : DialogResult.Dismissed, source);
 
         /// <summary>Ends the dialog without an answer: no action runs.</summary>
         public bool Dismiss(ChangeSource source = ChangeSource.Program) => End(DialogResult.Dismissed, source);
@@ -449,8 +533,13 @@ namespace KodeKit.Headless
             return true;
         }
 
-        /// <summary>Whether two dialogs ask the same thing: the same owner and title (a second click on the same button).</summary>
-        public bool SameAs(DialogModel other) => other != null && Equals(Owner, other.Owner) && Title == other.Title;
+        /// <summary>
+        /// Whether two dialogs ask the same thing: the same owner and title (a second click on the same button); without an owner (a
+        /// message), the same title and message. A dialog that has ended (its Closed running) asks nothing: the same one shown again
+        /// from its Closed waits and shows next.
+        /// </summary>
+        public bool SameAs(DialogModel other) =>
+            other != null && other.Result == DialogResult.None && Equals(Owner, other.Owner) && Title == other.Title && (Owner != null || Message == other.Message);
 
         public override string ToString() => $"dialog \"{Title}\" ({Result})";
     }
@@ -465,7 +554,8 @@ namespace KodeKit.Headless
     /// skipped.</item>
     /// <item><see cref="Tick"/> dismisses the dialogs, shown or waiting, whose owner went; <see cref="DismissAll"/> ends every one (a scene
     /// change), and refuses any dialog shown while it runs (from a <see cref="DialogModel.Closed"/> callback).</item>
-    /// <item><see cref="Opened"/> is called when a dialog is shown, <see cref="Hidden"/> when the shown one ended (before the next opens).</item>
+    /// <item><see cref="Opened"/> is called when a dialog is shown, <see cref="Hidden"/> when the shown one ended (before the next opens),
+    /// <see cref="Dropped"/> when a waiting one ended.</item>
     /// </list>
     /// </summary>
     [NotAWidget("a queue that shows one DialogModel (which describes its parts) at a time")]
@@ -483,6 +573,9 @@ namespace KodeKit.Headless
 
         public event Action<DialogModel> Opened;
         public event Action<DialogModel> Hidden;
+
+        /// <summary>A dialog ended while it waited (dismissed, its owner gone): it was never shown, and <see cref="Hidden"/> is not called for it.</summary>
+        public event Action<DialogModel> Dropped;
 
         /// <summary>Shows <paramref name="d"/> now or after the dialogs before it. False: refused (see the rules).</summary>
         public bool Show(DialogModel d)
@@ -511,6 +604,7 @@ namespace KodeKit.Headless
             if (d != Current)
             {
                 pending.Remove(d);
+                Dropped?.Invoke(d);
                 return;
             }
             d.IsShown = false;

@@ -184,8 +184,9 @@ namespace MechJebLib.PSG
         // Fuzzy match: a non-empty current row that shares at least one engine with the engines the stage was planned with.
         // An engine-out takes engines away from the row and a hot-staged row (the next stage lit while this one still burns)
         // adds some, and either way the stage is still there.  The monotone cursor of ReconcileStages, walking from the top of
-        // the rocket down, keeps rows that share engines apart (a sustainer and the boosters burning with it, drop tanks, a
-        // vernier tail).  The planned engines never change, so a hot-staged row matched once doesn't widen what matches next.
+        // the rocket down, keeps rows that share engines apart (a sustainer and the boosters burning with it, drop tanks), with
+        // FindMatchingBurnRow giving a stage all the rows its own engines leave as they burn out (a vernier tail).  The planned
+        // engines never change, so a hot-staged row matched once doesn't widen what matches next.
         private static bool EngineSignaturesMatch(IReadOnlyList<EngineSignature> planned, FuelStats current)
         {
             if (current.EngineSignatures.Count == 0) return false;
@@ -216,7 +217,33 @@ namespace MechJebLib.PSG
             if (cursor >= fuelStats.Count || !EngineSignaturesMatch(stage.PlannedSignatures, fuelStats[cursor]))
                 return fuelStats.Count;
 
-            return cursor;
+            // A stage's engines can burn out one after another (verniers before the sustainer), which splits its KSP stage into
+            // rows, each burning a subset of the one before it.  The stage owns every row of its KSP stage burning only its planned
+            // engines and stands on the earliest, the one burning now, so that a tail row can't push the stages below onto this
+            // stage's row.  A row burning an engine the stage wasn't planned with belongs to another stage, and one under minDeltaV
+            // has burned out.
+            int owned = cursor;
+            for (int i = cursor + 1; i < fuelStats.Count && fuelStats[i].KSPStage == fuelStats[cursor].KSPStage &&
+                 AllPlanned(stage.PlannedSignatures, fuelStats[i]); i++)
+                if (fuelStats[i].DeltaV >= minDeltaV)
+                    owned = i;
+
+            return owned;
+        }
+
+        // whether every engine the row burns is one the stage was planned with
+        private static bool AllPlanned(IReadOnlyList<EngineSignature> planned, FuelStats row)
+        {
+            foreach (EngineSignature c in row.EngineSignatures)
+            {
+                bool found = false;
+                foreach (EngineSignature p in planned)
+                    found |= c == p;
+                if (!found)
+                    return false;
+            }
+
+            return true;
         }
     }
 

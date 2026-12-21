@@ -1,6 +1,4 @@
-#if !CSHARP_7_3
 #nullable disable
-#endif
 using System;
 using System.Collections.Generic;
 
@@ -16,6 +14,9 @@ namespace KodeKit.Headless
     /// named otherwise (a palette's command ids, a menu's <c>entry0</c>) gives <see cref="NameOf"/>.</item>
     /// <item><see cref="RoleOf"/> and <see cref="KeysOf"/> give a part of a mixed slot its own (a drop-down's headers among its
     /// options, a dialog's input among its buttons); they are read only by a description.</item>
+    /// <item><see cref="Style"/> is the style part (<see cref="StyleParts"/>) KodeKit's own widget paints the slot's parts with: the one
+    /// name the skin's rules, the agent bridge and the tests share (ui-sdk's <c>data-slot</c>). Null for a slot no styled part paints
+    /// (a group, a region, a viewport). A new part is named <c>&lt;model kind&gt;-&lt;slot&gt;</c>.</item>
     /// </list>
     /// </summary>
     [NotAWidget("data: one slot of a model's part props")]
@@ -24,7 +25,8 @@ namespace KodeKit.Headless
         static readonly PartKey[] NoKeys = new PartKey[0];
 
         public PartSlot(string name, PartRole role, bool repeated = false, bool focusable = false, PartKey[] keys = null,
-            Func<int, string> nameOf = null, Func<int, PartRole> roleOf = null, Func<int, IReadOnlyList<PartKey>> keysOf = null)
+            Func<int, string> nameOf = null, Func<int, PartRole> roleOf = null, Func<int, IReadOnlyList<PartKey>> keysOf = null,
+            string style = null)
         {
             Name = name ?? throw new ArgumentNullException(nameof(name));
             Role = role;
@@ -34,13 +36,17 @@ namespace KodeKit.Headless
             NameOf = nameOf;
             RoleOf = roleOf;
             KeysOf = keysOf;
+            Style = style;
         }
 
         public string Name { get; }
+
+        /// <summary>The style part the slot's parts are painted with (a <see cref="StyleParts"/> name); null: none.</summary>
+        public string Style { get; }
         public PartRole Role { get; }
         public bool Repeated { get; }
         public bool Focusable { get; }
-        public IReadOnlyList<PartKey> Keys { get; }
+        public IReadOnlyList<PartKey> Keys { get; private set; }
 
         /// <summary>When given, the name of the part at an index (it allocates: for a description only).</summary>
         public Func<int, string> NameOf { get; }
@@ -50,6 +56,25 @@ namespace KodeKit.Headless
 
         /// <summary>When given, the keys of the part at an index.</summary>
         public Func<int, IReadOnlyList<PartKey>> KeysOf { get; }
+
+        /// <summary>
+        /// <paramref name="shared"/> painted with <paramref name="style"/> instead (a model whose view picks the look of a slot: a
+        /// choice's tabs or pills): <paramref name="shared"/> itself when the style is its own, else a copy kept in
+        /// <paramref name="cache"/>, made again only when the shared slot or the style changes (never per frame).
+        /// </summary>
+        public static PartSlot Restyled(ref PartSlot cache, PartSlot shared, string style)
+        {
+            if (style == shared.Style) return shared;
+            if (cache == null || cache.Style != style || cache.source != shared)
+                cache = new PartSlot(shared.Name, shared.Role, shared.Repeated, shared.Focusable, null, shared.NameOf, shared.RoleOf, shared.KeysOf, style)
+                {
+                    Keys = shared.Keys, source = shared
+                };
+            return cache;
+        }
+
+        // the shared slot a restyled copy was made from
+        PartSlot source;
 
         /// <summary>The name of the part at <paramref name="item"/> (allocates for a repeated slot).</summary>
         public string PartName(int item) => NameOf != null ? NameOf(item) : Repeated ? Name + "." + item : Name;
@@ -100,7 +125,7 @@ namespace KodeKit.Headless
         bool Key(int slot, int item, PartKey key, ChangeSource source);
     }
 
-    /// <summary>What every <see cref="IPartProps"/> model shares (C# 7.3 has no default interface members).</summary>
+    /// <summary>What every <see cref="IPartProps"/> model shares (net48 and Unity's Mono have no runtime support for default interface members).</summary>
     public static class PartProps
     {
         /// <summary>Appends <paramref name="m"/>'s parts, slot by slot (it allocates: for tests, an agent or an accessibility tree).</summary>
@@ -118,7 +143,8 @@ namespace KodeKit.Headless
                         Label = m.LabelOf(s, i),
                         Flags = m.Flags(s, i),
                         Focusable = slot.Focusable,
-                        Keys = slot.KeysOf != null ? slot.KeysOf(i) : slot.Keys
+                        Keys = slot.KeysOf != null ? slot.KeysOf(i) : slot.Keys,
+                        Style = slot.Style
                     });
             }
         }

@@ -1,6 +1,6 @@
 name: build
 
-# pull_request:      build, run the tests and comment the build zip on the PR
+# pull_request:      build, run the tests and upload the build zip as a workflow artifact (on the run's page)
 # push (dev/master): build, run the tests and publish the release zip as a workflow artifact
 #                    (dev builds are stamped "Dev #<build>" in the MechJeb window title and also
 #                    published as a public pre-release named dev-<AssemblyFileVersion>-<build>,
@@ -73,7 +73,6 @@ jobs:
       options: --user 1001:1001 # the image's unprivileged runner user, as on GitHub's hosted runners
     permissions:
       contents: read
-      pull-requests: write # comment the build on the PR
     outputs:
       label: ${{ steps.meta.outputs.label }}
       sha: ${{ steps.meta.outputs.sha }} # the commit built, which create-release.yml tags
@@ -172,12 +171,17 @@ jobs:
           mkdir -p "$stage"
           cp -r /tmp/ksp/GameData/MechJeb2 "$stage/MechJeb2"
           cp LICENSE.md LandingSites.cfg "$stage/MechJeb2/"
+          # MechJeb2.UI.dll holds KodeUI and KodeKit, which are MIT: their notices go with it
+          cp MechJeb2.UI/KodeUI/LICENSE.md "$stage/MechJeb2/LICENSE-KodeUI.md"
+          cp MechJeb2.UI/KodeKit/LICENSE.md "$stage/MechJeb2/LICENSE-KodeKit.md"
+          # MechJeb2.WebUI.dll holds ui-sdk's web components (Apache-2.0)
+          cp MechJeb2.WebUI/uisdk-LICENSE.md "$stage/MechJeb2/LICENSE-ui-sdk.md"
 
           # JetBrains.Annotations is compile time only and the pdb files are of no use to KSP
           rm -f "$stage"/MechJeb2/Plugins/JetBrains.Annotations.* "$stage"/MechJeb2/Plugins/*.pdb
 
           # copy_build.sh carries on when a copy fails: check that every assembly MechJeb2 needs at runtime made it
-          for dll in MechJeb2 MechJeb2.UI MechJebLib MechJebLibBindings alglib; do
+          for dll in MechJeb2 MechJeb2.UI MechJeb2.WebUI MechJebLib MechJebLibBindings alglib; do
             test -f "$stage/MechJeb2/Plugins/$dll.dll" || { echo "::error::$dll.dll is missing from the package"; exit 1; }
           done
 
@@ -185,36 +189,49 @@ jobs:
 
       # GitHub downloads the artifact as MechJeb2-<label>.zip, with the MechJeb2 folder at its root: unzip it in GameData
       - name: Upload artifact
-        id: upload
         uses: actions/upload-artifact@v7
         with:
           name: MechJeb2-${{ steps.meta.outputs.label }}
           path: ${{ runner.temp }}/package
           if-no-files-found: error
 
-      # Forks only get a read-only token: they can still download the artifact from the run page
-      - name: Comment PR
-        if: ${{ !env.ACT && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
-        uses: actions/github-script@v9
-        env:
-          ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
-          ZIP_NAME: MechJeb2-${{ steps.meta.outputs.label }}.zip # the name GitHub gives the artifact download
-        with:
-          script: |
-            const marker = '<!-- mechjeb-build-artifact -->';
-            const { owner, repo } = context.repo;
-            const issue_number = context.issue.number;
-            const sha = context.payload.pull_request.head.sha.slice(0, 7);
-            const body = `${marker}\n## ✅ Build Artifact 🚀\n\n[${process.env.ZIP_NAME}](${process.env.ARTIFACT_URL}) (built from ${sha})`;
+  # The WebUI page's browser tests (MechJeb2.WebUI/tests: Playwright and Chromium against a mock of the agent bridge). A job of
+  # its own, beside the .NET build, so a failure here is the page's. Not run for a release (workflow_call).
+  webui-tests:
+    if: ${{ github.event_name == 'pull_request' || github.event_name == 'push' || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: MechJeb2.WebUI/tests
+    steps:
+      - uses: actions/checkout@v7
 
-            // Update the previous comment instead of adding a new one on every push
-            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number });
-            const previous = comments.find(c => c.body && c.body.includes(marker));
-            if (previous) {
-              await github.rest.issues.updateComment({ owner, repo, comment_id: previous.id, body });
-            } else {
-              await github.rest.issues.createComment({ owner, repo, issue_number, body });
-            }
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: MechJeb2.WebUI/tests/package-lock.json
+
+      - name: Install
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Test
+        run: npm test
+
+      # each failed test's trace (npx playwright show-trace <zip>) and its page as it was
+      - name: Upload the failures
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: webui-test-results
+          path: MechJeb2.WebUI/tests/test-results
+          retention-days: 14
+          if-no-files-found: ignore
 
   # Publishes every dev build as a public pre-release (dev-<AssemblyFileVersion>-<build>) and keeps the most recent ones.
   # No concurrency group: a group holds one pending job, and the next job to queue cancels it, even when the pending job

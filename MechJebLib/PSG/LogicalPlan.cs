@@ -10,7 +10,7 @@ namespace MechJebLib.PSG
 
         public bool Unguided;
 
-        // only on a coast, which must be guided: spin the vessel up during it, at the spin-up rate, before the next stage
+        // only on a guided coast, not one during a stage: spin the vessel up during it, at the spin-up rate, before the next stage
         public bool Spinup;
 
         // This leaks KSPStage information into the logical plan and is only valid for COAST_DEDICATED
@@ -55,10 +55,11 @@ namespace MechJebLib.PSG
 
             RemoveInvalidCoasts();
             ComputeSkipToNextBurn();
+            GuideFirstBurn();
 
-            // the spin-up rides on a guided coast only
+            // the spin-up rides on a guided coast only, and not on one during a stage, whose stage burns on guided after it
             foreach (LogicalPlanStage stage in Stages)
-                if (stage.StageType == StageType.BURN || stage.Unguided)
+                if (stage.StageType == StageType.BURN || stage.StageType == StageType.COAST_DURING || stage.Unguided)
                     stage.Spinup = false;
         }
 
@@ -69,6 +70,20 @@ namespace MechJebLib.PSG
 
             if (Stages.Count > 0 && Stages[Stages.Count - 1].StageType != StageType.BURN)
                 Stages.RemoveAt(Stages.Count - 1);
+        }
+
+        // PSG always steers the first burn, the ascent from the pad: the PSG Stages window has no Guided switch for it, and a
+        // plan saved or hand-edited with it unguided is made guided here.  The first burn is the bottom of the list (a coast at
+        // either end is already gone); a coast during it splits it in two, and both parts are guided.
+        private void GuideFirstBurn()
+        {
+            int last = Stages.Count - 1;
+            if (last < 0)
+                return;
+
+            Stages[last].Unguided = false;
+            if (last >= 2 && Stages[last - 1].StageType == StageType.COAST_DURING)
+                Stages[last - 2].Unguided = false;
         }
 
         private void ComputeSkipToNextBurn()

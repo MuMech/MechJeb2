@@ -14,6 +14,15 @@ namespace KodeKit
         /// Marks a row while <paramref name="needs"/> is true: its edit field gets a frame and its label the caution colour. The label is
         /// the row's first text outside the field. Call it after the row is built, like ToneText.
         /// </summary>
+        public void Attention(Headless.IPart row, Func<bool> needs)
+        {
+            // a look only: a headless window has none
+            if (!InHeadless(row)) Attention(ObjectOf(row).GetComponent<Layout>(), needs);
+        }
+
+        /// <summary>
+        /// <see cref="Attention(Headless.IPart, Func{bool})"/> on a uGUI row: its field framed, its first text in the caution colour.
+        /// </summary>
         public void Attention(Layout row, Func<bool> needs)
         {
             TMP_InputField field = row.GetComponentInChildren<TMP_InputField>(true);
@@ -44,6 +53,12 @@ namespace KodeKit
                 shown = v;
                 frame.enabled = v;
             });
+        }
+
+        /// <summary><see cref="Badge(UIButton, Func{bool})"/> on a button part; a look only, so nothing in a headless window.</summary>
+        public void Badge(Headless.IPart button, Func<bool> show)
+        {
+            if (!InHeadless(button)) Badge(ObjectOf(button).GetComponent<UIButton>(), show);
         }
 
         /// <summary>

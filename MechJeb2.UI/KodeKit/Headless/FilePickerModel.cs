@@ -1,6 +1,4 @@
-#if !CSHARP_7_3
 #nullable disable
-#endif
 using System;
 using System.Collections.Generic;
 
@@ -423,9 +421,9 @@ namespace KodeKit.Headless
             (slots ?? (slots = new[]
             {
                 new PartSlot("tree", PartRole.Tree),
-                new PartSlot("node", PartRole.TreeItem, true, nameOf: i => "node." + Tree.VisibleRows[i].Node.Key),
+                new PartSlot("node", PartRole.TreeItem, true, nameOf: i => "node." + Tree.VisibleRows[i].Node.Key, style: StyleParts.ListRow),
                 new PartSlot("path", PartRole.Navigation),
-                new PartSlot("confirm", PartRole.Button)
+                new PartSlot("confirm", PartRole.Button, style: StyleParts.Button)
             }))[slot];
 
         public int ItemCount(int slot) => slot == TreeSlot || slot == PathSlot || slot == ConfirmSlot ? 1 : slot == NodeSlot ? Tree.VisibleRows.Count : 0;

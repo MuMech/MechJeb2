@@ -156,6 +156,15 @@ namespace MuMech
 
         public override void OnFixedUpdate()
         {
+            // a warp to the hoverslam burn keeps the simulation running until it ends, however it ends (here, Abort, kOS): the
+            // prediction switched off under it would end the warp
+            bool simUser = warping && warpTarget == WarpTarget.HoverslamBurn;
+            if (Core.Hoverslam != null && simUser != Core.Hoverslam.Users.Contains(this))
+            {
+                if (simUser) Core.Hoverslam.Users.Add(this);
+                else Core.Hoverslam.Users.Remove(this);
+            }
+
             if (!warping) return;
 
             // the player or another mod stopped the warp: that ends this one

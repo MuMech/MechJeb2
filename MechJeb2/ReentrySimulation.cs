@@ -25,6 +25,9 @@ namespace MuMech
 
         // which kind of run this is, for the predictor when the run throws (the result carries it otherwise)
         public bool InputMultiplierHasError => _inputMultiplierHasError;
+
+        // set by the predictor when it starts the run: which of its clears the run belongs to
+        public int Generation;
         private double _inputDT;
 
         //parameters of the problem:
@@ -54,7 +57,17 @@ namespace MuMech
         private Vector3d _sunFromBody;
         private double   _reentryHeatScale;
 
+        // the seasonal terms of stock's air temperature (CelestialBody.GetAtmoThermalStats), which follow the body's own orbit around
+        // the sun and so barely change during a run
+        private double _axialTemperatureSunBias;
+        private double _eccentricityTemperatureBias;
+
         private double _maxThrustAccel;
+
+        // The braking stage's exhaust velocity (vacuum Isp * g0) and its Δv left: the thrust acceleration grows as the burn spends
+        // mass, a0 * exp(dv / ve), up to the stage's burnout. 0: the acceleration stays at its start value.
+        private double _exhaustVelocity;
+        private double _stageDeltaV;
 
         // This is the height of the ground at the point we think we will land. It is infact calculated by getting the height of the previous prediction. It is used to decide when the parachutes will be deployed.
         private double _probableLandingSiteASL;
@@ -77,7 +90,8 @@ namespace MuMech
         private double _heldAoA;
 
         private bool _orbitReenters;
-        private readonly ReferenceFrame _referenceFrame = new ReferenceFrame();
+        // a new one each run: the result keeps it, and the pooled simulation is borrowed again while the result is still drawn
+        private ReferenceFrame _referenceFrame;
 
         private double _dt;
 
@@ -135,12 +149,15 @@ namespace MuMech
         public static ReentrySimulation Borrow(Orbit initialOrbit, double ut, SimulatedVessel vessel, SimCurves simcurves,
             IDescentSpeedPolicy descentSpeedPolicy, double decelEndAltitudeASL, double maxThrustAccel, double parachuteSemiDeployMultiplier,
             double probableLandingSiteASL, bool multiplierHasError, double dt, double minDT, double maxOrbits, bool noSKiptoFreefall,
-            bool entryPrograde = false, double entryAoADegrees = 0, double entryPitchTorque = 0)
+            bool entryPrograde = false, double entryAoADegrees = 0, double entryPitchTorque = 0, double exhaustVelocity = 0,
+            double stageDeltaV = 0)
         {
             ReentrySimulation sim = _pool.Borrow();
             sim.Init(initialOrbit, ut, vessel, simcurves, descentSpeedPolicy, decelEndAltitudeASL, maxThrustAccel,
                 parachuteSemiDeployMultiplier, probableLandingSiteASL, multiplierHasError, dt, minDT, maxOrbits, noSKiptoFreefall,
                 entryPrograde, entryAoADegrees, entryPitchTorque);
+            sim._exhaustVelocity = exhaustVelocity;
+            sim._stageDeltaV = stageDeltaV;
             return sim;
         }
 
@@ -199,11 +216,13 @@ namespace MuMech
             _bodyUp = body.bodyTransform.up;
             _sunFromBody = FlightGlobals.Bodies[0].position - body.position;
             _reentryHeatScale = HighLogic.CurrentGame.Parameters.Difficulty.ReentryHeatScale;
+            SetSeasonalTemperatureBias(body);
             _maxThrustAccel = maxThrustAccel;
             _probableLandingSiteASL = probableLandingSiteASL;
             _probableLandingSiteRadius = probableLandingSiteASL + _bodyRadius;
+            _referenceFrame = new ReferenceFrame();
             _referenceFrame.UpdateAtCurrentTime(initialOrbit.referenceBody);
-            _orbitReenters = OrbitReenters(initialOrbit);
+            _orbitReenters = OrbitReenters(_initialOrbit, ut, decelEndAltitudeASL);
 
             // This calls some Unity function so it should be done outside the thread
             if (_orbitReenters)
@@ -323,7 +342,7 @@ namespace MuMech
                 {
                     if (spareTrajectory != null)
                         ListPool<AbsoluteVector>.Instance.Release(spareTrajectory);
-                    vessel.Release();
+                    vessel?.Release();
                     simCurves.Release();
                 });
             }
@@ -331,7 +350,26 @@ namespace MuMech
             return _result;
         }
 
-        private bool OrbitReenters(Orbit initialOrbit) => initialOrbit.PeR < _decelRadius || initialOrbit.PeR < _aerobrakedRadius;
+        // Whether a simulation of this orbit from ut has anything to fly; called on the main thread
+        public static bool OrbitReenters(Orbit initialOrbit, double ut, double decelEndAltitudeASL)
+        {
+            CelestialBody body = initialOrbit.referenceBody;
+            double decelRadius = body.Radius + decelEndAltitudeASL;
+            double aerobrakedRadius = body.Radius + body.RealMaxAtmosphereAltitude();
+            if (initialOrbit.PeR >= decelRadius && initialOrbit.PeR >= aerobrakedRadius)
+                return false;
+
+            // A hyperbola's next periapsis is in the past once it is passed: on its way out and above the atmosphere and the braking
+            // altitude, it never comes back down.
+            if (initialOrbit.eccentricity >= 1)
+            {
+                Vector3d pos = initialOrbit.WorldBCIPositionAtUT(ut);
+                if (Vector3d.Dot(pos, initialOrbit.WorldOrbitalVelocityAtUT(ut)) > 0 && pos.magnitude > Math.Max(decelRadius, aerobrakedRadius))
+                    return false;
+            }
+
+            return true;
+        }
 
         private bool Landed() => _x.magnitude < _probableLandingSiteRadius;
 
@@ -460,11 +498,12 @@ namespace MuMech
                 double speedOfSound = _mainBody.GetSpeedOfSound(Pressure(xForChuteSim), airDensity);
                 double velocity = airVel.magnitude;
                 double mach = Math.Min(velocity / speedOfSound, 50f);
-                double shockTemp = ShockTemperature(velocity, mach);
+                // the chutes test the vessel's external temperature: the air's, or the shock's when it is hotter, as stock's
+                double shockTemp = Math.Max(GetTemperature(xForChuteSim, altASL), ShockTemperature(velocity, mach));
 
                 // check if the parachute will open in the next frame or if that frame will be underground
                 bool willChutesOpen = altASL < _probableLandingSiteASL || _vessel.WillChutesDeploy(altAGL, altASL, _probableLandingSiteASL, pressure,
-                    shockTemp, _t, _parachuteSemiDeployMultiplier);
+                    shockTemp, mach, airDensity, _t, _parachuteSemiDeployMultiplier);
 
                 double nextDT;
                 double errorMagnitude = Math.Max(errorv.magnitude, 10e-6);
@@ -496,6 +535,19 @@ namespace MuMech
                 else if (sqrStartDist < 10000 * 10000)
                     nextDT = Math.Min(nextDT, 1);
 
+                // Braking to the descent speed policy in vacuum: LimitSpeed acts once per step, outside the error estimate, so the
+                // step grows to its cap and one step can cross the deceleration end from hundreds of meters above it, where the
+                // policy has no limit left: the rest of the descent then falls unbraked, and where that happens moves from run to
+                // run. Each step goes at most a tenth of the height left above the deceleration end.
+                if (_descentSpeedPolicy != null && !_bodyHasAtmosphere)
+                {
+                    double heightLeft = (_x + dx).magnitude - _decelRadius;
+                    double speed = (_v + dv).magnitude;
+                    // below it the final descent brakes once per step too (FinalDescent below); without speed there is no cap
+                    double cap = heightLeft > 0 ? 0.1 * heightLeft / speed : 0.2;
+                    nextDT = Math.Min(nextDT, Math.Max(MinDT, cap));
+                }
+
                 if ((errorMagnitude > TOL || willChutesOpen) && _dt > MinDT)
                 {
                     _dt = nextDT;
@@ -504,7 +556,7 @@ namespace MuMech
                 else
                 {
                     _maxDragGees = Math.Max(_maxDragGees, _lastRecordedDrag.magnitude / 9.81f);
-                    bool parachutesDeploying = _vessel.Simulate(altAGL, altASL, _probableLandingSiteASL, pressure, shockTemp, _t,
+                    bool parachutesDeploying = _vessel.Simulate(altAGL, altASL, _probableLandingSiteASL, pressure, shockTemp, mach, airDensity, _t,
                         _parachuteSemiDeployMultiplier);
                     if (parachutesDeploying) _entryPhase = false; // the landing turns retrograde under its parachutes
                     _x += dx;
@@ -522,16 +574,71 @@ namespace MuMech
             if (_descentSpeedPolicy == null) return;
 
             Vector3d surfaceVel = SurfaceVelocity(_x, _v);
-            double maxAllowedSpeed = _descentSpeedPolicy.MaxAllowedSpeed(_x, surfaceVel);
+            // the landing builds its policy each tick from the thrust acceleration of that tick, which grows as the burn spends mass
+            double thrustAccel = ThrustAccelNow();
+
+            if (!_bodyHasAtmosphere && _x.magnitude < _decelRadius)
+            {
+                FinalDescent(surfaceVel, thrustAccel);
+                return;
+            }
+
+            double maxAllowedSpeed = _descentSpeedPolicy is IThrustDescentSpeedPolicy thrustPolicy
+                ? thrustPolicy.MaxAllowedSpeed(_x, surfaceVel, thrustAccel)
+                : _descentSpeedPolicy.MaxAllowedSpeed(_x, surfaceVel);
             if (surfaceVel.magnitude > maxAllowedSpeed)
             {
-                double dV = Math.Min(surfaceVel.magnitude - maxAllowedSpeed, _dt * _maxThrustAccel);
-                _entryPhase = false; // the deceleration burn: the landing turns retrograde
-                surfaceVel -= dV * surfaceVel.normalized;
-                _deltaVExpended += dV;
-                _v = surfaceVel + Vector3d.Cross(_bodyAngularVelocity, _x);
+                double dV = Math.Min(surfaceVel.magnitude - maxAllowedSpeed, _dt * thrustAccel);
+                Brake(surfaceVel - dV * surfaceVel.normalized, dV);
             }
         }
+
+        // Applies a burn of dV that left the surface velocity at surfaceVel: the landing turns retrograde.
+        private void Brake(Vector3d surfaceVel, double dV)
+        {
+            _entryPhase = false;
+            _deltaVExpended += dV;
+            _v = surfaceVel + Vector3d.Cross(_bodyAngularVelocity, _x);
+        }
+
+        // Below the deceleration end in vacuum the landing kills the horizontal speed (KillHorizontalVelocity, or FinalDescent with
+        // more than 5 m/s of it: full thrust retrograde), then comes down on FinalDescent's profile (FinalDescent.ProfileSpeed).
+        // Without this the simulation fell from the deceleration end with the speed it had, and
+        // its point lay downrange of where the landing comes down.
+        private void FinalDescent(Vector3d surfaceVel, double thrustAccel)
+        {
+            Vector3d up = _x.normalized;
+            double vertical = Vector3d.Dot(surfaceVel, up);
+            Vector3d horizontal = surfaceVel - vertical * up;
+            double burn = _dt * thrustAccel;
+            double dV;
+
+            if (horizontal.magnitude > 5)
+            {
+                dV = Math.Min(surfaceVel.magnitude, burn);
+                surfaceVel -= dV * surfaceVel.normalized;
+            }
+            else
+            {
+                double g = _gravParameter / _x.sqrMagnitude;
+                double height = Math.Max(_x.magnitude - _probableLandingSiteRadius, 0);
+                double profileSpeed = Landing.FinalDescent.ProfileSpeed(height, thrustAccel - g, 0);
+                // the horizontal speed left goes first, then the vertical speed down to the profile's (none when slower)
+                double dH = Math.Min(horizontal.magnitude, burn);
+                double dVert = Math.Min(Math.Max(-vertical - profileSpeed, 0), burn - dH);
+                surfaceVel -= dH * horizontal.normalized;
+                surfaceVel += dVert * up;
+                dV = dH + dVert;
+            }
+
+            if (dV <= 0) return;
+            Brake(surfaceVel, dV);
+        }
+
+        private double ThrustAccelNow() =>
+            _exhaustVelocity > 0
+                ? _maxThrustAccel * Math.Exp(Math.Min(_deltaVExpended, _stageDeltaV) / _exhaustVelocity)
+                : _maxThrustAccel;
 
         private void RecordTrajectory() => _trajectory.Add(_referenceFrame.ToAbsolute(_x, _t));
 
@@ -712,7 +819,28 @@ namespace MuMech
                     _mainBody.atmosphereGasMassLapseRate);
         }
 
-        // Lifted from the Trajectories mod.
+        // CelestialBody.GetAtmoThermalStats's seasonal terms, read on the main thread
+        private void SetSeasonalTemperatureBias(CelestialBody body)
+        {
+            _axialTemperatureSunBias = 0;
+            _eccentricityTemperatureBias = 0;
+
+            CelestialBody sun = FlightGlobals.Bodies[0];
+            if (!body.atmosphere || body == sun)
+                return;
+
+            CelestialBody bodyAroundSun = CelestialBody.GetBodyReferencing(body, sun);
+            Orbit orbit = bodyAroundSun?.orbit;
+            if (orbit == null)
+                return;
+
+            float trueAnomalyDegrees = ((float)orbit.trueAnomaly * Mathf.Rad2Deg + 360f) % 360f;
+            _axialTemperatureSunBias = body.axialTemperatureSunBiasCurve.Evaluate(trueAnomalyDegrees);
+            if (orbit.eccentricity != 0)
+                _eccentricityTemperatureBias = body.eccentricityTemperatureBiasCurve.Evaluate((float)((orbit.radius - orbit.PeR) / (orbit.ApR - orbit.PeR)));
+        }
+
+        // Lifted from the Trajectories mod, with the terms of stock's CelestialBody.GetAtmoThermalStats.
         private double GetTemperature(Vector3d position, double altitude)
         {
             if (!_mainBody.atmosphere)
@@ -739,10 +867,25 @@ namespace MuMech
             float sunBodyMinDot = (1.0f + Mathf.Cos(sunPolarAngle + bodyPolarAngle)) * 0.5f;
             float sunDotCorrected = (1.0f + Vector3.Dot(sunVector,
                 Quaternion.AngleAxis(45f * Mathf.Sign((float)_mainBody.rotationPeriod), bodyUp) * up)) * 0.5f;
-            float sunDotNormalized = (sunDotCorrected - sunBodyMinDot) / (sunBodyMaxDot - sunBodyMinDot);
+            // stock's day-night fraction, with its fallback where the range is too small (at the poles)
+            float sunBodyDotRange = sunBodyMaxDot - sunBodyMinDot;
+            float sunDotNormalized;
+            if (sunBodyDotRange > 0.001f)
+            {
+                sunDotNormalized = (sunDotCorrected - sunBodyMinDot) / sunBodyDotRange;
+                if (float.IsNaN(sunDotNormalized))
+                    sunDotNormalized = sunDotCorrected > 0.5f ? 1f : 0f;
+            }
+            else
+            {
+                sunDotNormalized = sunBodyMinDot + sunBodyDotRange * 0.5f;
+            }
+
+            // the axial term is the season's bias, scaled by the latitude
             double atmosphereTemperatureOffset = _simCurves.LatitudeTemperatureBiasCurve.Evaluate(time) +
                 (double)_simCurves.LatitudeTemperatureSunMultCurve.Evaluate(time) * sunDotNormalized +
-                _simCurves.AxialTemperatureSunMultCurve.Evaluate(sunAxialDot);
+                _axialTemperatureSunBias * _simCurves.AxialTemperatureSunMultCurve.Evaluate(time) +
+                _eccentricityTemperatureBias;
 
             double temperature;
             if (!_mainBody.atmosphereUseTemperatureCurve)
@@ -832,6 +975,7 @@ namespace MuMech
             public double TimeToComplete;
 
             public ulong ID; // give each set of results a new id so we can check to see if the result has changed.
+            public int Generation; // the predictor's generation of the run (ReentrySimulation.Generation)
             public Outcome Outcome;
             public Exception Exception;
 
@@ -950,25 +1094,64 @@ namespace MuMech
 
             public Orbit AeroBrakeOrbit() => MuUtils.OrbitFromStateVectors(WorldAeroBrakePosition(), WorldAeroBrakeVelocity(), Body, EndUT);
 
-            public Disposable<List<Vector3d>> WorldTrajectory(double timeStep, bool world = true)
+            // the frame the coast's points are made in, now: an absolute vector names a point on the body and a time, whatever frame made it
+            private readonly ReferenceFrame _nowFrame = new ReferenceFrame();
+
+            // in space, ending on the landing point (see ReferenceFrame.WorldPositionToDraw); otherwise over the ground as it is now
+            private Vector3d Position(AbsoluteVector absolute, bool world, double now) =>
+                world ? ReferenceFrame.WorldPositionToDraw(absolute, now, Share(absolute.UT, now)) : ReferenceFrame.BodyPositionAtCurrentTime(absolute);
+
+            // the share of the time from now to the end that is left at ut: 1 at now, 0 at the end
+            private double Share(double ut, double now) => EndUT > now ? UtilMath.Clamp((EndUT - ut) / (EndUT - now), 0, 1) : 0;
+
+            /// <summary>
+            ///     The path to draw, in world coordinates, from the vessel at <paramref name="now" /> to the end, a point every
+            ///     <paramref name="timeStep" /> seconds: the vessel's position, the coast on its current <paramref name="orbit" /> until
+            ///     the simulated path starts (a run in vacuum skips the coast and records from the braking on), then the simulated path
+            ///     from now on (what the vessel has flown since the run started is left out). The run started from the state of its
+            ///     start, so the vessel can be elsewhere now (it burned since): the gap between the vessel and the path at now is spread
+            ///     over the path, all of it at the vessel and none at the end, so the line leaves from the vessel and still ends on the
+            ///     landing point. <paramref name="world" />: the path in space, which also ends on the landing point (see
+            ///     <see cref="ReferenceFrame.WorldPositionToDraw" />); otherwise the path over the ground as it is now.
+            /// </summary>
+            public Disposable<List<Vector3d>> TrajectoryFromNow(Orbit orbit, Vector3d vesselPosition, double now, double timeStep, bool world)
             {
                 Disposable<List<Vector3d>> ret = ListPool<Vector3d>.Instance.BorrowDisposable();
+                List<Vector3d> points = ret.value;
 
-                if (Trajectory.Count == 0) return ret;
+                if (Trajectory.Count == 0 || timeStep <= 0) return ret;
 
-                ret.value.Add(world
-                    ? ReferenceFrame.WorldPositionAtCurrentTime(Trajectory[0])
-                    : ReferenceFrame.BodyPositionAtCurrentTime(Trajectory[0]));
-                double lastTime = Trajectory[0].UT;
-                for (int i = 0; i < Trajectory.Count; i++)
+                points.Add(vesselPosition);
+
+                // the coast before the simulated path, on the vessel's orbit now
+                double pathStart = Trajectory[0].UT;
+                if (pathStart > now && orbit != null && orbit.referenceBody == Body)
+                {
+                    _nowFrame.UpdateAtCurrentTime(Body);
+                    for (double t = now + timeStep; t < pathStart; t += timeStep)
+                        points.Add(Position(_nowFrame.ToAbsolute(orbit.WorldBCIPositionAtUT(t), t), world, now));
+                }
+
+                // the first point of the path at or after now, and where the path puts the vessel now
+                int first = 0;
+                while (first < Trajectory.Count && Trajectory[first].UT < now) first++;
+                if (first == Trajectory.Count) return ret;
+
+                Vector3d gap = Vector3d.zero;
+                if (first > 0)
+                {
+                    AbsoluteVector a = Trajectory[first - 1], b = Trajectory[first];
+                    double f = (now - a.UT) / (b.UT - a.UT);
+                    gap = vesselPosition - Vector3d.Lerp(Position(a, world, now), Position(b, world, now), f);
+                }
+
+                double lastTime = double.NegativeInfinity;
+                for (int i = first; i < Trajectory.Count; i++)
                 {
                     AbsoluteVector absolute = Trajectory[i];
-                    if (absolute.UT > lastTime + timeStep)
-                    {
-                        ret.value.Add(
-                            world ? ReferenceFrame.WorldPositionAtCurrentTime(absolute) : ReferenceFrame.BodyPositionAtCurrentTime(absolute));
-                        lastTime = absolute.UT;
-                    }
+                    if (absolute.UT < lastTime + timeStep && i != Trajectory.Count - 1) continue;
+                    points.Add(Position(absolute, world, now) + Share(absolute.UT, now) * gap);
+                    lastTime = absolute.UT;
                 }
 
                 return ret;
@@ -1058,6 +1241,12 @@ namespace MuMech
         double MaxAllowedSpeed(Vector3d pos, Vector3d surfaceVel);
     }
 
+    // A policy that depends on the thrust acceleration: the simulation asks it with the acceleration the vessel will have then.
+    public interface IThrustDescentSpeedPolicy : IDescentSpeedPolicy
+    {
+        double MaxAllowedSpeed(Vector3d pos, Vector3d surfaceVel, double thrustAccel);
+    }
+
     //Why do AbsoluteVector and ReferenceFrame exist? What problem are they trying to solve? Here is the problem.
     //
     //The reentry simulation runs in a separate thread from the rest of the game. In principle, the reentry simulation
@@ -1132,6 +1321,19 @@ namespace MuMech
         //Interprets a given AbsoluteVector as a position, and returns the corresponding Vector3d position
         //in world coordinates.
         public Vector3d WorldPositionAtCurrentTime(AbsoluteVector absolute) => _referenceBody.position + WorldVelocityAtCurrentTime(absolute);
+
+        /// <summary>
+        ///     Where to draw a point of a path that ends on the ground at <paramref name="endUT" />, in space: the point is where it will be
+        ///     in space at its time, as <see cref="WorldPositionAtCurrentTime" /> puts it, turned back with the body by a share of the
+        ///     body's rotation from <paramref name="now" /> to its time, <paramref name="share" />: 1 at now, falling to 0 at the end. Far out the
+        ///     path keeps its shape in space; the end sits on the landing point under the ground as it is now, as the path over the
+        ///     ground ends, instead of the ground's rotation over the time left away from it (16 m/s on a slow moon near the ground).
+        /// </summary>
+        public Vector3d WorldPositionToDraw(AbsoluteVector absolute, double now, double share)
+        {
+            double longitude = Clamp360(absolute.Longitude - share * 360 * (now - absolute.UT) / _referenceBody.rotationPeriod);
+            return _referenceBody.position + absolute.Radius * _referenceBody.GetSurfaceNVector(absolute.Latitude, longitude);
+        }
 
         public Vector3d BodyPositionAtCurrentTime(AbsoluteVector absolute) => _referenceBody.position +
             absolute.Radius * _referenceBody.GetSurfaceNVector(absolute.Latitude,

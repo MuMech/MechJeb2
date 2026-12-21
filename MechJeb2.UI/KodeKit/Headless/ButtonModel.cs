@@ -1,6 +1,4 @@
-#if !CSHARP_7_3
 #nullable disable
-#endif
 using System;
 using System.Collections.Generic;
 
@@ -167,8 +165,34 @@ namespace KodeKit.Headless
     /// ends at its next repeat. Like Disabled it is read live, never kept: a change of it moves no <see cref="PartsVersion"/>.</item>
     /// </list>
     /// </summary>
-    public sealed class ButtonModel : IPartProps
+    public sealed class ButtonModel : IPartProps, IAgentControl, IAgentNode
     {
+        // ---- the agent bridge: a button, its text as the label (none: the caller finds one); busy while pending; press (its action,
+        // as a click runs it) ----
+
+        string IAgentControl.Kind(CommitTarget target) => "button";
+
+        void IAgentControl.Read(CommitTarget target, ControlInfo into)
+        {
+            into.Kind = "button";
+            into.Label = AgentControl.Clean(Text);
+            into.Enabled = Enabled;
+            into.Busy = IsPending;
+            into.Actions = AgentControl.PressActions;
+        }
+
+        string IAgentNode.ShownText => Text;
+
+        bool? IAgentNode.Open => null;
+
+        bool IAgentControl.Run(CommitTarget target, string action, string[] args, ChangeSource source, out string refusal)
+        {
+            refusal = null;
+            if (action != "press") refusal = "a button takes press";
+            else Activate(source);
+            return true;
+        }
+
         readonly Action action;
         readonly Func<bool> enabled;
         readonly Func<string> text;
@@ -200,6 +224,9 @@ namespace KodeKit.Headless
         }
 
         string label;
+
+        /// <summary>The text the button shows now (the label function's; null: none), without <see cref="Label"/>'s fallback.</summary>
+        public string Text => text?.Invoke();
 
         /// <summary>Whether the button can be used now.</summary>
         public bool Enabled => enabled == null || enabled();
@@ -375,7 +402,7 @@ namespace KodeKit.Headless
         /// <summary>The slot of the hold's progress (one part while <see cref="HoldToConfirm"/> is on).</summary>
         public const int HoldSlot = 1;
 
-        static readonly PartSlot[] Slots = { new PartSlot("button", PartRole.Button), new PartSlot("hold", PartRole.Meter) };
+        static readonly PartSlot[] Slots = { new PartSlot("button", PartRole.Button, style: StyleParts.Button), new PartSlot("hold", PartRole.Meter, style: StyleParts.HoldFill) };
         readonly PartsClock clock = new PartsClock();
 
         /// <summary>Moves when the selected state or a hold changes.</summary>
@@ -392,7 +419,15 @@ namespace KodeKit.Headless
         public int SlotCount => 2;
 
         /// <summary>The button, or the hold's progress.</summary>
-        public PartSlot Slot(int slot) => Slots[slot];
+        public PartSlot Slot(int slot) => slot == 0 ? PartSlot.Restyled(ref styledButton, Slots[0], Style) : Slots[slot];
+
+        PartSlot styledButton;
+
+        /// <summary>
+        /// The style part the button is painted with (its slot's <see cref="PartSlot.Style"/>): <see cref="StyleParts.Button"/> (the
+        /// default, a role refining it), or the view's own (a list row: <see cref="StyleParts.ListRow"/>). Set by the view that draws it.
+        /// </summary>
+        public string Style { get; set; } = StyleParts.Button;
 
         /// <summary>One for the button; the hold's progress is there only while <see cref="HoldToConfirm"/> is on.</summary>
         public int ItemCount(int slot) => slot == HoldSlot ? (holdToConfirm ? 1 : 0) : 1;

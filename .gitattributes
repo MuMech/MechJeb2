@@ -20,3 +20,4 @@
 
 bin/* text eol=lf
 MechJeb2/copy_build.sh eol=lf
+.claude/skills/*/scripts/*.sh eol=lf

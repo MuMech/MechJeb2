@@ -16,76 +16,64 @@ namespace MuMech
 {
     public class MechJebModuleHoverslamSimulation : ComputerModule
     {
+        // The seconds until the coast meets the terrain, from the orbit alone (the simulation needn't run): NaN in orbit or landed, 0
+        // when the orbit never reaches the terrain's radius.
         // TODO: have the integrator produce this value in the background thread
         // (this isn't as expensive as an ODE integrator but there is multiple kepler solves every tick)
-        [ValueInfoItem("#MechJeb_HoverslamImpact", InfoItem.Category.Hoverslam, tooltip = "#MechJeb_HoverslamImpact_tooltip")] //Impact
-        public string Impact()
+        internal double ImpactCountdown()
         {
-            if (Orbit.PeA > 0 || Vessel.Landed) return "N/A";
+            if (Orbit.PeA > 0 || Vessel.Landed) return double.NaN;
 
             double impactTime = VesselState.Time;
             try
             {
                 for (int iter = 0; iter < 10; iter++)
                 {
-                    Vector3d impactPosition = Orbit.WorldPositionAtUT(impactTime);
-                    double terrainRadius = MainBody.Radius + MainBody.TerrainAltitude(impactPosition);
+                    // the ground under that point at impactTime: the body turns until then
+                    MainBody.GetLatLngAltAtUT(impactTime, Orbit.WorldBCIPositionAtUT(impactTime), out double lat, out double lng, out _);
+                    double terrainRadius = MainBody.Radius + MainBody.TerrainAltitude(lat, lng);
                     impactTime = Orbit.NextTimeOfRadius(VesselState.Time, terrainRadius);
                 }
             }
             catch (ArgumentException)
             {
-                return GuiUtils.TimeToDHMS(0, 1);
+                return 0;
             }
             catch (ArithmeticException)
             {
-                return GuiUtils.TimeToDHMS(0, 1);
+                return 0;
             }
 
-            return GuiUtils.TimeToDHMS(impactTime - VesselState.Time, 1);
+            return impactTime - VesselState.Time;
         }
 
-        // TODO: this shows numbers like e.g. -1.2s in flight if the cycles/second is 1.0s -- not sure how to fix
-        [ValueInfoItem("#MechJeb_HoverslamIgnition", InfoItem.Category.Hoverslam, tooltip = "#MechJeb_HoverslamIgnition_tooltip")] //Ignition
-        public string Ignition() =>
-            Orbit.PeA > 0 || Vessel.Landed ? "N/A" : GuiUtils.TimeToDHMS(IgnitionCountdown, 1);
+        // TODO: the ignition countdown shows numbers like e.g. -1.2s in flight if the cycles/second is 1.0s -- not sure how to fix
+        // TODO: DeltaV counts down even if you don't ignite and i'm not entirely certain what to do about it
+        // TODO: DeltaV doesn't account for planned vertical descent deltaV
 
-        [ValueInfoItem("#MechJeb_HoverslamTouchdown", InfoItem.Category.Hoverslam, tooltip = "#MechJeb_HoverslamTouchdown_tooltip")] //Touchdown
-        public string Touchdown() =>
-            Orbit.PeA > 0 || Vessel.Landed ? "N/A" : GuiUtils.TimeToDHMS(LandingCountdown, 1);
-
-        // TODO: This counts down even if you don't ignite and i'm not entirely certain what to do about it
-        // TODO: this doesn't account for planned vertical descent deltaV
-        [ValueInfoItem("#MechJeb_HoverslamDeltaV", InfoItem.Category.Hoverslam, tooltip = "#MechJeb_HoverslamDeltaV_tooltip")] //Hoverslam Δv
-        public string HoverslamDeltaV() => IsFinite(DeltaV) ? DeltaV.ToSI() + "m/s" : "N/A";
-
-        [ValueInfoItem("#MechJeb_HoverslamCoordinates", InfoItem.Category.Hoverslam, width = 90, tooltip = "#MechJeb_HoverslamCoordinates_tooltip")] //Coordinates
-        public string HoverslamCoordinates() => Coordinates.ToStringDMS(Lat, Lng, true);
-
-        [ValueInfoItem("#MechJeb_HoverslamBiome", InfoItem.Category.Hoverslam, tooltip = "#MechJeb_HoverslamBiome_tooltip")] //Biome
+        // the biome of the predicted landing site (kOS's BIOME)
         public string Biome() => IsFinite(LandingUT) ? MainBody.GetExperimentBiomeSafe(Lat, Lng) : "N/A";
 
-        [ValueInfoItem("#MechJeb_HoverslamSlope", InfoItem.Category.Hoverslam, format = "F2", units = "°", tooltip = "#MechJeb_HoverslamSlope_tooltip")] //Slope
+        // the terrain at the predicted landing site, in degrees and in metres above sea level
         public double Slope;
-
-        [ValueInfoItem("#MechJeb_HoverslamTerrainAltitude", InfoItem.Category.Hoverslam, format = "F1", units = "m", tooltip = "#MechJeb_HoverslamTerrainAltitude_tooltip")] //Terrain altitude
         public double TerrainAltitude;
 
-        [ToggleInfoItem("#MechJeb_HoverslamMapLandingPrediction", InfoItem.Category.Hoverslam, tooltip = "#MechJeb_HoverslamMapLandingPrediction_tooltip"), Persistent(pass = (int)(Pass.GLOBAL | Pass.TYPE))]
-        //Map landing prediction
+        [Persistent(pass = (int)(Pass.GLOBAL | Pass.TYPE))]
         public bool MapLandingPrediction = true;
 
-        [EditableInfoItem("#MechJeb_HoverslamSimRecalcInterval", InfoItem.Category.Hoverslam, width = 50, rightLabel = "s", expandWidth = true, tooltip = "#MechJeb_HoverslamSimRecalcInterval_tooltip"), Persistent(pass = (int)(Pass.GLOBAL | Pass.TYPE))]
-        //Simulation recalc interval
+        [Persistent(pass = (int)(Pass.GLOBAL | Pass.TYPE))]
         public readonly EditableDouble SimRecalcInterval = new EditableDouble(1.0);
 
-        [EditableInfoItem("#MechJeb_HoverslamVerticalAuthority", InfoItem.Category.Hoverslam, width = 50, rightLabel = "%", expandWidth = true, tooltip = "#MechJeb_HoverslamVerticalAuthority_tooltip"), Persistent(pass = (int)(Pass.GLOBAL | Pass.TYPE))]
-        //Vertical phase authority
+        [Persistent(pass = (int)(Pass.GLOBAL | Pass.TYPE))]
         public readonly EditableDoubleMult VerticalAuthority = EditableRanges.Of(new EditableDoubleMult(0.5, 0.01), 0, 1);
 
-        [EditableInfoItem("#MechJeb_HoverslamVerticalAltitude", InfoItem.Category.Hoverslam, width = 50, rightLabel = "m", expandWidth = true, tooltip = "#MechJeb_HoverslamVerticalAltitude_tooltip"), Persistent(pass = (int)(Pass.GLOBAL | Pass.TYPE))]
-        //Vertical phase altitude
+        [Persistent(pass = (int)(Pass.GLOBAL | Pass.TYPE))]
         public readonly EditableDouble VerticalAltitude = new EditableDouble(100);
+
+        // the share of the thrust the burn's plan leaves spare, for the autopilot's throttle to make up a late burn; only when the
+        // engines can throttle down that far (PlannedThrottle)
+        [Persistent(pass = (int)(Pass.GLOBAL | Pass.TYPE))]
+        public readonly EditableDoubleMult ThrustReserve = EditableRanges.Of(new EditableDoubleMult(0.1, 0.01), 0, 0.5);
 
         // TODO: push throttle limiters into simulation:  minthrottle, maxthrottle, maxaccel
         // TODO: disable maxQ throttle limiter -- you want more throttle to reduce dynamic pressure on landing (sse issue #706)
@@ -121,22 +109,55 @@ namespace MuMech
         public double DeltaV;
         public double FinalDescentSpeed; // should be positive
         public Vector3d IgnitionAttitude;
+
+        /// <summary>
+        ///     The throttle the plan burns at: 1 less the thrust reserve, or 1 when the active engines can't throttle down that far
+        ///     (throttle-locked engines, or none active yet).
+        /// </summary>
+        public double PlannedThrottle = 1;
+
+        /// <summary>
+        ///     The last published run's ignition less the time of the state it started from: during the burn, how far the vessel is
+        ///     ahead of the plan (positive: it could coast that long) or behind it (negative). NaN with no run.
+        /// </summary>
+        internal double PlanLead = double.NaN;
+
+        /// <summary>Counts the runs published, for a user that acts once per run.</summary>
+        internal int RunsPublished;
+
+        // the time of the state the running job started from
+        private double _runStartUT = double.NaN;
+
+        // the throttle a plan burns at now: 1 less the reserve, when the active engines reach down to it
+        private double ReachableThrottle()
+        {
+            double f = 1 - Clamp(ThrustReserve.Val, 0, 0.5);
+            double max = VesselState.MaxThrustAcceleration;
+            return max > 0 && VesselState.MinThrustAcceleration <= f * max + 1e-9 ? f : 1;
+        }
         // ReSharper restore MemberCanBePrivate.Global
+
+        /// <summary>
+        ///     The predicted path over the ground, from the run's start: the coast, the burn down to the vertical phase's altitude
+        ///     (<see cref="LandingUT" />), then the vertical phase down to the ground at the touchdown time, which slows evenly from the final descent speed. Empty with no
+        ///     prediction.
+        /// </summary>
+        public readonly List<AbsoluteVector> Path = new List<AbsoluteVector>();
+
+        private readonly ReferenceFrame _pathFrame = new ReferenceFrame();
 
         private double _lastCycleUT;
 
         private readonly HoverslamSimulation.HoverslamSimulationManager _manager = new HoverslamSimulation.HoverslamSimulationManager();
         private readonly HoverslamSimulation _hoverslam = new HoverslamSimulation();
 
-        public MechJebModuleHoverslamSimulation(MechJebCore core) : base(core)
-        {
-        }
+        // No prediction until a run publishes one. The fields' defaults (LandingUT 0, Lat/Lng 0) read as a finite
+        // prediction, and a module that is never enabled never resets them, so the map marker would show at 0°, 0°.
+        public MechJebModuleHoverslamSimulation(MechJebCore core) : base(core) => ClearResults();
 
-        public override void OnStart(PartModule.StartState state)
-        {
-            Enabled = HighLogic.LoadedSceneIsFlight;
-            Core.AddToPostDrawQueue(DrawMapViewLanding);
-        }
+        // Off until a user turns it on through Users: the Hoverslam window's prediction switch (also a custom window item), the
+        // hoverslam autopilot while engaged, the Warp Helper while it warps to the hoverslam burn, and kOS.
+        public override void OnStart(PartModule.StartState state) => Core.AddToPostDrawQueue(DrawMapViewLanding);
 
         private void DrawMapViewLanding()
         {
@@ -151,19 +172,43 @@ namespace MuMech
 
         protected override void OnModuleEnabled() => Reset();
 
-        protected override void OnModuleDisabled() => Reset();
+        // with no user left (the autopilot is one while engaged), the planned descent speed goes too
+        protected override void OnModuleDisabled()
+        {
+            Reset();
+            FinalDescentSpeed = 0;
+        }
 
-        private void Reset()
+        // the job running when Reset cancelled it: what it leaves when it stops belongs to the state before the reset
+        private bool _discardResult;
+
+        // the last failure logged: a failing run is retried every interval, so it is logged once until it changes
+        private string? _lastFailure;
+
+        private void ClearResults()
         {
             LandingPosition = new Vector3d(double.NaN, double.NaN, double.NaN);
             IgnitionUT = double.NaN;
             LandingUT = double.NaN;
+            Path.Clear();
             DeltaV = double.NaN;
             IgnitionAttitude = new Vector3d(double.NaN, double.NaN, double.NaN);
             Lat = 0;
             Lng = 0;
+            Slope = 0;
+            TerrainAltitude = 0;
             FinalThrustAccel = -1;
+            PlanLead = double.NaN;
+            // FinalDescentSpeed and PlannedThrottle stay: the autopilot's burn steers by it after the simulation resets in the last metres
+        }
+
+        private void Reset()
+        {
+            ClearResults();
             _hoverslam.Cancel();
+            // a stopped job's result is dropped now; a running one's when it stops
+            if (!_hoverslam.TryMarkReady())
+                _discardResult = true;
             _lastCycleUT = 0;
         }
 
@@ -182,9 +227,11 @@ namespace MuMech
                     continue;
 
                 lastNonZeroIndex = mjPhase;
-                double bt = stage.DeltaTime < burnTime ? stage.DeltaTime : burnTime;
+                // the plan burns the stage at PlannedThrottle, so for longer
+                double stageTime = stage.DeltaTime / PlannedThrottle;
+                double bt = stageTime < burnTime ? stageTime : burnTime;
 
-                dv += Astro.DeltaVFromMassThrustIspBurntime(stage.StartMass, stage.Thrust, stage.Isp, bt);
+                dv += Astro.DeltaVFromMassThrustIspBurntime(stage.StartMass, stage.Thrust * PlannedThrottle, stage.Isp, bt);
                 burnTime -= bt;
             }
 
@@ -194,7 +241,7 @@ namespace MuMech
             {
                 FuelStats stage = _vacStats[lastNonZeroIndex];
 
-                dv += stage.Thrust / stage.EndMass * burnTime;
+                dv += stage.Thrust * PlannedThrottle / stage.EndMass * burnTime;
             }
 
             return dv;
@@ -216,19 +263,39 @@ namespace MuMech
                 return;
             }
 
+            // a finished run is published at once, not at the next interval: the first result after the module is turned on (an
+            // autopilot engaged with the prediction off, under warp too) waits only for the solve
+            if (_hoverslam.IsCompleted || _hoverslam.IsFaulted || _hoverslam.IsCancelled)
+                PublishRun();
+
             if (VesselState.Time < _lastCycleUT + SimRecalcInterval * TimeWarp.CurrentRate)
                 return;
 
             Core.StageStats.RequestUpdate();
 
+            // no stages, no landing: nothing published from an earlier run stays
             if (_vacStats.Count <= 0)
-                return;
-
-            if (_hoverslam.IsRunning)
-                return;
-
-            if (_hoverslam.IsCompleted)
             {
+                ClearResults();
+                return;
+            }
+
+            if (!_hoverslam.TryMarkReady())
+                return;
+
+            StartRun(r);
+        }
+
+        private void PublishRun()
+        {
+            // the job Reset cancelled: what it left is not this flight's
+            bool discard = _discardResult;
+            _discardResult = false;
+
+            if (!discard && _hoverslam.IsCompleted)
+            {
+                _lastFailure = null;
+
                 LandingPosition = _hoverslam.Rf.V3ToWorldRotated();
                 IgnitionUT = _hoverslam.IgnitionUT;
                 IgnitionAttitude = _hoverslam.IgnitionAttitude.V3ToWorldRotated();
@@ -238,15 +305,46 @@ namespace MuMech
                 TerrainAltitude = MainBody.TerrainAltitude(Lat, Lng, !MainBody.ocean);
                 Slope = MainBody.GetPQSSlopeDegrees(Lat, Lng);
                 DeltaV = CalculateDeltaV(LandingCountdown - (IgnitionUT < VesselState.Time ? 0 : IgnitionCountdown));
+                PlanLead = IgnitionUT - _runStartUT;
+                RunsPublished++;
+                PublishPath();
             }
 
-            if (_hoverslam.IsFaulted && _hoverslam.Exception != null)
-                Print($"[MechJebModuleHoverslamSimulation] {_hoverslam.Exception}");
+            else if (!discard && _hoverslam.IsFaulted)
+            {
+                // a failed run leaves nothing: the autopilot, the info items and kOS would act on the last good result
+                ClearResults();
+                string failure = _hoverslam.Exception?.ToString() ?? "no exception";
+                if (failure != _lastFailure)
+                {
+                    _lastFailure = failure;
+                    Print($"[MechJebModuleHoverslamSimulation] run failed (logged once until it changes or works): {failure}");
+                }
+            }
 
-            if (!_hoverslam.TryMarkReady())
-                return;
+            _hoverslam.TryMarkReady();
+        }
 
+        // The run's path, over the ground: its inertial positions turned into the world's axes now, then into latitude, longitude
+        // and radius at each point's time. The vertical phase ends it, straight down onto the ground.
+        private void PublishPath()
+        {
+            Path.Clear();
+            _pathFrame.UpdateAtCurrentTime(MainBody);
+
+            for (int i = 0; i < _hoverslam.PathR.Count; i++)
+                Path.Add(_pathFrame.ToAbsolute(_hoverslam.PathR[i].V3ToWorldRotated(), _hoverslam.PathUT[i]));
+
+            double touchdownUT = FinalDescentSpeed > 0 ? LandingUT + 2 * VerticalAltitude / FinalDescentSpeed : LandingUT;
+            Path.Add(new AbsoluteVector { Latitude = Lat, Longitude = Lng, Radius = MainBody.Radius + TerrainAltitude, UT = touchdownUT });
+        }
+
+        private void StartRun(double r)
+        {
             _manager.Reset();
+
+            // the plan's stages burn at PlannedThrottle: the same propellant over a longer time
+            PlannedThrottle = ReachableThrottle();
 
             V3 w = 2 * PI / MainBody.rotationPeriod * V3.northpole;
 
@@ -268,7 +366,7 @@ namespace MuMech
                 if (needsRCSUllage && IsFinite(fuelStats.RcsUllageTime) && fuelStats.RcsUllageTime > 0)
                 {
                     double m0 = fuelStats.StartMass * 1000;
-                    double thrust = fuelStats.RcsThrust;
+                    double thrust = fuelStats.RcsThrust * 1000; // kN to N, as the masses are in kg
                     double isp = fuelStats.RcsISP;
                     double bt = fuelStats.RcsUllageTime;
                     double mf = Astro.MassFromMassThrustIspBurntime(m0, thrust, isp, bt);
@@ -297,7 +395,7 @@ namespace MuMech
                     _manager.AddCoast(fuelStats.StartMass * 1000, fuelStats.StartMass * 1000, stagingDelay, fuelStats.KSPStage, mjPhase);
                 }
 
-                _manager.AddStage(fuelStats.StartMass * 1000, fuelStats.EndMass * 1000, fuelStats.Thrust * 1000, fuelStats.Isp,
+                _manager.AddStage(fuelStats.StartMass * 1000, fuelStats.EndMass * 1000, fuelStats.Thrust * 1000 * PlannedThrottle, fuelStats.Isp,
                     fuelStats.KSPStage, mjPhase);
 
                 lastKSPStage = fuelStats.KSPStage;
@@ -313,6 +411,7 @@ namespace MuMech
             FinalDescentSpeed = FinalThrustAccel < 0 ? 0 : Sqrt(Max(2.0 * (a - g) * VerticalAltitude, 0));
 
             _manager.Initial(Core.StageStats.VacR, Core.StageStats.VacV, Core.StageStats.VacT, MainBody.gravParameter, w);
+            _runStartUT = Core.StageStats.VacT;
             _manager.TargetConditions(r + VerticalAltitude, FinalDescentSpeed);
 
             _manager.Reconfigure(_hoverslam);

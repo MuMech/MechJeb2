@@ -5,30 +5,20 @@ using UnityEngine;
 
 namespace MuMech
 {
+    // The Utilities window: its open state and position. Its settings are the thrust and staging controllers' fields, and the
+    // Autostage switch is the staging controller's (MechJebModuleStagingController.Autostage), on with the window open or closed.
     public class MechJebModuleThrustWindow : DisplayModule
     {
-        [Persistent(pass = (int)Pass.LOCAL)]
-        public bool autostageSavedState;
-
         public MechJebModuleThrustWindow(MechJebCore core) : base(core) { }
 
+        // The Autostage switch was saved here as autostageSavedState: a vessel or craft that still has it gives it to the staging
+        // controller, which saves it from then on.
         public override void OnLoad(ConfigNode local, ConfigNode type, ConfigNode global)
         {
             base.OnLoad(local, type, global);
 
-            if (autostageSavedState && !Core.Staging.Users.Contains(this))
-            {
-                Core.Staging.Users.Add(this);
-            }
-        }
-
-        // The saved state is the Autostage toggle: the window as a staging user, but not as the user of a pending "autostage once"
-        public override void OnSave(ConfigNode local, ConfigNode type, ConfigNode global)
-        {
-            if (HighLogic.LoadedSceneIsFlight)
-                autostageSavedState = Core.Staging.Users.Contains(this) && !Core.Staging.IsAutostageOnceUser(this);
-
-            base.OnSave(local, type, global);
+            if (local != null && bool.TryParse(local.GetValue("autostageSavedState"), out bool on) && on)
+                Core.Staging.AutostageSwitch = Core.Staging.Autostage = true;
         }
 
         [GeneralInfoItem("#MechJeb_AutostageOnce", InfoItem.Category.Misc)] //Autostage Once
@@ -39,14 +29,14 @@ namespace MuMech
 
         /// <summary>
         ///     Active while one of its own settings acts: a limiter of the general throttle limits (not an autopilot's own, which
-        ///     apply instead while it flies), the jet flameout limiter, or its Autostage switch.
+        ///     apply instead while it flies), the jet flameout limiter, or the Autostage switch.
         /// </summary>
         public override bool IsActive()
         {
             MechJebModuleThrustController.LimitMode limiter = Core.Thrust.Limiter;
             if (limiter == MechJebModuleThrustController.LimitMode.FLAMEOUT) return true;
             if (limiter != MechJebModuleThrustController.LimitMode.NONE && Core.Thrust.LimitsOverrideUser == null) return true;
-            return Core.Staging.Enabled && Core.Staging.Users.Contains(this);
+            return Core.Staging.Enabled && Core.Staging.Autostage;
         }
 
         public override string GetName() => Localizer.Format("#MechJeb_Utilities_title"); //"Utilities"

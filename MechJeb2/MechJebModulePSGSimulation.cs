@@ -24,18 +24,22 @@ namespace MuMech
     /// <summary>What the PSG optimizer is doing, or why it is not solving (MechJebModulePSGSimulation.State).</summary>
     public enum OptimizerState
     {
-        READY,         // between two solves
-        SOLVING,       // a solve is running
-        NO_PLAN,       // no flight plan, or nothing left in it to plan
-        STAGE_ENDING,  // the current stage is about to end: the solution is frozen through staging
-        AFTER_STAGING, // a short wait after staging
-        AFTER_PHASE,   // the same wait after a phase ended without staging (the start or end of a coast during a stage)
-        ON_PAD,        // either wait before liftoff: the stage not lit yet has no phase in the solution, so its time to go reads 0
-        COAST_PAUSE,   // a long coast above the atmosphere, once a solve started there has converged: resumes 20 s before the burn
-        TERMINAL,      // terminal guidance flies the end of the burn on the frozen solution
-        UNGUIDED_ONLY, // only unguided stages are left, which the optimizer can't steer
-        FINISHED,      // guidance is done
-        RETRYING       // the problem could not be built (a setting PSG refuses): tried again every second
+        READY,           // between two solves
+        SOLVING,         // a solve is running
+        NO_PLAN,         // no flight plan, or nothing left in it to plan
+        STAGE_ENDING,    // the current stage is about to end: the solution is frozen through staging
+        AFTER_STAGING,   // a short wait after staging
+        AFTER_PHASE,     // the same wait after a phase ended without staging (the start or end of a coast during a stage)
+        ON_PAD,          // a wait before liftoff: the stage not lit yet has no phase in the solution, so its time to go reads 0
+        VERTICAL_ASCENT, // after liftoff, the vertical ascent to the pitch start height: no re-solve until guidance takes over
+        PITCHOVER,       // the pitchover, flown along the pad solution's path: no re-solve until guidance takes over
+        GRAVITY_TURN,    // the zero-lift gravity turn, flown along the pad solution's path: no re-solve until guidance takes over
+        JETTISON,        // a jettison of a cut burn's engines: no re-solve until it is back in the burn
+        COAST_PAUSE,     // a long coast above the atmosphere, once a solve started there has converged: resumes 20 s before the burn
+        TERMINAL,        // terminal guidance flies the end of the burn on the frozen solution
+        UNGUIDED_ONLY,   // only unguided stages are left, which the optimizer can't steer
+        FINISHED,        // guidance is done
+        RETRYING         // the problem could not be built (a setting PSG refuses): tried again every second
     }
 
     /// <summary>
@@ -44,6 +48,11 @@ namespace MuMech
     /// </summary>
     public class MechJebModulePSGSimulation : ComputerModule
     {
+        // the lowest closed loop threshold the field takes and the solve uses, in Pa: it must be more than zero (the optimizer's
+        // handover rows divide by it), and much below this the gravity turn runs almost out of the atmosphere and the solve
+        // fails on a rocket that never slows to it (Ascent.NeverSlows)
+        private const double MIN_CLOSED_LOOP_THRESHOLD = 100;
+
         [Persistent(pass = (int)Pass.TYPE)]
         public PersistedLogicalPlan? LogicalPlan;
 
@@ -184,6 +193,21 @@ namespace MuMech
         /// </summary>
         public double QAlphaLimit => LimitQa > 0 ? Min(LimitQa, 10000) : 0;
 
+        /// <summary>
+        ///     The dynamic pressure, past max Q, at which closed-loop guidance takes over from the zero-lift gravity turn of a
+        ///     launch from the pad in an atmosphere, in Pa ("Closed loop threshold").  Higher hands over sooner after max Q.  The
+        ///     pad solve plans the handover there by its model atmosphere, and in flight guidance takes over there by the
+        ///     vessel's own dynamic pressure if it gets there before the plan's speed (AscentStateMachine.QHandoverDue).
+        /// </summary>
+        [Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
+        public readonly EditableDouble ClosedLoopThreshold = EditableRanges.Min(new EditableDouble(2500), MIN_CLOSED_LOOP_THRESHOLD);
+
+        /// <summary>
+        ///     The closed loop threshold the pad solve plans the handover at (Ascent.AscentBuilder.PadStart's qGuidance), in Pa:
+        ///     the setting, but no lower than the field takes, for a value set some other way (kOS).
+        /// </summary>
+        internal double QGuidance => Max(ClosedLoopThreshold, MIN_CLOSED_LOOP_THRESHOLD);
+
         [Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
         public readonly EditableDouble MaxCoast = EditableRanges.Min(new EditableDouble(450), 0);
 
@@ -252,12 +276,30 @@ namespace MuMech
 
         /// <summary>
         ///     While a first solve runs, where it is, for the Ascent window: "computing the ascent, step 2 of 5, adding the unguided
-        ///     stages: 1m 12s, iteration 143, error 3.1e-02". Null otherwise, and for in-flight re-solves.
+        ///     stages: 1m 12s of at most 2m 00s, iteration 143, error 3.1e-02". Null otherwise, and for in-flight re-solves.
         /// </summary>
         public string? ProgressDetail;
 
-        /// <summary>The same, short, for the autopilot status: "computing the ascent, step 2 of 5 (1m 12s)".</summary>
+        /// <summary>
+        ///     The same, short, for the autopilot status: "computing the ascent, step 2 of 5 (1m 12s of at most 2m 00s, iteration
+        ///     143)".
+        /// </summary>
         public string? ProgressShort;
+
+        /// <summary>
+        ///     The steps of the first solve running, for the Ascent window's pips: the optimizer passes it makes if each converges, or
+        ///     the pass running when it is past them. 0 while no first solve runs.
+        /// </summary>
+        public int ProgressSteps;
+
+        /// <summary>The steps done, with a half for the one running: 1.5 while the second runs. 0 while no first solve runs.</summary>
+        public double ProgressStepsDone;
+
+        /// <summary>What the step running does, capitalized ("Adding the unguided stages"), or null while no first solve runs.</summary>
+        public string? ProgressStepName;
+
+        /// <summary>The first solve's last progress report, Pass 0 while no first solve runs.</summary>
+        public SolveProgress Progress;
 
         private int _progressPass, _progressSeconds, _progressIterations;
 
@@ -266,19 +308,35 @@ namespace MuMech
         {
             if (p.Pass == 0)
             {
-                ProgressDetail = ProgressShort = null;
+                ClearProgress();
                 return;
             }
+
+            Progress = p;
+
+            ProgressSteps     = Math.Max(p.Pass, p.PassCount);
+            ProgressStepsDone = p.Pass - 0.5;
 
             int seconds = (int)p.PassSeconds;
             if (ProgressDetail != null && p.Pass == _progressPass && seconds == _progressSeconds && p.Iterations == _progressIterations)
                 return;
+
+            if (p.Pass != _progressPass || ProgressStepName == null)
+                ProgressStepName = string.IsNullOrEmpty(p.Name) ? null : char.ToUpperInvariant(p.Name![0]) + p.Name.Substring(1);
 
             _progressPass       = p.Pass;
             _progressSeconds    = seconds;
             _progressIterations = p.Iterations;
 
             (ProgressShort, ProgressDetail) = PSGFeedback.ProgressText(p);
+        }
+
+        private void ClearProgress()
+        {
+            Progress          = default;
+            ProgressDetail    = ProgressShort = ProgressStepName = null;
+            ProgressSteps     = 0;
+            ProgressStepsDone = 0;
         }
         private double _lastTime;
 
@@ -450,9 +508,9 @@ namespace MuMech
 
         /// <summary>
         ///     Keeps the logical plan current, then the flight plan built from it: the default plan follows the stage stats, an
-        ///     edited one stays as edited, and neither changes while the plan is locked. The Ascent window calls this every physics
-        ///     frame while it is open with PSG selected, and the PSG ascent autopilot until there is a flight plan, so launches
-        ///     don't depend on that window being open (kOS launches never open it). Returns whether there were stages to plan.
+        ///     edited one stays as edited, and neither changes while the plan is locked. MechJebModuleAscentLaunch calls this every
+        ///     physics frame while it has a user (the Ascent and PSG Stages windows, while open), and the PSG ascent autopilot
+        ///     until there is a flight plan, so launches don't depend on a window being open (kOS launches never open one). Returns whether there were stages to plan.
         /// </summary>
         public bool UpdateLogicalPlan()
         {
@@ -495,6 +553,22 @@ namespace MuMech
             return true;
         }
 
+        // what the optimizer reports while guidance takes no solution (AscentStateMachine.TakesSolution)
+        private OptimizerState PausedState()
+        {
+            switch (Core.PSGAutopilot.State)
+            {
+                case PSGState.VERTICAL_ASCENT: return Vessel.VesselOffGround() ? OptimizerState.VERTICAL_ASCENT : OptimizerState.ON_PAD;
+                case PSGState.PITCHOVER:       return OptimizerState.PITCHOVER;
+                case PSGState.GRAVITY_TURN:    return OptimizerState.GRAVITY_TURN;
+                case PSGState.JETTISON:        return OptimizerState.JETTISON;
+                case PSGState.TERMINAL:
+                case PSGState.TERMINAL_RCS:    return OptimizerState.TERMINAL;
+                case PSGState.FINISHED:        return OptimizerState.FINISHED;
+                default:                       throw new ArgumentOutOfRangeException();
+            }
+        }
+
         private void HandleDoneTask()
         {
             if (!(_ascent is { IsCompleted: true }))
@@ -515,10 +589,17 @@ namespace MuMech
 
                 if (psg.Success() && psg.Solution != null)
                 {
-                    _solution = psg.Solution;
+                    // one that converges once guidance has moved on is late (AscentStateMachine.TakesSolution): it is thrown away,
+                    // and the next solve warm starts from the last one guidance took
                     Solution flown = psg.Solution.DeNormalized();
+                    if (!Core.PSGAutopilot.SetSolution(flown))
+                    {
+                        Debug.Log($"[MechJebModulePSGSimulation] threw away a late solution: the autopilot is in {Core.PSGAutopilot.State}");
+                        return;
+                    }
+
+                    _solution = psg.Solution;
                     CheckReach(flown);
-                    Core.PSGAutopilot.SetSolution(flown);
 
                     // the coast's start and end cancel the job, so a job started in the coast lands in it
                     CheckDebug.True(!_vacuumCoastJob || Core.PSGAutopilot.IsCoasting);
@@ -600,7 +681,7 @@ namespace MuMech
                 return;
             }
 
-            ProgressDetail = ProgressShort = null;
+            ClearProgress();
 
             GatherException();
 
@@ -630,23 +711,18 @@ namespace MuMech
                     attR = apR;
             }
 
-            if (Vessel.VesselOffGround())
+            // solves start only while guidance takes their solutions (AscentStateMachine.TakesSolution): one started in any other
+            // state would be thrown away (HandleDoneTask)
+            if (!Core.PSGAutopilot.TakesSolution)
             {
-                // if we have only inertially guided stages we can't run the optimizer
-                if (FlightPlan.AllUnguidedStages())
-                {
-                    // also true once no stage is left at all, as in terminal guidance on the last stage: name that instead
-                    SetState(Core.PSGAutopilot.IsTerminal ? OptimizerState.TERMINAL
-                        : Core.PSGAutopilot.IsFinished ? OptimizerState.FINISHED
-                        : UnguidedBurnLeft() ? OptimizerState.UNGUIDED_ONLY : OptimizerState.NO_PLAN);
-                    return;
-                }
+                SetState(PausedState());
+                return;
             }
 
-            // not in terminal guidance, which flies the end of a frozen solution, and not finished
-            if (Core.PSGAutopilot.IsTerminal || Core.PSGAutopilot.IsFinished)
+            // if we have only inertially guided stages we can't run the optimizer
+            if (Vessel.VesselOffGround() && FlightPlan.AllUnguidedStages())
             {
-                SetState(Core.PSGAutopilot.IsTerminal ? OptimizerState.TERMINAL : OptimizerState.FINISHED);
+                SetState(UnguidedBurnLeft() ? OptimizerState.UNGUIDED_ONLY : OptimizerState.NO_PLAN);
                 return;
             }
 
@@ -697,6 +773,17 @@ namespace MuMech
                    .SetTarget(peR, apR, attR, Deg2Rad(Inc), Deg2Rad(lan), ArgP, fpa, attachAltFlag, lanflag, ArgPFlag)
                    .FlightPlan(FlightPlan);
 
+                // On the ground guidance flies straight up at full throttle to the vertical rise's height (PitchStartHeight),
+                // so the solve starts at the top of that rise, which the solution keeps in front of its first phase, with the
+                // pitchover and, in an atmosphere, the zero-lift gravity turn after it until the dynamic pressure has fallen
+                // past max Q to the closed loop threshold (QGuidance), where guidance steers the rest of the stage.  After
+                // liftoff guidance flies that path by speed (PadPath) with the solves paused, to the plan's speed at its end, or
+                // to where the vessel's own dynamic pressure falls to the threshold if that is first, and they start again, from
+                // where the vessel is, as guidance takes over.
+                if (!Vessel.VesselOffGround())
+                    ascentBuilder.PadStart(Max(_ascentSettings.PitchStartHeight - VesselState.AltitudeBottom, 0),
+                        qGuidance: MainBody.atmosphere ? QGuidance : -1);
+
                 // note that we have to solve the atmospheric solution even when flying in vacuum, or the optimizer may decide to dip back
                 // into the atmosphere again and burn up the rocket.
                 if (MainBody.atmosphere)
@@ -711,19 +798,21 @@ namespace MuMech
                     UpdateAutoAero();
                     double cd = Cd;
                     double aRef = Aref;
-                    double qAlphaMax = QAlphaLimit;
-                    double qMax = Core.AscentSettings.ThrustLimits.LimitDynamicPressure ? Core.AscentSettings.ThrustLimits.MaxDynamicPressure.Val : 0.0;
                     V3 w = 2 * PI / MainBody.rotationPeriod * V3.northpole;
 
-                    ascentBuilder.AerodynamicConstants(cd, aRef, rho0, qAlphaMax, qMax, h0, w);
+                    ascentBuilder.AerodynamicConstants(cd, aRef, rho0, h0, w);
                 }
 
                 if (_solution != null)
                 {
-                    // the launch site has turned with the planet since a solution computed on the ground was solved, so turn it
-                    // onto this problem's initial position before warm starting from it (only a solution computed on the ground
-                    // is turned)
-                    _solution.RotateToLaunchSite(Core.StageStats.VacR);
+                    // The launch site has turned with the planet since a solution computed on the ground was solved, so turn it
+                    // onto this problem's initial position before warm starting from it, and in flight onto the launch site the
+                    // vessel lifted off from, where guidance holds the one it flies (AscentStateMachine.LaunchSite): turning it
+                    // to the vessel would turn the plan by how far the vessel has gone.  Only a solution computed on the ground
+                    // is turned.
+                    V3 site = Vessel.VesselOffGround() ? Core.PSGAutopilot.LaunchSite : Core.StageStats.VacR;
+                    if (site != V3.zero)
+                        _solution.RotateToLaunchSite(site);
                     ascentBuilder.OldSolution(_solution);
                 }
 
