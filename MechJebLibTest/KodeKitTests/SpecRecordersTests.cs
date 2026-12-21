@@ -283,6 +283,7 @@ namespace MechJebLibTest.KodeKitTests
             public string TextOf(SpecNode n) => n.Value != null ? n.Value() : n.Text;
             public bool Interior(IOutlineWriter j, SpecNode n, bool inRow, bool asNode) => false;
             public bool Cells(IOutlineWriter j, SpecNode row) => false;
+            public bool Shown(SpecNode n) => true;
         }
 
         [Fact]
