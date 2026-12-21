@@ -161,8 +161,8 @@ namespace MechJebLibTest.KodeKitTests
             S("Edit field", StyleParts.Field, Ch.Alpha, Selectable, F | I, F | I, "EditField.cs: StyledPart.Fade, BindField").Shows(H | P | F | I, FieldLooks),
             S("Edit field", StyleParts.FieldText, Txt, N, F | I, F | I, "EditField.cs BindField: the field's text"),
             S("Edit field", StyleParts.FocusFrame, Img, N, F | I, F | I, "EditField.cs BindField: the frame (Focus)"),
-            // an inline edit's text: its field slot's Focus (there while editing) and Invalid
-            S("Inline edit", StyleParts.InlineText, Txt, N, F | I, F | I, "InlineEdit.cs: the text (field slot, mask Focus | Invalid)"),
+            // an inline edit's text: Focus while editing, Invalid with it (set in the window's sync)
+            S("Inline edit", StyleParts.InlineText, Txt, N, F | I, F | I, "InlineEdit.cs: the text (Look sets Focus while editing, Invalid with it)"),
             // a table's cells: the row of now (Set)
             S("Table cell", StyleParts.TableCell, Txt, N, L, L, "TableGrid.cs: cells (Highlighted: the row of now)"),
             S("Dialog button", StyleParts.FocusFrame, Img, N, F | D, F, "Dialog.cs: stop frames (mask Focus), Confirm's interactable", true),
@@ -591,7 +591,7 @@ namespace MechJebLibTest.KodeKitTests
             { "EditField.cs", 4 },
             { "FilePicker.cs", 1 },
             { "Graphs.cs", 1 },
-            { "InlineEdit.cs", 2 },
+            { "InlineEdit.cs", 1 },
             { "KodeWindow.Choices.cs", 1 },
             { "KodeWindow.Feedback.cs", 7 },
             { "KodeWindow.Forms.cs", 1 },

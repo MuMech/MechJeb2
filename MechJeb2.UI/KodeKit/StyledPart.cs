@@ -234,14 +234,15 @@ namespace KodeKit
         public Image Image => image;
 
         /// <summary>
-        /// An empty object under <paramref name="graphic"/> to hold a part that paints it: off the pointer's path (events go up from
-        /// the graphic hit, never down), so a raycast text keeps its press for its parents (a window's drag, a tooltip's hover).
+        /// An empty object under <paramref name="parent"/> (a graphic it paints, or that graphic's parent) to hold a part: off the
+        /// pointer's path (events go up from the graphic hit, never down), so a raycast text keeps its press for its parents (a
+        /// window's drag, a tooltip's hover).
         /// </summary>
-        public static GameObject Holder(Transform graphic)
+        public static GameObject Holder(Transform parent)
         {
             var go = new GameObject("Style", typeof(RectTransform));
-            go.layer = graphic.gameObject.layer;
-            go.transform.SetParent(graphic, false);
+            go.layer = parent.gameObject.layer;
+            go.transform.SetParent(parent, false);
             return go;
         }
 
