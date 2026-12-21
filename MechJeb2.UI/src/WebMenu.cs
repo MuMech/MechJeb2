@@ -47,6 +47,15 @@ namespace MuMech.UI
                     yield return m;
         }
 
+        // an open window the page can close or move: the menu's, and one opened from another window (Waypoint Help from Rover's "?"),
+        // which the menu doesn't list
+        static IEnumerable<DisplayModule> OpenOnes(MechJebCore c, bool webOnlyCapable)
+        {
+            foreach (DisplayModule m in c.GetDisplayModules(MechJebModuleMenu.DisplayOrder.instance))
+                if (m.Enabled && (MenuView.InMenu(m) || KodeView.CanBeWebOnlyFor(m)) && (!webOnlyCapable || KodeView.CanBeWebOnlyFor(m)))
+                    yield return m;
+        }
+
         static string Answer(DisplayModule m, string id) =>
             new JsonWriter().Open().Prop("version", UiAgent.Version).Prop("id", id).Prop("open", m.Enabled)
                 .Prop("webOnly", m.Enabled && m.WebOnly).Close().ToString();
@@ -80,7 +89,7 @@ namespace MuMech.UI
             if (c == null) return Err("no MechJeb on the active vessel");
             if (!query.TryGetValue("id", out string id) || string.IsNullOrEmpty(id)) return Err("id: a window's id from GET /windows");
             bool open = !query.TryGetValue("open", out string o) || o != "false";
-            foreach (DisplayModule m in Listed(c))
+            foreach (DisplayModule m in open ? Listed(c) : OpenOnes(c, false))
             {
                 if (IdOf(m) != id) continue;
                 if (open)
@@ -111,6 +120,14 @@ namespace MuMech.UI
             {
                 if (IdOf(m) != id) continue;
                 if (!m.Enabled) return Err(id + " is closed: open it first");
+                m.WebOnly = on;
+                return Answer(m, id);
+            }
+
+            // an open window the menu doesn't list
+            foreach (DisplayModule m in OpenOnes(c, true))
+            {
+                if (IdOf(m) != id) continue;
                 m.WebOnly = on;
                 return Answer(m, id);
             }
