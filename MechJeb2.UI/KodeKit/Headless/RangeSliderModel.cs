@@ -337,7 +337,8 @@ namespace KodeKit.Headless
 
         static readonly PartSlot[] Slots =
         {
-            new PartSlot("slider", PartRole.Group), new PartSlot("thumb", PartRole.Slider, true), new PartSlot("track", PartRole.Figure)
+            new PartSlot("slider", PartRole.Group, style: StyleParts.RangeSlider), new PartSlot("thumb", PartRole.Slider, true, style: StyleParts.RangeThumb),
+            new PartSlot("track", PartRole.Figure)
         };
 
         readonly PartsClock clock = new PartsClock();

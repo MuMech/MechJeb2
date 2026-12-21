@@ -574,6 +574,8 @@ namespace MechJebLibTest.KodeKitTests
             { "KodeWindow.cs", 6 },
             { "MenuPopup.cs", 2 },
             { "NodeCanvas.cs", 6 },
+            // the binder's own bind: it adds the part a slot declares (PartSlot.Style), whose looks are its widget's sites above
+            { "PartBinding.cs", 1 },
             { "TreeList.cs", 4 },
             { "VirtualList.cs", 1 }
         };

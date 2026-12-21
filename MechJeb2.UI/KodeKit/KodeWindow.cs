@@ -693,7 +693,7 @@ namespace KodeKit
             TMP_Text label = null;
             // named by its text; a row with none yet (a virtual list's row not bound to an entry) is "Empty row"
             Headless.ButtonModel m = model = new Headless.ButtonModel(onClick, () => button != null && button.IsInteractable(),
-                () => label != null && !string.IsNullOrEmpty(label.text) ? label.text : ShownLabel(EmptyRowLabelKey));
+                () => label != null && !string.IsNullOrEmpty(label.text) ? label.text : ShownLabel(EmptyRowLabelKey)) { Style = Headless.StyleParts.ListRow };
             m.Pressed += s => ReportPress(b, s);
             b.Text("").OnClick(() => m.Activate(Pointer));
             b.gameObject.AddComponent<ButtonPart>().Model = m;
@@ -1351,6 +1351,8 @@ namespace KodeKit
                 ? new Headless.ChoiceModel(countOf, get, target.Set)
                 : new Headless.ChoiceModel(Math.Max(0, fixedCount), get, target.Set);
             choice.ItemLabel = i => "#" + i;
+            // its entries have no part of their own on screen
+            choice.ItemStyle = null;
             target.Model = choice;
             LabelTarget(target, name);
             Button(row, "<", () => choice.Step(-1, true, Pointer));
@@ -1375,7 +1377,7 @@ namespace KodeKit
             label = label ?? LabelBefore(parent);
             Headless.CommitTarget<int> target = Target("SelectionGrid", get, set);
             // the behaviour (what is selected, what a click does) is Headless.ChoiceModel, which this draws
-            var choice = new Headless.ChoiceModel(items.Length, get, target.Set) { ItemLabels = new string[items.Length] };
+            var choice = new Headless.ChoiceModel(items.Length, get, target.Set) { ItemLabels = new string[items.Length], ItemStyle = Headless.StyleParts.Button };
             model = choice;
             void ItemLabels()
             {

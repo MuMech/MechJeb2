@@ -2549,7 +2549,8 @@ optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, 
   `{"fold": ref, "head": [...], "items": [...]}` (a folding header, the controls in its header row such as a summary, and its content, empty when closed), `{"bar": [...]}` first (the title bar's
   controls) and `{"popover": [...]}` last (an open popover's panel). Only shown objects; walked when the window is written whole, so
   a label's text that changes while the window's list of controls stays is the one written then. Beside it: `width` (the window's
-  width in pixels), `styles` (ref → the `StyledPart` part of the control's own object, or else of the first one inside it, such as
+  width in pixels), `styles` (ref → the `StyledPart` part of the control's own object; or else, for a control that holds no
+  others, the part its model declares for its root (`PartSlot.Style` of slot 0) or the first `StyledPart` inside it; such as
   `button.primary`, `switch` or `segmented-tab`), `widths` (ref → the control's width in pixels) and `icons` (ref → an index in
   `/icons`, for each icon button: its content's `Icon` image while shown), so a client draws each control in the game's look and size.
 - **The icons** (`GET /icons?from=n`): the sprites the layouts named, each `{width, height, png}` untinted, from index `n`, with
@@ -2720,6 +2721,18 @@ bridge all read that declaration. `IPartProps` (`PartProps.cs`, beside `IDescrib
   made once per model. Slot 0 is the root, the control itself. A part's name is the slot's, or the slot's + "." + its index
   (`item.2`), or the slot's namer (`option.<item>`, a palette's command id, `entry0`), so the names are those the bridge and
   the tests always read.
+- **One part identity:** each slot also names the style part its widget paints it with, `PartSlot.Style` (a `StyleParts`
+  name: a combo's `row` is `combo-row`, a stepper's `dec` `stepper-button`; null for a slot no styled part paints, as a group
+  or a region). Existing parts keep their names; a new part is named `<model kind>-<slot>`. A slot whose look the view picks
+  (a choice's or a toggle group's items: joined, tabs, pills, chips, list rows; a button drawn as a list row) takes it from
+  the model's `ItemStyle` (`ButtonModel.Style`), which the view sets (`PartSlot.Restyled` keeps one copy of the slot per
+  model). A part painted from a slot's flags beside its own (a switch's knob, a tab's underline, a menu entry's bar, a pip's
+  empty track) is the view's. The description gives it (`PartDescription.Style`);
+  the binder tells each part it paints which model, slot and item it shows (`IBoundPart`: `StyledPart.BoundModel`,
+  `BoundSlot`, `BoundItem`, `BoundPartName`), so a test finds "option.2 of the body combo" on screen with no GameObject name;
+  and `binder.Bind(slot, item, gameObject, selectable)` adds the slot's own part, so the view names none. Facts:
+  `PartIdentityTests` (every declared part has rules in every skin, every `StyleParts` name is a slot's or on a short
+  view-only list, the table of each model's slots).
 - **State:** `ItemCount(s)` (0: the part isn't shown now, as a closed list's rows) and `Flags(s, i)`, which allocate
   nothing; `LabelOf(s, i)`, a string the model holds (a stepper's "decrease …" is made when its label is set).
 - **Intents:** `Press(s, i, source)` (a click: an item picked, a toggle flipped, a stop pressed; false on a part that has no

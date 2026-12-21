@@ -14,6 +14,17 @@ namespace KodeKit.Headless
         void SetWidgetFlags(StyleFlags set, StyleFlags mask);
     }
 
+    /// <summary>
+    /// A painted part that keeps which part of which model it shows (KodeKit's <c>StyledPart</c>): the binder tells it at the bind, and
+    /// a pooled row each time it paints it, so a test or an agent finds a part by its name (<see cref="PartSlot.PartName"/>) on screen,
+    /// with no GameObject name. A part two binders paint keeps the last one's.
+    /// </summary>
+    public interface IBoundPart
+    {
+        /// <summary>The part shows <paramref name="item"/> of <paramref name="slot"/> of <paramref name="model"/> now. Allocates nothing.</summary>
+        void BoundTo(IPartProps model, int slot, int item);
+    }
+
     /// <summary>A control a binder turns on and off (a uGUI Selectable's <c>interactable</c>).</summary>
     public interface IPartEnable
     {
@@ -96,6 +107,7 @@ namespace KodeKit.Headless
         {
             var b = new Bound { Slot = slot, Item = item, Part = part, Control = control };
             parts.Add(b);
+            if (part is IBoundPart t) t.BoundTo(Model, slot, item);
             Paint(b, true);
             return this;
         }
@@ -129,6 +141,7 @@ namespace KodeKit.Headless
         public void PaintItem(int slot, int item, IPartPaint part)
         {
             if (part == null) return;
+            if (part is IBoundPart t) t.BoundTo(Model, slot, item);
             PartFlags f = item >= 0 && item < Model.ItemCount(slot) ? Model.Flags(slot, item) : PartFlags.None;
             part.SetWidgetFlags(Style(f), mask);
         }
@@ -145,7 +158,9 @@ namespace KodeKit.Headless
                 for (int k = 0; k < n; k++)
                 {
                     IPartPaint p = r.RowAt(k);
-                    if (p != null) p.SetWidgetFlags(Style(Model.Flags(r.Slot, k)), mask);
+                    if (p == null) continue;
+                    if (p is IBoundPart t) t.BoundTo(Model, r.Slot, k);
+                    p.SetWidgetFlags(Style(Model.Flags(r.Slot, k)), mask);
                 }
             }
         }

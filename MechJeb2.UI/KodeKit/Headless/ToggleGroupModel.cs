@@ -371,8 +371,15 @@ namespace KodeKit.Headless
 
         static readonly PartSlot GroupPart = new PartSlot("group", PartRole.Group);
         // a toggle button (a button that is On): a single group may have none on, which a radio group may not
-        static readonly PartSlot RowPart = new PartSlot("item", PartRole.Button, true, true, RowKeys);
-        static readonly PartSlot GridPart = new PartSlot("item", PartRole.Button, true, true, GridKeys);
+        static readonly PartSlot RowPart = new PartSlot("item", PartRole.Button, true, true, RowKeys, style: StyleParts.Segment);
+        static readonly PartSlot GridPart = new PartSlot("item", PartRole.Button, true, true, GridKeys, style: StyleParts.Segment);
+        PartSlot styledItem;
+
+        /// <summary>
+        /// The style part the items are painted with (their slot's <see cref="PartSlot.Style"/>): <see cref="StyleParts.Segment"/> (a
+        /// joined bar, the default) or <see cref="StyleParts.Chip"/>. Set by the view that draws them.
+        /// </summary>
+        public string ItemStyle { get; set; } = StyleParts.Segment;
         readonly PartsClock clock = new PartsClock();
 
         void Touch() => clock.Touch(Stamp());
@@ -397,7 +404,7 @@ namespace KodeKit.Headless
         public PartSlot Slot(int slot)
         {
             if (slot == 0) return GroupPart;
-            return columns > 0 ? GridPart : RowPart;
+            return PartSlot.Restyled(ref styledItem, columns > 0 ? GridPart : RowPart, ItemStyle);
         }
 
         public int ItemCount(int slot) => slot == 0 ? 1 : slot == ItemSlot ? Count : 0;

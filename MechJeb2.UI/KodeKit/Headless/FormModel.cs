@@ -657,9 +657,9 @@ namespace KodeKit.Headless
         {
             new PartSlot("form", PartRole.Group),
             null,
-            new PartSlot("apply", PartRole.Button),
-            new PartSlot("revert", PartRole.Button),
-            new PartSlot("defaults", PartRole.Button)
+            new PartSlot("apply", PartRole.Button, style: StyleParts.Button),
+            new PartSlot("revert", PartRole.Button, style: StyleParts.Button),
+            new PartSlot("defaults", PartRole.Button, style: StyleParts.Button)
         };
 
         readonly PartsClock clock = new PartsClock();

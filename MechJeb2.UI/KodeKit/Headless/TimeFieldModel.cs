@@ -1012,7 +1012,7 @@ namespace KodeKit.Headless
 
         static readonly PartSlot[] Slots =
         {
-            new PartSlot("field", PartRole.TextBox, false, true, FieldKeys), new PartSlot("segment.y", PartRole.SpinButton),
+            new PartSlot("field", PartRole.TextBox, false, true, FieldKeys, style: StyleParts.Field), new PartSlot("segment.y", PartRole.SpinButton),
             new PartSlot("segment.d", PartRole.SpinButton), new PartSlot("segment.h", PartRole.SpinButton),
             new PartSlot("segment.m", PartRole.SpinButton), new PartSlot("segment.s", PartRole.SpinButton)
         };

@@ -37,7 +37,7 @@ namespace KodeKit.Headless
         /// <summary>The repeated slot of the icons, one per pip.</summary>
         public const int PipSlot = 1;
 
-        static readonly PartSlot[] Slots = { new PartSlot("pips", PartRole.Meter), new PartSlot("pip", PartRole.Figure, true) };
+        static readonly PartSlot[] Slots = { new PartSlot("pips", PartRole.Meter), new PartSlot("pip", PartRole.Figure, true, style: StyleParts.PipFill) };
 
         readonly Func<double> value;
         readonly Func<int> count;

@@ -84,7 +84,7 @@ namespace KodeKit.Headless
             nav.HighlightChanged += _ => Touch();
             state.OpenChanged += _ => Touch();
             rowSlot = new PartSlot("row", PartRole.Option, true, false, null, r => rows[r] < 0 ? "header." + r : "option." + rows[r],
-                r => rows[r] < 0 ? PartRole.Group : multi ? PartRole.CheckBox : PartRole.Option);
+                r => rows[r] < 0 ? PartRole.Group : multi ? PartRole.CheckBox : PartRole.Option, style: StyleParts.ComboRow);
             status.Changed += StatusChanged;
             Touch();
         }
@@ -467,9 +467,10 @@ namespace KodeKit.Headless
         /// <summary>The slots of the chips (a button each: its press removes it; none without <see cref="MultiSelect"/>) and of the status row (none while loaded).</summary>
         public const int ChipSlot = 4, StatusSlot = 5;
 
-        static readonly PartSlot ChipPart = new PartSlot("chip", PartRole.Button, true);
-        static readonly PartSlot StatusPart = new PartSlot("status", PartRole.Status);
-        static readonly PartSlot ButtonPart = new PartSlot("button", PartRole.ComboBox);
+        static readonly PartSlot ChipPart = new PartSlot("chip", PartRole.Button, true, style: StyleParts.ComboChip);
+        static readonly PartSlot StatusPart = new PartSlot("status", PartRole.Status, style: StyleParts.ListStatus);
+        // the button's own flags (Invalid, Busy) are painted on its caret
+        static readonly PartSlot ButtonPart = new PartSlot("button", PartRole.ComboBox, style: StyleParts.ComboCaret);
         static readonly PartSlot FilterPart = new PartSlot("filter", PartRole.TextBox, false, true, FilterKeys);
         // a multi-select's filter also takes Backspace (in its empty field it removes the last chip)
         static readonly PartKey[] MultiFilterKeys = { PartKey.Up, PartKey.Down, PartKey.PageUp, PartKey.PageDown, PartKey.Enter, PartKey.Escape, PartKey.Backspace };

@@ -181,7 +181,7 @@ namespace KodeKit.Headless
 
         // ---- part props: one part, the slider ----
 
-        static readonly PartSlot[] Slots = { new PartSlot("slider", PartRole.Slider) };
+        static readonly PartSlot[] Slots = { new PartSlot("slider", PartRole.Slider, style: StyleParts.Slider) };
         readonly PartsClock clock = new PartsClock();
 
         void Touch() => clock.Touch(PartsClock.Mix(PartsClock.Mix(Dragging ? 1 : 0, Value.Enabled ? 1 : 0), Value.ReadOnly ? 1 : 0));

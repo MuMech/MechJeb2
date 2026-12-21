@@ -97,7 +97,8 @@ namespace KodeKit.Headless
 
         PartSlot StopPart =>
             stopSlot ?? (stopSlot = new PartSlot("stop", PartRole.Button, true, true, ButtonKeys, i => NameOf(Stops[i]),
-                i => Stops[i] == DialogStop.Input ? PartRole.TextBox : PartRole.Button, i => Stops[i] == DialogStop.Input ? InputKeys : ButtonKeys));
+                i => Stops[i] == DialogStop.Input ? PartRole.TextBox : PartRole.Button, i => Stops[i] == DialogStop.Input ? InputKeys : ButtonKeys,
+                StyleParts.FocusFrame));
 
         static string NameOf(DialogStop stop) =>
             stop == DialogStop.Input ? "input" : stop == DialogStop.Confirm ? "confirm" : stop == DialogStop.Other ? "other" : "cancel";

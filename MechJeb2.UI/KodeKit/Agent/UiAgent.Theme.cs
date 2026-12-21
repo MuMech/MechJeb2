@@ -175,11 +175,16 @@ namespace KodeKit.Agent
 
         static byte Byte(float v) => (byte)Mathf.Clamp(v + 0.5f, 0, 255);
 
-        // the style part a control is painted as (its anchor's own, else the first under it), for a client that draws it in the skin's look
+        // the style part a control is painted as, for a client that draws it in the skin's look: its anchor's own (what is on screen);
+        // else, for a control that holds no others, the part its model declares for its root (PartSlot.Style of slot 0) or, with none,
+        // the first part under the anchor. A holder (a form's body) is drawn as what it holds: only its own part counts
         static string StyleOf(Control c, bool holder)
         {
             StyledPart p = c.Anchor.GetComponent<StyledPart>();
-            if (p == null && !holder) p = c.Anchor.GetComponentInChildren<StyledPart>();
+            if (p != null) return p.Part;
+            if (holder) return null;
+            if (c.Target?.Model is IPartProps m && m.SlotCount > 0 && m.Slot(0).Style != null) return m.Slot(0).Style;
+            p = c.Anchor.GetComponentInChildren<StyledPart>();
             return p != null ? p.Part : null;
         }
     }

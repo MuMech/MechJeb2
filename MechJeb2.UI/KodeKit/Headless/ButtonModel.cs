@@ -375,7 +375,7 @@ namespace KodeKit.Headless
         /// <summary>The slot of the hold's progress (one part while <see cref="HoldToConfirm"/> is on).</summary>
         public const int HoldSlot = 1;
 
-        static readonly PartSlot[] Slots = { new PartSlot("button", PartRole.Button), new PartSlot("hold", PartRole.Meter) };
+        static readonly PartSlot[] Slots = { new PartSlot("button", PartRole.Button, style: StyleParts.Button), new PartSlot("hold", PartRole.Meter, style: StyleParts.HoldFill) };
         readonly PartsClock clock = new PartsClock();
 
         /// <summary>Moves when the selected state or a hold changes.</summary>
@@ -392,7 +392,15 @@ namespace KodeKit.Headless
         public int SlotCount => 2;
 
         /// <summary>The button, or the hold's progress.</summary>
-        public PartSlot Slot(int slot) => Slots[slot];
+        public PartSlot Slot(int slot) => slot == 0 ? PartSlot.Restyled(ref styledButton, Slots[0], Style) : Slots[slot];
+
+        PartSlot styledButton;
+
+        /// <summary>
+        /// The style part the button is painted with (its slot's <see cref="PartSlot.Style"/>): <see cref="StyleParts.Button"/> (the
+        /// default, a role refining it), or the view's own (a list row: <see cref="StyleParts.ListRow"/>). Set by the view that draws it.
+        /// </summary>
+        public string Style { get; set; } = StyleParts.Button;
 
         /// <summary>One for the button; the hold's progress is there only while <see cref="HoldToConfirm"/> is on.</summary>
         public int ItemCount(int slot) => slot == HoldSlot ? (holdToConfirm ? 1 : 0) : 1;

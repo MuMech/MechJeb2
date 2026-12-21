@@ -98,9 +98,9 @@ namespace KodeKit.Headless
 
         // ---- part props: one part, the switch or the check box ----
 
-        static readonly PartSlot[] SwitchSlots = { new PartSlot("switch", PartRole.Switch) };
-        static readonly PartSlot[] CheckBoxSlots = { new PartSlot("checkbox", PartRole.CheckBox) };
-        static readonly PartSlot[] ChipSlots = { new PartSlot("chip", PartRole.Button) };
+        static readonly PartSlot[] SwitchSlots = { new PartSlot("switch", PartRole.Switch, style: StyleParts.Switch) };
+        static readonly PartSlot[] CheckBoxSlots = { new PartSlot("checkbox", PartRole.CheckBox, style: StyleParts.CheckBox) };
+        static readonly PartSlot[] ChipSlots = { new PartSlot("chip", PartRole.Button, style: StyleParts.Chip) };
         readonly PartsClock clock = new PartsClock();
 
         void Touch() => clock.Touch(PartsClock.Mix(PartsClock.Mix(On ? 1 : 0, Value.Enabled ? 1 : 0), Value.ReadOnly ? 1 : 0));
@@ -245,7 +245,7 @@ namespace KodeKit.Headless
         /// <summary>The slot of the positions.</summary>
         public const int PositionSlot = 1;
 
-        static readonly PartSlot[] Slots = { new PartSlot("group", PartRole.Group), new PartSlot("position", PartRole.Radio, true) };
+        static readonly PartSlot[] Slots = { new PartSlot("group", PartRole.Group), new PartSlot("position", PartRole.Radio, true, style: StyleParts.Switch) };
         readonly PartsClock clock = new PartsClock();
 
         void Touch() => clock.Touch(PartsClock.Mix(PartsClock.Mix(Shown, Value.Enabled ? 1 : 0), Value.ReadOnly ? 1 : 0));

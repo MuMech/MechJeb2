@@ -117,7 +117,7 @@ namespace KodeKit.Headless
 
         // ---- part props: one part, the field (an inline edit adds its read-out) ----
 
-        static readonly PartSlot[] FieldSlots = { new PartSlot("field", PartRole.TextBox, false, true, EditKeys) };
+        static readonly PartSlot[] FieldSlots = { new PartSlot("field", PartRole.TextBox, false, true, EditKeys, style: StyleParts.Field) };
         readonly PartsClock clock = new PartsClock();
 
         /// <summary>Takes a stamp of what the parts show; a subclass whose parts show more mixes its own state in.</summary>
@@ -497,7 +497,7 @@ namespace KodeKit.Headless
         /// <summary>The slots of the read-out and of the field.</summary>
         public const int ReadoutSlot = 0, FieldSlot = 1;
 
-        static readonly PartSlot[] Slots = { new PartSlot("readout", PartRole.Button), new PartSlot("field", PartRole.TextBox, false, true, ReadKeys) };
+        static readonly PartSlot[] Slots = { new PartSlot("readout", PartRole.Button), new PartSlot("field", PartRole.TextBox, false, true, ReadKeys, style: StyleParts.Field) };
 
         public override int SlotCount => Slots.Length;
 

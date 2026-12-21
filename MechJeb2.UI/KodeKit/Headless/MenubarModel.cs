@@ -142,7 +142,7 @@ namespace KodeKit.Headless
         private PartSlot triggerSlot;
 
         private PartSlot TriggerPart =>
-            triggerSlot ?? (triggerSlot = new PartSlot("trigger", PartRole.Button, true));
+            triggerSlot ?? (triggerSlot = new PartSlot("trigger", PartRole.Button, true, style: StyleParts.MenuEntry));
 
         /// <summary>Moves when a trigger is added or a menu opens or closes.</summary>
         public int PartsVersion => clock.Version;

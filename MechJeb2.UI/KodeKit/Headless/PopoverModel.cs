@@ -117,7 +117,7 @@ namespace KodeKit.Headless
         /// <summary>The slot of the panel (one part while open).</summary>
         public const int PanelSlot = 1;
 
-        private static readonly PartSlot[] Slots = { new PartSlot("trigger", PartRole.Button), new PartSlot("panel", PartRole.Dialog) };
+        private static readonly PartSlot[] Slots = { new PartSlot("trigger", PartRole.Button, style: StyleParts.Button), new PartSlot("panel", PartRole.Dialog) };
 
         /// <summary>Moves when the popover opens or closes.</summary>
         public int PartsVersion => clock.Version;

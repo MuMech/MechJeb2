@@ -832,10 +832,10 @@ namespace KodeKit.Headless
         public PartSlot Slot(int slot) =>
             (slots ?? (slots = new[]
             {
-                new PartSlot("canvas", PartRole.Region),
-                new PartSlot("node", PartRole.Button, true, nameOf: i => "node." + nodes[i].Id),
-                new PartSlot("link", PartRole.Button, true, nameOf: i => "link." + links[i].Id),
-                new PartSlot("port", PartRole.Button, true, nameOf: i => "port." + PortOf(PortAtIndex(i)).Id)
+                new PartSlot("canvas", PartRole.Region, style: StyleParts.CanvasArea),
+                new PartSlot("node", PartRole.Button, true, nameOf: i => "node." + nodes[i].Id, style: StyleParts.CanvasNode),
+                new PartSlot("link", PartRole.Button, true, nameOf: i => "link." + links[i].Id, style: StyleParts.CanvasLink),
+                new PartSlot("port", PartRole.Button, true, nameOf: i => "port." + PortOf(PortAtIndex(i)).Id, style: StyleParts.CanvasPort)
             }))[slot];
 
         int PortTotal

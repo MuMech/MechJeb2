@@ -474,13 +474,13 @@ namespace KodeKit.Headless
         static readonly PartSlot[] HorizontalSlots =
         {
             new PartSlot("split", PartRole.Group), new PartSlot("panel", PartRole.Region, true),
-            new PartSlot("handle", PartRole.Separator, true, true, HorizontalKeys)
+            new PartSlot("handle", PartRole.Separator, true, true, HorizontalKeys, style: StyleParts.SplitHandle)
         };
 
         static readonly PartSlot[] VerticalSlots =
         {
             new PartSlot("split", PartRole.Group), new PartSlot("panel", PartRole.Region, true),
-            new PartSlot("handle", PartRole.Separator, true, true, VerticalKeys)
+            new PartSlot("handle", PartRole.Separator, true, true, VerticalKeys, style: StyleParts.SplitHandle)
         };
 
         readonly PartsClock clock = new PartsClock();

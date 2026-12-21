@@ -422,7 +422,7 @@ namespace KodeKit.Headless
         // ---- part props: one part, the field ----
 
         static readonly PartKey[] FieldKeys = { PartKey.Enter, PartKey.Escape, PartKey.Up, PartKey.Down };
-        static readonly PartSlot[] Slots = { new PartSlot("field", PartRole.TextBox, false, true, FieldKeys) };
+        static readonly PartSlot[] Slots = { new PartSlot("field", PartRole.TextBox, false, true, FieldKeys, style: StyleParts.Field) };
         readonly PartsClock clock = new PartsClock();
 
         void Touch() =>

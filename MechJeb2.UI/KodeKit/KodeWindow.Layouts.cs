@@ -473,7 +473,8 @@ namespace KodeKit
             commit = target;
             var choice = new Headless.ChoiceModel(items.Length, get, target.Set)
             {
-                ItemLabels = new string[items.Length], ItemRole = s == ChoiceStyle.Tabs ? Headless.PartRole.Tab : Headless.PartRole.Radio
+                ItemLabels = new string[items.Length], ItemRole = s == ChoiceStyle.Tabs ? Headless.PartRole.Tab : Headless.PartRole.Radio,
+                ItemStyle = s == ChoiceStyle.Joined ? Headless.StyleParts.Segment : s == ChoiceStyle.Tabs ? Headless.StyleParts.Tab : Headless.StyleParts.Pill
             };
             model = choice;
             void ItemLabels()
@@ -501,8 +502,7 @@ namespace KodeKit
                 }
                 // a choice needs no flash: its new fill already says it happened
                 UnityEngine.Object.Destroy(b.GetComponent<ClickFlash>());
-                string part = s == ChoiceStyle.Joined ? Headless.StyleParts.Segment : s == ChoiceStyle.Tabs ? Headless.StyleParts.Tab : Headless.StyleParts.Pill;
-                StyledPart cell = Part(b.GetComponent<Button>(), b.GetComponent<Image>(), part, new[] { b.GetComponentInChildren<TMP_Text>() });
+                StyledPart cell = Part(b.GetComponent<Button>(), b.GetComponent<Image>(), choice.ItemStyle, new[] { b.GetComponentInChildren<TMP_Text>() });
                 if (bars[i] != null) cell.Follower(bars[i].gameObject, Headless.StyleParts.TabLine, bars[i]);
                 // the chosen cell is On: the skin's rules have its look (the selected role, the accent pill, the bold tab and its underline)
                 binder.Bind(Headless.ChoiceModel.ItemSlot, i, cell, b.GetComponent<Button>());
@@ -1440,7 +1440,10 @@ namespace KodeKit
             // a selection rather than a setting: a commit, but not an edit for the owner to save
             Headless.CommitTarget<int> target = Target("MasterDetail", get, set, null, false);
             target.Control = list;
-            var choice = new Headless.ChoiceModel(count, get, target.Set) { ItemLabels = new string[count], ItemRole = Headless.PartRole.Option };
+            var choice = new Headless.ChoiceModel(count, get, target.Set)
+            {
+                ItemLabels = new string[count], ItemRole = Headless.PartRole.Option, ItemStyle = Headless.StyleParts.ListRow
+            };
             target.Model = choice;
             LabelTarget(target, label);
             model = choice;

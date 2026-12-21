@@ -52,9 +52,9 @@ namespace KodeKit.Headless
         static readonly PartSlot[] Slots =
         {
             new PartSlot("toolbar", PartRole.Group),
-            new PartSlot("danger", PartRole.Button, repeated: true),
-            new PartSlot("normal", PartRole.Button, repeated: true),
-            new PartSlot("primary", PartRole.Button, repeated: true)
+            new PartSlot("danger", PartRole.Button, repeated: true, style: StyleParts.ButtonDanger),
+            new PartSlot("normal", PartRole.Button, repeated: true, style: StyleParts.ButtonNormal),
+            new PartSlot("primary", PartRole.Button, repeated: true, style: StyleParts.ButtonPrimary)
         };
 
         readonly List<Entry> actions = new List<Entry>();

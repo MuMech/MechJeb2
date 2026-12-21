@@ -157,7 +157,7 @@ namespace KodeKit.Headless
             (slots ?? (slots = new[]
             {
                 new PartSlot("tree", PartRole.Tree),
-                new PartSlot("node", PartRole.TreeItem, repeated: true, nameOf: i => "node." + VisibleRows[i].Node.Key)
+                new PartSlot("node", PartRole.TreeItem, repeated: true, nameOf: i => "node." + VisibleRows[i].Node.Key, style: StyleParts.ListRow)
             }))[slot];
 
         /// <summary>One tree, and a row per visible node.</summary>

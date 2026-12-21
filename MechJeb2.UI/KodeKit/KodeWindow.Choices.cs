@@ -47,7 +47,8 @@ namespace KodeKit
             // the behaviour (what is on, what a press does) is Headless.ToggleGroupModel, tested without KSP; this draws it
             var group = new Headless.ToggleGroupModel(items.Length)
             {
-                Multiple = multiple, Deselectable = deselectable, Loop = loop, Columns = columns, ItemLabels = new string[items.Length]
+                Multiple = multiple, Deselectable = deselectable, Loop = loop, Columns = columns, ItemLabels = new string[items.Length],
+                ItemStyle = style == ToggleGroupStyle.Joined ? Headless.StyleParts.Segment : Headless.StyleParts.Chip
             };
             model = group;
             void ItemLabels()
@@ -70,8 +71,7 @@ namespace KodeKit
                 if (style == ToggleGroupStyle.Chips) b.Content.Padding(9, 9, 1, 1);
                 // a toggle needs no flash: its new fill already says it happened
                 UnityEngine.Object.Destroy(b.GetComponent<ClickFlash>());
-                string part = style == ToggleGroupStyle.Joined ? Headless.StyleParts.Segment : Headless.StyleParts.Chip;
-                StyledPart cell = Part(b.GetComponent<Button>(), b.GetComponent<Image>(), part, new[] { b.GetComponentInChildren<TMP_Text>() });
+                StyledPart cell = Part(b.GetComponent<Button>(), b.GetComponent<Image>(), group.ItemStyle, new[] { b.GetComponentInChildren<TMP_Text>() });
                 binder.Bind(Headless.ToggleGroupModel.ItemSlot, i, cell, b.GetComponent<Button>());
             }
 

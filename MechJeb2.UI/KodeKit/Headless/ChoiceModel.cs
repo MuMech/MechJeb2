@@ -151,6 +151,13 @@ namespace KodeKit.Headless
         /// </summary>
         public PartRole ItemRole { get; set; } = PartRole.Radio;
 
+        /// <summary>
+        /// The style part the entries are painted with (their slot's <see cref="PartSlot.Style"/>): <see cref="StyleParts.Segment"/>
+        /// (a joined bar, the default), <see cref="StyleParts.Tab"/>, <see cref="StyleParts.Pill"/>, or the view's own (a row of plain
+        /// buttons: <see cref="StyleParts.Button"/>). Set by the view that draws them.
+        /// </summary>
+        public string ItemStyle { get; set; } = StyleParts.Segment;
+
         /// <summary>The entry drawn as selected, from the model's last value: -1 when that value is not an entry.</summary>
         public int Shown { get; private set; } = -1;
 
@@ -336,7 +343,10 @@ namespace KodeKit.Headless
         public const int ItemSlot = 1;
 
         static PartSlot[] SlotsOf(PartRole group, PartRole item, PartKey[] keys) =>
-            new[] { new PartSlot("group", group), new PartSlot("item", item, true, true, keys) };
+            new[] { new PartSlot("group", group), new PartSlot("item", item, true, true, keys, style: StyleParts.Segment) };
+
+        // the entries' slot with another ItemStyle than the shared slots' (made again only when the role, the keys or the style change)
+        PartSlot styledItem;
 
         static readonly PartSlot[] RadioSlots = SlotsOf(PartRole.Group, PartRole.Radio, ItemKeys);
         static readonly PartSlot[] TabSlots = SlotsOf(PartRole.Group, PartRole.Tab, ItemKeys);
@@ -361,8 +371,11 @@ namespace KodeKit.Headless
 
         public int SlotCount => 2;
 
-        public PartSlot Slot(int slot) =>
-            (ItemRole == PartRole.Option ? OptionSlots : ItemRole == PartRole.Tab ? TabSlots : columns > 0 ? GridSlots : RadioSlots)[slot];
+        public PartSlot Slot(int slot)
+        {
+            PartSlot s = (ItemRole == PartRole.Option ? OptionSlots : ItemRole == PartRole.Tab ? TabSlots : columns > 0 ? GridSlots : RadioSlots)[slot];
+            return slot == ItemSlot ? PartSlot.Restyled(ref styledItem, s, ItemStyle) : s;
+        }
 
         public int ItemCount(int slot) => slot == 0 ? 1 : slot == ItemSlot ? Count : 0;
 

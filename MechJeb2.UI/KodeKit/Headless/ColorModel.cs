@@ -600,8 +600,8 @@ namespace KodeKit.Headless
             new PartSlot("hue", PartRole.Slider),
             new PartSlot("swatch", PartRole.Figure),
             new PartSlot("bar", PartRole.Slider, true, nameOf: i => BarNames[i]),
-            new PartSlot("preset", PartRole.Button, true),
-            new PartSlot("recent", PartRole.Button, true)
+            new PartSlot("preset", PartRole.Button, true, style: StyleParts.Swatch),
+            new PartSlot("recent", PartRole.Button, true, style: StyleParts.Swatch)
         };
 
         /// <summary>The slot of the presets' buttons (none until <see cref="SetPresets"/>).</summary>

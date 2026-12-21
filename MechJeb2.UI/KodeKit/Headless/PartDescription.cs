@@ -170,6 +170,9 @@ namespace KodeKit.Headless
         /// <summary>Read-only: models hand out shared arrays here.</summary>
         public IReadOnlyList<PartKey> Keys = NoKeys;
 
+        /// <summary>The style part it is painted with (its slot's <see cref="PartSlot.Style"/>); null: none.</summary>
+        public string Style;
+
         static readonly PartKey[] NoKeys = new PartKey[0];
 
         public bool Has(PartFlags f) => (Flags & f) != 0;

@@ -94,9 +94,27 @@ namespace KodeKit
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class StyledPart : UIBehaviour, IPointerEnterHandler, IPointerExitHandler, IPointerDownHandler, IPointerUpHandler,
-        ISelectHandler, IDeselectHandler, Headless.IPartPaint
+        ISelectHandler, IDeselectHandler, Headless.IPartPaint, Headless.IBoundPart
     {
         string part;
+
+        /// <summary>The model whose part a <see cref="Headless.PartBinder"/> paints here (null: none), and that part's slot and item.</summary>
+        public Headless.IPartProps BoundModel { get; private set; }
+
+        public int BoundSlot { get; private set; } = -1;
+
+        public int BoundItem { get; private set; } = -1;
+
+        /// <summary>The name of the model's part painted here (<see cref="Headless.PartSlot.PartName"/>; allocates for a repeated slot), null when unbound.</summary>
+        public string BoundPartName =>
+            BoundModel != null && BoundSlot >= 0 && BoundSlot < BoundModel.SlotCount ? BoundModel.Slot(BoundSlot).PartName(BoundItem) : null;
+
+        void Headless.IBoundPart.BoundTo(Headless.IPartProps model, int slot, int item)
+        {
+            BoundModel = model;
+            BoundSlot = slot;
+            BoundItem = item;
+        }
         Image image;
         Selectable selectable;
         TMP_Text[] labels;
