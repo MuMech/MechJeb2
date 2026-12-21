@@ -73,8 +73,11 @@ test.describe("G19: the polls", () => {
   test("a new session (the game launched again) loads the page again", async ({ page, bridge, pageErrors }) => {
     await open(page, bridge, pageErrors);
     await page.evaluate(() => { window.testMark = 1; });
+    // asked while the page loads again, evaluate would throw: wait for the load first
+    const loaded = page.waitForEvent("load");
     bridge.session = "another launch";
-    await expect.poll(() => page.evaluate(() => window.testMark)).toBeUndefined();
+    await loaded;
+    expect(await page.evaluate(() => window.testMark)).toBeUndefined();
     await expect(page.locator("#conn")).toHaveText("live");
   });
 });
