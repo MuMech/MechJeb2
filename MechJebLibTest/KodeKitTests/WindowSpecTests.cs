@@ -88,11 +88,15 @@ namespace MechJebLibTest.KodeKitTests
             SpecNode row = spec.Root.Add(SpecKinds.Row);
             SpecNode close = row.Add(SpecKinds.Button);
             SpecNode help = row.Add(SpecKinds.Button);
+            int version = spec.Version;
             help.MoveBefore(close);
             Assert.Equal(new[] { help, close }, row.Children);
+            Assert.True(spec.Version > version); // a reorder is a change of the description
             SpecNode other = spec.Root.Add(SpecKinds.Button);
+            version = spec.Version;
             other.MoveBefore(close); // another parent: nothing moves
             Assert.Equal(new[] { help, close }, row.Children);
+            Assert.Equal(version, spec.Version);
             Assert.Equal(other, spec.Root.Children[1]);
         }
 

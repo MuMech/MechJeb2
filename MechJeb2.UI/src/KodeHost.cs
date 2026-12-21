@@ -229,8 +229,9 @@ namespace MuMech.UI
                 // in a web page only while the bridge serves one; otherwise on the game's screen as usual
                 bool web = pages && m.WebOnly && (v == null || v.CanBeWebOnly);
                 bool want = (web ? ours : show) && m.Enabled && m.ShowInCurrentScene;
-                // in the page only: built headless, no uGUI object at all (a view whose headless build failed: built and kept hidden)
-                bool headless = web && !headlessFailed.Contains(m.GetType());
+                // in the page only: a view that builds headless has no uGUI object at all; any other (or one whose headless build
+                // failed) is built as a uGUI window and kept hidden
+                bool headless = web && KodeView.BuildsHeadless(m.GetType()) && !headlessFailed.Contains(m.GetType());
                 // a headless window not wanted, or wanted on the game's screen now: let go (it has no state on screen to keep)
                 if (v != null && v.IsHeadless && (!want || !headless))
                 {
@@ -473,7 +474,15 @@ namespace MuMech.UI
             t.Window.Tint = c;
         }
 
-        static readonly List<Action<KodeKit.Headless.StyleSheet>> rules = new List<Action<KodeKit.Headless.StyleSheet>>();
+        static readonly List<Action<KodeKit.Headless.StyleSheet>> rules = NewRules();
+
+        // a rule that threw in a theme's sheet is dropped here too, so the next themes don't run it again (Theme.RuleDropped)
+        static List<Action<KodeKit.Headless.StyleSheet>> NewRules()
+        {
+            var list = new List<Action<KodeKit.Headless.StyleSheet>>();
+            Theme.RuleDropped += r => list.Remove(r);
+            return list;
+        }
 
         /// <summary>
         /// The style rules MechJeb's themes take (a setting's, another mod's): <see cref="ThemeFor"/> copies them into every theme it

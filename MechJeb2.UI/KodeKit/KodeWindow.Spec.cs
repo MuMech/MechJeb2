@@ -352,13 +352,11 @@ namespace KodeKit
         /// <summary>The window <paramref name="part"/> is built in (null: none, or a part not in a window yet).</summary>
         public static KodeWindow WindowOf(UIObject part) => part == null ? null : WindowOf(part.transform);
 
-        /// <summary>The window a transform is in (null: none, as a popup on the overlay canvas).</summary>
-        public static KodeWindow WindowOf(Transform part)
-        {
-            if (part == null) return null;
-            WindowBehaviour b = part.GetComponentInParent<WindowBehaviour>();
-            return b != null ? b.Window : null;
-        }
+        /// <summary>
+        /// The window a transform is in (null: none, as a popup on the overlay canvas), found under an inactive root or in a hidden part
+        /// too (<see cref="WindowAbove"/>).
+        /// </summary>
+        public static KodeWindow WindowOf(Transform part) => WindowAbove(part);
 
         // a visibility condition on a GameObject: its node's, when it has one (else the condition stays the view's alone)
         /// <summary>A canvas, a virtual list and a table draw their own content from their model: what is built inside one is no node of the window.</summary>
@@ -418,9 +416,17 @@ namespace KodeKit
                 e.Value.Remove();
                 (gone ?? (gone = new List<GameObject>())).Add(e.Key);
             }
-            if (gone != null)
-                foreach (GameObject g in gone)
-                    nodeOf.Remove(g);
+            if (gone == null) return;
+            foreach (GameObject g in gone)
+                nodeOf.Remove(g);
+            // their targets and models (and those of the nodes under them) let go of them too
+            List<object> keys = null;
+            foreach (KeyValuePair<object, SpecNode> e in nodeOfKey)
+                if (e.Value.Removed)
+                    (keys ?? (keys = new List<object>())).Add(e.Key);
+            if (keys != null)
+                foreach (object k in keys)
+                    nodeOfKey.Remove(k);
         }
     }
 }

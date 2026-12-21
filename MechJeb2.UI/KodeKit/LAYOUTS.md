@@ -2520,13 +2520,12 @@ optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, 
   windows' controls refuse, as behind a dialog), the open menus (`menu`, `menu.1` for its open submenu, in the snapshot's `menus`:
   the entries as items with their state; `pick <label|#n>` as a click on the entry, `close`; it blocks nothing, as a person's menu
   doesn't) and the widgets of an open popover's panel (controls of the window that owns the popover). A hidden control is absent; a disabled one (its model, its Selectable or a CanvasGroup above it) has no actions.
-  **Where it finds them:** in the window's description (`KodeWindow.Spec`, `UiAgent.ReadsSpec`, on by default), depth first: each
+  **Where it finds them:** in the window's description (`KodeWindow.Spec`), depth first: each
   node's own object (a section's header is its disclosure, a split's box its split view), and for a node with no node inside it (a
   button, a read-out cell, a meter, a widget made of parts, what a canvas, a virtual list or a table draws itself) the controls its
-  object holds that are no other node's. The open popovers' panels come after the window's own, as before. `ReadsSpec = false` walks
-  the GameObjects as the bridge did before, kept for one release so a spike can compare both snapshots; a control a view builds raw
-  inside a node that holds other nodes is not found through the tree, so record it. **What it reads from the nodes** (with
-  `ReadsSpec`): a button's id (`SpecNode.Name`, given by `NameButton` or its '#key' text, else `SpecNode.TextKey`, a '#key' set
+  object holds that are no other node's. The open popovers' panels come after the window's own (a panel no
+  node stands for: the controls its objects hold). A control a view builds raw inside a node that holds other nodes is not found
+  through the tree, so record it. **What it reads from the nodes**: a button's id (`SpecNode.Name`, given by `NameButton` or its '#key' text, else `SpecNode.TextKey`, a '#key' set
   after the build, numbered in the walk's order), a button node's label (its `ButtonModel.Text`) and description (`SpecNode.Tip`,
   the tooltip its object was given), a read-out's value (`SpecNode.Value`, or the `CharBuffer` a `CharText` fills, `SpecNode.Chars`)
   and label (`Headless.SpecOutline.LabelNear`: the text node before it in its row, else after it, the one above in a column, a
@@ -2645,8 +2644,8 @@ optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, 
   as any shown window. F2 doesn't hide it; with no page served it shows on the game's screen; closed, it opens there again. Not on
   the menu or an overlay.
   A window opened by an act from the page (a request with the server's own `Origin`; an agent sends none) starts shown only there.
-  Only a view that builds headless (below) is offered it; the game's menu ticks such a window as open, with a "Show in game"
-  button after it (`#MechJeb_NewUI_WebOnly_ShowInGame`).
+  A view that builds headless (below) is built with no uGUI object there; any other is the hidden uGUI window above. The game's
+  menu ticks such a window as open, with a "Show in game" button after it (`#MechJeb_NewUI_WebOnly_ShowInGame`).
 - **Headless windows** (`KodeWindow.HeadlessSpec`, `KodeWindow.HeadlessParts.cs`, `Headless/SpecRecorders.cs`): a window shown in
   the page only is built with no uGUI object, from the same view code. `Root` is null; `RootPart` is its root node. Each `IPart`
   factory checks `InHeadless(parent)` and records its node through `SpecRecorders` instead (the same kind, text, target, model,

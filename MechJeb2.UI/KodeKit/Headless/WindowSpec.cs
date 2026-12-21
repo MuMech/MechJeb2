@@ -153,6 +153,18 @@ namespace KodeKit.Headless
             { "MasterDetail", "its factory returns the detail panel the view builds in, beside the list it draws" }
         };
 
+        /// <summary>
+        /// The <c>IPart</c> factories that record a kind in <see cref="Drawn"/> but always build through their own code, never through
+        /// that kind's renderer once a mod replaced it, and why. The rest of the kind's factories go to the renderer.
+        /// </summary>
+        public static readonly IReadOnlyDictionary<string, string> NotRouted = new Dictionary<string, string>
+        {
+            { "LiveLabel", "a Readout whose text the caller writes into the returned label later: a replaced renderer gives no label to write" },
+            { "KbdChip", "a Badge of several key chips, one styled part each, not the one text a Badge node holds" },
+            { "LazyPanel", "a Panel whose contents a callback builds into a Layout when first shown" },
+            { "Section (with a build callback)", "a Section whose body a callback builds into a Layout when first opened" }
+        };
+
         static readonly HashSet<string> builtIn = new HashSet<string>(needs.Keys);
 
         /// <summary>Whether <paramref name="kind"/> is one of KodeKit's own kinds named here (not one a mod registered).</summary>
@@ -207,6 +219,7 @@ namespace KodeKit.Headless
             List<SpecNode> list = Parent.children;
             list.Remove(this);
             list.Insert(list.IndexOf(sibling), this);
+            Spec.Changed();
         }
 
         /// <summary>

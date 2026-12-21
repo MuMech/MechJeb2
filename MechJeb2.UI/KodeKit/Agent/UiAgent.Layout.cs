@@ -23,8 +23,9 @@ namespace KodeKit.Agent
         /// <c>{"fold": ref, "head": [...], "items": [...]}</c> a folding header, the controls in its header row (a summary; "head" left out when none) and its open content, <c>{"bar": [...]}</c> the title bar's
         /// controls (first), and <c>{"popover": [...]}</c> an open popover's panel (last); then "width", the window's width on the canvas, "styles", each control's style part by ref, "widths", each control's width on the canvas by ref (<see cref="ThemeAnswer"/>), and "icons", each icon button's icon by ref, an index in /icons (<see cref="IconsAnswer"/>). Shown objects only. Walked when the window
         /// is written whole: a text that changes without its window's list of controls changing is the one written then.
-        /// With <see cref="ReadsSpec"/> the outline, its texts and the styles come from the window's description (<see cref="WriteOutline"/>);
-        /// "width", "widths" and "icons" are the uGUI view's own, always read from its objects.
+        /// The outline, its texts and the styles come from the window's description (<see cref="WriteOutline"/>); the inside of a node
+        /// that has none of its own (a property grid's cells, what a widget is made of) from its objects. "width", "widths" and
+        /// "icons" are the uGUI view's own, read from its objects: the description holds no sizes or sprites.
         /// </summary>
         static void WriteLayout(JsonWriter j, KodeWindow w, List<Control> list, bool readouts)
         {
@@ -49,15 +50,14 @@ namespace KodeKit.Agent
                 for (Transform p = a.Key.transform.parent; p != null && p != stop; p = p.parent)
                     if (!layoutAbove.Add(p.gameObject))
                         break;
-            if (ReadsSpec) WriteOutline(j, w);
-            else WriteObjects(j, w);
+            WriteOutline(j, w);
             // its width on the canvas, for a client that draws it as wide as the game does
             j.Prop("width", Mathf.Round(w.Root.rectTransform.rect.width));
             // the style part each control is painted as (the skin's rules for it in /theme)
             j.Open("styles");
             foreach (KeyValuePair<GameObject, Control> a in layoutAnchors)
             {
-                SpecNode n = ReadsSpec ? NodeOfControl(w, a.Value) : null;
+                SpecNode n = NodeOfControl(w, a.Value);
                 string part = StyleOf(a.Value, n != null ? outline.Holds(n) : layoutAbove.Contains(a.Key), n);
                 if (part != null) j.Prop(a.Value.Ref, part);
             }
@@ -179,7 +179,7 @@ namespace KodeKit.Agent
             return null;
         }
 
-        // ---- the outline from the window's description (ReadsSpec) ----
+        // ---- the outline from the window's description ----
 
         static readonly SpecOutline outline = new SpecOutline();
         static readonly OutlineJson outlineJson = new OutlineJson();
@@ -265,34 +265,7 @@ namespace KodeKit.Agent
             }
         }
 
-        // ---- the outline from the window's GameObjects (ReadsSpec false) ----
-
-        static void WriteObjects(JsonWriter j, KodeWindow w)
-        {
-            j.OpenArray("layout");
-            Transform title = w.TitleRow != null ? w.TitleRow.transform : null;
-            if (title != null)
-            {
-                // the title bar's controls (Close, the undo icons); its title is the window's "title"
-                j.Open().OpenArray("bar");
-                for (int i = 0; i < title.childCount; i++)
-                    if (title.GetChild(i).gameObject.activeSelf && layoutAnchors.TryGetValue(title.GetChild(i).gameObject, out Control c))
-                        j.Value(c.Ref);
-                j.CloseArray().Close();
-            }
-            Transform root = w.Root.transform;
-            for (int i = 0; i < root.childCount; i++)
-                if (root.GetChild(i) != title)
-                    LayoutNode(j, root.GetChild(i), false);
-            for (int p = 0; p < w.popovers.Count; p++)
-            {
-                if (w.popovers[p] == null || w.popovers[p].Panel == null || !w.popovers[p].IsOpen) continue;
-                j.Open().OpenArray("popover");
-                LayoutChildren(j, w.popovers[p].Panel, false);
-                j.CloseArray().Close();
-            }
-            j.CloseArray();
-        }
+        // ---- the inside of a node the description doesn't break down, from its objects ----
 
         // the controls inside a folding header's row, depth first (a summary read-out), opening "head" at the first
         static void HeadRefs(JsonWriter j, Transform t, ref bool head)

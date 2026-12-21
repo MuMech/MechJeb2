@@ -93,7 +93,17 @@ namespace KodeKit
         // takes the same rules and makes its own sheet. The sprites the sheet names are kept with the sheet they were read from.
         internal Headless.AuthorRules authored = new Headless.AuthorRules(RuleFailed);
 
-        static void RuleFailed(Action<Headless.StyleSheet> rule, Exception e) => KodeLog.Error("a theme style rule threw and was dropped:", e);
+        static void RuleFailed(Action<Headless.StyleSheet> rule, Exception e)
+        {
+            KodeLog.Error("a theme style rule threw and was dropped:", e);
+            if (rule != null) RuleDropped?.Invoke(rule);
+        }
+
+        /// <summary>
+        /// A style rule threw while a theme's sheet was built, and that theme dropped it: a host that keeps rules to copy into the themes
+        /// it builds (MechJeb's <c>KodeHost.AddRule</c>) drops it too, so it isn't run and logged again with each new theme.
+        /// </summary>
+        public static event Action<Action<Headless.StyleSheet>> RuleDropped;
         internal Sprite[] styleSprites;
         internal Headless.StyleSheet styleSpritesOf;
 

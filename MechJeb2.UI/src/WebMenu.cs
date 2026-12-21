@@ -75,7 +75,7 @@ namespace MuMech.UI
                 {
                     j.Open().Prop("id", IdOf(m)).Prop("name", m.GetName()).Prop("group", MenuView.Group(m)).Prop("open", m.Enabled)
                         .Prop("webOnly", m.Enabled && m.WebOnly);
-                    // a window shown on the game's screen only (its view doesn't build headless): listed, not openable here
+                    // a window shown on the game's screen only (an overlay, with no title bar): listed, not openable here
                     if (!KodeView.CanBeWebOnlyFor(m)) j.Prop("gameOnly", true);
                     j.Close();
                 }

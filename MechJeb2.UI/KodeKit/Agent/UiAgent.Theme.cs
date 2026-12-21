@@ -180,7 +180,7 @@ namespace KodeKit.Agent
         // the first part under the anchor. A holder (a form's body) is drawn as what it holds: only its own part counts
         static string StyleOf(Control c, bool holder, SpecNode node = null)
         {
-            // a mod's widget: the style part its node records; with ReadsSpec, the part the control's own node records
+            // a mod's widget: the style part its node records, the part the control's own node records
             if (c.Node?.Part != null) return c.Node.Part;
             if (node?.Part != null) return node.Part;
             if (c.Anchor == null)

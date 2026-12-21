@@ -128,29 +128,6 @@ namespace KodeKit.Agent
         /// </summary>
         public const int Version = 2;
 
-        /// <summary>
-        /// Whether the bridge finds a window's controls through its description (<see cref="KodeWindow.Spec"/>, the default): each
-        /// node's own object, in the tree's order, and for a node with no node inside it (a button, a read-out, a meter, and what a
-        /// canvas, a list or a table draws itself) what its object holds. The rest is read from the nodes too: the buttons' ids
-        /// (<see cref="SpecNode.Name"/>, <see cref="SpecNode.TextKey"/>, numbered in the walk's order), a button node's label and
-        /// description (its model's text, <see cref="SpecNode.Tip"/>), a read-out's value (<see cref="SpecNode.Value"/>, or its
-        /// <see cref="SpecNode.Chars"/>) and label (<see cref="SpecOutline.LabelNear"/>), a folding header's title and state, the
-        /// layout and the styles (<see cref="WriteLayout"/>). False: the walk of the window's GameObjects it replaced, and their TMP
-        /// texts, kept for one release so a test can compare the two snapshots. A mod's kinds (<see cref="AgentKinds"/>) come from the
-        /// tree either way. Setting it drops the kept lists, so the next snapshot is found the new way.
-        /// </summary>
-        public static bool ReadsSpec
-        {
-            get => readsSpec;
-            set
-            {
-                if (readsSpec == value) return;
-                readsSpec = value;
-                DropCaches();
-            }
-        }
-
-        static bool readsSpec = true;
 
         // ---- windows and controls ----
 
@@ -205,13 +182,12 @@ namespace KodeKit.Agent
             // the window's own tree, then the panel of each of its popovers (on the overlay canvas, not under the window's root; only an
             // open one has active widgets): its widgets are this window's controls
             List<Transform> roots = Roots(w);
-            if (!ReadsSpec) NameButtons(w, roots);
-            // what the window holds, hidden included (Walk: through its description, or its GameObjects), then root by root what shows
+            // what the window holds, hidden included (Walk, through its description), then root by root what shows
             WindowCache found = collectScratch;
             found.Clear();
             Walk(w, found, roots, true);
-            // with ReadsSpec the buttons' ids come from the walk's own list: no second walk of the window
-            if (ReadsSpec) NameFrom(w, found);
+            // the buttons' ids come from the walk's own list: no second walk of the window
+            NameFrom(w, found);
             foreach (Transform root in roots)
             {
                 foreach (Button b in found.Buttons)
@@ -276,53 +252,57 @@ namespace KodeKit.Agent
         // shown, and in the tree of root (Collect lists root by root, as GetComponentsInChildren(false) did)
         static bool Under(Component x, Transform root) => x != null && x.gameObject.activeInHierarchy && x.transform.IsChildOf(root);
 
-        // ---- the window's description: where the controls are found (ReadsSpec) ----
+        // ---- the window's description: where the controls are found ----
 
         // every popover panel of the window being walked: a closed one is no root (nothing in it shows), an open one a root of its own
         static readonly List<GameObject> popoverPanels = new List<GameObject>();
 
         /// <summary>
         /// The window's controls, hidden included, into <paramref name="c"/>'s lists by kind (each list in its root's order, the
-        /// window's own first, then each open popover's panel): through its description (<see cref="ReadsSpec"/>), else its GameObjects.
+        /// window's own first, then each open popover's panel), found through its description (<see cref="KodeWindow.Spec"/>): each
+        /// node's own object, in the tree's order. What the tree doesn't describe is read from the objects: for a node with no node
+        /// inside it (a button, a read-out, a meter, a widget made of parts, and what a canvas, a list or a table draws itself) what
+        /// its object holds, and the whole of a popover panel no node stands for. The rest is read from the nodes: the buttons' ids
+        /// (<see cref="SpecNode.Name"/>, <see cref="SpecNode.TextKey"/>, numbered in the walk's order), a button node's label and
+        /// description, a read-out's value and label (<see cref="SpecOutline.LabelNear"/>), a folding header's title and state, the
+        /// layout and the styles. A control built raw beside recorded parts, under no node, isn't found (USING "Changes").
         /// Needs <see cref="owned"/> filled. Allocates nothing but what a list grows by; with <paramref name="cells"/>, the read-out
         /// cells too (each object's name read allocates: a build only).
         /// </summary>
         static void Walk(KodeWindow w, WindowCache c, List<Transform> roots, bool cells)
         {
-            if (!ReadsSpec) WalkObjects(w, c, roots, cells);
             popoverPanels.Clear();
             for (int i = 0; i < w.popovers.Count; i++)
                 if (w.popovers[i] != null && w.popovers[i].Panel != null)
                     popoverPanels.Add(w.popovers[i].Panel.gameObject);
-            bool controls = ReadsSpec;
-            WalkNode(w, c, w.Spec.Root, cells, controls, true);
+            WalkNode(w, c, w.Spec.Root, cells, true);
             for (int r = 1; r < roots.Count; r++)
             {
                 SpecNode panel = w.NodeOf(roots[r].gameObject);
-                if (panel != null) WalkNode(w, c, panel, cells, controls, true);
+                if (panel != null) WalkNode(w, c, panel, cells, true);
                 // a panel no node stands for: what it holds
-                else if (controls) Region(w, c, null, roots[r], cells);
+                else Region(w, c, null, roots[r], cells);
             }
             popoverPanels.Clear();
         }
 
-        // a node and the nodes inside it, depth first: a mod's kinds always, and with controls what each node's object is (a node with
-        // nodes inside it), or what its object holds (one with none: a button, a read-out, a meter, a widget made of parts, and what a
-        // canvas, a list or a table draws itself)
-        static void WalkNode(KodeWindow w, WindowCache c, SpecNode n, bool cells, bool controls, bool top)
+        // a node and the nodes inside it, depth first: a mod's kinds, and what each node's object is (a node with nodes inside it), or
+        // what its object holds (one with none: a button, a read-out, a meter, a widget made of parts, and what a canvas, a list or a
+        // table draws itself)
+        static void WalkNode(KodeWindow w, WindowCache c, SpecNode n, bool cells, bool top)
         {
             if (n.Removed) return;
             var go = n.View as GameObject;
             if (!top && go != null && popoverPanels.Contains(go)) return;
             if (AgentKinds.Lists(n)) c.Nodes.Add(n);
-            if (controls && go != null)
+            if (go != null)
             {
                 // an object with nothing under it is its own region
                 if (n.Children.Count == 0 && go.transform.childCount > 0) Region(w, c, n, go.transform, cells);
                 else Own(w, c, go, cells);
             }
             IReadOnlyList<SpecNode> inside = n.Children;
-            for (int i = 0; i < inside.Count; i++) WalkNode(w, c, inside[i], cells, controls, false);
+            for (int i = 0; i < inside.Count; i++) WalkNode(w, c, inside[i], cells, false);
         }
 
         // the controls a node's own object is
@@ -353,10 +333,9 @@ namespace KodeKit.Agent
             AddOwn(go, c.Pips);
         }
 
-        // a cell's read-out node (with ReadsSpec): its value and label are read from the description
+        // a cell's read-out node: its value and label are read from the description
         static SpecNode ReadoutNode(KodeWindow w, GameObject cell)
         {
-            if (!ReadsSpec) return null;
             SpecNode n = w.NodeOf(cell);
             return n != null && n.Kind == SpecKinds.Readout && n.Value != null ? n : null;
         }
@@ -486,7 +465,7 @@ namespace KodeKit.Agent
             public readonly List<Transform> Cells = new List<Transform>();
             public readonly List<TMP_Text> CellTexts = new List<TMP_Text>();
 
-            // each cell's read-out node (null: a cell no node stands for, or found without ReadsSpec): its value and label come from it
+            // each cell's read-out node (null: a cell no node stands for): its value and label come from it
             public readonly List<SpecNode> CellNodes = new List<SpecNode>();
             public readonly List<KodeWindow.MeterHandle> Meters = new List<KodeWindow.MeterHandle>();
             public readonly List<PipsHandle> Pips = new List<PipsHandle>();
@@ -544,7 +523,7 @@ namespace KodeKit.Agent
             public string TipRaw;
             public PendingHandle Pending;
 
-            // with ReadsSpec, its button node: its text and tooltip are read there
+            // its button node (null: a button no node stands for): its text and tooltip are read there
             public SpecNode Node;
         }
 
@@ -554,7 +533,7 @@ namespace KodeKit.Agent
             public string Raw;
             public KeptLabel Label;
 
-            // with ReadsSpec, its read-out node: its value and label are read there
+            // its read-out node (null: a cell no node stands for): its value and label are read there
             public SpecNode Node;
         }
 
@@ -636,9 +615,8 @@ namespace KodeKit.Agent
             c = new WindowCache { Language = language, HierarchyCount = count, CheckedAt = Time.realtimeSinceStartup };
             c.Roots.AddRange(roots);
             FillOwned(w);
-            if (!ReadsSpec) NameButtons(w, roots);
             Walk(w, c, roots, true);
-            if (ReadsSpec) NameFrom(w, c);
+            NameFrom(w, c);
             for (int i = 0; i < c.Buttons.Count; i++) c.ButtonIds.Add(IdOf(c.Buttons[i]));
             c.ButtonSlots = new KeptButton[c.Buttons.Count];
             c.DisclosureControls = new Control[c.Disclosures.Count];
@@ -648,42 +626,6 @@ namespace KodeKit.Agent
             c.NodeInfos = new ControlInfo[c.Nodes.Count];
             caches[w] = c;
             return c;
-        }
-
-        // the window's widgets in hierarchy order, root by root (owned filled); with cells, which only a build looks for (each name read
-        // allocates). Walk without ReadsSpec
-        static void WalkObjects(KodeWindow w, WindowCache c, List<Transform> roots, bool cells)
-        {
-            foreach (Transform root in roots)
-            {
-                int from = c.Buttons.Count;
-                AppendChildren(root, c.Buttons);
-                for (int i = c.Buttons.Count - 1; i >= from; i--)
-                    if (Owned(c.Buttons[i].transform))
-                        c.Buttons.RemoveAt(i);
-                for (int i = from; i < c.Buttons.Count; i++) c.ButtonNames.Add(NameOf(w, c.Buttons[i]));
-                AppendChildren(root, c.Disclosures);
-                AppendChildren(root, c.Tables);
-                AppendChildren(root, c.Splits);
-                AppendChildren(root, c.Scrolls);
-                AppendChildren(root, c.Canvases);
-                if (cells)
-                {
-                    root.GetComponentsInChildren(true, cellScan);
-                    foreach (Transform cell in cellScan)
-                        if (cell.name == "LiveCell" && !Owned(cell))
-                        {
-                            TMP_Text tx = cell.GetComponentInChildren<TMP_Text>(true);
-                            if (tx == null) continue;
-                            c.Cells.Add(cell);
-                            c.CellTexts.Add(tx);
-                            c.CellNodes.Add(null);
-                        }
-                    cellScan.Clear();
-                }
-                AppendChildren(root, c.Meters);
-                AppendChildren(root, c.Pips);
-            }
         }
 
         static readonly Dictionary<Type, System.Collections.IList> appendScratch = new Dictionary<Type, System.Collections.IList>();
@@ -1014,36 +956,21 @@ namespace KodeKit.Agent
 
         /// <summary>
         /// The ids of <paramref name="w"/>'s buttons (<see cref="ControlMatch.ButtonIds"/>), from the names they were built with
-        /// (<see cref="ButtonName"/>), else their text's '#key' (a text set after the build): in hierarchy order, hidden buttons
-        /// included, so a fold or a hidden row changes no id. Needs <see cref="owned"/> filled for <paramref name="w"/>.
+        /// (<see cref="ButtonName"/>), else their text's '#key' (a text set after the build): in the walk of the description's order,
+        /// hidden buttons included, so a fold or a hidden row changes no id. Needs <see cref="owned"/> filled for <paramref name="w"/>.
         /// </summary>
-        static void NameButtons(KodeWindow w, List<Transform> roots = null)
+        static void NameButtons(KodeWindow w)
         {
-            if (ReadsSpec)
-            {
-                // the buttons the walk of the description finds, hidden ones included, in its order
-                WindowCache c = nameScratch;
-                c.Clear();
-                Walk(w, c, roots ?? Roots(w), false);
-                NameFrom(w, c);
-                c.Clear();
-                return;
-            }
-            namedButtons.Clear();
-            buttonNames.Clear();
-            foreach (Transform root in roots ?? Roots(w))
-                foreach (Button b in root.GetComponentsInChildren<Button>(true))
-                {
-                    if (Owned(b.transform)) continue;
-                    namedButtons.Add(b);
-                    buttonNames.Add(NameOf(w, b));
-                }
-            NumberButtons(w);
+            WindowCache c = nameScratch;
+            c.Clear();
+            Walk(w, c, Roots(w), false);
+            NameFrom(w, c);
+            c.Clear();
         }
 
         static readonly WindowCache nameScratch = new WindowCache();
 
-        // the ids of the buttons a walk found (Walk, with ReadsSpec): every button of the window that isn't a commit target's, hidden ones too
+        // the ids of the buttons a walk found (Walk): every button of the window that isn't a commit target's, hidden ones too
         static void NameFrom(KodeWindow w, WindowCache c)
         {
             namedButtons.Clear();
@@ -1060,24 +987,23 @@ namespace KodeKit.Agent
             ControlMatch.ButtonIds(buttonNames, id => path.FindId(id) != null, buttonIds);
         }
 
-        // the button node that stands for b (with ReadsSpec; null: none, a button another widget is made of)
+        // the button node that stands for b (null: none, a button another widget is made of)
         static SpecNode ButtonNode(KodeWindow w, Button b)
         {
-            if (!ReadsSpec) return null;
             SpecNode n = w.NodeOf(b.gameObject);
             return n != null && n.Kind == SpecKinds.Button ? n : null;
         }
 
-        // a folding header's title and state: its node's (with ReadsSpec), else its Disclosure's
+        // a folding header's title and state: its node's, else (a header no node stands for) its Disclosure's
         static string FoldTitle(KodeWindow w, KodeWindow.Disclosure d)
         {
-            SpecNode n = ReadsSpec ? w.NodeOf(d.gameObject) : null;
+            SpecNode n = w.NodeOf(d.gameObject);
             return n != null && n.Model is FoldModel ? n.Text : d.Title;
         }
 
         static bool FoldOpen(KodeWindow w, KodeWindow.Disclosure d)
         {
-            SpecNode n = ReadsSpec ? w.NodeOf(d.gameObject) : null;
+            SpecNode n = w.NodeOf(d.gameObject);
             return n != null && n.Model is FoldModel f ? f.IsOpen : d.Open;
         }
 
@@ -1087,8 +1013,8 @@ namespace KodeKit.Agent
             return i >= 0 ? buttonIds[i] : null;
         }
 
-        // a button's name (before numbering): with ReadsSpec, its node's (the name given it, else the '#key' its text was set from after
-        // the build); else, and for a button no button node stands for, its ButtonName, else its text's '#key'
+        // a button's name (before numbering): its node's (the name given it, else the '#key' its text was set from after the build);
+        // for a button no button node stands for, its ButtonName, else its text's '#key'
         static string NameOf(KodeWindow w, Button b)
         {
             SpecNode node = ButtonNode(w, b);
@@ -1133,8 +1059,8 @@ namespace KodeKit.Agent
                 g.Format(b, g.Max);
                 range = b.ToString();
             }
-            // its label: its node's text with ReadsSpec (the same the factory gave the handle), else the handle's
-            SpecNode n = ReadsSpec ? w.NodeOf(m.gameObject) : null;
+            // its label: its node's text (the same the factory gave the handle), else the handle's
+            SpecNode n = w.NodeOf(m.gameObject);
             string label = n != null && n.Kind == SpecKinds.Meter ? n.Text : m.Label;
             return new Control
             {
@@ -1195,7 +1121,7 @@ namespace KodeKit.Agent
         static Control FromButton(KodeWindow w, string r, Button b)
         {
             string label = null;
-            // with ReadsSpec, a button node's text, tooltip and place in the description; else its objects'
+            // a button node's text, tooltip and place in the description; for a button no node stands for, its objects'
             SpecNode node = ButtonNode(w, b);
             if (w.CloseButton != null && b.gameObject == w.CloseButton.gameObject) label = "Close";
             else if (w.UndoIcon != null && b.gameObject == w.UndoIcon.gameObject) label = "Undo";

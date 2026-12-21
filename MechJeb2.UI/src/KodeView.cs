@@ -19,7 +19,7 @@ namespace MuMech.UI
 
         /// <summary>
         /// The view builds into a headless window (<see cref="KodeWindow.HeadlessSpec"/>) as well as a drawn one: every factory it calls
-        /// has a headless form. Such a window can be shown only in a web page, with no uGUI object (<see cref="KodeView.CanBeWebOnly"/>).
+        /// has a headless form. Shown only in a web page (<see cref="KodeView.CanBeWebOnly"/>), such a window has no uGUI object.
         /// </summary>
         public bool Headless { get; set; }
     }
@@ -217,12 +217,13 @@ namespace MuMech.UI
         // ---- shown only in a web page ----
 
         /// <summary>
-        /// A window that can be shown only in a web page: one whose view builds headless (<see cref="KodeViewForAttribute.Headless"/>),
-        /// with a title bar (not an overlay). The others are shown on the game's screen only.
+        /// A window that can be shown only in a web page: one with a title bar (not an overlay), other than the menu, which the player
+        /// always needs on the game's screen. A view that builds headless (<see cref="KodeViewForAttribute.Headless"/>) is built with
+        /// no uGUI object there; any other is built as a hidden uGUI window (<see cref="InWebOnly"/>).
         /// </summary>
         public bool CanBeWebOnly => CanBeWebOnlyFor(Module);
 
-        public static bool CanBeWebOnlyFor(DisplayModule m) => !m.IsOverlay && !(m is MechJebModuleMenu) && BuildsHeadless(m.GetType());
+        public static bool CanBeWebOnlyFor(DisplayModule m) => !m.IsOverlay && !(m is MechJebModuleMenu);
 
         static System.Collections.Generic.HashSet<System.Type> headlessModules;
 
@@ -243,8 +244,8 @@ namespace MuMech.UI
         }
 
         /// <summary>
-        /// The window is shown only in a web page: built headless (<see cref="IsHeadless"/>), or, for a view whose headless build failed,
-        /// built and updated as a shown window, so the agent bridge reads and drives it, but moved under a holder whose canvas draws
+        /// The window is shown only in a web page: built headless (<see cref="IsHeadless"/>), or, for a view that doesn't build headless
+        /// or whose headless build failed, built and updated as a shown window, so the agent bridge reads and drives it, but moved under a holder whose canvas draws
         /// nothing and takes no pointer (<see cref="WebOnlyHolder"/>).
         /// </summary>
         public bool InWebOnly

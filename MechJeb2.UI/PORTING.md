@@ -26,7 +26,7 @@ gets a note that its settings can't be shown (their IMGUI methods aren't run ins
    cond)` (not a `CanvasGroup`), `KodeWindow.LiveText` (not a `CharText` on a TMP object), `KodeWindow.LazyPanelPart` and
    `SectionPart` (not `LazyPanel(Layout)`), `KodeWindow.PreferredWidth`, `w.BindRole`. A factory with no headless form throws
    `NotSupportedException` naming it; the host then keeps that window as a hidden uGUI one, so test the headless build
-   (LAYOUTS.md, "Headless windows"). Only windows so marked can be web-only.
+   (LAYOUTS.md, "Headless windows"). Any titled window can be web-only; one not so marked is built as a hidden uGUI window there.
 
 Examples: `UtilitiesView` (toggles with tones, fields, shared info item builders), `NodeEditorView` (selectors, repeat
 buttons, state in the module), `SettingsView` (registry toggles, title, skin buttons).

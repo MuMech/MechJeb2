@@ -56,14 +56,16 @@ namespace KodeKit
                 n.AddVisible(visible ?? throw new ArgumentNullException(nameof(visible)));
                 return;
             }
-            Visible(ObjectOf(part), visible);
+            GameObject header = ObjectOf(part);
+            Visible(header, visible);
             SpecNode body = n.Body;
             if (body == n || !(body.View is GameObject bodyObject)) return;
-            // the body follows the section's conditions and its own (open): the fold shows it on open, this hides it again while the
-            // section is hidden (the header is, so nothing can open it then)
+            // the body follows the section (its header, which the sync above just showed or hid: its conditions aren't asked again) and
+            // its own condition (open): the fold shows it on open, this hides it again while the section is hidden (the header is, so
+            // nothing can open it then)
             void Apply()
             {
-                bool on = n.VisibleNow && body.VisibleNow;
+                bool on = header != null && header.activeSelf && body.VisibleNow;
                 if (bodyObject != null && bodyObject.activeSelf != on) bodyObject.SetActive(on);
             }
             // from the next sync, not now: a folded section's body stays active until the first sync so the view can fill it (FINDINGS
