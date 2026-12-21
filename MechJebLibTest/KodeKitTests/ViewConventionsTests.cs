@@ -17,9 +17,9 @@ namespace MechJebLibTest.KodeKitTests
     /// <summary>
     /// KodeKit's layering rules in the views (<c>MechJeb2.UI/src</c>) and KodeKit's Unity side, by scanning their sources, as
     /// <see cref="HeadlessConventionsTests"/> does for the headless folder. Each rule comes from the kodekit skill or PORTING; what
-    /// stays is in the rule's allowlist with its reason, and an entry that no longer matches anything fails too, so the list stays
-    /// reviewed. The scans are narrow heuristics: a false positive goes in the allowlist with its reason, a real violation that
-    /// is not fixed yet with "violation, to fix".
+    /// stays is in the rule's allowlist with its reason (the paint rule: with the file's count of writes), and an entry that no longer
+    /// matches fails too, so the list stays reviewed. The scans are narrow heuristics: a false positive goes in the allowlist with its
+    /// reason, a real violation is fixed.
     /// </summary>
     public class ViewConventionsTests
     {
@@ -100,62 +100,81 @@ namespace MechJebLibTest.KodeKitTests
         // ---- 1. state paint belongs to the binder ----
 
         // SKILL "A new widget's state look is never painted in a closure or by a uGUI tint": a StyledPart with a rule in Headless.Skins
-        private static readonly Regex Paint = new Regex(@"\.(color|sprite|colors)\s*=(?!=)|\bCrossFadeColor\s*\(");
+        // Graphic.color, Image.sprite, Selectable.colors and TMP's faceColor written (also *=, and in an object initialiser), a
+        // CanvasRenderer's SetColor, uGUI's CrossFadeColor and CrossFadeAlpha
+        private static readonly Regex Paint = new Regex(
+            @"\.(color|sprite|colors|faceColor)\s*\*?=(?!=)|[{,]\s*(color|sprite|colors|faceColor)\s*=(?!=)|\bSetColor\s*\(|\bCrossFade(Color|Alpha)\s*\(");
 
-        // by file: a write that is no state look (a data colour, a theme colour, a sprite set at build), the binder itself, and the
-        // violations not fixed yet
-        private static readonly Dictionary<string, string> PaintAllowed = new Dictionary<string, string>
+        // by file, with the number of writes it has: a write that is no state look (a data colour, a theme colour, a sprite set at
+        // build), and the binder itself. A file with one write more or fewer fails, so a new write is looked at
+        // even in a listed file
+        private static readonly Dictionary<string, (int count, string why)> PaintAllowed = new Dictionary<string, (int count, string why)>
         {
             // the views
-            ["src/AscentClassicPathView.cs"]         = "the path graph's line colours, set once at build (data)",
-            ["src/FlightRecorderGraphView.Ranges.cs"] = "a range's name in its series colour (data), in the theme closure",
-            ["src/InfoItems/InfoItemWidgets.cs"]     = "an info item's own text colour (a tone the item gives), or the theme's again",
-            ["src/KodeHost.cs"]                      = "the window background's theme tint, on a theme change",
-            ["src/KodeView.cs"]                      = "the overlay window's background, set at build",
-            ["src/MenuView.cs"]                      = "the menu tab's arrows point the way the menu slides: an icon's content, not a state look",
-            ["src/PSGSolutionGraphView.cs"]          = "the solution graph's phase and stage colours (data)",
-            ["src/ResizeGrip.cs"]                    = "the grip's sprite at build and its theme colour",
-            ["src/SmartASSView.cs"]                  = "a marker icon's colour, fixed per marker at build",
-            ["src/WaypointView.cs"]                  = "a row's label in its tone (selected, quicksave); the current row's green is the skin's (button.chosen)",
+            ["src/AscentClassicPathView.cs"]         = (2, "the path graph's line colours, set once at build (data)"),
+            ["src/FlightRecorderGraphView.Ranges.cs"] = (1, "a range's name in its series colour (data), in the theme closure"),
+            ["src/InfoItems/InfoItemWidgets.cs"]     = (2, "an info item's own text colour (a tone the item gives), or the theme's again"),
+            ["src/KodeHost.cs"]                      = (1, "the window background's theme tint, on a theme change"),
+            ["src/KodeView.cs"]                      = (2, "the overlay window's background, set at build"),
+            ["src/MenuView.cs"]                      = (1, "the menu tab's arrows point the way the menu slides: an icon's content, not a state look"),
+            ["src/PSGSolutionGraphView.cs"]          = (5, "the solution graph's phase and stage colours (data)"),
+            ["src/ResizeGrip.cs"]                    = (2, "the grip's sprite at build and its theme colour"),
+            ["src/SmartASSView.cs"]                  = (1, "a marker icon's colour, fixed per marker at build"),
+            ["src/WaypointView.cs"]                  = (1, "a row's label in its tone (selected, quicksave); the current row's green is the skin's (button.chosen)"),
             // KodeKit's Unity side
-            ["KodeKit/StyledPart.cs"]                = "the binder itself: a styled part writes its look",
-            ["KodeKit/InstantTint.cs"]               = "the binder's tint: the ColorBlock it paints from",
-            ["KodeKit/Theme.cs"]                     = "the theme applies its button and text looks",
-            ["KodeKit/Breadcrumb.cs"]                = "the separator's theme colour, in the theme closure",
-            ["KodeKit/ComboBox.cs"]                  = "the caret and tick sprites at build, an entry's colour dot (data), the hint's dim text, the blocker's clear fill",
-            ["KodeKit/CommandPalette.cs"]            = "the blocker's shade, the hint's dim text, the status line's tone",
-            ["KodeKit/Dialog.cs"]                    = "the modal blocker's shade",
-            ["KodeKit/GraphReadout.cs"]              = "the read-out cursor's colour",
-            ["KodeKit/Graphs.cs"]                    = "the graphs' series, axes, outline and selection colours (data and setup)",
-            ["KodeKit/HoverCard.cs"]                 = "a row's colour swatch (data)",
-            ["KodeKit/InlineEdit.cs"]                = "the hit area's clear fill and the read-out rule's theme colour (the text's is the skin's field-text.inline)",
-            ["KodeKit/KodeWindow.Attention.cs"]      = "the attention frame and dot in the theme's caution colour (shown or hidden, not recoloured)",
-            ["KodeKit/KodeWindow.Feedback.cs"]       = "the swatch, spinner and pip sprites at build; the jump chevron's theme colour",
-            ["KodeKit/KodeWindow.Layouts.cs"]        = "knob sprites, rules, tone texts, tone pills and banners, a gauge's rating colour",
-            ["KodeKit/KodeWindow.MenuWidgets.cs"]    = "the click blocker's clear fill",
-            ["KodeKit/KodeWindow.Numbers.cs"]        = "the range slider's blocker, thumb sprites, and track and fill theme colours",
+            ["KodeKit/StyledPart.cs"]                = (9, "the binder itself: a styled part writes its look"),
+            ["KodeKit/InstantTint.cs"]               = (4, "the binder's tint: the ColorBlock it paints from"),
+            ["KodeKit/Theme.cs"]                     = (3, "the theme applies its button and text looks"),
+            ["KodeKit/Breadcrumb.cs"]                = (1, "the separator's theme colour, in the theme closure"),
+            ["KodeKit/ComboBox.cs"]                  = (7, "the caret and tick sprites at build, an entry's colour dot (data), the hint's dim text, the blocker's clear fill"),
+            ["KodeKit/CommandPalette.cs"]            = (3, "the blocker's shade, the hint's dim text, the status line's tone"),
+            ["KodeKit/Dialog.cs"]                    = (1, "the modal blocker's shade"),
+            ["KodeKit/GraphReadout.cs"]              = (1, "the read-out cursor's colour"),
+            ["KodeKit/Graphs.cs"]                    = (13, "the graphs' series, axes, outline and selection colours (data and setup)"),
+            ["KodeKit/HoverCard.cs"]                 = (1, "a row's colour swatch (data)"),
+            ["KodeKit/InlineEdit.cs"]                = (2, "the hit area's clear fill and the read-out rule's theme colour (the text's is the skin's field-text.inline)"),
+            ["KodeKit/KodeWindow.Attention.cs"]      = (4, "the attention frame and dot in the theme's caution colour (shown or hidden, not recoloured)"),
+            ["KodeKit/KodeWindow.Feedback.cs"]       = (6, "the swatch, spinner and pip sprites at build; the jump chevron's theme colour"),
+            ["KodeKit/KodeWindow.Layouts.cs"]        = (15, "knob sprites, rules, tone texts, tone pills and banners, a gauge's rating colour"),
+            ["KodeKit/KodeWindow.MenuWidgets.cs"]    = (1, "the click blocker's clear fill"),
+            ["KodeKit/KodeWindow.Numbers.cs"]        = (4, "the range slider's blocker, thumb sprites, and track and fill theme colours"),
             ["KodeKit/KodeWindow.cs"] =
-                "the click flash animation, slider, scroll bar and list theme colours, a list row's bar and separators, a title icon",
-            ["KodeKit/ListDrag.cs"]                  = "the drop indicator's accent and the drag ghost's fill",
-            ["KodeKit/MenuPopup.cs"]                 = "the popup panel's fill and the submenu arrow's theme colour",
-            ["KodeKit/NodeCanvas.cs"]                = "the remove cross's sprite; a link's line copies its carrier's colour, which the binder paints",
-            ["KodeKit/TableGrid.cs"]                 = "the sort mark's theme colour and its arrow (content), the clear cell fill",
-            ["KodeKit/Timeline.cs"]                  = "the timeline's items, lanes, now line and selection (data drawing; an item past now fades)",
-            ["KodeKit/Toasts.cs"]                    = "a toast's severity strip (a tone), the close cross's sprite and dim colour",
-            ["KodeKit/TreeList.cs"]                  = "the chevron and tick sprites at build, the chevron's theme header colour",
-            ["KodeKit/VirtualList.cs"]               = "the scroll bar's theme colours"
+                (15, "the click flash animation, slider, scroll bar and list theme colours, a list row's bar and separators, a title icon"),
+            ["KodeKit/ListDrag.cs"]                  = (2, "the drop indicator's accent and the drag ghost's fill"),
+            ["KodeKit/MenuPopup.cs"]                 = (2, "the popup panel's fill and the submenu arrow's theme colour"),
+            ["KodeKit/NodeCanvas.cs"]                = (3, "the remove cross's sprite; a link's line copies its carrier's colour, which the binder paints"),
+            ["KodeKit/TableGrid.cs"]                 = (3, "the sort mark's theme colour and its arrow (content), the clear cell fill"),
+            ["KodeKit/Timeline.cs"]                  = (14, "the timeline's items, lanes, now line and selection (data drawing; an item past now fades)"),
+            ["KodeKit/Toasts.cs"]                    = (3, "a toast's severity strip (a tone), the close cross's sprite and dim colour"),
+            ["KodeKit/TreeList.cs"]                  = (3, "the chevron and tick sprites at build, the chevron's theme header colour"),
+            ["KodeKit/VirtualList.cs"]               = (2, "the scroll bar's theme colours")
         };
 
         [Fact]
         public void NoViewPaintsAStateLookByHand()
         {
-            var found = new List<(string, string)>();
+            var found = new SortedDictionary<string, List<string>>(System.StringComparer.Ordinal);
             foreach ((string rel, string[] lines) in Sources())
                 for (int i = 0; i < lines.Length; i++)
                     if (Paint.IsMatch(lines[i]))
-                        found.Add((rel, rel + ":" + (i + 1) + ": " + lines[i].Trim()));
-            Check("A view or a KodeKit widget writes Graphic.color, Image.sprite, Selectable.colors or CrossFadeColor (state paint is the binder's: " +
-                  "a StyledPart with its rules in Headless.Skins).", found, PaintAllowed);
+                    {
+                        if (!found.TryGetValue(rel, out List<string> at)) found[rel] = at = new List<string>();
+                        at.Add(rel + ":" + (i + 1) + ": " + lines[i].Trim());
+                    }
+            if (found.Count == 0 && !Directory.Exists(UiFolder())) return;
+            var wrong = new List<string>();
+            foreach (KeyValuePair<string, List<string>> f in found)
+            {
+                int expected = PaintAllowed.TryGetValue(f.Key, out (int count, string why) a) ? a.count : 0;
+                if (f.Value.Count != expected)
+                    wrong.Add(f.Key + ": " + f.Value.Count + " writes, the list says " + expected + "\n    " + string.Join("\n    ", f.Value));
+            }
+            foreach (string gone in PaintAllowed.Keys.Where(k => !found.ContainsKey(k)).OrderBy(k => k, System.StringComparer.Ordinal))
+                wrong.Add(gone + ": 0 writes, the list says " + PaintAllowed[gone].count);
+            Assert.True(wrong.Count == 0,
+                "A view or a KodeKit widget writes Graphic.color, Image.sprite, Selectable.colors, TMP's faceColor, a CanvasRenderer's colour or a " +
+                "CrossFade (state paint is the binder's: a StyledPart with its rules in Headless.Skins). Fix a new write, or check it is no " +
+                "state look and update the file's count (and its reason):\n" + string.Join("\n", wrong));
         }
 
         // ---- 2. keys go through a keyboard scope or a field ----
@@ -223,7 +242,9 @@ namespace MechJebLibTest.KodeKitTests
         // narrow heuristic: the views only, `() =>` lambdas with an expression body (on its line or the next), chains not ending in a call.
         private static readonly Regex Getter = new Regex(@"(?<![\w\]>)])\(\)\s*=>(?!\s*\{)(?<body>[^;{]*)");
 
-        private static readonly Regex Chain = new Regex(@"(?<![\w.])(?>[a-z_]\w*(?:\.[A-Za-z_]\w*){3,})(?!\s*[\(\w])");
+        // a name and three members or more, null-conditional or not (Core.vessel?.mainBody.atmosphere), not ending in a call; the key
+        // drops the '?'
+        private static readonly Regex Chain = new Regex(@"(?<![\w.?])(?>[A-Za-z_]\w*(?:\??\.[A-Za-z_]\w*){3,})(?!\s*[\(\w])");
 
         // by "file|chain": a plain field path (a null guard at most), and a chain that is no module's
         private static readonly Dictionary<string, string> ChainAllowed = new Dictionary<string, string>
@@ -231,7 +252,10 @@ namespace MechJebLibTest.KodeKitTests
             ["src/AttitudeControllerPanels.cs|p.C.KWlimit.Val"] = "a plain field path: the controller's setting, behind a null guard",
             ["src/CustomInfoWindowView.cs|w.Behaviour.Theme.Padding"] = "not a module: the window's theme padding, read at build",
             ["src/CustomWindowEditorView.cs|ed.editedWindow.items.Count"] = "a plain field path: the edited window's item count, behind a null guard",
-            ["src/NodeEditorView.cs|ed.Vessel.patchedConicRenderer.relativityMode"] = "a plain field path: the game's relativity mode, read and written as is"
+            ["src/NodeEditorView.cs|ed.Vessel.patchedConicRenderer.relativityMode"] = "a plain field path: the game's relativity mode, read and written as is",
+            ["src/KodeView.cs|KodeKit.Agent.AgentServer.ServesPages"] = "not a chain: a static property named with its namespace",
+            ["src/MenuView.cs|KodeKit.Agent.AgentServer.ServesPages"] = "not a chain: a static property named with its namespace",
+            ["src/UtilitiesView.cs|Core.Staging.Rules.AutostageLimit"] = "a plain field path: the autostage limit, read into the memo's key (the status comes from the module)"
         };
 
         [Fact]
@@ -250,7 +274,7 @@ namespace MechJebLibTest.KodeKitTests
                             body = end < 0 ? next : next.Substring(0, end);
                         }
                         foreach (Match c in Chain.Matches(body))
-                            found.Add((rel + "|" + c.Value, rel + ":" + (i + 1) + ": " + c.Value + "   in   " + lines[i].Trim()));
+                            found.Add((rel + "|" + c.Value.Replace("?", ""), rel + ":" + (i + 1) + ": " + c.Value + "   in   " + lines[i].Trim()));
                     }
             Check("A view's getter lambda reads a member chain of three or more (SKILL: an internal member on the module, which the view reads).",
                 found, ChainAllowed);
