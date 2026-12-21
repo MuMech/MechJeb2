@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using KodeKit;
+using KodeKit.Headless;
 using KodeUI;
 using KSP.Localization;
 using TMPro;
@@ -87,18 +88,18 @@ namespace MuMech.UI
         // state in a status bar at the bottom
         protected override void BuildContents(KodeWindow w)
         {
-            UIObject r = w.Root;
+            IPart r = KodeWindow.PartOf(w.Root);
 
-            Layout main = TargetGate(w, r);
+            IPart main = TargetGate(w, r);
 
             bool NoTargetPort() => !(Core.Target.Target is ModuleDockingNode);
             // controlling from a port that is off the control axis is one problem with the port: one line for both
             bool OffAxis() => noOnAxisNode && !noDockingPortControl;
-            Layout problems = w.StatusBar(main, () => KodeWindow.Tone.Warn);
-            w.Visible(problems.gameObject, () => noDockingPortControl || OffAxis() || NoTargetPort());
-            w.Visible(GuidanceUi.Wrapped(problems, "#MechJeb_NewUI_DockControlFromPort").gameObject, () => noDockingPortControl);
-            w.Visible(GuidanceUi.Wrapped(problems, "#MechJeb_NewUI_DockPortOffAxis").gameObject, OffAxis);
-            w.Visible(GuidanceUi.Wrapped(problems, "#MechJeb_NewUI_DockTargetAPort").gameObject, NoTargetPort);
+            IPart problems = w.StatusBar(main, () => KodeWindow.Tone.Warn);
+            w.Visible(problems, () => noDockingPortControl || OffAxis() || NoTargetPort());
+            w.Visible(KodeWindow.PartOf(GuidanceUi.Wrapped(KodeWindow.UI(problems), "#MechJeb_NewUI_DockControlFromPort")), () => noDockingPortControl);
+            w.Visible(KodeWindow.PartOf(GuidanceUi.Wrapped(KodeWindow.UI(problems), "#MechJeb_NewUI_DockPortOffAxis")), OffAxis);
+            w.Visible(KodeWindow.PartOf(GuidanceUi.Wrapped(KodeWindow.UI(problems), "#MechJeb_NewUI_DockTargetAPort")), NoTargetPort);
 
             TargetPortSelector(w, main);
 
@@ -139,7 +140,7 @@ namespace MuMech.UI
             }, 50, "°", () => Ap?.rol.IsParsed ?? true);
 
             // the bounding box tools, for checking the autopilot's idea of the vessels' size
-            Layout debug = w.Section(main, Localizer.Format("#MechJeb_NewUI_Debug"), false, "DockingDebug"); //Debug
+            IPart debug = w.Section(main, Localizer.Format("#MechJeb_NewUI_Debug"), false, "DockingDebug"); //Debug
             KodeWindow.PropertyGrid dg = w.Properties(debug);
             dg.Switch("#MechJeb_Docking_checkbox5", () => Ap != null && Ap.drawBoundingBox, v => //"Draw Bounding Box"
             {
@@ -147,43 +148,43 @@ namespace MuMech.UI
             });
             KodeWindow.Button(debug, "#MechJeb_Docking_button", guidance.DumpBoundingBoxInfo, true); //"Dump Bounding Box Info"
 
-            Layout running = w.StatusBar(r, () => KodeWindow.Tone.Normal);
-            w.Visible(running.gameObject, () => HasTarget && ApEnabled);
+            IPart running = w.StatusBar(r, () => KodeWindow.Tone.Normal);
+            w.Visible(running, () => HasTarget && ApEnabled);
             RunningLabels(w, running);
         }
 
         // the target gate, the autopilot switch and the running state
 
         /// <summary>"Choose a target to dock with" without a target; returns the panel shown with one.</summary>
-        Layout TargetGate(KodeWindow w, UIObject r)
+        IPart TargetGate(KodeWindow w, IPart r)
         {
-            Layout none = KodeWindow.Panel(r);
-            KodeWindow.ToneText(GuidanceUi.Wrapped(none, "#MechJeb_Docking_label1"), KodeWindow.Tone.Dim); //"No target: select a vessel or docking port."
-            w.Visible(none.gameObject, () => !HasTarget);
+            IPart none = KodeWindow.Panel(r);
+            KodeWindow.ToneText(KodeWindow.PartOf(GuidanceUi.Wrapped(KodeWindow.UI(none), "#MechJeb_Docking_label1")), KodeWindow.Tone.Dim); //"No target: select a vessel or docking port."
+            w.Visible(none, () => !HasTarget);
 
-            Layout main = KodeWindow.Panel(r);
-            w.Visible(main.gameObject, () => HasTarget);
+            IPart main = KodeWindow.Panel(r);
+            w.Visible(main, () => HasTarget);
             return main;
         }
 
         // Engage autopilot (the main action), Disengage autopilot while it runs. The setup problems above don't disable it:
         // without a port pair the autopilot flies to the target vessel and stops short of it
-        void EngageButton(KodeWindow w, UIObject parent)
+        void EngageButton(KodeWindow w, IPart parent)
         {
-            UIButton engage = KodeWindow.Button(parent, "#MechJeb_RZauto_button1", () => Ap?.Users.Add(guidance), ButtonRole.Primary, true); //Engage autopilot
-            w.Visible(engage.gameObject, () => Ap != null && !ApEnabled);
-            UIButton disengage = KodeWindow.Button(parent, "#MechJeb_RZauto_button2", () => Ap?.Users.Clear(), ButtonRole.Danger, true); //Disengage autopilot
-            w.Visible(disengage.gameObject, () => ApEnabled); // Clear: also a run kOS started
+            IPart engage = KodeWindow.Button(parent, "#MechJeb_RZauto_button1", () => Ap?.Users.Add(guidance), ButtonRole.Primary, true); //Engage autopilot
+            w.Visible(engage, () => Ap != null && !ApEnabled);
+            IPart disengage = KodeWindow.Button(parent, "#MechJeb_RZauto_button2", () => Ap?.Users.Clear(), ButtonRole.Danger, true); //Disengage autopilot
+            w.Visible(disengage, () => ApEnabled); // Clear: also a run kOS started
         }
 
         // "In use  10.00 m": the distance the autopilot works with, overridden or computed
         static void InUse(KodeWindow.PropertyGrid g, Func<float> value)
         {
-            Layout row = g.Value("#MechJeb_NewUI_DockInUse", Memo.Of(value, v => v.ToString("F2") + " m")); //In use
-            foreach (UIText t in row.GetComponentsInChildren<UIText>(true)) KodeWindow.ToneText(t, KodeWindow.Tone.Dim);
+            IPart row = KodeWindow.PartOf(g.Value("#MechJeb_NewUI_DockInUse", Memo.Of(value, v => v.ToString("F2") + " m"))); //In use
+            foreach (UIText t in KodeWindow.ObjectOf(row).GetComponentsInChildren<UIText>(true)) KodeWindow.ToneText(t, KodeWindow.Tone.Dim);
         }
 
-        void RunningLabels(KodeWindow w, UIObject running)
+        void RunningLabels(KodeWindow w, IPart running)
         {
             w.Wrap(w.BoundLabel(running, GuidanceUi.Format1("#MechJeb_Docking_label9", () => Ap?.status), true)); //"Status: <<1>>"
             ErrorLabel(w, running, "#MechJeb_Docking_label10", " m/s  [L/J]", () => errorX); //Error X: <<1>>
@@ -197,23 +198,23 @@ namespace MuMech.UI
         static Layout GridField(KodeWindow.PropertyGrid g, string key, Func<EditableDouble> ed, string unit) => EditUi.Grid(g, key, ed, unit, 70);
 
         /// <summary>"label: value suffix" refilled every frame without allocating.</summary>
-        void ErrorLabel(KodeWindow w, UIObject parent, string key, string suffix, Func<double> value)
+        void ErrorLabel(KodeWindow w, IPart parent, string key, string suffix, Func<double> value)
         {
             var parts = new GuidanceUi.Parts(key);
-            GuidanceUi.Live(w, parent, parts.Pre + "-123.45" + parts.Post + suffix, true,
+            GuidanceUi.Live(w, KodeWindow.UI(parent), parts.Pre + "-123.45" + parts.Post + suffix, true,
                 ct => ct.Append(parts.Pre).Append(value(), 2).Append(parts.Post).Append(suffix), () => ApEnabled);
         }
 
         // DrawTargetPortSelector: "Target port" and a dropdown of the ports, or a note when the target is out of range
-        void TargetPortSelector(KodeWindow w, UIObject parent)
+        void TargetPortSelector(KodeWindow w, IPart parent)
         {
             // out of range: one line instead of the row, so the note doesn't wrap in the room left by the label
-            UIText unavailable = KodeWindow.Paragraph(parent, "#MechJeb_NewUI_DockPortUnavailable"); //Target port: available when the target vessel is nearby.
+            IPart unavailable = KodeWindow.Paragraph(parent, "#MechJeb_NewUI_DockPortUnavailable"); //Target port: available when the target vessel is nearby.
             KodeWindow.ToneText(unavailable, KodeWindow.Tone.Dim);
-            w.Visible(unavailable.gameObject, () => portState == MechJebModuleDockingGuidance.PortSelectorState.Unavailable);
+            w.Visible(unavailable, () => portState == MechJebModuleDockingGuidance.PortSelectorState.Unavailable);
 
-            Layout row = KodeWindow.Row(parent);
-            w.Visible(row.gameObject, () => portState == MechJebModuleDockingGuidance.PortSelectorState.Ready);
+            IPart row = KodeWindow.Row(parent);
+            w.Visible(row, () => portState == MechJebModuleDockingGuidance.PortSelectorState.Ready);
             KodeWindow.Label(row, "#MechJeb_Docking_targetPort");
 
             Func<bool> ready = () => portState == MechJebModuleDockingGuidance.PortSelectorState.Ready;
@@ -221,11 +222,11 @@ namespace MuMech.UI
 
             // The target vessel's free compatible ports in a dropdown, by name. The combo shows itself as
             // [<] entry [>] when MechJeb's "no drop-down menus" setting is on, so its own row is shown and hidden here
-            Layout combo = KodeWindow.Row(row);
-            combo.FlexibleLayout(true, false);
-            new ComboBox(w, combo, () => guidance.currentPortIndex < 0 ? 0 : guidance.currentPortIndex, SelectPort, PortNames, name: "#MechJeb_Docking_targetPort"); //Target port
-            w.Visible(combo.gameObject, ready);
-            foreach (UIButton b in combo.GetComponentsInChildren<UIButton>(true)) GuidanceUi.Enable(w, b, canSelect);
+            IPart combo = KodeWindow.Row(row);
+            KodeWindow.UI(combo).FlexibleLayout(true, false);
+            new ComboBox(w, KodeWindow.UI(combo), () => guidance.currentPortIndex < 0 ? 0 : guidance.currentPortIndex, SelectPort, PortNames, name: "#MechJeb_Docking_targetPort"); //Target port
+            w.Visible(combo, ready);
+            foreach (UIButton b in KodeWindow.ObjectOf(combo).GetComponentsInChildren<UIButton>(true)) GuidanceUi.Enable(w, b, canSelect);
         }
 
         // the dropdown's entries: "name (n/m)" per port, after "Select a port (m available)" while none is chosen. Rebuilt

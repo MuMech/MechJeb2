@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using KodeKit;
+using KodeKit.Headless;
 using KodeUI;
 using KSP.Localization;
 using TMPro;
@@ -63,7 +64,7 @@ namespace MuMech.UI
         protected override void BuildContents(KodeWindow w)
         {
             built = window.items.ToArray();
-            UIObject r = w.Root;
+            IPart r = KodeWindow.PartOf(w.Root);
 
             builtCompact = window.Compact;
             w.Behaviour.ThemeOverride = WindowTheme;
@@ -115,18 +116,18 @@ namespace MuMech.UI
             foreach (InfoItem item in built)
             {
                 if (HighLogic.LoadedSceneIsEditor ? item.showInEditor : item.showInFlight)
-                    widgets.Add(r, item);
+                    widgets.Add(KodeWindow.UI(r), item);
                 else
-                    widgets.AddUnavailable(r, item);
+                    widgets.AddUnavailable(KodeWindow.UI(r), item);
             }
 
             if (built.Length == 0)
                 KodeWindow.Paragraph(r, CachedLocalizer.Instance.MechJebWindowEdCustomInfoWindowLabel1); //Add items to this window with the custom window editor.
 
             // RefreshRateGUI
-            Layout rate = KodeWindow.Row(r);
+            IPart rate = KodeWindow.Row(r);
             KodeWindow.Label(rate, "#MechJeb_NewUI_CustomRefresh", true); //Update Interval
-            EditFields.Field(w, rate, () => window.refreshRate.Text, s =>
+            EditFields.Field(w, KodeWindow.UI(rate), () => window.refreshRate.Text, s =>
             {
                 int old = window.refreshRate;
                 window.refreshRate.Text = s;
@@ -134,7 +135,7 @@ namespace MuMech.UI
                 if (window.refreshRate != old) window.Dirty = true;
             }, 60);
             KodeWindow.Label(rate, "Hz");
-            w.Visible(rate.gameObject, () => GuiUtils.ShowAdvancedWindowSettings);
+            w.Visible(rate, () => GuiUtils.ShowAdvancedWindowSettings);
 
             // the bottom-right corner resizes the window, and fixes its width
             rootSize = w.Root.GetComponent<LayoutElement>();

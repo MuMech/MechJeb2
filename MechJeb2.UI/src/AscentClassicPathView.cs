@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using KodeKit;
+using KodeKit.Headless;
 using KodeUI;
 using MechJebLib.Utils;
 using UnityEngine;
@@ -68,18 +69,18 @@ namespace MuMech.UI
 
         protected override void BuildContents(KodeWindow w)
         {
-            UIObject r = w.Root;
+            IPart r = KodeWindow.PartOf(w.Root);
 
             // Automatic | Manual: the turn from the two sliders, or from the three fields
-            Layout mode = KodeWindow.Row(r);
+            IPart mode = KodeWindow.Row(r);
             KodeWindow.Label(mode, "#MechJeb_NewUI_PathTurn"); //Turn
             string[] modes = { "#MechJeb_NewUI_PathAutomatic", "#MechJeb_NewUI_PathManual" }; //Automatic, Manual
             w.Segmented(mode, modes, () => Autopilot.AutoPath ? 0 : 1, i => Autopilot.AutoPath = i == 0);
 
             // automatic: each slider on its own row, the window's full width (a short slider is too coarse to set), under its label
             // and the value it gives; then the end altitude
-            Layout auto = KodeWindow.Panel(r);
-            w.Visible(auto.gameObject, () => Autopilot.AutoPath);
+            IPart auto = KodeWindow.Panel(r);
+            w.Visible(auto, () => Autopilot.AutoPath);
             var startAlt = new SiText(() => Autopilot.AutoTurnStartAltitude, 2, "m") { Available = () => HasVessel };
             var startVel = new SiText(() => Autopilot.AutoTurnStartVelocity, 3, "m/s") { Available = () => HasVessel };
             var endAlt = new SiText(() => Autopilot.AutoTurnEndAltitude, 2, "m") { Available = () => HasVessel };
@@ -91,37 +92,37 @@ namespace MuMech.UI
             LabelAndValue(w, auto, "#MechJeb_NewUI_PathEndAltitude", endAlt.Get); //End altitude
 
             // manual path: the three fields
-            Layout manual = KodeWindow.Panel(r);
-            w.Visible(manual.gameObject, () => !Autopilot.AutoPath);
-            AscentUi.SimpleBox(w, manual, "#MechJeb_AscentPathEd_label6", Autopilot.TurnStartAltitude, "km"); //"Turn start altitude:"
-            AscentUi.SimpleBox(w, manual, "#MechJeb_AscentPathEd_label7", Autopilot.TurnStartVelocity, "m/s"); //"Turn start velocity:"
-            AscentUi.SimpleBox(w, manual, "#MechJeb_AscentPathEd_label8", Autopilot.TurnEndAltitude, "km"); //"Turn end altitude:"
+            IPart manual = KodeWindow.Panel(r);
+            w.Visible(manual, () => !Autopilot.AutoPath);
+            AscentUi.SimpleBox(w, KodeWindow.UI(manual), "#MechJeb_AscentPathEd_label6", Autopilot.TurnStartAltitude, "km"); //"Turn start altitude:"
+            AscentUi.SimpleBox(w, KodeWindow.UI(manual), "#MechJeb_AscentPathEd_label7", Autopilot.TurnStartVelocity, "m/s"); //"Turn start velocity:"
+            AscentUi.SimpleBox(w, KodeWindow.UI(manual), "#MechJeb_AscentPathEd_label8", Autopilot.TurnEndAltitude, "km"); //"Turn end altitude:"
 
-            AscentUi.SimpleBox(w, r, "#MechJeb_AscentPathEd_label9", Autopilot.TurnEndAngle, "°"); //"Final flight path angle:"
+            AscentUi.SimpleBox(w, KodeWindow.UI(r), "#MechJeb_AscentPathEd_label9", Autopilot.TurnEndAngle, "°"); //"Final flight path angle:"
 
             // the turn shape: its slider and its field on one row
-            Layout shape = KodeWindow.Row(r);
+            IPart shape = KodeWindow.Row(r);
             KodeWindow.Label(shape, "#MechJeb_AscentPathEd_label10"); //"Turn shape:"
             w.Slider(shape, () => (float)Autopilot.TurnShapeExponent, v => menu.ApplyTurnShapeSlider(v, Autopilot.TurnShapeExponent), 0.1f, 1f);
-            EditUi.Field(w, shape, Autopilot.TurnShapeExponent, 50, label: "#MechJeb_AscentPathEd_label10");
+            EditUi.Field(w, KodeWindow.UI(shape), Autopilot.TurnShapeExponent, 50, label: "#MechJeb_AscentPathEd_label10");
             KodeWindow.Label(shape, "%");
 
             BuildPathPicture(w, r);
         }
 
         // the label and the value the slider gives on one row, the slider on the next, across the window
-        static void SliderRows(KodeWindow w, UIObject parent, string key, Func<string> value, Func<float> get, Action<float> set, float min, float max)
+        static void SliderRows(KodeWindow w, IPart parent, string key, Func<string> value, Func<float> get, Action<float> set, float min, float max)
         {
             LabelAndValue(w, parent, key, value);
             w.Slider(KodeWindow.Row(parent), get, set, min, max, key);
         }
 
         // the label on the left, the value on the right
-        static void LabelAndValue(KodeWindow w, UIObject parent, string key, Func<string> value)
+        static void LabelAndValue(KodeWindow w, IPart parent, string key, Func<string> value)
         {
-            Layout row = KodeWindow.Row(parent);
+            IPart row = KodeWindow.Row(parent);
             KodeWindow.Label(row, key, true);
-            w.BoundLabel(row, value).tmpText.alignment = TMPro.TextAlignmentOptions.Right;
+            KodeWindow.TextOf(w.BoundLabel(row, value)).alignment = TMPro.TextAlignmentOptions.Right;
         }
 
         // the texture's own size, as GUILayout.Box(texture) shows it; the height sets the meters-per-pixel scale
@@ -157,9 +158,9 @@ namespace MuMech.UI
         }
 
         // the picture: atmosphere texture, planned path (red), flown trajectory (white)
-        void BuildPathPicture(KodeWindow w, UIObject parent)
+        void BuildPathPicture(KodeWindow w, IPart parent)
         {
-            RectTransform surface = Graphs.Surface(parent, PictureWidth, PictureHeight, "PathPicture");
+            RectTransform surface = Graphs.Surface(KodeWindow.UI(parent), PictureWidth, PictureHeight, "PathPicture");
             surface.gameObject.AddComponent<UnityEngine.UI.RectMask2D>();
             var atmosphere = Graphs.Fill<UnityEngine.UI.RawImage>(surface, "Atmosphere");
             atmosphere.texture = MechJebModuleAscentClassicPathMenu.PathTexture;

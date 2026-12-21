@@ -1,5 +1,6 @@
 using System;
 using KodeKit;
+using KodeKit.Headless;
 using KodeUI;
 using TMPro;
 using UnityEngine;
@@ -29,28 +30,29 @@ namespace MuMech.UI
 
         protected override void BuildContents(KodeWindow w)
         {
-            UIObject r = w.Root;
+            IPart r = KodeWindow.PartOf(w.Root);
             w.TitleButton("?", window.OpenHelp);
             MechJebModuleCustomWindowEditor ed = Core.GetComputerModule<MechJebModuleCustomWindowEditor>();
 
             KodeWindow.Header(r, "#MechJeb_NewUI_RoverHeading"); //Heading
-            RoverUi.ToggleRow(w, r, ed, "Toggle:RoverController.ControlHeading", () => Ap != null && Ap.ControlHeading);
+            RoverUi.ToggleRow(w, KodeWindow.UI(r), ed, "Toggle:RoverController.ControlHeading", () => Ap != null && Ap.ControlHeading);
             // steppers (Right Shift or Left Alt: ×10)
-            RoverUi.StepperRow(w, r, ed, "Editable:RoverController.heading", d => Ap.heading.Val += d);
+            RoverUi.StepperRow(w, KodeWindow.UI(r), ed, "Editable:RoverController.heading", d => Ap.heading.Val += d);
 
-            RoverUi.ValueRow(w, r, ed, "Value:RoverController.headingErr", () => Ap?.headingErr ?? 0, "-180.0 °");
+            RoverUi.ValueRow(w, KodeWindow.UI(r), ed, "Value:RoverController.headingErr", () => Ap?.headingErr ?? 0, "-180.0 °");
             KodeWindow.Header(r, "#MechJeb_NewUI_RoverSpeed"); //Speed
-            RoverUi.ToggleRow(w, r, ed, "Toggle:RoverController.ControlSpeed", () => Ap != null && Ap.ControlSpeed);
-            RoverUi.StepperRow(w, r, ed, "Editable:RoverController.speed", d => Ap.speed.Val += d);
+            RoverUi.ToggleRow(w, KodeWindow.UI(r), ed, "Toggle:RoverController.ControlSpeed", () => Ap != null && Ap.ControlSpeed);
+            RoverUi.StepperRow(w, KodeWindow.UI(r), ed, "Editable:RoverController.speed", d => Ap.speed.Val += d);
 
-            RoverUi.ValueRow(w, r, ed, "Value:RoverController.speedErr", () => Ap?.speedErr ?? 0, "-999.9 m/s");
+            RoverUi.ValueRow(w, KodeWindow.UI(r), ed, "Value:RoverController.speedErr", () => Ap?.speedErr ?? 0, "-999.9 m/s");
 
             // the speed the controller asks for now (the setting, slowed for turns and slopes)
-            Layout tgt = KodeWindow.Row(r);
+            IPart tgt = KodeWindow.Row(r);
             KodeWindow.Label(tgt, "#MechJeb_NewUI_RoverCommandedSpeed", true); //Commanded speed
-            UIText tgtValue = KodeWindow.LiveLabel(tgt, "000.0", false);
-            tgtValue.tmpText.alignment = TextAlignmentOptions.Right;
-            var tgtText = new CharText(tgtValue.tmpText);
+            IPart tgtValue = KodeWindow.LiveLabel(tgt, "000.0", false);
+            TMP_Text tgtValueText = KodeWindow.TextOf(tgtValue);
+            tgtValueText.alignment = TextAlignmentOptions.Right;
+            var tgtText = new CharText(tgtValueText);
             w.AddSync(() =>
             {
                 tgtText.Clear().Append(Ap?.tgtSpeed ?? 0, 1);
@@ -58,22 +60,23 @@ namespace MuMech.UI
             });
 
             KodeWindow.Header(r, "#MechJeb_NewUI_RoverSafety"); //Safety
-            RoverUi.ToggleRow(w, r, ed, "Toggle:RoverController.StabilityControl", () => Ap != null && Ap.StabilityControl);
+            RoverUi.ToggleRow(w, KodeWindow.UI(r), ed, "Toggle:RoverController.StabilityControl", () => Ap != null && Ap.StabilityControl);
 
-            GameObject eject = RoverUi.ToggleRow(w, r, ed, "Toggle:RoverController.BrakeOnEject", () => Ap != null && Ap.BrakeOnEject);
-            if (eject != null) w.Visible(eject, () => !Core.Settings.HideBrakeOnEject);
+            GameObject eject = RoverUi.ToggleRow(w, KodeWindow.UI(r), ed, "Toggle:RoverController.BrakeOnEject", () => Ap != null && Ap.BrakeOnEject);
+            if (eject != null) w.Visible(KodeWindow.PartOf(eject), () => !Core.Settings.HideBrakeOnEject);
 
-            RoverUi.ToggleRow(w, r, ed, "Toggle:RoverController.BrakeOnEnergyDepletion", () => Ap != null && Ap.BrakeOnEnergyDepletion);
-            GameObject daylight = RoverUi.ToggleRow(w, r, ed, "Toggle:RoverController.WarpToDaylight", () => Ap != null && Ap.WarpToDaylight);
-            if (daylight != null) w.Visible(daylight, () => Ap != null && Ap.BrakeOnEnergyDepletion);
+            RoverUi.ToggleRow(w, KodeWindow.UI(r), ed, "Toggle:RoverController.BrakeOnEnergyDepletion", () => Ap != null && Ap.BrakeOnEnergyDepletion);
+            GameObject daylight = RoverUi.ToggleRow(w, KodeWindow.UI(r), ed, "Toggle:RoverController.WarpToDaylight", () => Ap != null && Ap.WarpToDaylight);
+            if (daylight != null) w.Visible(KodeWindow.PartOf(daylight), () => Ap != null && Ap.BrakeOnEnergyDepletion);
 
             // "Waypoint  n of m", the target's buttons, then Drive / Stop and the waypoint list
             KodeWindow.Header(r, "#MechJeb_Rover_label2"); //Waypoints
-            Layout index = KodeWindow.Row(r);
+            IPart index = KodeWindow.Row(r);
             KodeWindow.Label(index, "#MechJeb_NewUI_RoverWaypoint", true); //Waypoint
-            UIText indexValue = KodeWindow.LiveLabel(index, "000 of 000", false);
-            indexValue.tmpText.alignment = TextAlignmentOptions.Right;
-            var indexText = new CharText(indexValue.tmpText);
+            IPart indexValue = KodeWindow.LiveLabel(index, "000 of 000", false);
+            TMP_Text indexValueText = KodeWindow.TextOf(indexValue);
+            indexValueText.alignment = TextAlignmentOptions.Right;
+            var indexText = new CharText(indexValueText);
             w.AddSync(() =>
             {
                 indexText.Clear();
@@ -82,18 +85,18 @@ namespace MuMech.UI
                 indexText.Commit();
             });
 
-            Layout targets = KodeWindow.Row(r);
+            IPart targets = KodeWindow.Row(r);
             KodeWindow.Button(targets, "#MechJeb_Rover_button1", () => window.ToTarget(Alt), true); // "To Target"
             KodeWindow.Button(targets, "#MechJeb_Rover_button2", window.AddTarget, true);          // "Add Target"
-            w.Visible(targets.gameObject, HasTarget);
+            w.Visible(targets, HasTarget);
 
-            Layout drive = KodeWindow.Row(r);
-            UIButton go = KodeWindow.Button(drive, "#MechJeb_Rover_button3", () => window.Drive(Alt), true); // "Drive"
-            w.Visible(go.gameObject, () => Ap != null && Ap.Waypoints.Count > 0 && (!Ap.ControlHeading || !Ap.ControlSpeed));
-            UIButton stop = KodeWindow.Button(drive, "#MechJeb_Rover_button4", window.Stop, true); // "Stop"
-            w.Visible(stop.gameObject, () => Ap != null && Ap.Waypoints.Count > 0 && Ap.ControlHeading && Ap.ControlSpeed);
-            KodeWindow.Role(go, ButtonRole.Primary);
-            KodeWindow.Role(stop, ButtonRole.Danger);
+            IPart drive = KodeWindow.Row(r);
+            IPart go = KodeWindow.Button(drive, "#MechJeb_Rover_button3", () => window.Drive(Alt), true); // "Drive"
+            w.Visible(go, () => Ap != null && Ap.Waypoints.Count > 0 && (!Ap.ControlHeading || !Ap.ControlSpeed));
+            IPart stop = KodeWindow.Button(drive, "#MechJeb_Rover_button4", window.Stop, true); // "Stop"
+            w.Visible(stop, () => Ap != null && Ap.Waypoints.Count > 0 && Ap.ControlHeading && Ap.ControlSpeed);
+            KodeWindow.Role(KodeWindow.ObjectOf(go).GetComponent<UIButton>(), ButtonRole.Primary);
+            KodeWindow.Role(KodeWindow.ObjectOf(stop).GetComponent<UIButton>(), ButtonRole.Danger);
             KodeWindow.Button(drive, "#MechJeb_Rover_button5", window.ToggleWaypointWindow, true); // "Waypoints"
         }
     }
