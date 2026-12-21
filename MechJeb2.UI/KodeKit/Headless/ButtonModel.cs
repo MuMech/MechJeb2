@@ -201,6 +201,9 @@ namespace KodeKit.Headless
 
         string label;
 
+        /// <summary>The text the button shows now (the label function's; null: none), without <see cref="Label"/>'s fallback.</summary>
+        public string Text => text?.Invoke();
+
         /// <summary>Whether the button can be used now.</summary>
         public bool Enabled => enabled == null || enabled();
 

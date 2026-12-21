@@ -62,13 +62,14 @@ namespace MuMech.UI
             return new CharText(KodeWindow.TextOf(label));
         }
 
-        /// <summary>A vertical group that does not stretch its children (a column of a table); a uGUI object of its own, with no part.</summary>
+        /// <summary>A vertical group that does not stretch its children (a column of a table); a uGUI object of its own, recorded as a column.</summary>
         public static Layout Column(IPart parent, bool flexible)
         {
             Layout l = KodeWindow.UI(parent).Add<Layout>("Column");
             l.Vertical().ControlChildSize(true, true).ChildForceExpand(false, false).Spacing(0);
             if (flexible) l.FlexibleLayout(true, false);
             l.Finish();
+            KodeWindow.RecordIn(KodeWindow.UI(parent), l.gameObject, KodeKit.Headless.SpecKinds.Column);
             return l;
         }
     }

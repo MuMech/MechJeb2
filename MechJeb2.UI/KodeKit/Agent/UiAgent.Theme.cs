@@ -178,10 +178,16 @@ namespace KodeKit.Agent
         // the style part a control is painted as, for a client that draws it in the skin's look: its anchor's own (what is on screen);
         // else, for a control that holds no others, the part its model declares for its root (PartSlot.Style of slot 0) or, with none,
         // the first part under the anchor. A holder (a form's body) is drawn as what it holds: only its own part counts
-        static string StyleOf(Control c, bool holder)
+        static string StyleOf(Control c, bool holder, SpecNode node = null)
         {
-            // a mod's widget: the style part its node records
+            // a mod's widget: the style part its node records; with ReadsSpec, the part the control's own node records
             if (c.Node?.Part != null) return c.Node.Part;
+            if (node?.Part != null) return node.Part;
+            if (c.Anchor == null)
+            {
+                if (holder) return null;
+                return c.Target?.Model is IPartProps pm && pm.SlotCount > 0 ? pm.Slot(0).Style : null;
+            }
             StyledPart p = c.Anchor.GetComponent<StyledPart>();
             if (p != null) return p.Part;
             if (holder) return null;

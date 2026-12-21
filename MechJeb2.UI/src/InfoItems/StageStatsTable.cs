@@ -182,8 +182,9 @@ namespace MuMech.UI
             sliders.Vertical().ControlChildSize(true, true).ChildForceExpand(true, false);
             sliders.FlexibleLayout(true, false);
             sliders.Finish();
+            KodeWindow.RecordIn(KodeWindow.UI(row), sliders.gameObject, KodeKit.Headless.SpecKinds.Column);
 
-#pragma warning disable CS0618 // the sliders column is a uGUI object with no node of its own: its part would be the row
+#pragma warning disable CS0618 // the sliders column is a uGUI object the view built (recorded as a column above), not a factory's part
             Layout alt = KodeWindow.Row(sliders);
             w.Slider(alt, () => h.AltSLTScale, v =>
             {

@@ -471,6 +471,7 @@ namespace KodeKit
 
             Layout titleRow = Row(Root);
             TitleRow = titleRow;
+            TitleNode = NodeOf(titleRow.gameObject);
             titleRow.gameObject.AddComponent<DragHandle>().Target = Behaviour;
             // the rest of the window drags too (GUI.DragWindow), unless MechJeb's "titlebar only" setting is on
             BodyDrag = Root.gameObject.AddComponent<DragHandle>();
@@ -493,6 +494,9 @@ namespace KodeKit
 
         /// <summary>The title label (a window can show something other than its module's name, e.g. the menu's version).</summary>
         public UIText TitleText { get; }
+
+        /// <summary>The title bar's node in <see cref="Spec"/> (its title, Close and the title-bar buttons inside it).</summary>
+        public SpecNode TitleNode { get; }
 
         /// <summary>The title bar's close button.</summary>
         public UIButton CloseButton { get; }
@@ -997,6 +1001,7 @@ namespace KodeKit
             if (wb == null) return;
             wb.AddRelocalize(() => t.text = Loc(textOrKey));
             wb.TextKeys[t] = textOrKey;
+            wb.Window?.KeyIn(t, textOrKey);
         }
 
         // ---- layout ----
@@ -1256,6 +1261,8 @@ namespace KodeKit
             if (n != null && n.Name == name) return;
             if (n == null) n = go.AddComponent<ButtonName>();
             n.Name = name;
+            SpecNode node = NodeIn(go);
+            if (node != null) node.Name = name;
             // named again after the build (a pooled row showing another item): its window's ids changed
             if (AnyContentsChanged != null && go.GetComponentInParent<WindowBehaviour>() is WindowBehaviour wb && wb.Window != null) AnyContentsChanged(wb.Window);
         }

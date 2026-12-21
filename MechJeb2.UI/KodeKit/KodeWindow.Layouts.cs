@@ -1239,7 +1239,7 @@ namespace KodeKit
             lg.LineSpacing = spacing;
             g.FlexibleLayout(true, false);
             g.Finish();
-            RecordIn(parent, g.gameObject, SpecKinds.Grid);
+            RecordIn(parent, g.gameObject, SpecKinds.Flow);
             return g;
         }
 
@@ -1303,7 +1303,12 @@ namespace KodeKit
             public int FlexibleColumn
             {
                 get => Table.GetComponent<TableLayout>().FlexibleColumn;
-                set => Table.GetComponent<TableLayout>().FlexibleColumn = value;
+                set
+                {
+                    Table.GetComponent<TableLayout>().FlexibleColumn = value;
+                    SpecNode node = w.NodeOf(Table.gameObject);
+                    if (node != null) node.FlexColumn = value;
+                }
             }
 
             /// <summary>An empty row: add its cells in column order (switch, label, field, unit).</summary>
@@ -1316,7 +1321,13 @@ namespace KodeKit
                 return row;
             }
 
-            static void Empty(UIObject row) => row.Add<UIEmpty>("Empty").Finish();
+            // an empty cell keeps its column: a node, so the row's cells are its nodes
+            static void Empty(UIObject row)
+            {
+                UIEmpty e = row.Add<UIEmpty>("Empty");
+                e.Finish();
+                RecordIn(row, e.gameObject, SpecKinds.Space);
+            }
 
             /// <summary>
             /// [switch] label [field] unit; without a field, [switch] label. <paramref name="tone"/> colours the label (a
@@ -1467,7 +1478,8 @@ namespace KodeKit
             table.FlexibleLayout(true, false);
             table.Finish();
             Styled(table.gameObject, th => lg.RowSpacing = Mathf.Max(1, th.Spacing));
-            RecordIn(parent, table.gameObject, SpecKinds.Grid);
+            SpecNode node = RecordIn(parent, table.gameObject, SpecKinds.Columns);
+            if (node != null) node.FlexColumn = lg.FlexibleColumn;
             return new PropertyGrid(this, table);
         }
 

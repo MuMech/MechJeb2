@@ -42,6 +42,13 @@ namespace KodeKit.Headless
         public const string Column = "column";
         public const string Box = "box";
         public const string Grid = "grid";
+
+        /// <summary>Cells left to right that wrap at the width (a flow): a row that wraps.</summary>
+        public const string Flow = "flow";
+
+        /// <summary>Rows of cells in shared columns (a property grid): each child a row, each of its children a cell (<see cref="SpecNode.FlexColumn"/>).</summary>
+        public const string Columns = "columns";
+
         public const string Section = "section";
         public const string Group = "group";
         public const string Panel = "panel";
@@ -73,6 +80,8 @@ namespace KodeKit.Headless
             { Column, SpecNeeds.None },
             { Box, SpecNeeds.None },
             { Grid, SpecNeeds.None },
+            { Flow, SpecNeeds.None },
+            { Columns, SpecNeeds.None },
             { Section, SpecNeeds.Model | SpecNeeds.Text | SpecNeeds.Part },
             { Group, SpecNeeds.Model | SpecNeeds.Text | SpecNeeds.Part },
             { Panel, SpecNeeds.None },
@@ -184,8 +193,46 @@ namespace KodeKit.Headless
         public SpecNode ReadsValue(Func<string> value)
         {
             Value = value;
+            Chars = null;
             return this;
         }
+
+        /// <summary>The characters its value is pushed from, when a <see cref="CharBuffer"/> fills it (null: read through <see cref="Value"/>).</summary>
+        public CharBuffer Chars { get; private set; }
+
+        /// <summary>
+        /// Its value is what <paramref name="chars"/> holds (a read-out a view fills with characters, never a string): <see cref="Value"/>
+        /// makes the string, and a reader that only compares (the agent bridge's kept lists) reads the characters with none made.
+        /// </summary>
+        public SpecNode ReadsChars(CharBuffer chars)
+        {
+            if (chars == null) throw new ArgumentNullException(nameof(chars));
+            Chars = chars;
+            Value = chars.ToString;
+            return this;
+        }
+
+        /// <summary>
+        /// Its name for the agent bridge (a button's id before numbering: <c>KodeWindow.NameButton</c>, a '#key' or a text the same in
+        /// every language, with its build scope); null: none given.
+        /// </summary>
+        public string Name { get; set; }
+
+        /// <summary>The '#key' its text was last set from after it was built (a button relabelled); null: none.</summary>
+        public string TextKey { get; set; }
+
+        /// <summary>Reads its tooltip's text as shown (a '#key' or a text; null: none). Set with <see cref="ReadsTip"/>.</summary>
+        public Func<string> Tip { get; private set; }
+
+        /// <summary>Gives the function its tooltip's text is read with (the one its object's tooltip shows).</summary>
+        public SpecNode ReadsTip(Func<string> tip)
+        {
+            Tip = tip;
+            return this;
+        }
+
+        /// <summary>For <see cref="SpecKinds.Columns"/>: the column that takes the width left (-1: none).</summary>
+        public int FlexColumn { get; set; } = 1;
 
         /// <summary>The renderer's own object for it (the uGUI renderer's GameObject; null: not drawn).</summary>
         public object View { get; set; }

@@ -75,7 +75,9 @@ namespace MuMech.UI
         static UIText Row(KodeWindow w, KodeWindow.PropertyGrid g, string labelKey, string template, Action<CharText> fill, Func<bool> shown)
         {
             Layout row = g.Row();
-            row.Add<UIEmpty>("Empty").Finish(); // the grid's switch column
+            UIEmpty empty = row.Add<UIEmpty>("Empty"); // the grid's switch column
+            empty.Finish();
+            KodeWindow.RecordIn(row, empty.gameObject, KodeKit.Headless.SpecKinds.Space);
             IPart rowPart = KodeWindow.PartOf(row);
             KodeWindow.Label(rowPart, labelKey);
             UIText value = GuidanceUi.Live(w, rowPart, template, true, fill, shown);

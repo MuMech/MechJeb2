@@ -26,6 +26,8 @@ namespace KodeKit
         {
             this.target = target;
             Chars = chars ?? throw new ArgumentNullException(nameof(chars));
+            // a read-out's node reads its value from these characters, not from the TMP text (which a char array never reaches)
+            KodeWindow.CharsIn(target, Chars);
         }
 
         /// <summary>The characters, formatted by <see cref="Headless.CharBuffer"/> (no Unity there, tested in MechJebLibTest).</summary>

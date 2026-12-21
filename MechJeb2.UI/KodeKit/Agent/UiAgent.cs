@@ -111,8 +111,12 @@ namespace KodeKit.Agent
         /// <summary>
         /// Whether the bridge finds a window's controls through its description (<see cref="KodeWindow.Spec"/>, the default): each
         /// node's own object, in the tree's order, and for a node with no node inside it (a button, a read-out, a meter, and what a
-        /// canvas, a list or a table draws itself) what its object holds. False: the walk of the window's GameObjects it replaced,
-        /// kept for one release so a test can compare the two snapshots. A mod's kinds (<see cref="AgentKinds"/>) come from the
+        /// canvas, a list or a table draws itself) what its object holds. The rest is read from the nodes too: the buttons' ids
+        /// (<see cref="SpecNode.Name"/>, <see cref="SpecNode.TextKey"/>, numbered in the walk's order), a button node's label and
+        /// description (its model's text, <see cref="SpecNode.Tip"/>), a read-out's value (<see cref="SpecNode.Value"/>, or its
+        /// <see cref="SpecNode.Chars"/>) and label (<see cref="SpecOutline.LabelNear"/>), a folding header's title and state, the
+        /// layout and the styles (<see cref="WriteLayout"/>). False: the walk of the window's GameObjects it replaced, and their TMP
+        /// texts, kept for one release so a test can compare the two snapshots. A mod's kinds (<see cref="AgentKinds"/>) come from the
         /// tree either way. Setting it drops the kept lists, so the next snapshot is found the new way.
         /// </summary>
         public static bool ReadsSpec
@@ -176,11 +180,13 @@ namespace KodeKit.Agent
             // the window's own tree, then the panel of each of its popovers (on the overlay canvas, not under the window's root; only an
             // open one has active widgets): its widgets are this window's controls
             List<Transform> roots = Roots(w);
-            NameButtons(w, roots);
+            if (!ReadsSpec) NameButtons(w, roots);
             // what the window holds, hidden included (Walk: through its description, or its GameObjects), then root by root what shows
             WindowCache found = collectScratch;
             found.Clear();
             Walk(w, found, roots, true);
+            // with ReadsSpec the buttons' ids come from the walk's own list: no second walk of the window
+            if (ReadsSpec) NameFrom(w, found);
             foreach (Transform root in roots)
             {
                 foreach (Button b in found.Buttons)
@@ -195,7 +201,7 @@ namespace KodeKit.Agent
                         list.Add(new Control
                         {
                             Ref = refs.Of(w.Serial, 'd', d.GetInstanceID()), Kind = "disclosure", Window = w, Disclosure = d, Anchor = d.gameObject,
-                            Label = Clean(KodeWindow.ShownLabel(d.Title)), Value = d.Open ? "open" : "closed",
+                            Label = Clean(KodeWindow.ShownLabel(FoldTitle(w, d))), Value = FoldOpen(w, d) ? "open" : "closed",
                             Actions = new[] { "expand", "collapse", "toggle" }
                         });
                 foreach (TableGridHandle h in found.Tables)
@@ -208,16 +214,20 @@ namespace KodeKit.Agent
                 // a node canvas (KodeWindow.NodeCanvas): its selection as the value, the verbs of ControlActions.Canvas
                 foreach (NodeCanvasView.CanvasAreaHandler h in found.Canvases)
                     if (Under(h, root) && h.View != null) list.Add(FromCanvas(w, refs.Of(w.Serial, 'c', h.GetInstanceID()), h.View));
-                foreach (Transform cell in found.Cells)
+                for (int i = 0; i < found.Cells.Count; i++)
                 {
+                    Transform cell = found.Cells[i];
                     if (!Under(cell, root)) continue;
                     TMP_Text tx = cell.GetComponentInChildren<TMP_Text>();
                     if (tx == null) continue;
+                    SpecNode n = found.CellNodes[i];
                     list.Add(new Control
                     {
-                        Ref = refs.Of(w.Serial, 'r', cell.GetInstanceID()), Kind = "readout", Window = w, Anchor = cell.gameObject, Label = LabelNear(cell),
-                        // what TMP shows: a CharText value (SetCharArray) never reaches .text
-                        Value = Clean(tx.GetParsedText()), Actions = new string[0]
+                        Ref = refs.Of(w.Serial, 'r', cell.GetInstanceID()), Kind = "readout", Window = w, Anchor = cell.gameObject,
+                        // a read-out's node: its label from its place in the description, its value as its factory records it; else what
+                        // TMP shows (a CharText value, SetCharArray, never reaches .text)
+                        Label = n != null ? SpecOutline.LabelNear(n, nodeText) : LabelNear(cell),
+                        Value = n != null ? Clean(n.Value()) : Clean(tx.GetParsedText()), Actions = new string[0]
                     });
                 }
                 // a meter (KodeWindow.Meter): its sentence as the value (the label, the value, the scale, the bounds, the zone), read-only
@@ -315,10 +325,19 @@ namespace KodeKit.Agent
                 {
                     c.Cells.Add(go.transform);
                     c.CellTexts.Add(tx);
+                    c.CellNodes.Add(ReadoutNode(w, go));
                 }
             }
             AddOwn(go, c.Meters);
             AddOwn(go, c.Pips);
+        }
+
+        // a cell's read-out node (with ReadsSpec): its value and label are read from the description
+        static SpecNode ReadoutNode(KodeWindow w, GameObject cell)
+        {
+            if (!ReadsSpec) return null;
+            SpecNode n = w.NodeOf(cell);
+            return n != null && n.Kind == SpecKinds.Readout && n.Value != null ? n : null;
         }
 
         static void AddOwn<T>(GameObject go, List<T> into) where T : Component
@@ -351,6 +370,7 @@ namespace KodeKit.Agent
                         if (tx == null) continue;
                         c.Cells.Add(cell);
                         c.CellTexts.Add(tx);
+                        c.CellNodes.Add(ReadoutNode(w, cell.gameObject));
                     }
                 cellScan.Clear();
             }
@@ -442,6 +462,9 @@ namespace KodeKit.Agent
             public readonly List<NodeCanvasView.CanvasAreaHandler> Canvases = new List<NodeCanvasView.CanvasAreaHandler>();
             public readonly List<Transform> Cells = new List<Transform>();
             public readonly List<TMP_Text> CellTexts = new List<TMP_Text>();
+
+            // each cell's read-out node (null: a cell no node stands for, or found without ReadsSpec): its value and label come from it
+            public readonly List<SpecNode> CellNodes = new List<SpecNode>();
             public readonly List<KodeWindow.MeterHandle> Meters = new List<KodeWindow.MeterHandle>();
             public readonly List<PipsHandle> Pips = new List<PipsHandle>();
 
@@ -470,6 +493,7 @@ namespace KodeKit.Agent
                 Canvases.Clear();
                 Cells.Clear();
                 CellTexts.Clear();
+                CellNodes.Clear();
                 Meters.Clear();
                 Pips.Clear();
                 Nodes.Clear();
@@ -497,6 +521,9 @@ namespace KodeKit.Agent
             public TooltipTrigger Tip;
             public string TipRaw;
             public PendingHandle Pending;
+
+            // with ReadsSpec, its button node: its text and tooltip are read there
+            public SpecNode Node;
         }
 
         sealed class KeptCell
@@ -504,6 +531,9 @@ namespace KodeKit.Agent
             public Control C;
             public string Raw;
             public KeptLabel Label;
+
+            // with ReadsSpec, its read-out node: its value and label are read there
+            public SpecNode Node;
         }
 
         // a read-out's label (LabelNear): the texts it is taken from, in its order, the first not empty
@@ -584,8 +614,9 @@ namespace KodeKit.Agent
             c = new WindowCache { Language = language, HierarchyCount = count, CheckedAt = Time.realtimeSinceStartup };
             c.Roots.AddRange(roots);
             FillOwned(w);
-            NameButtons(w, roots);
+            if (!ReadsSpec) NameButtons(w, roots);
             Walk(w, c, roots, true);
+            if (ReadsSpec) NameFrom(w, c);
             for (int i = 0; i < c.Buttons.Count; i++) c.ButtonIds.Add(IdOf(c.Buttons[i]));
             c.ButtonSlots = new KeptButton[c.Buttons.Count];
             c.DisclosureControls = new Control[c.Disclosures.Count];
@@ -624,6 +655,7 @@ namespace KodeKit.Agent
                             if (tx == null) continue;
                             c.Cells.Add(cell);
                             c.CellTexts.Add(tx);
+                            c.CellNodes.Add(null);
                         }
                     cellScan.Clear();
                 }
@@ -691,6 +723,16 @@ namespace KodeKit.Agent
             TMP_CharacterInfo[] ci = ti.characterInfo;
             for (int i = 0; i < n; i++)
                 if (ci[i].character != raw[i]) return false;
+            return true;
+        }
+
+        // a buffer's characters against a string, with no string made
+        static bool SameChars(CharBuffer b, string s)
+        {
+            if (s == null || s.Length != b.Length) return false;
+            char[] c = b.Chars;
+            for (int i = 0; i < s.Length; i++)
+                if (c[i] != s[i]) return false;
             return true;
         }
 
@@ -783,12 +825,28 @@ namespace KodeKit.Agent
                 if (!On(b) || root != null && !b.transform.IsChildOf(root)) continue;
                 KeptButton s = k.ButtonSlots[i] ?? (k.ButtonSlots[i] = new KeptButton
                 {
-                    Text = b.GetComponentInChildren<TMP_Text>(), Tip = b.GetComponent<TooltipTrigger>(), Pending = b.GetComponent<PendingHandle>()
+                    Text = b.GetComponentInChildren<TMP_Text>(), Tip = b.GetComponent<TooltipTrigger>(), Pending = b.GetComponent<PendingHandle>(),
+                    Node = ButtonNode(w, b)
                 });
-                // an icon button whose text shows later (Collect takes the first active text)
-                if (s.Text == null) s.Text = b.GetComponentInChildren<TMP_Text>();
-                string tip = s.Tip != null ? s.Tip.Text?.Invoke() : null;
-                if (s.C == null || s.Text != null && !ParsedSame(s.Text, s.Raw) || !string.Equals(tip, s.TipRaw, StringComparison.Ordinal))
+                bool changed;
+                string tip;
+                if (s.Node?.Model is ButtonModel bm)
+                {
+                    // its node: the text its model shows and the tooltip it records (a string kept until it is set again)
+                    string text = bm.Text;
+                    tip = s.Node.Tip?.Invoke();
+                    changed = s.C == null || !ReferenceEquals(text, s.Raw) || !string.Equals(tip, s.TipRaw, StringComparison.Ordinal);
+                    if (changed) s.Raw = text;
+                }
+                else
+                {
+                    // an icon button whose text shows later (Collect takes the first active text)
+                    if (s.Text == null) s.Text = b.GetComponentInChildren<TMP_Text>();
+                    tip = s.Tip != null ? s.Tip.Text?.Invoke() : null;
+                    changed = s.C == null || s.Text != null && !ParsedSame(s.Text, s.Raw) || !string.Equals(tip, s.TipRaw, StringComparison.Ordinal);
+                    if (changed) s.Raw = s.Text != null ? s.Text.GetParsedText() : null;
+                }
+                if (changed)
                 {
                     // its text or its tooltip changed: read again as Collect reads it (the label falls back on them)
                     Control again = FromButton(w, refs.Of(w.Serial, 'b', b.GetInstanceID()), b);
@@ -803,7 +861,6 @@ namespace KodeKit.Agent
                         s.C.Label = again.Label;
                         s.C.Description = again.Description;
                     }
-                    s.Raw = s.Text != null ? s.Text.GetParsedText() : null;
                     s.TipRaw = tip;
                 }
                 s.C.Enabled = b.IsInteractable();
@@ -818,12 +875,13 @@ namespace KodeKit.Agent
                 {
                     Ref = refs.Of(w.Serial, 'd', d.GetInstanceID()), Kind = "disclosure", Window = w, Disclosure = d, Anchor = d.gameObject, Actions = DisclosureActions
                 });
-                if (c.Label == null || !ReferenceEquals(d.Title, k.DisclosureTitles[i]))
+                string title = FoldTitle(w, d);
+                if (c.Label == null || !ReferenceEquals(title, k.DisclosureTitles[i]))
                 {
-                    k.DisclosureTitles[i] = d.Title;
-                    c.Label = Clean(KodeWindow.ShownLabel(d.Title));
+                    k.DisclosureTitles[i] = title;
+                    c.Label = Clean(KodeWindow.ShownLabel(title));
                 }
-                c.Value = d.Open ? "open" : "closed";
+                c.Value = FoldOpen(w, d) ? "open" : "closed";
                 list.Add(c);
             }
             foreach (TableGridHandle h in k.Tables)
@@ -843,18 +901,46 @@ namespace KodeKit.Agent
                 KeptCell s = k.CellSlots[i];
                 if (s == null)
                 {
+                    SpecNode node = k.CellNodes[i];
                     s = k.CellSlots[i] = new KeptCell
                     {
                         C = new Control { Ref = refs.Of(w.Serial, 'r', cell.GetInstanceID()), Kind = "readout", Window = w, Anchor = cell.gameObject, Actions = NoActions },
-                        Label = KeptLabelOf(cell)
+                        Label = node == null ? KeptLabelOf(cell) : null, Node = node
                     };
                 }
-                s.C.Label = LabelFrom(s.Label);
-                // what TMP shows: a CharText value (SetCharArray) never reaches .text
-                if (s.C.Value == null || !ParsedSame(tx, s.Raw))
+                if (s.Node != null)
                 {
-                    s.Raw = tx.GetParsedText();
-                    s.C.Value = Clean(s.Raw);
+                    // its node: the label from its place in the description, the value as its factory records it (a char buffer compared
+                    // with no string made, a string by reference)
+                    s.C.Label = SpecOutline.LabelNear(s.Node, nodeText);
+                    CharBuffer chars = s.Node.Chars;
+                    if (chars != null)
+                    {
+                        if (s.C.Value == null || !SameChars(chars, s.Raw))
+                        {
+                            s.Raw = chars.ToString();
+                            s.C.Value = Clean(s.Raw);
+                        }
+                    }
+                    else
+                    {
+                        string raw = s.Node.Value();
+                        if (s.C.Value == null || !ReferenceEquals(raw, s.Raw))
+                        {
+                            s.Raw = raw;
+                            s.C.Value = Clean(raw);
+                        }
+                    }
+                }
+                else
+                {
+                    s.C.Label = LabelFrom(s.Label);
+                    // what TMP shows: a CharText value (SetCharArray) never reaches .text
+                    if (s.C.Value == null || !ParsedSame(tx, s.Raw))
+                    {
+                        s.Raw = tx.GetParsedText();
+                        s.C.Value = Clean(s.Raw);
+                    }
                 }
                 list.Add(s.C);
             }
@@ -952,6 +1038,16 @@ namespace KodeKit.Agent
         /// </summary>
         static void NameButtons(KodeWindow w, List<Transform> roots = null)
         {
+            if (ReadsSpec)
+            {
+                // the buttons the walk of the description finds, hidden ones included, in its order
+                WindowCache c = nameScratch;
+                c.Clear();
+                Walk(w, c, roots ?? Roots(w), false);
+                NameFrom(w, c);
+                c.Clear();
+                return;
+            }
             namedButtons.Clear();
             buttonNames.Clear();
             foreach (Transform root in roots ?? Roots(w))
@@ -961,9 +1057,47 @@ namespace KodeKit.Agent
                     namedButtons.Add(b);
                     buttonNames.Add(NameOf(w, b));
                 }
+            NumberButtons(w);
+        }
+
+        static readonly WindowCache nameScratch = new WindowCache();
+
+        // the ids of the buttons a walk found (Walk, with ReadsSpec): every button of the window that isn't a commit target's, hidden ones too
+        static void NameFrom(KodeWindow w, WindowCache c)
+        {
+            namedButtons.Clear();
+            buttonNames.Clear();
+            namedButtons.AddRange(c.Buttons);
+            buttonNames.AddRange(c.ButtonNames);
+            NumberButtons(w);
+        }
+
+        static void NumberButtons(KodeWindow w)
+        {
             if (buttonIds.Length < buttonNames.Count) buttonIds = new string[buttonNames.Count * 2];
             CommitPath path = w.Commits;
             ControlMatch.ButtonIds(buttonNames, id => path.FindId(id) != null, buttonIds);
+        }
+
+        // the button node that stands for b (with ReadsSpec; null: none, a button another widget is made of)
+        static SpecNode ButtonNode(KodeWindow w, Button b)
+        {
+            if (!ReadsSpec) return null;
+            SpecNode n = w.NodeOf(b.gameObject);
+            return n != null && n.Kind == SpecKinds.Button ? n : null;
+        }
+
+        // a folding header's title and state: its node's (with ReadsSpec), else its Disclosure's
+        static string FoldTitle(KodeWindow w, KodeWindow.Disclosure d)
+        {
+            SpecNode n = ReadsSpec ? w.NodeOf(d.gameObject) : null;
+            return n != null && n.Model is FoldModel ? n.Text : d.Title;
+        }
+
+        static bool FoldOpen(KodeWindow w, KodeWindow.Disclosure d)
+        {
+            SpecNode n = ReadsSpec ? w.NodeOf(d.gameObject) : null;
+            return n != null && n.Model is FoldModel f ? f.IsOpen : d.Open;
         }
 
         static string IdOf(Button b)
@@ -972,8 +1106,12 @@ namespace KodeKit.Agent
             return i >= 0 ? buttonIds[i] : null;
         }
 
+        // a button's name (before numbering): with ReadsSpec, its node's (the name given it, else the '#key' its text was set from after
+        // the build); else, and for a button no button node stands for, its ButtonName, else its text's '#key'
         static string NameOf(KodeWindow w, Button b)
         {
+            SpecNode node = ButtonNode(w, b);
+            if (node != null) return node.Name ?? node.TextKey;
             ButtonName n = b.GetComponent<ButtonName>();
             if (n != null) return n.Name;
             TMP_Text tx = b.GetComponentInChildren<TMP_Text>(true);
@@ -1014,9 +1152,12 @@ namespace KodeKit.Agent
                 g.Format(b, g.Max);
                 range = b.ToString();
             }
+            // its label: its node's text with ReadsSpec (the same the factory gave the handle), else the handle's
+            SpecNode n = ReadsSpec ? w.NodeOf(m.gameObject) : null;
+            string label = n != null && n.Kind == SpecKinds.Meter ? n.Text : m.Label;
             return new Control
             {
-                Ref = r, Kind = "meter", Label = Clean(KodeWindow.ShownLabel(m.Label)) ?? g.Label, Window = w, Anchor = m.gameObject,
+                Ref = r, Kind = "meter", Label = Clean(KodeWindow.ShownLabel(label)) ?? g.Label, Window = w, Anchor = m.gameObject,
                 Value = Clean(m.Describe()), Range = range, Invalid = !g.Available && !g.Busy, Actions = new string[0]
             };
         }
@@ -1067,16 +1208,19 @@ namespace KodeKit.Agent
         static Control FromButton(KodeWindow w, string r, Button b)
         {
             string label = null;
+            // with ReadsSpec, a button node's text, tooltip and place in the description; else its objects'
+            SpecNode node = ButtonNode(w, b);
             if (w.CloseButton != null && b.gameObject == w.CloseButton.gameObject) label = "Close";
             else if (w.UndoIcon != null && b.gameObject == w.UndoIcon.gameObject) label = "Undo";
             else if (w.RedoIcon != null && b.gameObject == w.RedoIcon.gameObject) label = "Redo";
+            else if (node?.Model is ButtonModel m) label = Clean(m.Text);
             else
             {
                 TMP_Text tx = b.GetComponentInChildren<TMP_Text>();
                 if (tx != null) label = Clean(tx.GetParsedText());
             }
-            string tip = TooltipOf(b.gameObject);
-            if (string.IsNullOrEmpty(label)) label = tip ?? LabelNear(b.transform);
+            string tip = node != null ? TipOf(node) : TooltipOf(b.gameObject);
+            if (string.IsNullOrEmpty(label)) label = tip ?? (node != null ? SpecOutline.LabelNear(node, nodeText) : LabelNear(b.transform));
             return new Control
             {
                 Ref = r, Kind = "button", Label = label, Description = tip, Window = w, Button = b, Anchor = b.gameObject,
@@ -1361,6 +1505,13 @@ namespace KodeKit.Agent
 
         // a composite with no Selectable of its own (a segmented bar): the CanvasGroups above it (a view turns a locked choice's group off)
         static bool GroupsAllow(Transform t) => StyledPart.GroupsAllow(t);
+
+        // a node's tooltip as shown (null: none)
+        static string TipOf(SpecNode n)
+        {
+            string s = n.Tip?.Invoke();
+            return string.IsNullOrEmpty(s) ? null : Clean(KodeWindow.Loc(s));
+        }
 
         static string TooltipOf(GameObject go)
         {

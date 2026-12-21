@@ -490,12 +490,14 @@ namespace MuMech.UI
         static IPart Diagnostics<T>(Panel<T> p, string key) where T : BaseAttitudeController =>
             p.W.Section(p.Parent, KSP.Localization.Localizer.Format("#MechJeb_NewUI_Diagnostics"), false, key); //Diagnostics
 
-        /// <summary>A fixed-width column in a grid row, for a widget that would otherwise stretch (a toggle row); a uGUI object with no node of its own.</summary>
+        /// <summary>A fixed-width column in a grid row, for a widget that would otherwise stretch (a toggle row); a uGUI object of the view's, recorded as a row.</summary>
         static Layout Column(IPart row, float width)
         {
             Layout col = KodeWindow.UI(row).Add<Layout>("Column");
             col.Horizontal().ControlChildSize(true, true).ChildForceExpand(true, false);
             col.Finish();
+            // a row in the description, so the widget in it stays one cell of the grid row
+            KodeWindow.RecordIn(KodeWindow.UI(row), col.gameObject, KodeKit.Headless.SpecKinds.Row);
             var le = col.gameObject.GetComponent<LayoutElement>() ?? col.gameObject.AddComponent<LayoutElement>();
             le.minWidth = le.preferredWidth = width;
             le.flexibleWidth = 0;

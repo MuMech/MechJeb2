@@ -122,11 +122,12 @@ namespace MuMech.UI
             cr.sizeDelta = new Vector2(16, 16);
             w.Visible(close, () => menu.HideMenuButton);
 
-            // columns of toggles, the online manual button ends the last one (a uGUI object of the view's own: no factory records it)
+            // columns of toggles, the online manual button ends the last one (a uGUI object of the view's own, recorded here as a row)
             Layout columns = KodeWindow.UI(r).Add<Layout>("Columns");
             columns.Horizontal().ControlChildSize(true, true).ChildForceExpand(true, false).Spacing(4).ChildAlignment(TextAnchor.UpperLeft);
             columns.FlexibleLayout(true, false);
             columns.Finish();
+            KodeWindow.RecordIn(KodeWindow.UI(r), columns.gameObject, KodeKit.Headless.SpecKinds.Row);
 
             List<DisplayModule> modules = Core.GetDisplayModules(MechJebModuleMenu.DisplayOrder.instance);
             GroupedColumns(w, columns, modules);
@@ -221,7 +222,7 @@ namespace MuMech.UI
             int step = Math.Max(Mathf.CeilToInt((float)rows / menu.columns), largest);
             while (ColumnsFor(groups, header, step) > Math.Max(menu.columns, 1)) step++;
 
-#pragma warning disable CS0618 // Columns is the view's own layout, no node of its own: its part would be the window's root
+#pragma warning disable CS0618 // Columns is the view's own layout (recorded as a row), not a factory's part
             IPart column = KodeWindow.PartOf(KodeWindow.Panel(columns));
 #pragma warning restore CS0618
             int inColumn = 0;
@@ -232,7 +233,7 @@ namespace MuMech.UI
                 // the whole group in the next column when it doesn't fit in this one
                 if (inColumn > 0 && inColumn + size > step)
                 {
-#pragma warning disable CS0618 // Columns is the view's own layout, no node of its own: its part would be the window's root
+#pragma warning disable CS0618 // Columns is the view's own layout (recorded as a row), not a factory's part
                     column = KodeWindow.PartOf(KodeWindow.Panel(columns));
 #pragma warning restore CS0618
                     inColumn = 0;

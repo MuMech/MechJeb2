@@ -2524,7 +2524,19 @@ optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, 
   button, a read-out cell, a meter, a widget made of parts, what a canvas, a virtual list or a table draws itself) the controls its
   object holds that are no other node's. The open popovers' panels come after the window's own, as before. `ReadsSpec = false` walks
   the GameObjects as the bridge did before, kept for one release so a spike can compare both snapshots; a control a view builds raw
-  inside a node that holds other nodes is not found through the tree, so record it. **A mod's own widget kind**
+  inside a node that holds other nodes is not found through the tree, so record it. **What it reads from the nodes** (with
+  `ReadsSpec`): a button's id (`SpecNode.Name`, given by `NameButton` or its '#key' text, else `SpecNode.TextKey`, a '#key' set
+  after the build, numbered in the walk's order), a button node's label (its `ButtonModel.Text`) and description (`SpecNode.Tip`,
+  the tooltip its object was given), a read-out's value (`SpecNode.Value`, or the `CharBuffer` a `CharText` fills, `SpecNode.Chars`)
+  and label (`Headless.SpecOutline.LabelNear`: the text node before it in its row, else after it, the one above in a column, a
+  folding header's title for its summary), a folding header's title and state (its `FoldModel`), and the layout
+  (`Headless.SpecOutline`): the shape from each node's kind (`row`, `flow`, `bar` a row; `grid`; `columns` a property grid's table,
+  its `FlexColumn`; `box` a frame; a column, panel, scroll, status or section a `col` inside a row), the texts from the nodes,
+  shown by their visibility conditions, and the styles from each control's node (`SpecNode.Part`). The texts are as set, not
+  as TMP draws them: a header or badge the theme upper-cases (the page applies `headerUpper` from `/theme`), and a cell TMP cut
+  with "…", are written whole. What only the uGUI view holds stays read from its objects: `width`, `widths` and `icons`, and the
+  inside of a node no node describes (a widget made of parts, a check box's row, the cells of a meter's grid row, what a list,
+  a table or a canvas draws, an open popover's panel). **A mod's own widget kind**
   (`Headless.AgentKinds.Register(kind, needs, describe, act)`, USING.md step 6): each shown node of the kind that carries no commit
   target is listed after the pips (ref `w3.k<n>`, the node's serial), with what its `describe` hook writes into a `ControlInfo`
   (kind, label and id from the node's text, value from its `ReadsValue`, by default), its style part from the node, and a step on it

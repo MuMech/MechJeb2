@@ -58,7 +58,15 @@ namespace KodeKit
             n.Part = part;
             n.Text = text ?? target?.Label;
             n.View = go;
-            if (go != null) nodeOf[go] = n;
+            if (go != null)
+            {
+                nodeOf[go] = n;
+                // what was given its object before the node was recorded: its name for the bridge, its tooltip
+                ButtonName name = go.GetComponent<ButtonName>();
+                if (name != null) n.Name = name.Name;
+                TooltipTrigger tip = go.GetComponent<TooltipTrigger>();
+                if (tip != null) n.ReadsTip(tip.Text);
+            }
             if (n.Target != null) nodeOfKey[n.Target] = n;
             if (n.Model != null) nodeOfKey[n.Model] = n;
             // a canvas draws its own content (a graph's axis labels), a virtual list its pooled rows, a table its columns: what is built inside one
@@ -168,6 +176,49 @@ namespace KodeKit
         {
             if (node == null) return;
             foreach (SpecNode c in new List<SpecNode>(node.Children)) c.Remove();
+        }
+
+        /// <summary>
+        /// The window <paramref name="t"/> is in, found with GetComponent up its parents, which also finds an inactive window's behaviour
+        /// and one in a hidden part (null: none).
+        /// </summary>
+        internal static KodeWindow WindowAbove(Transform t)
+        {
+            for (; t != null; t = t.parent)
+            {
+                WindowBehaviour wb = t.GetComponent<WindowBehaviour>();
+                if (wb != null) return wb.Window;
+            }
+            return null;
+        }
+
+        /// <summary>The node recorded for <paramref name="go"/> in the window it is in (null: none).</summary>
+        internal static SpecNode NodeIn(GameObject go) => go != null ? WindowAbove(go.transform)?.NodeOf(go) : null;
+
+        /// <summary>A tooltip given <paramref name="go"/>: its node's too, when it has one (<see cref="SpecNode.Tip"/>).</summary>
+        internal static void TipIn(GameObject go, System.Func<string> text)
+        {
+            SpecNode n = NodeIn(go);
+            n?.ReadsTip(text);
+        }
+
+        /// <summary>
+        /// A read-out's characters pushed into <paramref name="text"/> (a <see cref="CharText"/>): its node reads its value from them, as
+        /// shown, with no TMP text read (the node of the read-out's cell, or of the text itself).
+        /// </summary>
+        internal static void CharsIn(TMPro.TMP_Text text, CharBuffer chars)
+        {
+            if (text == null || chars == null) return;
+            Transform t = text.transform;
+            SpecNode n = NodeIn(t.gameObject) ?? (t.parent != null && t.parent.name == LiveCellName ? NodeIn(t.parent.gameObject) : null);
+            if (n != null && n.Kind == SpecKinds.Readout) n.ReadsChars(chars);
+        }
+
+        /// <summary>A text set from a '#key' after its button was built: its node's <see cref="SpecNode.TextKey"/>.</summary>
+        void KeyIn(TMPro.TMP_Text text, string key)
+        {
+            SpecNode n = NodeAt(text.transform);
+            if (n.Kind == SpecKinds.Button && n.View is GameObject g && g != null && text.transform.IsChildOf(g.transform)) n.TextKey = key;
         }
 
         /// <summary>The window <paramref name="part"/> is built in (null: none, or a part not in a window yet).</summary>
