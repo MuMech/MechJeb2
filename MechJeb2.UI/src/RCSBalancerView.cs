@@ -6,7 +6,7 @@ using KodeUI;
 namespace MuMech.UI
 {
     /// <summary>MechJebModuleRCSBalancerWindow ("RCS Balancer") in KodeKit.</summary>
-    [KodeViewFor(typeof(MechJebModuleRCSBalancerWindow))]
+    [KodeViewFor(typeof(MechJebModuleRCSBalancerWindow), Headless = true)]
     public class RCSBalancerView : KodeView
     {
         readonly MechJebModuleRCSBalancerWindow window;
@@ -22,7 +22,7 @@ namespace MuMech.UI
 
         protected override void BuildContents(KodeWindow w)
         {
-            IPart r = KodeWindow.PartOf(w.Root);
+            IPart r = w.RootPart;
 
             w.Toggle(r, "#MechJeb_RCSBalancer_checkbox1", () => Balancer.smartTranslation, v => Balancer.smartTranslation = v); //"Smart translation"
 

@@ -232,7 +232,12 @@ namespace KodeKit
         }
 
         /// <summary>Register a per-frame update for a custom widget.</summary>
-        public void AddSync(Action sync) => syncs.Add(sync);
+        public void AddSync(Action sync)
+        {
+            // a headless window's updates are its description's, in one list with its recorders' (in the order made)
+            if (spec != null && spec.Headless) spec.AddSync(sync);
+            else syncs.Add(sync);
+        }
 
         /// <summary>Called after the user changes a value through a widget, so the owner can persist it.</summary>
         public Action Edited;
@@ -425,9 +430,11 @@ namespace KodeKit
         public void Sync()
         {
 #if DEBUG
-            if (Commits.Targets.Count != checkedTargets) ExpectTargetsBound();
+            if (Root != null && Commits.Targets.Count != checkedTargets) ExpectTargetsBound();
 #endif
             if (expected != null) CheckBound();
+            // a headless window: its recorders' and its view's updates (no binder paints its models)
+            if (spec != null && spec.Headless) spec.Sync();
             for (int i = 0; i < syncs.Count; i++)
             {
                 try
@@ -438,7 +445,7 @@ namespace KodeKit
                 {
                     if (failed == null) failed = new HashSet<Action>();
                     if (!failed.Add(syncs[i])) continue;
-                    KodeLog.Error($"an update of window \"{(TitleText != null ? TitleText.tmpText.text : Root.name)}\" threw (logged once, the others still run):", e);
+                    KodeLog.Error($"an update of window \"{NameForLog}\" threw (logged once, the others still run):", e);
                 }
             }
         }

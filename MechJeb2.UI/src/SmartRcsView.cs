@@ -5,7 +5,7 @@ using KodeUI;
 namespace MuMech.UI
 {
     /// <summary>MechJebModuleSmartRcs ("SmartRcs") in KodeKit.</summary>
-    [KodeViewFor(typeof(MechJebModuleSmartRcsWindow))]
+    [KodeViewFor(typeof(MechJebModuleSmartRcsWindow), Headless = true)]
     internal class SmartRcsView : KodeView
     {
         readonly MechJebModuleSmartRcs smart;
@@ -26,7 +26,7 @@ namespace MuMech.UI
         // The two targets as tiles, switches, and the AUTO status bar (the body stays in view, greyed)
         protected override void BuildContents(KodeWindow w)
         {
-            IPart r = KodeWindow.PartOf(w.Root);
+            IPart r = w.RootPart;
             IPart body = KodeWindow.Panel(r);
 
             IPart choose = KodeWindow.Label(body, "#MechJeb_SmartRcs_label1"); //"No target: select a vessel."
@@ -43,7 +43,7 @@ namespace MuMech.UI
             w.SwitchRow(body, "#MechJeb_SmartRcs_checkbox3", () => Core.RCS.rcsForRotation, v => Core.RCS.rcsForRotation = v); // " Use RCS for rotation"
             w.SwitchRow(body, "#MechJeb_rcsGimbalOnly", () => Core.RCS.rcsGimbalOnly, v => Core.RCS.rcsGimbalOnly = v); // "Gimbals before RCS"
 
-            GuidanceUi.AutoBar(w, r,KodeWindow.ObjectOf(body), "#MechJeb_SmartRcs_button3", () => blocked, () => Core.RCS.VelocityUsers.OtherThan(smart)); //"AUTO"
+            GuidanceUi.AutoBar(w, r, body, "#MechJeb_SmartRcs_button3", () => blocked, () => Core.RCS.VelocityUsers.OtherThan(smart)); //"AUTO"
         }
 
         void Tile(KodeWindow w, IPart parent, string key, MechJebModuleSmartRcs.Target bt)
@@ -53,8 +53,7 @@ namespace MuMech.UI
                 smart.target = bt;
                 smart.Engage();
             }, true);
-            UIButton b = KodeWindow.Padded(KodeWindow.ObjectOf(tile).GetComponent<UIButton>(), 6);
-            w.BindRole(b, () => smart.target == bt ? ButtonRole.Selected : ButtonRole.Normal);
+            w.BindRole(KodeWindow.Padded(tile, 6), () => smart.target == bt ? ButtonRole.Selected : ButtonRole.Normal);
         }
 
     }

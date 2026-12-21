@@ -132,7 +132,10 @@ namespace MuMech.UI
         /// <summary>A button with left-aligned text whose colour follows a state (MechJeb's green "active" button style).</summary>
         public static UIButton StateButton(KodeWindow w, IPart parent, string text, Action click, Func<bool> active, bool flexible = true)
         {
-            UIButton b = KodeWindow.ObjectOf(KodeWindow.Button(parent, text, click, flexible)).GetComponent<UIButton>();
+            IPart part = KodeWindow.Button(parent, text, click, flexible);
+            // in a headless window: the button's node (its tone and alignment are its look)
+            if (KodeWindow.InHeadless(part)) return null;
+            UIButton b = KodeWindow.ObjectOf(part).GetComponent<UIButton>();
             b.Content.ChildAlignment(TextAnchor.MiddleLeft);
             TMP_Text label = b.GetComponentInChildren<TMP_Text>();
             label.alignment = TextAlignmentOptions.Left;

@@ -9,7 +9,7 @@ namespace MuMech.UI
     /// MechJebModuleHoverslamWindow ("Hoverslam") in KodeKit: the prediction switch and what the simulation predicts, the autopilot
     /// with its state, and the settings of both, folded.
     /// </summary>
-    [KodeViewFor(typeof(MechJebModuleHoverslamWindow))]
+    [KodeViewFor(typeof(MechJebModuleHoverslamWindow), Headless = true)]
     public class HoverslamView : KodeView
     {
         readonly MechJebModuleHoverslamWindow window;
@@ -44,20 +44,20 @@ namespace MuMech.UI
 
         protected override void BuildContents(KodeWindow w)
         {
-            IPart r = KodeWindow.PartOf(w.Root);
+            IPart r = w.RootPart;
 
             KodeWindow.PropertyGrid top = w.Properties(r);
             top.Switch("#MechJeb_NewUI_HoverslamShowPrediction", () => window.ShowPrediction, v => window.ShowPrediction = v); //Show hoverslam prediction
-            IPart map = KodeWindow.PartOf(top.Switch("#MechJeb_HoverslamMapLandingPrediction", () => Sim != null && Sim.MapLandingPrediction, v => //Map landing prediction
+            top.Switch("#MechJeb_HoverslamMapLandingPrediction", () => Sim != null && Sim.MapLandingPrediction, v => //Map landing prediction
             {
                 if (Sim != null) Sim.MapLandingPrediction = v;
-            }));
-            w.Visible(map, () => Predicting);
+            });
+            w.Visible(top.LastRow, () => Predicting);
 
             // made the first time it shows: its fixed-width cells are measured from their templates, which a hidden panel can't do
-            w.LazyPanel(r, () => Predicting, p => Prediction(w, KodeWindow.PartOf(p)));
+            w.LazyPanelPart(r, () => Predicting, p => Prediction(w, p));
             Autopilot(w, r);
-            w.Section(r, "#MechJeb_WindowEd_HoverslamSettings", false, s => Settings(w, s)); //Settings
+            w.SectionPart(r, "#MechJeb_WindowEd_HoverslamSettings", false, s => Settings(w, s)); //Settings
         }
 
         // what the simulation predicts, while it runs; Impact is from the orbit alone, but its terrain lookups are kept to here too
@@ -126,9 +126,9 @@ namespace MuMech.UI
             w.Visible(disengage, () => Engaged);
         }
 
-        void Settings(KodeWindow w, UIObject s)
+        void Settings(KodeWindow w, IPart s)
         {
-            KodeWindow.PropertyGrid g = w.Properties(KodeWindow.PartOf(s));
+            KodeWindow.PropertyGrid g = w.Properties(s);
             OptionRows.HoverslamSettings(g, () => Ap, () => Sim);
         }
     }

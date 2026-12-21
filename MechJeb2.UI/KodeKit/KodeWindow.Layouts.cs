@@ -8,6 +8,8 @@ using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using SpecKinds = KodeKit.Headless.SpecKinds;
 using SpecNode = KodeKit.Headless.SpecNode;
+using IPart = KodeKit.Headless.IPart;
+using SpecRecorders = KodeKit.Headless.SpecRecorders;
 
 namespace KodeKit
 {
@@ -1299,12 +1301,40 @@ namespace KodeKit
                 Table = table;
             }
 
+            // a headless window's grid: its rows are nodes in the grid's node, and its methods return no Layout (LastRow is the row's part)
+            readonly SpecNode grid;
+
+            internal PropertyGrid(KodeWindow w, SpecNode node)
+            {
+                this.w = w;
+                this.grid = node;
+            }
+
+            bool IsHeadless => grid != null;
+
+            /// <summary>The grid's own part (its node).</summary>
+            public IPart Part => grid ?? PartOf(Table);
+
+            /// <summary>The part of the row made last (a switch row to hide, a value row): the same in a drawn and a headless window.</summary>
+            public IPart LastRow { get; private set; }
+
+            IPart HeadlessRow()
+            {
+                LastRow = SpecRecorders.Container(grid, SpecKinds.Row);
+                return LastRow;
+            }
+
             /// <summary>The column that takes the extra width: 1, the label, for [switch] label [field] unit rows; 0 for rows without a switch.</summary>
             public int FlexibleColumn
             {
-                get => Table.GetComponent<TableLayout>().FlexibleColumn;
+                get => IsHeadless ? grid.FlexColumn : Table.GetComponent<TableLayout>().FlexibleColumn;
                 set
                 {
+                    if (IsHeadless)
+                    {
+                        grid.FlexColumn = value;
+                        return;
+                    }
                     Table.GetComponent<TableLayout>().FlexibleColumn = value;
                     SpecNode node = w.NodeOf(Table.gameObject);
                     if (node != null) node.FlexColumn = value;
@@ -1314,10 +1344,12 @@ namespace KodeKit
             /// <summary>An empty row: add its cells in column order (switch, label, field, unit).</summary>
             public Layout Row()
             {
+                if (IsHeadless) throw SpecRecorders.Unsupported("PropertyGrid.Row");
                 Layout row = Table.Add<Layout>("GridRow");
                 row.gameObject.AddComponent<TableRow>();
                 row.Finish();
                 RecordIn(Table, row.gameObject, SpecKinds.Row);
+                LastRow = PartOf(row);
                 return row;
             }
 
@@ -1339,6 +1371,17 @@ namespace KodeKit
                 float width = 60, string unit = null, Func<bool> valid = null, Func<Tone> tone = null, FieldKind kind = FieldKind.Number,
                 string suffix = null, Headless.NumberRange range = null)
             {
+                if (IsHeadless)
+                {
+                    IPart r = HeadlessRow();
+                    SpecRecorders.Toggle(r, "Switch", label, get, set, Headless.StyleParts.Switch);
+                    SpecRecorders.Label(r, label);
+                    if (suffix != null) SpecRecorders.Label(r, suffix);
+                    if (text == null) return null;
+                    SpecRecorders.Field(r, text, setText, valid, label, range);
+                    SpecRecorders.Label(r, unit ?? "");
+                    return null;
+                }
                 Layout row = Row();
                 Toggle t = w.Switch(row, get, set);
                 UIText l;
@@ -1369,6 +1412,11 @@ namespace KodeKit
             /// </summary>
             public MeterHandle Meter(string label, Headless.GaugeModel model, string template = "000 % high")
             {
+                if (IsHeadless)
+                {
+                    LastRow = SpecRecorders.Meter(grid, label, model);
+                    return null;
+                }
                 Layout row = Row();
                 // the row is the meter's node; its label, bar and value text are its parts
                 KodeWindow.UnrecordIn(Table, row.gameObject);
@@ -1381,6 +1429,11 @@ namespace KodeKit
             /// <summary>A row of one cell across the grid: a sub-heading, a note, a button.</summary>
             public UIText Note(string text)
             {
+                if (IsHeadless)
+                {
+                    SpecRecorders.Label(HeadlessRow(), text);
+                    return null;
+                }
                 Layout row = Row();
                 UIText t = Label(row, text);
                 Styled(t.gameObject, th => th.ApplyText(t.tmpText, th.Dim));
@@ -1394,6 +1447,15 @@ namespace KodeKit
             public Layout Field(string label, Func<string> text, Action<string> setText, float width = 60, string unit = null, Func<bool> valid = null,
                 FieldKind kind = FieldKind.Number, Headless.NumberRange range = null)
             {
+                if (IsHeadless)
+                {
+                    IPart r = HeadlessRow();
+                    SpecRecorders.Container(r, SpecKinds.Space);
+                    SpecRecorders.Label(r, label);
+                    SpecRecorders.Field(r, text, setText, valid, label, range);
+                    SpecRecorders.Label(r, unit ?? "");
+                    return null;
+                }
                 Layout row = Row();
                 Empty(row);
                 Label(row, label);
@@ -1410,6 +1472,7 @@ namespace KodeKit
                 Func<string, bool> parses = null, Func<bool> enabled = null, Func<Color?> readOutColor = null, Func<string, string> normalise = null,
                 FieldKind kind = FieldKind.Number)
             {
+                if (IsHeadless) throw SpecRecorders.Unsupported("PropertyGrid.InlineEdit");
                 Layout row = Row();
                 Empty(row);
                 Label(row, label);
@@ -1424,6 +1487,15 @@ namespace KodeKit
             /// </summary>
             public Layout Value(string label, Func<string> value, string unit = null, string template = null)
             {
+                if (IsHeadless)
+                {
+                    IPart r = HeadlessRow();
+                    SpecRecorders.Container(r, SpecKinds.Space);
+                    SpecRecorders.Label(r, label);
+                    SpecRecorders.Readout(r, template, value);
+                    if (unit != null) SpecRecorders.Label(r, unit);
+                    return null;
+                }
                 Layout row = Row();
                 Empty(row);
                 Label(row, label);
@@ -1439,6 +1511,8 @@ namespace KodeKit
             /// </summary>
             public void Dim(GameObject a, GameObject b, Func<bool> dim)
             {
+                // a fade is the drawn cells' look
+                if (IsHeadless || a == null) return;
                 Action<float> fa = Fader(a);
                 Action<float> fb = b == null ? null : Fader(b);
                 bool shown = !dim();

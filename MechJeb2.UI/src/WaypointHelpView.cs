@@ -9,7 +9,7 @@ namespace MuMech.UI
     /// MechJebModuleWaypointHelpWindow ("Waypoint Help") in KodeKit: the topic grid, and for each topic its sections
     /// (a button, and the text under it while selected). The texts come from the module, so both UIs show the same.
     /// </summary>
-    [KodeViewFor(typeof(MechJebModuleWaypointHelpWindow))]
+    [KodeViewFor(typeof(MechJebModuleWaypointHelpWindow), Headless = true)]
     public class WaypointHelpView : KodeView
     {
         const float TextWidth = 400;
@@ -22,7 +22,7 @@ namespace MuMech.UI
 
         protected override void BuildContents(KodeWindow w)
         {
-            IPart r = KodeWindow.PartOf(w.Root);
+            IPart r = w.RootPart;
             IPart grid = KodeWindow.Row(r);
             w.Segmented(grid, help.Topics, () => help.SelTopic, i => help.SelTopic = i, ChoiceStyle.Tabs, "#MechJeb_NewUI_Label_Topic"); // navigation; Topic
 
@@ -36,7 +36,7 @@ namespace MuMech.UI
                     IPart section = KodeWindow.Panel(panel);
                     RoverUi.StateButton(w, section, title, () => help.ToggleSubTopic(title), () => help._selSubTopic == title);
                     IPart body = KodeWindow.Paragraph(section, text);
-                    KodeWindow.UI(body).PreferredWidth(TextWidth);
+                    KodeWindow.PreferredWidth(body, TextWidth);
                     w.Visible(body, () => help._selSubTopic == title);
                 });
             }

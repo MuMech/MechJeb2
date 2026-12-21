@@ -109,6 +109,8 @@ namespace KodeKit
             // cut, in a box of another width than at the push, push it again (TMP then cuts it afresh, or shows all of it).
             // A box that keeps its width costs nothing more, cut or not, but for one push a second while it shows cut: the box can
             // narrow and come back to the same width between two commits, which leaves the text cut where it fits.
+            // a headless window's read-out: its node reads the characters, nothing to push
+            if (target == null) return false;
             int len = Chars.Length;
             if (Chars.SameAs(shown, shownLen) &&
                 (!ShowsEllipsis() || target.rectTransform.rect.width == pushWidth && Time.realtimeSinceStartup - pushTime < RepushInterval))

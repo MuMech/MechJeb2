@@ -238,6 +238,21 @@ namespace KodeKit
         /// the right; a text alone can't tell). <paramref name="range"/>: a number field's range; the field then draws a
         /// <see cref="Headless.NumberModel"/>, which writes only a number in the range (null: any text goes to the value).
         /// </summary>
+        public static TMP_InputField Field(KodeWindow w, Headless.IPart parent, Func<string> get, Action<string> set, float width,
+            Func<bool> valid = null, float fontSize = 14, string label = null, FieldKind kind = FieldKind.Number, Headless.NumberRange range = null)
+        {
+            // a headless window: the field's node, its model and target (Headless.SpecRecorders.Field); no input field to return
+            if (KodeWindow.InHeadless(parent))
+            {
+                Headless.SpecRecorders.Field(parent, get, set, valid, label, range);
+                return null;
+            }
+            return Field(w, KodeWindow.UI(parent), get, set, width, valid, fontSize, label, kind, range);
+        }
+
+        /// <summary>
+        /// The same field in a uGUI object (<see cref="Field(KodeWindow, Headless.IPart, Func{string}, Action{string}, float, Func{bool}, float, string, FieldKind, Headless.NumberRange)"/>).
+        /// </summary>
         public static TMP_InputField Field(KodeWindow w, UIObject parent, Func<string> get, Action<string> set, float width,
             Func<bool> valid = null, float fontSize = 14, string label = null, FieldKind kind = FieldKind.Number, Headless.NumberRange range = null)
         {

@@ -82,8 +82,9 @@ namespace MuMech.UI
         /// </summary>
         public static UIText Live(KodeWindow w, IPart parent, string template, bool flexible, Action<CharText> fill, Func<bool> active = null)
         {
-            UIText t = KodeWindow.TextOf(KodeWindow.LiveLabel(parent, template, flexible)).GetComponent<UIText>();
-            var text = new CharText(t.tmpText);
+            CharText text = KodeWindow.LiveText(parent, template, flexible, out IPart cell);
+            // a headless window's read-out has no text object: its node reads the characters
+            UIText t = KodeWindow.InHeadless(parent) ? null : KodeWindow.TextOf(cell).GetComponent<UIText>();
             w.AddSync(() =>
             {
                 if (active != null && !active()) return;
@@ -103,7 +104,7 @@ namespace MuMech.UI
             KodeWindow.Label(row, key, true);
             // the value flush right (the cell is as wide as the template, often wider than the value)
             UIText value = Live(w, row, template, false, fill, active);
-            value.tmpText.alignment = TextAlignmentOptions.Right;
+            if (value != null) value.tmpText.alignment = TextAlignmentOptions.Right;
             return value;
         }
 
@@ -183,7 +184,7 @@ namespace MuMech.UI
         /// The "AUTO" state: while <paramref name="auto"/> holds, <paramref name="body"/> stays in view but inert, its controls each in
         /// their skin's disabled look, and a status bar under it says which module is in control (<paramref name="controller"/>).
         /// </summary>
-        public static IPart AutoBar(KodeWindow w, IPart parent, GameObject body, string autoKey, Func<bool> auto, Func<object> controller)
+        public static IPart AutoBar(KodeWindow w, IPart parent, IPart body, string autoKey, Func<bool> auto, Func<object> controller)
         {
             IPart bar = w.StatusBar(parent, () => KodeWindow.Tone.Warn);
             IPart row = KodeWindow.Row(bar);
@@ -201,18 +202,9 @@ namespace MuMech.UI
             }, true));
             w.Visible(bar, auto);
 
-            // the group turns the body's interaction off, and its controls fade themselves (their skin's disabled look), as the
-            // ascent's type bar does: no alpha of the body's own on top of theirs
-            CanvasGroup group = body.GetComponent<CanvasGroup>() ?? body.AddComponent<CanvasGroup>();
-            bool shown = false;
-            w.AddSync(() =>
-            {
-                bool a = auto();
-                if (a == shown) return;
-                shown = a;
-                group.interactable = !a;
-                group.blocksRaycasts = !a;
-            });
+            // the body's interaction off (a headless body's models refuse input), and its controls fade themselves (their skin's
+            // disabled look), as the ascent's type bar does: no alpha of the body's own on top of theirs
+            w.EnableWhen(body, () => !auto());
             return bar;
         }
 

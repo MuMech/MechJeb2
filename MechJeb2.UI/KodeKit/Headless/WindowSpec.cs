@@ -234,6 +234,39 @@ namespace KodeKit.Headless
         /// <summary>For <see cref="SpecKinds.Columns"/>: the column that takes the width left (-1: none).</summary>
         public int FlexColumn { get; set; } = 1;
 
+        Func<bool> enabledWhen;
+
+        /// <summary>
+        /// In a headless window (<see cref="WindowSpec.Headless"/>), the condition its control takes input on, beside its model's own
+        /// (a button off while it can't run, a field locked while a warp runs); null: always. Several conditions given all must hold.
+        /// </summary>
+        public void EnableWhen(Func<bool> condition)
+        {
+            if (condition == null) throw new ArgumentNullException(nameof(condition));
+            Func<bool> before = enabledWhen;
+            enabledWhen = before == null ? condition : () => before() && condition();
+        }
+
+        /// <summary>
+        /// Whether <see cref="EnableWhen"/>'s conditions hold now, its own and every parent's (none: true), as a uGUI CanvasGroup turns a
+        /// whole panel's interaction off. A headless model's enabled reads it.
+        /// </summary>
+        public bool EnabledNow
+        {
+            get
+            {
+                for (SpecNode n = this; n != null; n = n.Parent)
+                    if (n.enabledWhen != null && !n.enabledWhen())
+                        return false;
+                return true;
+            }
+        }
+
+        Func<bool> enabledNowFunc;
+
+        /// <summary><see cref="EnabledNow"/> as a function, made once: what a headless model is given as its enabled.</summary>
+        public Func<bool> EnabledNowFunc => enabledNowFunc ?? (enabledNowFunc = () => EnabledNow);
+
         /// <summary>The renderer's own object for it (the uGUI renderer's GameObject; null: not drawn).</summary>
         public object View { get; set; }
 
@@ -365,7 +398,60 @@ namespace KodeKit.Headless
             Root = new SpecNode(this, null, SpecKinds.Window) { Text = title };
         }
 
+        /// <summary>
+        /// A headless window's description: no renderer draws it. Its factories record each node with the model, the commit target on
+        /// <paramref name="commits"/> and the syncs a uGUI widget would have (<see cref="SpecRecorders"/>), and build nothing; the
+        /// agent bridge and the web page read it, and its host runs <see cref="Sync"/> each frame the window is open.
+        /// </summary>
+        public WindowSpec(string title, CommitPath commits) : this(title)
+        {
+            Commits = commits ?? throw new ArgumentNullException(nameof(commits));
+            Headless = true;
+        }
+
         public SpecNode Root { get; }
+
+        /// <summary>Whether no renderer draws it (<see cref="WindowSpec(string, CommitPath)"/>): its nodes have no <see cref="SpecNode.View"/>.</summary>
+        public bool Headless { get; }
+
+        /// <summary>A headless window's commit path, where its widgets' targets are made (null: a drawn window's, which its window holds).</summary>
+        public CommitPath Commits { get; }
+
+        readonly List<Action> syncs = new List<Action>();
+        HashSet<Action> failed;
+
+        /// <summary>Adds a per-frame update of a headless window: a model's sync, a read-out's fill (<see cref="Sync"/> runs them).</summary>
+        public void AddSync(Action sync)
+        {
+            if (sync == null) throw new ArgumentNullException(nameof(sync));
+            syncs.Add(sync);
+        }
+
+        /// <summary>How many per-frame updates it holds.</summary>
+        public int SyncCount => syncs.Count;
+
+        /// <summary>
+        /// An update that threw, reported the first time only; the others still run, and it still runs each frame (it recovers when
+        /// its cause goes), as a drawn window's.
+        /// </summary>
+        public event Action<Exception> SyncFailed;
+
+        /// <summary>Runs the per-frame updates, in the order added (one added while running runs this frame). Allocates nothing.</summary>
+        public void Sync()
+        {
+            for (int i = 0; i < syncs.Count; i++)
+            {
+                try
+                {
+                    syncs[i]();
+                }
+                catch (Exception e)
+                {
+                    if (failed == null) failed = new HashSet<Action>();
+                    if (failed.Add(syncs[i])) SyncFailed?.Invoke(e);
+                }
+            }
+        }
 
         /// <summary>Moves whenever a node is added or removed.</summary>
         public int Version { get; private set; }

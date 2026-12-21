@@ -69,7 +69,7 @@ namespace MuMech.UI
         /// right before it in its row).
         /// </summary>
         public static TMP_InputField Field(KodeWindow w, IPart parent, IEditable ed, float width = 100, Action edited = null, string label = null) =>
-            EditFields.Field(w, KodeWindow.UI(parent), () => ed.Text, s =>
+            EditFields.Field(w, parent, () => ed.Text, s =>
             {
                 ed.Text = s;
                 edited?.Invoke();
@@ -82,7 +82,7 @@ namespace MuMech.UI
         /// </summary>
         public static TMP_InputField Field<T>(KodeWindow w, IPart parent, Func<T> ed, float width = 100, Action edited = null, string label = null)
             where T : class, IEditable =>
-            EditFields.Field(w, KodeWindow.UI(parent), () => ed()?.Text ?? "", s =>
+            EditFields.Field(w, parent, () => ed()?.Text ?? "", s =>
             {
                 T e = ed();
                 if (e == null) return;

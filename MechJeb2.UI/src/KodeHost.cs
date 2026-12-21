@@ -229,17 +229,40 @@ namespace MuMech.UI
                 // in a web page only while the bridge serves one; otherwise on the game's screen as usual
                 bool web = pages && m.WebOnly && (v == null || v.CanBeWebOnly);
                 bool want = (web ? ours : show) && m.Enabled && m.ShowInCurrentScene;
-                if (want && (v == null || v.RebuildRequested))
+                // in the page only: built headless, no uGUI object at all (a view whose headless build failed: built and kept hidden)
+                bool headless = web && !headlessFailed.Contains(m.GetType());
+                // a headless window not wanted, or wanted on the game's screen now: let go (it has no state on screen to keep)
+                if (v != null && v.IsHeadless && (!want || !headless))
+                {
+                    v.Destroy(want);
+                    failedSync.Remove(v);
+                    views.Remove(m);
+                    v = null;
+                }
+                if (want && (v == null || v.RebuildRequested || headless && !v.IsHeadless))
                 {
                     // first shown, or its structure changed (e.g. items added to a custom window): build it (again, in place)
                     if (v != null)
                     {
                         v.Destroy(true);
                         failedSync.Remove(v);
+                        views.Remove(m);
                     }
-                    v = Build(m, factory);
+                    v = headless ? BuildHeadless(m, factory) : null;
+                    // a failed headless build closed the window, unless it falls back to a hidden uGUI one
+                    if (v == null && m.Enabled) v = Build(m, factory);
                 }
-                if (v == null) continue;
+                if (v == null)
+                {
+                    if (!m.Enabled) wasEnabled.Remove(m);
+                    continue;
+                }
+                if (v.IsHeadless)
+                {
+                    wasEnabled.Add(m);
+                    SyncView(v, m);
+                    continue;
+                }
                 // opened since it was last shown (the module turned on): above the other windows; shown again only, it keeps its place
                 bool opened = m.Enabled && !wasEnabled.Contains(m);
                 // seen only once shown: a window enabled while the UI is hidden is raised when the UI is shown
@@ -248,16 +271,56 @@ namespace MuMech.UI
                 v.SetVisible(want, opened);
                 v.SetWebOnly(web && v.CanBeWebOnly);
                 if (!want) continue;
-                try
-                {
-                    v.Sync();
-                }
-                catch (Exception e)
-                {
-                    if (!failedSync.Add(v)) continue;
-                    Debug.LogError($"[MechJeb2.UI] the update of the \"{m.GetName()}\" window threw (logged once, the other windows still update):");
-                    Debug.LogException(e);
-                }
+                SyncView(v, m);
+            }
+        }
+
+        void SyncView(KodeView v, DisplayModule m)
+        {
+            try
+            {
+                v.Sync();
+            }
+            catch (Exception e)
+            {
+                if (!failedSync.Add(v)) return;
+                Debug.LogError($"[MechJeb2.UI] the update of the \"{m.GetName()}\" window threw (logged once, the other windows still update):");
+                Debug.LogException(e);
+            }
+        }
+
+        // the module types whose view could not be built headless (a factory with no headless form): shown in the page as a hidden
+        // uGUI window instead, logged once
+        static readonly HashSet<Type> headlessFailed = new HashSet<Type>();
+
+        /// <summary>
+        /// Builds a module's view headless, for a web page only (<see cref="KodeView.BuildHeadless"/>). Null when a factory it calls has
+        /// no headless form: logged once, and the window is built as a hidden uGUI window from then on.
+        /// </summary>
+        KodeView BuildHeadless(DisplayModule m, Func<DisplayModule, KodeView> factory)
+        {
+            KodeView v = null;
+            try
+            {
+                v = factory(m);
+                v.BuildHeadless();
+                views[m] = v;
+                return v;
+            }
+            catch (NotSupportedException e)
+            {
+                headlessFailed.Add(m.GetType());
+                Debug.LogWarning($"[MechJeb2.UI] the \"{m.GetName()}\" window can't be built headless, so it is kept hidden in the game instead: {e.Message}");
+                return null;
+            }
+            catch (Exception e)
+            {
+                v?.Destroy();
+                views.Remove(m);
+                m.Enabled = false;
+                Debug.LogError($"[MechJeb2.UI] the \"{m.GetName()}\" window could not be built for the web page:");
+                Debug.LogException(e);
+                return null;
             }
         }
 

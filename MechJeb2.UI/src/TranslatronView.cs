@@ -11,7 +11,7 @@ namespace MuMech.UI
     /// MechJebModuleTranslatron ("Translatron") in KodeKit.
     /// While an other module drives the throttle controller the window only shows the red "auto" button.
     /// </summary>
-    [KodeViewFor(typeof(MechJebModuleTranslatronWindow))]
+    [KodeViewFor(typeof(MechJebModuleTranslatronWindow), Headless = true)]
     public class TranslatronView : KodeView
     {
         readonly MechJebModuleTranslatron tr;
@@ -46,7 +46,7 @@ namespace MuMech.UI
         // The modes as one choice, a speed stepper, PANIC as a destructive button, the AUTO status bar
         protected override void BuildContents(KodeWindow w)
         {
-            IPart r = KodeWindow.PartOf(w.Root);
+            IPart r = w.RootPart;
             IPart body = KodeWindow.Panel(r);
 
             w.Segmented(body, modeKeys, () => Mode, i => tr.SetMode((MechJebModuleThrustController.TMode)i), label: "#MechJeb_NewUI_Label_Mode"); //Mode
@@ -62,12 +62,12 @@ namespace MuMech.UI
             w.Visible(current, () => Thrust.Tmode != MechJebModuleThrustController.TMode.OFF);
 
             string panic = KodeWindow.Loc("#MechJeb_Trans_PANIC"), noPanic = KodeWindow.Loc("#MechJeb_Trans_NOPANIC");
-            UIButton p = KodeWindow.Padded(MiscViewKit.BoundButton(w, body, () => tr.Aborting ? noPanic : panic, tr.PanicSwitch, null, true), 6);
+            IPart p = KodeWindow.Padded(MiscViewKit.BoundButton(w, body, () => tr.Aborting ? noPanic : panic, tr.PanicSwitch, null, true), 6);
             w.BindRole(p, () => tr.Aborting ? ButtonRole.Selected : ButtonRole.Danger);
-            KodeWindow.Tooltip(KodeWindow.PartOf(p), () => tr.Aborting ? "#MechJeb_Trans_NOPANIC_tooltip" : "#MechJeb_Trans_PANIC_tooltip");
+            KodeWindow.Tooltip(p, () => tr.Aborting ? "#MechJeb_Trans_NOPANIC_tooltip" : "#MechJeb_Trans_PANIC_tooltip");
             KodeWindow.NameButton(p, "#MechJeb_Trans_PANIC");
 
-            GuidanceUi.AutoBar(w, r,KodeWindow.ObjectOf(body), "#MechJeb_Trans_auto", () => tr.AutoMode, () => Thrust.Users.OtherThan(tr));
+            GuidanceUi.AutoBar(w, r, body, "#MechJeb_Trans_auto", () => tr.AutoMode, () => Thrust.Users.OtherThan(tr));
         }
     }
 }
