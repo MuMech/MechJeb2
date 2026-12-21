@@ -47,6 +47,8 @@ namespace MuMech.UI
         readonly HashSet<DisplayModule> wasEnabled = new HashSet<DisplayModule>();
         // the modules open at the end of the last Update, whether shown or not: one open now and not then opened in between
         readonly HashSet<DisplayModule> openLastFrame = new HashSet<DisplayModule>();
+        // the frame the core changed or its modules were recreated
+        int modulesNewAt = -1;
 
         // views whose per-frame update threw, logged once each; the other windows still update
         readonly HashSet<KodeView> failedSync = new HashSet<KodeView>();
@@ -120,7 +122,8 @@ namespace MuMech.UI
         {
             // a dialog's blocker covers the whole screen, and so does the command palette's
             if (CommandPalette.IsOpen) return true;
-            if (Dialogs.IsOpen) return true;
+            // a dialog answered in the web page only has no blocker on the game's screen: the game keeps its clicks
+            if (Dialogs.IsOpen && !Dialogs.InPageOnly(Dialogs.Queue.Current)) return true;
             // a toast takes the click that dismisses it: the part or the map under it mustn't get it too
             if (Toasts.PointerOver) return true;
             // an open context menu under the pointer: its click is the menu's
@@ -156,12 +159,16 @@ namespace MuMech.UI
             {
                 DestroyViews();
                 core = c;
+                openLastFrame.Clear();
+                modulesNewAt = Time.frameCount;
             }
             // a new core, or "Restore factory default settings", which recreates every module of the same core (this one too)
             MechJebModuleSettings s = core?.Settings;
             if (s != settings)
             {
                 settings = s;
+                openLastFrame.Clear();
+                modulesNewAt = Time.frameCount;
                 positionScale = GuiUtils.Scale;
                 Toasts.Scale = GuiUtils.Scale;
                 CommandPalette.Scale = GuiUtils.Scale;
@@ -196,7 +203,9 @@ namespace MuMech.UI
             bool show = core.ShowGui && ours;
             bool pages = KodeKit.Agent.AgentServer.ServesPages;
             // the bridge's requests ran at the top of this Update: a window that opened in them, by an act from the page, opened there
-            bool pageActed = pages && KodeKit.Agent.AgentServer.PageActedThisFrame;
+            // (not on the first frame of a new core or of recreated modules: none of them was seen open last frame, so every open window
+            // would count as opened from the page)
+            bool pageActed = pages && KodeKit.Agent.AgentServer.PageActedThisFrame && modulesNewAt != Time.frameCount;
 
             // picking a target position on the map: its coordinates and biome next to the pointer
             Tooltips.FollowPointer(show ? core.Target?.PickLabel : null);
@@ -213,6 +222,8 @@ namespace MuMech.UI
                 failedSync.Remove(views[m]);
                 views.Remove(m);
                 wasEnabled.Remove(m);
+                openLastFrame.Remove(m);
+                headlessFailed.Remove(m);
             }
 
             foreach (ComputerModule cm in modules)
@@ -231,7 +242,7 @@ namespace MuMech.UI
                 bool want = (web ? ours : show) && m.Enabled && m.ShowInCurrentScene;
                 // in the page only: a view that builds headless has no uGUI object at all; any other (or one whose headless build
                 // failed) is built as a uGUI window and kept hidden
-                bool headless = web && KodeView.BuildsHeadless(m.GetType()) && !headlessFailed.Contains(m.GetType());
+                bool headless = web && KodeView.BuildsHeadless(m.GetType()) && !headlessFailed.Contains(m);
                 // a headless window not wanted, or wanted on the game's screen now: let go (it has no state on screen to keep)
                 if (v != null && v.IsHeadless && (!want || !headless))
                 {
@@ -290,13 +301,13 @@ namespace MuMech.UI
             }
         }
 
-        // the module types whose view could not be built headless (a factory with no headless form): shown in the page as a hidden
-        // uGUI window instead, logged once
-        static readonly HashSet<Type> headlessFailed = new HashSet<Type>();
+        // the modules whose view could not be built headless (a factory with no headless form, or a build that threw): shown in the
+        // page as a hidden uGUI window instead, logged once. By module, not type: one custom info window that fails sends only itself
+        readonly HashSet<DisplayModule> headlessFailed = new HashSet<DisplayModule>();
 
         /// <summary>
-        /// Builds a module's view headless, for a web page only (<see cref="KodeView.BuildHeadless"/>). Null when a factory it calls has
-        /// no headless form: logged once, and the window is built as a hidden uGUI window from then on.
+        /// Builds a module's view headless, for a web page only (<see cref="KodeView.BuildHeadless"/>). Null when it can't (a factory it
+        /// calls has no headless form, or the build threw): logged once, and the window is built as a hidden uGUI window from then on.
         /// </summary>
         KodeView BuildHeadless(DisplayModule m, Func<DisplayModule, KodeView> factory)
         {
@@ -310,17 +321,18 @@ namespace MuMech.UI
             }
             catch (NotSupportedException e)
             {
-                headlessFailed.Add(m.GetType());
+                headlessFailed.Add(m);
                 v?.Destroy(); // what its build subscribed to before the throw
                 Debug.LogWarning($"[MechJeb2.UI] the \"{m.GetName()}\" window can't be built headless, so it is kept hidden in the game instead: {e.Message}");
                 return null;
             }
             catch (Exception e)
             {
+                // the drawn build may still work (it is the one players use): the window stays open, as a hidden uGUI one
+                headlessFailed.Add(m);
                 v?.Destroy();
                 views.Remove(m);
-                m.Enabled = false;
-                Debug.LogError($"[MechJeb2.UI] the \"{m.GetName()}\" window could not be built for the web page:");
+                Debug.LogError($"[MechJeb2.UI] the \"{m.GetName()}\" window could not be built headless, so it is kept hidden in the game instead:");
                 Debug.LogException(e);
                 return null;
             }

@@ -200,7 +200,16 @@ namespace KodeKit.Headless
         {
             Title   = title;
             Message = message;
+            Serial  = System.Threading.Interlocked.Increment(ref lastSerial);
         }
+
+        static int lastSerial;
+
+        /// <summary>
+        /// This dialog's number, never given to another in the session: a client that answers a dialog names it by this (the bridge's
+        /// <c>dialog:&lt;serial&gt;</c> id), so a second click can't answer the next dialog in the queue.
+        /// </summary>
+        public int Serial { get; }
 
         public string Title   { get; }
         public string Message { get; }

@@ -703,5 +703,14 @@ namespace MechJebLibTest.KodeKitTests
             Assert.True(q.Show(new DialogModel("Delete?", "one") { Owner = button }));
             Assert.False(q.Show(new DialogModel("Delete?", "two") { Owner = button }));
         }
+
+        [Fact]
+        public void EveryDialogHasItsOwnSerialSoAnAnswerCanNameIt()
+        {
+            var a = new DialogModel("Delete?", "one");
+            var b = new DialogModel("Delete?", "one");
+            Assert.NotEqual(a.Serial, b.Serial);
+            Assert.True(b.Serial > a.Serial);
+        }
     }
 }

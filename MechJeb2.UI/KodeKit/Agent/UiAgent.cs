@@ -1179,6 +1179,9 @@ namespace KodeKit.Agent
         // a dialog's text as it shows: its '#key' localized, rich text out
         static string Shown(string s) => s == null ? null : Clean(KodeWindow.Loc(s));
 
+        /// <summary>The dialog's id in snapshots and steps: <c>dialog:&lt;serial&gt;</c> (<see cref="DialogModel.Serial"/>).</summary>
+        public static string DialogId(DialogModel d) => "dialog:" + d.Serial.ToString(CultureInfo.InvariantCulture);
+
         static Control DialogControl()
         {
             DialogModel d = Dialogs.Queue.Current;
@@ -1193,7 +1196,8 @@ namespace KodeKit.Agent
             if (picker != null) description = (string.IsNullOrEmpty(description) ? "" : description + " ") + ControlActions.PickerSummary(picker);
             return new Control
             {
-                Ref = "dialog", Kind = "dialog", Label = Shown(d.Title), Description = description, Value = d.HasInput ? d.Input : picker?.Selected, Dialog = d, Model = d,
+                // its id names this dialog only: a step that gives it can't answer the next one in the queue
+                Ref = "dialog", Id = DialogId(d), Kind = "dialog", Label = Shown(d.Title), Description = description, Value = d.HasInput ? d.Input : picker?.Selected, Dialog = d, Model = d,
                 Items = ButtonTexts(d),
                 Actions = actions.ToArray(), Enabled = true
             };
@@ -1518,10 +1522,14 @@ namespace KodeKit.Agent
         sealed class DiffState
         {
             public readonly Dictionary<string, Shadow> Shadows = new Dictionary<string, Shadow>();
-            public readonly List<string> Refs = new List<string>();
 
-            // the seq its list of refs last changed, and the last seq that listed it
-            public long StructureAt, ListedAt;
+            // its list of refs as last written, one per readouts value ([1]: with the read-outs), so a client that leaves the read-outs
+            // out doesn't make the window whole for one that asks for them, and back
+            public readonly List<string>[] Refs = { new List<string>(), new List<string>() };
+
+            // the seq each list of refs last changed (by readouts value, as Refs), and the last seq that listed it
+            public readonly long[] StructureAt = new long[2];
+            public long ListedAt;
 
             // the language its last list was written in
             public string Language;
@@ -1534,6 +1542,20 @@ namespace KodeKit.Agent
         static readonly Dictionary<KodeWindow, DiffState> diffs = new Dictionary<KodeWindow, DiffState>();
         static readonly List<KodeWindow> diffsGone = new List<KodeWindow>();
         static long diffSeq;
+
+        static readonly HashSet<string> keptRefs = new HashSet<string>();
+        static readonly List<string> goneRefs = new List<string>();
+
+        // drops the shadows whose control is not in the window's list (all of it, read-outs included: either client may ask for them)
+        static void PruneShadows(DiffState d, List<Control> list)
+        {
+            keptRefs.Clear();
+            for (int i = 0; i < list.Count; i++) keptRefs.Add(list[i].Ref);
+            goneRefs.Clear();
+            foreach (string r in d.Shadows.Keys)
+                if (!keptRefs.Contains(r)) goneRefs.Add(r);
+            foreach (string r in goneRefs) d.Shadows.Remove(r);
+        }
 
         // true when a field the snapshot writes differs from the shadow, which then takes the new values
         static bool Changed(Shadow s, Control c)
@@ -1591,7 +1613,8 @@ namespace KodeKit.Agent
                     foreach (KodeWindow k in diffs.Keys)
                         if (k.IsGone) diffsGone.Add(k);
                     foreach (KodeWindow k in diffsGone) diffs.Remove(k);
-                    diffs[w] = d = new DiffState { StructureAt = seq };
+                    diffs[w] = d = new DiffState();
+                    d.StructureAt[0] = d.StructureAt[1] = seq;
                 }
                 List<Control> list = CollectKept(w);
                 // a language switch makes the window whole again: its layout's texts are in the language it was written in
@@ -1599,26 +1622,30 @@ namespace KodeKit.Agent
                 if (d.Language != language)
                 {
                     d.Language = language;
-                    d.StructureAt = seq;
+                    d.StructureAt[0] = d.StructureAt[1] = seq;
                 }
-                // its list of refs (the read-outs left out when not asked for) against the last one
+                // its list of refs (the read-outs left out when not asked for) against the last one for the same readouts value
+                int variant = readouts ? 1 : 0;
+                List<string> refs = d.Refs[variant];
                 int n = 0;
                 bool same = true;
                 for (int i = 0; i < list.Count; i++)
                 {
                     Control c = list[i];
                     if (!readouts && c.Kind == "readout") continue;
-                    if (n >= d.Refs.Count || d.Refs[n] != c.Ref) same = false;
+                    if (n >= refs.Count || refs[n] != c.Ref) same = false;
                     n++;
                 }
-                if (n != d.Refs.Count) same = false;
+                if (n != refs.Count) same = false;
                 if (!same)
                 {
-                    d.Refs.Clear();
+                    refs.Clear();
                     for (int i = 0; i < list.Count; i++)
                         if (readouts || list[i].Kind != "readout")
-                            d.Refs.Add(list[i].Ref);
-                    d.StructureAt = seq;
+                            refs.Add(list[i].Ref);
+                    d.StructureAt[variant] = seq;
+                    // the shadows of controls the window no longer has (rows rebuilt with new refs) go
+                    PruneShadows(d, list);
                 }
                 for (int i = 0; i < list.Count; i++)
                 {
@@ -1627,7 +1654,7 @@ namespace KodeKit.Agent
                     if (!d.Shadows.TryGetValue(c.Ref, out Shadow s)) d.Shadows[c.Ref] = s = new Shadow();
                     if (Changed(s, c) || s.ChangedAt == 0) s.ChangedAt = seq;
                 }
-                bool full = since <= 0 || d.StructureAt > since || d.ListedAt == 0 || d.GoneAt >= since;
+                bool full = since <= 0 || d.StructureAt[variant] > since || d.ListedAt == 0 || d.GoneAt >= since;
                 d.ListedAt = seq;
                 WindowHead(j, w, dialog);
                 if (full) j.Prop("full", true);

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using KodeKit.Headless;
 using KodeUI;
@@ -116,16 +117,87 @@ namespace KodeKit.Agent
         {
             var list = new List<Control>();
             string wref = RefOf(w);
-            foreach (SpecNode n in w.Spec.Root.Descendants())
-            {
-                if (n == w.Spec.Root || !n.Shown) continue;
-                Control c = HeadlessControl(w, wref, n);
-                if (c == null) continue;
-                c.Part = n;
-                c.Module = w.ModuleName;
-                list.Add(c);
-            }
+            NameHeadlessButtons(w);
+            CollectShown(w, wref, w.Spec.Root, list);
+            headlessButtonIds.Clear();
             return list;
+        }
+
+        // the shown nodes under n, in the description's order: a hidden node's subtree is skipped whole, so each node's own conditions
+        // are asked once (not once per node below it)
+        static void CollectShown(KodeWindow w, string wref, SpecNode parent, List<Control> list)
+        {
+            IReadOnlyList<SpecNode> kids = parent.Children;
+            for (int i = 0; i < kids.Count; i++)
+            {
+                SpecNode n = kids[i];
+                if (n.Removed) continue;
+                // a getter of this window's view that throws: this node shows the error, the other windows and controls are listed
+                // (what is inside a node whose visibility threw is left out with it)
+                Control c = null;
+                bool inside = true;
+                try
+                {
+                    if (!n.VisibleNow) continue;
+                }
+                catch (Exception e)
+                {
+                    inside = false;
+                    c = FailedNode(w, n, e);
+                }
+                if (inside)
+                    try
+                    {
+                        c = HeadlessControl(w, wref, n);
+                    }
+                    catch (Exception e)
+                    {
+                        c = FailedNode(w, n, e);
+                    }
+                if (c != null)
+                {
+                    c.Part = n;
+                    c.Module = w.ModuleName;
+                    list.Add(c);
+                }
+                if (inside) CollectShown(w, wref, n, list);
+            }
+        }
+
+        // the nodes whose read threw, logged once each (forgotten in bulk: a window rebuilt makes new nodes)
+        static readonly HashSet<SpecNode> failedNodes = new HashSet<SpecNode>();
+
+        static Control FailedNode(KodeWindow w, SpecNode n, Exception e)
+        {
+            if (failedNodes.Count > 256) failedNodes.Clear();
+            if (failedNodes.Add(n)) KodeLog.Error($"agent: reading a control of the headless window \"{TitleOf(w)}\" threw (logged once; it shows as an error):", e);
+            return new Control
+            {
+                Ref = refs.Of(w.Serial, 'r', n.Serial), Kind = "readout", Window = w, Label = Clean(n.Name ?? n.TextKey ?? n.Text ?? ""),
+                Error = "this control could not be read: " + e.Message, Enabled = false, Actions = NoActions
+            };
+        }
+
+        // each button node's id in a headless window, numbered as the drawn window numbers its buttons (ControlMatch.ButtonIds): in the
+        // description's order, hidden ones included, so a button has one id in both forms and a hidden row changes none
+        static readonly Dictionary<SpecNode, string> headlessButtonIds = new Dictionary<SpecNode, string>();
+        static readonly List<SpecNode> headlessButtons = new List<SpecNode>();
+
+        static void NameHeadlessButtons(KodeWindow w)
+        {
+            headlessButtonIds.Clear();
+            headlessButtons.Clear();
+            buttonNames.Clear();
+            foreach (SpecNode n in w.Spec.Root.Descendants())
+                if (n.Kind == SpecKinds.Button && !n.Removed)
+                {
+                    headlessButtons.Add(n);
+                    buttonNames.Add(n.Name ?? n.TextKey);
+                }
+            NumberButtons(w);
+            for (int i = 0; i < headlessButtons.Count; i++) headlessButtonIds[headlessButtons[i]] = buttonIds[i];
+            headlessButtons.Clear();
+            buttonNames.Clear();
         }
 
         static Control HeadlessControl(KodeWindow w, string wref, SpecNode n)
@@ -158,7 +230,7 @@ namespace KodeKit.Agent
                 return new Control
                 {
                     Ref = refs.Of(w.Serial, RefLetter(info.Kind), n.Serial), Kind = info.Kind, Label = label, Description = info.Description ?? tip,
-                    Id = n.Name, Window = w, Model = m, Value = info.Value, Items = info.Items, Sources = info.Sources, Range = info.Range,
+                    Id = headlessButtonIds.TryGetValue(n, out string bid) ? bid : n.Name, Window = w, Model = m, Value = info.Value, Items = info.Items, Sources = info.Sources, Range = info.Range,
                     Invalid = info.Invalid, Error = info.Error, Enabled = info.Enabled && n.EnabledNow, Busy = info.Busy,
                     Actions = info.Actions ?? NoActions
                 };
