@@ -28,6 +28,11 @@ namespace KodeKit.Agent
         /// </summary>
         static void WriteLayout(JsonWriter j, KodeWindow w, List<Control> list, bool readouts)
         {
+            if (w.IsHeadlessWindow)
+            {
+                WriteHeadlessLayout(j, w, list, readouts);
+                return;
+            }
             layoutAnchors.Clear();
             layoutFolded.Clear();
             layoutAbove.Clear();
@@ -66,6 +71,128 @@ namespace KodeKit.Agent
             // each icon button's icon (Close, Undo, Edit…), an index in /icons
             WriteIcons(j, layoutAnchors);
             outline.Clear();
+        }
+
+        // ---- a headless window (KodeWindow.HeadlessSpec): its nodes only ----
+
+        static readonly List<Control> headlessAnchored = new List<Control>();
+
+        /// <summary>
+        /// A headless window's "layout" and "styles", from its nodes alone (<see cref="SpecOutline"/>): it has no title bar, no width,
+        /// no "widths" and no "icons" (no uGUI view to measure). A page lays it out with its own CSS.
+        /// </summary>
+        static void WriteHeadlessLayout(JsonWriter j, KodeWindow w, List<Control> list, bool readouts)
+        {
+            outline.Clear();
+            headlessAnchored.Clear();
+            for (int i = 0; i < list.Count; i++)
+            {
+                Control c = list[i];
+                SpecNode n = c.Part ?? c.Node;
+                if (n == null || !readouts && c.Kind == "readout") continue;
+                outline.Anchor(n, c.Ref);
+                headlessAnchored.Add(c);
+            }
+            outlineJson.J = j;
+            outline.Write(outlineJson, w.Spec.Root, null, outlineSource);
+            outlineJson.J = null;
+            j.Open("styles");
+            foreach (Control c in headlessAnchored)
+            {
+                SpecNode n = c.Part ?? c.Node;
+                string part = StyleOf(c, outline.Holds(n), n);
+                if (part != null) j.Prop(c.Ref, part);
+            }
+            j.Close();
+            headlessAnchored.Clear();
+            outline.Clear();
+        }
+
+        /// <summary>
+        /// The controls of a headless window, from its shown nodes in the description's order: its commit targets (acted on through
+        /// <see cref="ControlActions"/>), its buttons and folding headers (through their models), read-outs, meters and a mod's kinds.
+        /// </summary>
+        static List<Control> CollectHeadless(KodeWindow w)
+        {
+            var list = new List<Control>();
+            string wref = RefOf(w);
+            foreach (SpecNode n in w.Spec.Root.Descendants())
+            {
+                if (n == w.Spec.Root || !n.Shown) continue;
+                Control c = HeadlessControl(w, wref, n);
+                if (c == null) continue;
+                c.Part = n;
+                c.Module = w.ModuleName;
+                list.Add(c);
+            }
+            return list;
+        }
+
+        static Control HeadlessControl(KodeWindow w, string wref, SpecNode n)
+        {
+            if (AgentKinds.Lists(n)) return FromNode(w, n, new Control(), new ControlInfo());
+            if (n.Target != null)
+            {
+                if (n.Target.Removed) return null;
+                ControlInfo info = ControlInfo.Of(n.Target);
+                var t = new Control
+                {
+                    Ref = wref + "." + n.Target.Key, Kind = info.Kind, Label = Clean(KodeWindow.ShownLabel(info.Label)), Description = info.Description,
+                    Value = info.Value, Items = info.Items, Sources = info.Sources, Id = n.Target.Id, Window = w, Target = n.Target,
+                    Actions = info.Actions, Error = info.Error, Enabled = info.Enabled && n.EnabledNow
+                };
+                switch (n.Target.Model)
+                {
+                    case StepperModel m:
+                        t.Invalid = !m.Valid;
+                        break;
+                    case NumberModel m:
+                        t.Invalid = m.Invalid;
+                        t.Range = m.TextOf(m.Min) + ".." + m.TextOf(m.Max);
+                        break;
+                    case TextFieldModel m:
+                        t.Invalid = !m.ParsesNow();
+                        break;
+                    case SliderModel m:
+                        t.Range = m.Min.ToString("G4", System.Globalization.CultureInfo.InvariantCulture) + ".." +
+                                  m.Max.ToString("G4", System.Globalization.CultureInfo.InvariantCulture);
+                        break;
+                }
+                return t;
+            }
+            switch (n.Model)
+            {
+                case ButtonModel b:
+                {
+                    string tip = n.Tip != null ? Clean(n.Tip()) : null;
+                    string label = Clean(b.Text);
+                    if (string.IsNullOrEmpty(label)) label = tip ?? SpecOutline.LabelNear(n, nodeText);
+                    return new Control
+                    {
+                        Ref = refs.Of(w.Serial, 'b', n.Serial), Kind = "button", Label = label, Description = tip, Id = n.Name, Window = w,
+                        ButtonModel = b, Enabled = b.Enabled && n.EnabledNow, Busy = b.IsPending, Actions = new[] { "press" }
+                    };
+                }
+                case FoldModel f:
+                    return new Control
+                    {
+                        Ref = refs.Of(w.Serial, 'd', n.Serial), Kind = "disclosure", Window = w, Fold = f, Label = NodeText(n),
+                        Value = f.IsOpen ? "open" : "closed", Actions = new[] { "expand", "collapse", "toggle" }
+                    };
+                case GaugeModel g:
+                    return new Control
+                    {
+                        Ref = refs.Of(w.Serial, 'm', n.Serial), Kind = "meter", Label = Clean(KodeWindow.ShownLabel(n.Text)) ?? g.Label, Window = w,
+                        Value = Clean(g.Describe(null, KodeWindow.ShownLabel(n.Text))), Invalid = !g.Available && !g.Busy, Actions = new string[0]
+                    };
+            }
+            if (n.Kind == SpecKinds.Readout && n.Value != null)
+                return new Control
+                {
+                    Ref = refs.Of(w.Serial, 'r', n.Serial), Kind = "readout", Window = w, Label = SpecOutline.LabelNear(n, nodeText),
+                    Value = Clean(n.Value()), Actions = new string[0]
+                };
+            return null;
         }
 
         // ---- the outline from the window's description (ReadsSpec) ----

@@ -68,6 +68,24 @@ main { position:relative; }
 .frame { display:flex; flex-direction:column; gap:var(--mj-gap); padding:4px; border-radius:3px; background:#ffffff0d; }
 .popover { display:flex; flex-direction:column; gap:var(--mj-gap); padding:var(--mj-pad); }
 .cell { display:contents; }
+/* a headless window: the game gives no width for it or its controls, so the page sizes it. A readable column, fields and steppers
+   at a field's width, buttons sharing a row, a label taking the room left; the game's own rules (rows, tables, folds) are kept */
+.win.headless { width:min(340px, calc(100vw - 24px)); }
+.win.headless .headbtn { padding:0 6px; line-height:16px; }
+.win.headless .head .headbtn:first-of-type { margin-left:auto; }
+.win.headless .lrow { flex-wrap:wrap; }
+.win.headless .lrow > .txt { flex:1 1 8em; white-space:normal; }
+.win.headless .lrow > .cell > ui-input, .win.headless .lrow > .cell > ui-number-input,
+.win.headless .tcell > ui-input, .win.headless .tcell > ui-number-input,
+.win.headless .tcell > .cell > ui-input, .win.headless .tcell > .cell > ui-number-input { flex:0 0 7em; width:7em; }
+.win.headless .lrow > .cell > ui-button > button { flex:1 1 6em; }
+.win.headless .lrow > .cell > ui-segmented-control { flex:1 1 100%; }
+.win.headless .lgrid { grid-template-columns:repeat(auto-fill, minmax(120px, 1fr)); }
+.win.headless .ltable { grid-template-columns:auto minmax(7em, 1fr) auto auto !important; }
+/* its texts wrap (a help paragraph has no width of the game's to be cut at) */
+.win.headless .txt { white-space:normal; overflow:visible; }
+.menu-row.gameonly { cursor:default; color:var(--mj-dim); }
+.menu-row.gameonly span::after { content:" (game only)"; }
 
 /* the controls, at the game's row height; their sprites are the theme's: these looks are a layer under it, the theme's rules win */
 @layer page {

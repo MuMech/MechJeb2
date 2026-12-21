@@ -267,6 +267,19 @@ function build(held) {
   if (held.width) box.style.width = held.width + "px";
   const title = el("span", { class: "title" });
   const head = el("div", { class: "head" }, title);
+  // a headless window (shown in this page only, no view in the game): no title bar, width or widths of the game's; its own CSS
+  // layout (.win.headless), and the page's buttons in its title row: back to the game's screen, and ✕
+  if (held.head.headless) {
+    box.classList.add("headless");
+    const id = held.head.id;
+    const hb = (text, tip, run) => {
+      const b = el("button", { class: "hbtn headbtn", title: tip }, text);
+      b.addEventListener("click", e => { e.stopPropagation(); if (id) run(id); });
+      b.addEventListener("pointerdown", e => e.stopPropagation());
+      return b;
+    };
+    head.append(hb("Game", "Show this window in the game", menu.showInGame), hb("✕", "Close", menu.close));
+  }
   const body = el("div", { class: "body" });
   box.append(head, body);
   const v = { box, title, ctls: new Map() };

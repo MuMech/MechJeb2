@@ -2633,10 +2633,31 @@ optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, 
   as any shown window. F2 doesn't hide it; with no page served it shows on the game's screen; closed, it opens there again. Not on
   the menu or an overlay.
   A window opened by an act from the page (a request with the server's own `Origin`; an agent sends none) starts shown only there.
+  Only a view that builds headless (below) is offered it; the game's menu ticks such a window as open, with a "Show in game"
+  button after it (`#MechJeb_NewUI_WebOnly_ShowInGame`).
+- **Headless windows** (`KodeWindow.HeadlessSpec`, `KodeWindow.HeadlessParts.cs`, `Headless/SpecRecorders.cs`): a window shown in
+  the page only is built with no uGUI object, from the same view code. `Root` is null; `RootPart` is its root node. Each `IPart`
+  factory checks `InHeadless(parent)` and records its node through `SpecRecorders` instead (the same kind, text, target, model,
+  visibility and enabled conditions, `View` null); a factory with no headless form throws `NotSupportedException` naming it
+  (`SpecRecorders.Unsupported`). A mod's kind records through `SpecRecorders.Register(kind, recorder)`. Buttons keep a
+  `ButtonModel` and folding headers a `FoldModel` on their node; `window.EnableWhen(part, cond)` dims a part when drawn and refuses
+  its targets when headless; `LiveText` gives a `CharText` with no TMP object; `LazyPanelPart`/`SectionPart` build their contents
+  when first shown either way. Syncs are per window (`WindowSpec.AddSync`, `Sync()`; a failing one is reported once,
+  `SyncFailed`), run by the host for open headless windows only, with no allocation per frame.
+  The bridge (`UiAgent`) lists a headless window with `"headless": true`, its controls from its shown nodes (targets through
+  `ControlActions`, buttons through `ButtonModel.Activate`, folds through `FoldModel.Toggle`, read-outs, meters), and its layout
+  from `SpecOutline` with no title bar, `width`, `widths` or `icons`: the page lays it out with its own CSS (`.win.headless`). A
+  dialog asked by a page act with no owner (`Dialogs.Show(d, null)`, no `StyleFrom`) is answered in the page only
+  (`Dialogs.InPageOnly`): no view, no key lock, and a sticky notice in the game (`#MechJeb_NewUI_DialogInPage`) until it ends.
+  MechJeb's host (`KodeHost`) builds a `[KodeViewFor(..., Headless = true)]` view headless while its module is `WebOnly` and a
+  page is served; a view whose headless build throws `NotSupportedException` is logged and kept as the hidden uGUI window instead.
 - **The menu's windows for the page** (MechJeb's `WebMenu`, added with `AddRoute`): `GET /windows` gives `groups` (the menu's task
-  headers) and `windows` (`id`, the snapshot's window id; `name`; `group`, an index in `groups`; `open`; `webOnly`), the windows
-  the game's menu lists; `POST /windows/open?id=<id>&open=true|false` opens one, shown only in the page (one already open stays
-  where it is), or closes it. The page draws its own menu from them, so it needs no game menu open.
+  headers) and `windows` (`id`, the snapshot's window id; `name`; `group`, an index in `groups`; `open`; `webOnly`; `gameOnly` for
+  a window shown on the game's screen only), the windows the game's menu lists; `POST /windows/open?id=<id>&open=true|false`
+  opens one, shown only in the page (one already open stays where it is), or closes it; `POST /windows/webonly?id=<id>&on=true|false`
+  moves an open one to the page only or back to the game's screen. The page draws its own menu from them, so it needs no game
+  menu open; a game-only window is listed greyed, its tick not to be changed. A headless window's title row in the page has
+  "Game" (back to the game's screen) and ✕ (close).
 - **Load:** the server reads and waits on 4 threads of its own (not the ThreadPool MechJeb computes on), with 8 more requests
   queued; one past that is answered 503 at once. A body must arrive within 5 s (else 408, nothing run). With no host pumping (the main menu, the space
   centre, a scene loading, the game in the background) a request is answered 503 at once, and those waiting when the scene ended

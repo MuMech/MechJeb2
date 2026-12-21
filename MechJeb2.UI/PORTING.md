@@ -20,6 +20,13 @@ gets a note that its settings can't be shown (their IMGUI methods aren't run ins
    `field.Named("item:" + id)`, and are found by it wherever they moved; a field found by its place must also still show the
    same value, so a rebuild that adds or removes fields above it hands the edit to no one rather than to another value's field:
    the edit ends there. A field that must follow its edit across such a rebuild takes a view name (`Named`).
+5. **Headless (web page only).** A view that builds from `w.RootPart` through the `IPart` overloads only (no `UIObject`,
+   `GameObject`, `GetComponent` or TMP object of its own) can also be built with no uGUI object, for a window shown only in the
+   web page: mark it `[KodeViewFor(typeof(X), Headless = true)]`. Use the part helpers that work both ways: `w.EnableWhen(part,
+   cond)` (not a `CanvasGroup`), `KodeWindow.LiveText` (not a `CharText` on a TMP object), `KodeWindow.LazyPanelPart` and
+   `SectionPart` (not `LazyPanel(Layout)`), `KodeWindow.PreferredWidth`, `w.BindRole`. A factory with no headless form throws
+   `NotSupportedException` naming it; the host then keeps that window as a hidden uGUI one, so test the headless build
+   (LAYOUTS.md, "Headless windows"). Only windows so marked can be web-only.
 
 Examples: `UtilitiesView` (toggles with tones, fields, shared info item builders), `NodeEditorView` (selectors, repeat
 buttons, state in the module), `SettingsView` (registry toggles, title, skin buttons).

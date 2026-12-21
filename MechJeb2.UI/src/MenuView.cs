@@ -245,6 +245,7 @@ namespace MuMech.UI
                     DisplayModule m = module;
                     IPart box = w.CheckBox(column, m.GetName(), () => m.Enabled, v => m.Enabled = v, () => ModuleTone(m)); // checkboxes, as proposal 10A
                     ShortcutLabel(w, box, m);
+                    if (KodeView.CanBeWebOnlyFor(m)) WebOnlyEntry(w, box, m);
                 }
 
                 inColumn += size;
@@ -254,6 +255,18 @@ namespace MuMech.UI
             KodeWindow.ObjectOf(palette).name = "PaletteButton";
             KodeWindow.Tooltip(palette, "#MechJeb_NewUI_PaletteMenu_tooltip");
             KodeWindow.Button(column, "#MechJeb_OnlineManualbutton", () => Application.OpenURL("https://github.com/MuMech/MechJeb2/wiki")); //"Online Manual"
+        }
+
+        /// <summary>
+        /// A window open in the web page only (<see cref="DisplayModule.WebOnly"/>): its entry is ticked as open, and a "Show in game"
+        /// button after it brings it back to the game's screen. Shown only while the bridge serves a page.
+        /// </summary>
+        static void WebOnlyEntry(KodeWindow w, IPart row, DisplayModule m)
+        {
+            if (row == null) return;
+            IPart show = KodeWindow.Button(row, "#MechJeb_NewUI_WebOnly_ShowInGame", () => m.WebOnly = false); //Show in game
+            KodeWindow.Tooltip(show, "#MechJeb_NewUI_WebOnly_ToGame");
+            w.Visible(show, () => m.Enabled && m.WebOnly && KodeKit.Agent.AgentServer.ServesPages);
         }
 
         /// <summary>

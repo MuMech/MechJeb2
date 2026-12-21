@@ -68,6 +68,18 @@ namespace KodeKit.Agent
         /// <summary>The node of a mod's own kind this control is (<see cref="AgentKinds"/>; ref "w3.k&lt;n&gt;"), described and acted on through its hooks.</summary>
         public SpecNode Node;
 
+        /// <summary>
+        /// In a headless window (<see cref="KodeWindow.HeadlessSpec"/>), the node this control is: it has no <see cref="Anchor"/>, and a
+        /// button or a folding header acts through its model (<see cref="ButtonModel"/>, <see cref="Fold"/>).
+        /// </summary>
+        public SpecNode Part;
+
+        /// <summary>A headless window's button: pressed through its model.</summary>
+        public ButtonModel ButtonModel;
+
+        /// <summary>A headless window's folding header: folded through its model.</summary>
+        public FoldModel Fold;
+
         public GameObject Anchor;
     }
 
@@ -144,6 +156,9 @@ namespace KodeKit.Agent
                 WindowBehaviour b = shown[i];
                 if (b != null && b.Window != null && b.isActiveAndEnabled && !list.Contains(b.Window)) list.Add(b.Window);
             }
+            // the headless windows (shown in a web page only): open while they exist
+            IReadOnlyList<KodeWindow> headless = KodeWindow.HeadlessWindows;
+            for (int i = 0; i < headless.Count; i++) list.Add(headless[i]);
             list.Sort((a, b) => a.Serial.CompareTo(b.Serial));
             // the refs of windows gone are forgotten (a window's serial is never reused)
             if (refs.Windows > list.Count)
@@ -157,7 +172,8 @@ namespace KodeKit.Agent
 
         public static string RefOf(KodeWindow w) => "w" + w.Serial;
 
-        public static string TitleOf(KodeWindow w) => w.TitleText != null ? Clean(w.TitleText.tmpText.text) : RefOf(w);
+        public static string TitleOf(KodeWindow w) =>
+            w.TitleText != null ? Clean(w.TitleText.tmpText.text) : w.IsHeadlessWindow ? Clean(KodeWindow.Loc(w.Commits.Name)) : RefOf(w);
 
         static readonly List<Transform> owned = new List<Transform>();
 
@@ -167,6 +183,7 @@ namespace KodeKit.Agent
         /// <summary>The controls of <paramref name="w"/> on screen, in build order: its targets, then its buttons, headers, tables, named scroll lists, read-outs and meters.</summary>
         public static List<Control> Collect(KodeWindow w)
         {
+            if (w.IsHeadlessWindow) return CollectHeadless(w);
             var list = new List<Control>();
             string wref = RefOf(w);
             owned.Clear();
@@ -569,7 +586,7 @@ namespace KodeKit.Agent
         /// </summary>
         static List<Control> CollectKept(KodeWindow w)
         {
-            if (!listening) return Collect(w);
+            if (!listening || w.IsHeadlessWindow) return Collect(w);
             RootsInto(w, rootsNow);
             WindowCache k = CacheOf(w, rootsNow);
             List<Control> list = k.Out;
@@ -609,7 +626,7 @@ namespace KodeKit.Agent
             // a window gone takes its lists with it, at the next build
             cachesGone.Clear();
             foreach (KodeWindow k in caches.Keys)
-                if (k.Root == null) cachesGone.Add(k);
+                if (k.IsGone) cachesGone.Add(k);
             foreach (KodeWindow k in cachesGone) caches.Remove(k);
             c = new WindowCache { Language = language, HierarchyCount = count, CheckedAt = Time.realtimeSinceStartup };
             c.Roots.AddRange(roots);
@@ -1742,7 +1759,7 @@ namespace KodeKit.Agent
                 {
                     diffsGone.Clear();
                     foreach (KodeWindow k in diffs.Keys)
-                        if (k.Root == null) diffsGone.Add(k);
+                        if (k.IsGone) diffsGone.Add(k);
                     foreach (KodeWindow k in diffsGone) diffs.Remove(k);
                     diffs[w] = d = new DiffState { StructureAt = seq };
                 }
@@ -1849,6 +1866,8 @@ namespace KodeKit.Agent
             j.Open().Prop("ref", RefOf(w)).Prop("title", TitleOf(w));
             // its name in every language, which "within" takes: the module, also as the window's id
             if (w.ModuleName != null) j.Prop("module", w.ModuleName).Prop("id", w.ModuleName);
+            // no uGUI view (KodeWindow.HeadlessSpec): its layout has no widths, a page lays it out itself
+            if (w.IsHeadlessWindow) j.Prop("headless", true);
             // the open dialog's own window: its controls (what its content drew) take steps; the other windows are behind it, and
             // their controls refuse until it is answered
             if (InDialog(w)) j.Prop("dialog", true);
@@ -2070,7 +2089,13 @@ namespace KodeKit.Agent
                 {
                     case "button":
                         if (action != "press") return "a button takes press";
-                        Click(c.Button.gameObject);
+                        // a headless window's button: its model, as a click would run it
+                        if (c.ButtonModel != null) c.ButtonModel.Activate(Agent);
+                        else Click(c.Button.gameObject);
+                        return null;
+                    case "disclosure" when c.Fold != null:
+                        if (action == "toggle" || action == "expand" && !c.Fold.IsOpen || action == "collapse" && c.Fold.IsOpen) c.Fold.Toggle(Agent);
+                        else if (action != "expand" && action != "collapse") return "a header takes expand, collapse or toggle";
                         return null;
                     case "disclosure":
                         if (action == "toggle" || action == "expand" && !c.Disclosure.Open || action == "collapse" && c.Disclosure.Open) c.Disclosure.Flip();
@@ -2137,7 +2162,8 @@ namespace KodeKit.Agent
         static string TypeInto(Control c, string[] args)
         {
             if (args.Length < 1) return "set takes a text";
-            TMP_InputField input = c.Anchor.GetComponentInChildren<TMP_InputField>(false);
+            // a headless window's field: no input field, its model takes the text
+            TMP_InputField input = c.Anchor != null ? c.Anchor.GetComponentInChildren<TMP_InputField>(false) : null;
             if (input == null) return ControlActions.Run(c.Target, "set", args);
             if (!input.IsInteractable()) return "the field is disabled";
             string s = args[0] ?? "";
@@ -2426,6 +2452,8 @@ namespace KodeKit.Agent
             // the table's window: looked up only when a column is hidden
             string window = null, r = null;
             foreach (KodeWindow w in OpenWindows())
+                // a headless window has no table
+                if (w.Root != null)
                 foreach (TableGridHandle h in w.Root.GetComponentsInChildren<TableGridHandle>(false))
                     if (h.Grid != null && h.Grid.Model == m)
                     {
