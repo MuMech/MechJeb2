@@ -14,6 +14,8 @@ using Xunit;
 
 namespace MechJebLibTest.KodeKitTests
 {
+    // SpecKinds' table is static: the classes that register a kind run one at a time
+    [Collection("SpecKinds")]
     public class WindowSpecTests
     {
         static CommitTarget<bool> TargetOf(CommitPath path, string kind)

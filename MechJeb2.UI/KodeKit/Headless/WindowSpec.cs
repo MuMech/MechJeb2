@@ -106,6 +106,11 @@ namespace KodeKit.Headless
         /// <summary>The kinds named here.</summary>
         public static IEnumerable<string> Named => needs.Keys;
 
+        static readonly HashSet<string> builtIn = new HashSet<string>(needs.Keys);
+
+        /// <summary>Whether <paramref name="kind"/> is one of KodeKit's own kinds named here (not one a mod registered).</summary>
+        public static bool IsBuiltIn(string kind) => kind != null && builtIn.Contains(kind);
+
         /// <summary>Registers a mod's own node kind and what it must carry (a kind already named keeps its needs).</summary>
         public static void Register(string kind, SpecNeeds what)
         {
@@ -130,11 +135,15 @@ namespace KodeKit.Headless
             Spec = spec;
             Parent = parent;
             Kind = kind ?? throw new ArgumentNullException(nameof(kind));
+            Serial = spec.NextSerial();
         }
 
         SpecNode IPart.Node => this;
 
         public WindowSpec Spec { get; }
+
+        /// <summary>Its number in its window: the root's is 0, each node recorded after takes the next, never given to another.</summary>
+        public int Serial { get; }
 
         /// <summary>The node it sits in (null: the window's root).</summary>
         public SpecNode Parent { get; private set; }
@@ -305,6 +314,10 @@ namespace KodeKit.Headless
         public int Version { get; private set; }
 
         internal void Changed() => Version++;
+
+        int serials;
+
+        internal int NextSerial() => serials++;
 
         /// <summary>Every node, depth first.</summary>
         public IEnumerable<SpecNode> All => Root.Descendants();

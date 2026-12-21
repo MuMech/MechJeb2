@@ -65,6 +65,9 @@ namespace KodeKit.Agent
         /// <summary>The open menu a "menu" control is (one level of it: the root, or the submenu it has open).</summary>
         public MenuModel Menu;
 
+        /// <summary>The node of a mod's own kind this control is (<see cref="AgentKinds"/>; ref "w3.k&lt;n&gt;"), described and acted on through its hooks.</summary>
+        public SpecNode Node;
+
         public GameObject Anchor;
     }
 
@@ -104,6 +107,26 @@ namespace KodeKit.Agent
         /// pumps); #324's experiment had none. A client that needs a rule of a later version checks it.
         /// </summary>
         public const int Version = 2;
+
+        /// <summary>
+        /// Whether the bridge finds a window's controls through its description (<see cref="KodeWindow.Spec"/>, the default): each
+        /// node's own object, in the tree's order, and for a node with no node inside it (a button, a read-out, a meter, and what a
+        /// canvas, a list or a table draws itself) what its object holds. False: the walk of the window's GameObjects it replaced,
+        /// kept for one release so a test can compare the two snapshots. A mod's kinds (<see cref="AgentKinds"/>) come from the
+        /// tree either way. Setting it drops the kept lists, so the next snapshot is found the new way.
+        /// </summary>
+        public static bool ReadsSpec
+        {
+            get => readsSpec;
+            set
+            {
+                if (readsSpec == value) return;
+                readsSpec = value;
+                DropCaches();
+            }
+        }
+
+        static bool readsSpec = true;
 
         // ---- windows and controls ----
 
@@ -154,35 +177,40 @@ namespace KodeKit.Agent
             // open one has active widgets): its widgets are this window's controls
             List<Transform> roots = Roots(w);
             NameButtons(w, roots);
+            // what the window holds, hidden included (Walk: through its description, or its GameObjects), then root by root what shows
+            WindowCache found = collectScratch;
+            found.Clear();
+            Walk(w, found, roots, true);
             foreach (Transform root in roots)
             {
-                foreach (Button b in root.GetComponentsInChildren<Button>(false))
+                foreach (Button b in found.Buttons)
                 {
-                    if (Owned(b.transform)) continue;
+                    if (!Under(b, root)) continue;
                     Control c = FromButton(w, refs.Of(w.Serial, 'b', b.GetInstanceID()), b);
                     c.Id = IdOf(b);
                     list.Add(c);
                 }
-                foreach (KodeWindow.Disclosure d in root.GetComponentsInChildren<KodeWindow.Disclosure>(false))
-                    list.Add(new Control
-                    {
-                        Ref = refs.Of(w.Serial, 'd', d.GetInstanceID()), Kind = "disclosure", Window = w, Disclosure = d, Anchor = d.gameObject,
-                        Label = Clean(KodeWindow.ShownLabel(d.Title)), Value = d.Open ? "open" : "closed",
-                        Actions = new[] { "expand", "collapse", "toggle" }
-                    });
-                foreach (TableGridHandle h in root.GetComponentsInChildren<TableGridHandle>(false))
-                    if (h.Grid != null) list.Add(FromTable(w, refs.Of(w.Serial, 't', h.GetInstanceID()), h.Grid));
-                foreach (SplitView v in root.GetComponentsInChildren<SplitView>(false))
-                    if (v.Model != null) list.Add(FromSplit(w, refs.Of(w.Serial, 'p', v.GetInstanceID()), v));
+                foreach (KodeWindow.Disclosure d in found.Disclosures)
+                    if (Under(d, root))
+                        list.Add(new Control
+                        {
+                            Ref = refs.Of(w.Serial, 'd', d.GetInstanceID()), Kind = "disclosure", Window = w, Disclosure = d, Anchor = d.gameObject,
+                            Label = Clean(KodeWindow.ShownLabel(d.Title)), Value = d.Open ? "open" : "closed",
+                            Actions = new[] { "expand", "collapse", "toggle" }
+                        });
+                foreach (TableGridHandle h in found.Tables)
+                    if (Under(h, root) && h.Grid != null) list.Add(FromTable(w, refs.Of(w.Serial, 't', h.GetInstanceID()), h.Grid));
+                foreach (SplitView v in found.Splits)
+                    if (Under(v, root) && v.Model != null) list.Add(FromSplit(w, refs.Of(w.Serial, 'p', v.GetInstanceID()), v));
                 // a scroll list only once its view named it for the agent (ScrollAreaView.Expose): every list would flood the snapshot
-                foreach (ScrollAreaView v in root.GetComponentsInChildren<ScrollAreaView>(false))
-                    if (v.AgentLabel != null && v.Model != null) list.Add(FromScroll(w, refs.Of(w.Serial, 's', v.GetInstanceID()), v));
+                foreach (ScrollAreaView v in found.Scrolls)
+                    if (Under(v, root) && v.AgentLabel != null && v.Model != null) list.Add(FromScroll(w, refs.Of(w.Serial, 's', v.GetInstanceID()), v));
                 // a node canvas (KodeWindow.NodeCanvas): its selection as the value, the verbs of ControlActions.Canvas
-                foreach (NodeCanvasView.CanvasAreaHandler h in root.GetComponentsInChildren<NodeCanvasView.CanvasAreaHandler>(false))
-                    if (h.View != null) list.Add(FromCanvas(w, refs.Of(w.Serial, 'c', h.GetInstanceID()), h.View));
-                foreach (Transform cell in root.GetComponentsInChildren<Transform>(false))
+                foreach (NodeCanvasView.CanvasAreaHandler h in found.Canvases)
+                    if (Under(h, root) && h.View != null) list.Add(FromCanvas(w, refs.Of(w.Serial, 'c', h.GetInstanceID()), h.View));
+                foreach (Transform cell in found.Cells)
                 {
-                    if (cell.name != "LiveCell" || Owned(cell)) continue;
+                    if (!Under(cell, root)) continue;
                     TMP_Text tx = cell.GetComponentInChildren<TMP_Text>();
                     if (tx == null) continue;
                     list.Add(new Control
@@ -193,26 +221,203 @@ namespace KodeKit.Agent
                     });
                 }
                 // a meter (KodeWindow.Meter): its sentence as the value (the label, the value, the scale, the bounds, the zone), read-only
-                foreach (KodeWindow.MeterHandle m in root.GetComponentsInChildren<KodeWindow.MeterHandle>(false))
-                    if (m.Model != null) list.Add(FromMeter(w, refs.Of(w.Serial, 'm', m.GetInstanceID()), m));
+                foreach (KodeWindow.MeterHandle m in found.Meters)
+                    if (Under(m, root) && m.Model != null) list.Add(FromMeter(w, refs.Of(w.Serial, 'm', m.GetInstanceID()), m));
                 // pips (KodeWindow.Pips): its sentence ("3.5 of 5") as the value, read-only
-                foreach (PipsHandle p in root.GetComponentsInChildren<PipsHandle>(false))
-                    if (p.Model != null)
+                foreach (PipsHandle p in found.Pips)
+                    if (Under(p, root) && p.Model != null)
                         list.Add(new Control
                         {
                             Ref = refs.Of(w.Serial, 'i', p.GetInstanceID()), Kind = "pips", Label = Clean(p.Model.Label), Window = w, Anchor = p.gameObject,
                             Value = Clean(p.Model.Text), Range = "0.." + p.Model.Count, Actions = new string[0]
                         });
+                // a mod's own widgets (AgentKinds), described by their hooks
+                foreach (SpecNode n in found.Nodes)
+                    if (NodeIn(w, n, root) && NodeOn(n)) list.Add(FromNode(w, n, new Control(), new ControlInfo()));
             }
+            found.Clear();
             foreach (Control c in list) c.Module = w.ModuleName;
             return list;
+        }
+
+        static readonly WindowCache collectScratch = new WindowCache();
+
+        // shown, and in the tree of root (Collect lists root by root, as GetComponentsInChildren(false) did)
+        static bool Under(Component x, Transform root) => x != null && x.gameObject.activeInHierarchy && x.transform.IsChildOf(root);
+
+        // ---- the window's description: where the controls are found (ReadsSpec) ----
+
+        // every popover panel of the window being walked: a closed one is no root (nothing in it shows), an open one a root of its own
+        static readonly List<GameObject> popoverPanels = new List<GameObject>();
+
+        /// <summary>
+        /// The window's controls, hidden included, into <paramref name="c"/>'s lists by kind (each list in its root's order, the
+        /// window's own first, then each open popover's panel): through its description (<see cref="ReadsSpec"/>), else its GameObjects.
+        /// Needs <see cref="owned"/> filled. Allocates nothing but what a list grows by; with <paramref name="cells"/>, the read-out
+        /// cells too (each object's name read allocates: a build only).
+        /// </summary>
+        static void Walk(KodeWindow w, WindowCache c, List<Transform> roots, bool cells)
+        {
+            if (!ReadsSpec) WalkObjects(w, c, roots, cells);
+            popoverPanels.Clear();
+            for (int i = 0; i < w.popovers.Count; i++)
+                if (w.popovers[i] != null && w.popovers[i].Panel != null)
+                    popoverPanels.Add(w.popovers[i].Panel.gameObject);
+            bool controls = ReadsSpec;
+            WalkNode(w, c, w.Spec.Root, cells, controls, true);
+            for (int r = 1; r < roots.Count; r++)
+            {
+                SpecNode panel = w.NodeOf(roots[r].gameObject);
+                if (panel != null) WalkNode(w, c, panel, cells, controls, true);
+                // a panel no node stands for: what it holds
+                else if (controls) Region(w, c, null, roots[r], cells);
+            }
+            popoverPanels.Clear();
+        }
+
+        // a node and the nodes inside it, depth first: a mod's kinds always, and with controls what each node's object is (a node with
+        // nodes inside it), or what its object holds (one with none: a button, a read-out, a meter, a widget made of parts, and what a
+        // canvas, a list or a table draws itself)
+        static void WalkNode(KodeWindow w, WindowCache c, SpecNode n, bool cells, bool controls, bool top)
+        {
+            if (n.Removed) return;
+            var go = n.View as GameObject;
+            if (!top && go != null && popoverPanels.Contains(go)) return;
+            if (AgentKinds.Lists(n)) c.Nodes.Add(n);
+            if (controls && go != null)
+            {
+                // an object with nothing under it is its own region
+                if (n.Children.Count == 0 && go.transform.childCount > 0) Region(w, c, n, go.transform, cells);
+                else Own(w, c, go, cells);
+            }
+            IReadOnlyList<SpecNode> inside = n.Children;
+            for (int i = 0; i < inside.Count; i++) WalkNode(w, c, inside[i], cells, controls, false);
+        }
+
+        // the controls a node's own object is
+        static void Own(KodeWindow w, WindowCache c, GameObject go, bool cells)
+        {
+            Button b = go.GetComponent<Button>();
+            if (b != null && !Owned(b.transform))
+            {
+                c.Buttons.Add(b);
+                c.ButtonNames.Add(NameOf(w, b));
+            }
+            AddOwn(go, c.Disclosures);
+            AddOwn(go, c.Tables);
+            AddOwn(go, c.Splits);
+            AddOwn(go, c.Scrolls);
+            AddOwn(go, c.Canvases);
+            if (cells && go.name == "LiveCell" && !Owned(go.transform))
+            {
+                TMP_Text tx = go.GetComponentInChildren<TMP_Text>(true);
+                if (tx != null)
+                {
+                    c.Cells.Add(go.transform);
+                    c.CellTexts.Add(tx);
+                }
+            }
+            AddOwn(go, c.Meters);
+            AddOwn(go, c.Pips);
+        }
+
+        static void AddOwn<T>(GameObject go, List<T> into) where T : Component
+        {
+            T x = go.GetComponent<T>();
+            if (x != null) into.Add(x);
+        }
+
+        // the controls under t that are no other node's object (node: the one whose object t is; null: none, take them all)
+        static void Region(KodeWindow w, WindowCache c, SpecNode node, Transform t, bool cells)
+        {
+            int from = c.Buttons.Count;
+            AppendChildren(t, c.Buttons);
+            for (int i = c.Buttons.Count - 1; i >= from; i--)
+                if (Owned(c.Buttons[i].transform) || Elsewhere(w, node, c.Buttons[i].gameObject))
+                    c.Buttons.RemoveAt(i);
+            for (int i = from; i < c.Buttons.Count; i++) c.ButtonNames.Add(NameOf(w, c.Buttons[i]));
+            AppendRegion(w, node, t, c.Disclosures);
+            AppendRegion(w, node, t, c.Tables);
+            AppendRegion(w, node, t, c.Splits);
+            AppendRegion(w, node, t, c.Scrolls);
+            AppendRegion(w, node, t, c.Canvases);
+            if (cells)
+            {
+                t.GetComponentsInChildren(true, cellScan);
+                foreach (Transform cell in cellScan)
+                    if (cell.name == "LiveCell" && !Owned(cell) && !Elsewhere(w, node, cell.gameObject))
+                    {
+                        TMP_Text tx = cell.GetComponentInChildren<TMP_Text>(true);
+                        if (tx == null) continue;
+                        c.Cells.Add(cell);
+                        c.CellTexts.Add(tx);
+                    }
+                cellScan.Clear();
+            }
+            AppendRegion(w, node, t, c.Meters);
+            AppendRegion(w, node, t, c.Pips);
+        }
+
+        static void AppendRegion<T>(KodeWindow w, SpecNode node, Transform t, List<T> into) where T : Component
+        {
+            int from = into.Count;
+            AppendChildren(t, into);
+            for (int i = into.Count - 1; i >= from; i--)
+                if (Elsewhere(w, node, into[i].gameObject))
+                    into.RemoveAt(i);
+        }
+
+        // go is another node's object: listed at that node
+        static bool Elsewhere(KodeWindow w, SpecNode node, GameObject go)
+        {
+            if (node == null) return false;
+            SpecNode own = w.NodeOf(go);
+            return own != null && own != node;
+        }
+
+        // a mod's node in the tree of root (null: every root); one with no GameObject belongs to the window's own
+        static bool NodeIn(KodeWindow w, SpecNode n, Transform root)
+        {
+            if (root == null) return true;
+            var go = n.View as GameObject;
+            if (go != null) return go.transform.IsChildOf(root);
+            return root == w.Root.transform;
+        }
+
+        // a mod's node on screen: its description says shown, and its object (when it has one) is active
+        static bool NodeOn(SpecNode n)
+        {
+            if (!n.Shown) return false;
+            if (n.View is GameObject go) return go != null && go.activeInHierarchy;
+            return true;
+        }
+
+        // a mod's node as its kind's hook describes it, into a kept Control and ControlInfo
+        static Control FromNode(KodeWindow w, SpecNode n, Control c, ControlInfo info)
+        {
+            AgentKinds.Describe(n, info);
+            c.Ref = refs.Of(w.Serial, 'k', n.Serial);
+            c.Kind = info.Kind;
+            c.Id = info.Id;
+            c.Label = Clean(KodeWindow.ShownLabel(info.Label));
+            c.Description = info.Description;
+            c.Value = info.Value;
+            c.Items = info.Items;
+            c.Sources = info.Sources;
+            c.Actions = info.Actions;
+            c.Enabled = info.Enabled;
+            c.Error = info.Error;
+            c.Window = w;
+            c.Node = n;
+            c.Anchor = n.View as GameObject;
+            return c;
         }
 
         // ---- the snapshot's kept controls ----
 
         /// <summary>
-        /// What <see cref="Collect"/> finds by walking a window, kept for a snapshot: the window's buttons, headers, tables, splits,
-        /// scroll lists, canvases, read-out cells, meters and pips (hidden ones included, in hierarchy order, a commit target's own
+        /// What <see cref="Collect"/> finds in a window (<see cref="Walk"/>), kept for a snapshot: the window's buttons, headers, tables, splits,
+        /// scroll lists, canvases, read-out cells, meters, pips and a mod's nodes (hidden ones included, in the description's order, a commit target's own
         /// left out), with one <see cref="Control"/> per control, made the first time it is listed, whose changing fields are read
         /// again on each snapshot (a text only made again when the characters TMP shows changed). Built again when the window's
         /// widgets may have changed: a lazy part built or a button named again (<see cref="KodeWindow.AnyContentsChanged"/>), a
@@ -240,6 +445,9 @@ namespace KodeKit.Agent
             public readonly List<KodeWindow.MeterHandle> Meters = new List<KodeWindow.MeterHandle>();
             public readonly List<PipsHandle> Pips = new List<PipsHandle>();
 
+            // the nodes of a mod's kinds (AgentKinds), in the tree's order
+            public readonly List<SpecNode> Nodes = new List<SpecNode>();
+
             // per control, made the first time it is listed
             public readonly List<Control> Out = new List<Control>();
             public readonly Dictionary<CommitTarget, TargetSlot> Targets = new Dictionary<CommitTarget, TargetSlot>();
@@ -247,6 +455,8 @@ namespace KodeKit.Agent
             public Control[] DisclosureControls;
             public string[] DisclosureTitles;
             public KeptCell[] CellSlots;
+            public Control[] NodeControls;
+            public ControlInfo[] NodeInfos;
 
             public void Clear()
             {
@@ -262,6 +472,7 @@ namespace KodeKit.Agent
                 CellTexts.Clear();
                 Meters.Clear();
                 Pips.Clear();
+                Nodes.Clear();
             }
         }
 
@@ -380,12 +591,15 @@ namespace KodeKit.Agent
             c.DisclosureControls = new Control[c.Disclosures.Count];
             c.DisclosureTitles = new string[c.Disclosures.Count];
             c.CellSlots = new KeptCell[c.Cells.Count];
+            c.NodeControls = new Control[c.Nodes.Count];
+            c.NodeInfos = new ControlInfo[c.Nodes.Count];
             caches[w] = c;
             return c;
         }
 
-        // the window's widgets in hierarchy order, root by root (owned filled); with cells, which only a build looks for (each name read allocates)
-        static void Walk(KodeWindow w, WindowCache c, List<Transform> roots, bool cells)
+        // the window's widgets in hierarchy order, root by root (owned filled); with cells, which only a build looks for (each name read
+        // allocates). Walk without ReadsSpec
+        static void WalkObjects(KodeWindow w, WindowCache c, List<Transform> roots, bool cells)
         {
             foreach (Transform root in roots)
             {
@@ -445,7 +659,8 @@ namespace KodeKit.Agent
 
         static bool SameLists(WindowCache a, WindowCache b) =>
             Same(a.Buttons, b.Buttons) && SameNames(a.ButtonNames, b.ButtonNames) && Same(a.Disclosures, b.Disclosures) && Same(a.Tables, b.Tables) &&
-            Same(a.Splits, b.Splits) && Same(a.Scrolls, b.Scrolls) && Same(a.Canvases, b.Canvases) && Same(a.Meters, b.Meters) && Same(a.Pips, b.Pips);
+            Same(a.Splits, b.Splits) && Same(a.Scrolls, b.Scrolls) && Same(a.Canvases, b.Canvases) && Same(a.Meters, b.Meters) && Same(a.Pips, b.Pips) &&
+            Same(a.Nodes, b.Nodes);
 
         static bool Same<T>(List<T> a, List<T> b) where T : class
         {
@@ -652,6 +867,13 @@ namespace KodeKit.Agent
                         Ref = refs.Of(w.Serial, 'i', p.GetInstanceID()), Kind = "pips", Label = Clean(p.Model.Label), Window = w, Anchor = p.gameObject,
                         Value = Clean(p.Model.Text), Range = "0.." + p.Model.Count, Actions = NoActions
                     });
+            // a mod's own widgets (AgentKinds): described again by their hooks on each snapshot
+            for (int i = 0; i < k.Nodes.Count; i++)
+            {
+                SpecNode n = k.Nodes[i];
+                if (n.Removed || !NodeIn(w, n, root) || !NodeOn(n)) continue;
+                list.Add(FromNode(w, n, k.NodeControls[i] ?? (k.NodeControls[i] = new Control()), k.NodeInfos[i] ?? (k.NodeInfos[i] = new ControlInfo())));
+            }
         }
 
         // LabelNear's texts for a read-out, in its order (each one a text TextOf would read)
@@ -1691,6 +1913,8 @@ namespace KodeKit.Agent
         {
             using (CommitPath.As(Agent))
             {
+                // a mod's own widget: its kind's hook acts (it may click, type or call its model)
+                if (c.Node != null) return AgentKinds.Act(c.Node, action, args);
                 switch (c.Kind)
                 {
                     case "button":

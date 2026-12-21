@@ -214,6 +214,27 @@ language; without one it names the window by its title or ref.
 A separate assembly can add paths to it (`AgentServer.AddRoute`) and serve a web page from it (`AgentServer.ServeFiles`), a
 browser UI for instance (LAYOUTS.md, "The agent bridge").
 
+### Your own widget on the bridge
+
+The bridge finds a window's controls in its description (`window.Spec`): KodeKit's widgets need nothing more. A widget of your own
+joins it as a node of a kind you name: record the node where you build the widget, and register the kind once with how the bridge
+describes a node of it and acts on one. The hooks are plain delegates, so `act` may call your model or click your uGUI objects.
+
+```csharp
+AgentKinds.Register("mymod.dial", SpecNeeds.Model | SpecNeeds.Text,
+    (node, into) => { var d = (DialModel)node.Model; into.Value = d.Level.ToString(CultureInfo.InvariantCulture); into.Actions = new[] { "set" }; },
+    (node, action, args) => action == "set" && args.Length > 0 ? ((DialModel)node.Model).Set(args[0]) : "a dial takes set <level>");
+// where the widget is built: its node, standing on its GameObject
+window.Record(parent, dial.gameObject, "mymod.dial", model, text: "#MyMod_Dial");
+```
+
+- `into` comes reset: the node's kind, its text as label (and as id when it is a `'#key'`), its `ReadsValue` as value, no actions,
+  enabled. Set only what differs. `act` returns null when done, else the refusal an agent is shown.
+- The control is listed while its node is shown and its object active, with ref `w3.k<n>`, after KodeKit's controls; a node that
+  carries a commit target is listed as that target instead. A hook that throws becomes the control's `error`.
+- KodeKit's own kinds (`SpecKinds.IsBuiltIn`) can't be taken; registering a kind again replaces its hooks.
+- MechJeb's web page draws a kind it has no component for as its value, read-only (an agent still acts on it through `/act`).
+
 ### Driving it from Claude Code (MCP)
 
 `KodeKit/Agent/mcp/server.py` is an MCP server (stdio, Python 3.7 or later, standard library only) that turns the bridge into
@@ -275,6 +296,8 @@ your mod in your own files, never in `KodeKit/`.
 ## 9. Changes
 
 Every change that breaks a copy's views gets a dated line here: what changed, and what to do. Read it at each update (step 8).
+
+- **2026-12-21: the agent bridge finds controls through the window's description.** A button, read-out or other control your view builds raw (not through a factory) inside a part that holds other parts is no longer listed: build it through a factory, or record it (`window.Record`). `UiAgent.ReadsSpec = false` brings back the old walk for one release. A widget of your own can join the bridge as a node kind (step 6, "Your own widget on the bridge").
 
 - **2026-12-21: the factories take and return parts.**
   - **What changed.** Each `KodeWindow` factory that took a `UIObject parent` and returned a uGUI object (`Layout`, `UIText`, `UIButton`, `LayoutPanel`, `Toggle`, `Slider`…) has an overload that takes an `IPart` parent and returns an `IPart`. An `IPart` is a node of the window's description (`KodeKit.Headless.WindowSpec`), which both the game and the agent bridge's page read.

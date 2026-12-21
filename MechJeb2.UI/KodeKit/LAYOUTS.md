@@ -2489,6 +2489,17 @@ optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, 
   windows' controls refuse, as behind a dialog), the open menus (`menu`, `menu.1` for its open submenu, in the snapshot's `menus`:
   the entries as items with their state; `pick <label|#n>` as a click on the entry, `close`; it blocks nothing, as a person's menu
   doesn't) and the widgets of an open popover's panel (controls of the window that owns the popover). A hidden control is absent; a disabled one (its model, its Selectable or a CanvasGroup above it) has no actions.
+  **Where it finds them:** in the window's description (`KodeWindow.Spec`, `UiAgent.ReadsSpec`, on by default), depth first: each
+  node's own object (a section's header is its disclosure, a split's box its split view), and for a node with no node inside it (a
+  button, a read-out cell, a meter, a widget made of parts, what a canvas, a virtual list or a table draws itself) the controls its
+  object holds that are no other node's. The open popovers' panels come after the window's own, as before. `ReadsSpec = false` walks
+  the GameObjects as the bridge did before, kept for one release so a spike can compare both snapshots; a control a view builds raw
+  inside a node that holds other nodes is not found through the tree, so record it. **A mod's own widget kind**
+  (`Headless.AgentKinds.Register(kind, needs, describe, act)`, USING.md step 6): each shown node of the kind that carries no commit
+  target is listed after the pips (ref `w3.k<n>`, the node's serial), with what its `describe` hook writes into a `ControlInfo`
+  (kind, label and id from the node's text, value from its `ReadsValue`, by default), its style part from the node, and a step on it
+  runs its `act` hook inside the agent's commit scope; no hook, no actions. The web page draws a kind it has no component for as its
+  value, read-only.
   **Where it acts as a person can, and where not:** while a dialog is open only the dialog and the controls of its own window
   take a step (what its content drew, a list to pick a row from: the snapshot marks that window `dialog`, and the dialog's `window` names
   it); any other window's step is an error naming the dialog, `/undo` too, and the snapshot marks those windows `blocked`, as its
