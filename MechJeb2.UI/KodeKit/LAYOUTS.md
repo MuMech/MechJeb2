@@ -126,16 +126,23 @@ combinations per part.
   such a part keeps its tint at rest while Disabled (`Skins.FadedTints`), so the fade alone dims it.
 - **Highlighted** is the active option of a list, the row the keys act on (`PartFlags.Highlighted`), apart from the pointer's
   Hover: a row can be hovered, highlighted, or both, and each looks its own.
-- **Specificity:** of the rules that match, the deeper part wins, then the rule with more needed flags, then the later one,
-  value by value (sprite id, fill, tint, text colour, bold, hidden). The tints follow uGUI's order: disabled over pressed over
-  focused (uGUI's selected: a button just clicked shows its normal tint) over hovered.
+- **Specificity:** of the rules that match, the deeper part wins, then the rule with more needed flags, then the theme's layer
+  over the library's, then the later one, value by value (sprite id, fill, tint, text colour, bold, hidden). The tints follow
+  uGUI's order: disabled over pressed over focused (uGUI's selected: a button just clicked shows its normal tint) over hovered.
+- **Two layers:** the library's (`Skins.Common`, every skin rule) and the theme's (`Theme.Rules`, each an `Action<StyleSheet>`
+  run after the library's with `StyleSheet.Layer = StyleLayer.Theme`; `Headless.AuthorRules` holds them and the built sheet).
+  The layer is only the tie-break between rules equally specific, so a flagless theme rule changes the look at rest but not
+  the library's state looks (hover, on, highlighted, disabled): an author rule that should beat a state rule names the state.
+  `Theme.AddRule` adds one to a live theme: it drops the sheet (shared with the theme's Compact copy) and raises
+  `Theme.Changed`, and the windows repaint from the sheet built again; nothing else rebuilds it. A skin made from a theme
+  copies its rules; a window's `ThemeOverride` theme has its own. USING.md, "Restyle one part".
 - **Values:** the fill is the graphic's colour; the tint is the state colour on its canvas renderer, so hover and press
   rebuild no mesh. Sprites are ids (`Headless.SpriteIds`): `Styling.SpriteOf` maps them to the theme's sprites (a role's
   sprite is `Theme.Role(role).Normal`, `role.normal-hover` the plain button's `Highlight`, or its `Normal` when it has none). An opacity (`Alpha`) fades the part with everything inside it, through a CanvasGroup
   the part adds at its first alpha (its texts, icons and overlays, which the part's other values don't reach).
 - **Palettes:** a skin's rules take the theme's colours (`SkinPalette`: text, dim, accent, the buttons by role), read from
   the live theme by `Styling.PaletteOf`; `SkinPalette.Classic()` and the others are the same values for the tests (they must
-  match). Compact shares its skin's sheet: it is a spacing, not a look.
+  match). Compact shares its skin's sheet and rules: it is a spacing, not a look.
 - **`StyledPart`** draws a part on one graphic: the model's part props set On, Highlighted, Invalid (and Focus for a frame)
   through a `PartBinder` ("Part props" below; `SetWidgetFlags`), the pointer sets Hover and Press, uGUI's selection Focus,
   and the Selectable's `interactable` (CanvasGroups included) Disabled, caught by one
@@ -2824,8 +2831,9 @@ pips, pending buttons, hold buttons, forms, colour swatches, canvas, tree and fi
 - An action bar binds its shown buttons by emphasis (`BindRows`; no control: the model reads Disabled from the buttons).
 
 Describe-only, since no view paints one of their flags: `StatusModel` (a tone text's and a status bar's colour is one of six
-tones, which the eight style flags can't carry: it stays the view's until the style contract gives tones a place, remedy
-phase 3), `TooltipModel` (Expanded shows the tooltip, a visibility, not a look), `ScrollAreaModel` (no flags),
+tones, which the eight style flags can't carry: the table's 256 looks use every bit, a tone as part names would be a rename
+the binder doesn't paint, and the Normal tone is the text, a button's text or the accent by where it stands. It stays the
+view's, through `Theme.ToneColor`: a theme restyles a tone with `Theme.Good`, `Warn`, `Bad`, `Dim` and `Caution`), `TooltipModel` (Expanded shows the tooltip, a visibility, not a look), `ScrollAreaModel` (no flags),
 `TabPanelModel` (its tabs are the choice's, bound with it; the panel has no flags), `WindowFrameModel`, `ResizeModel` (Grabbed
 has no look) and `InputLockModel` (On has no look). `TableModel`, `TimelineModel`, `ViewportModel`, `RangeModel`,
 `GaugeModel` and `ToastQueue` are `IDescribeParts` only: they describe their parts in a `Describe` of their own.
@@ -2954,7 +2962,8 @@ Tests: `MechJebLibTest/KodeKitTests/`.
 | `PresenceModel.cs` | `PresenceModel`, `PresencePhase` | the timing of an object that fades or slides in and out (helper) | `Presence.Fade`, `Presence.Slide` |
 | `PopupPlacer.cs`, `PopupLayers.cs` | `PopupPlacer`, `PopupLayers` | where a popup goes and what closes it | `Popups`, `ComboBox`, dialogs, toasts |
 | `TreeCollection.cs` | `TreeCollection<T>`, `TreeState`, `TreeReorder<T>` | trees: folds, search, checks | `TreeList` |
-| `StyleSheet.cs`, `Skins.cs` | `StyleSheet`, `StyleTable`, `StyleRule`, `StyleStates`, `StyleParts`, `SpriteIds`, `Skins`, `SkinPalette` | state looks from per-skin rule tables | `StyledPart` |
+| `StyleSheet.cs`, `Skins.cs` | `StyleSheet`, `StyleTable`, `StyleRule`, `StyleLayer`, `StyleStates`, `StyleParts`, `SpriteIds`, `Skins`, `SkinPalette` | state looks from per-skin rule tables | `StyledPart` |
+| `AuthorRules.cs` | `AuthorRules` | a theme's own rules (the author layer) and the sheet built with them | `Theme.Rules`, `Styling.SheetOf` |
 | `ValueModel.cs`, `ToggleModel.cs`, `SliderModel.cs` | `ValueModel<T>`, `ToggleModel`, `Switch3Model`, `SliderModel` | switch, check box, chip, Switch3, slider | `Switch`, `CheckBox`, `Chip`, `Switch3`, `Slider` |
 | `WindowFrameModel.cs` | `WindowFrameModel`, `ResizeModel`, `FrameBox` | move, clamp, snap and resize windows | `WindowBehaviour`, `ResizeGrip` |
 | `InputLockModel.cs` | `InputLockModel`, `InputLockAction`, `InputLockReason` | a window's click-through lock policy: hover, right button, host-owned lock, hidden window; one status part | `WindowBehaviour` |

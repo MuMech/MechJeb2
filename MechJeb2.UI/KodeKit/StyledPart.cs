@@ -31,19 +31,23 @@ namespace KodeKit
             };
         }
 
-        /// <summary>The theme's sheet: its skin's rules over its palette (<see cref="Skins.Build"/>).</summary>
-        public static StyleSheet SheetOf(Theme th) => th.styles ?? (th.styles = Skins.Build(PaletteOf(th)));
+        /// <summary>
+        /// The theme's sheet: its skin's rules over its palette (<see cref="Skins.Build"/>), then the theme's own (<see cref="Theme.Rules"/>),
+        /// built at the first use and after a rule is added.
+        /// </summary>
+        public static StyleSheet SheetOf(Theme th) => th.authored.Sheet ?? th.authored.Build(Skins.Build(PaletteOf(th)));
 
         /// <summary>The theme's sprite for its sheet's sprite <paramref name="index"/> (-1: none).</summary>
         public static Sprite SpriteOf(Theme th, int index)
         {
             if (index < 0) return null;
             StyleSheet sheet = SheetOf(th);
-            if (th.styleSprites == null || th.styleSprites.Length != sheet.Sprites.Count)
+            if (th.styleSprites == null || th.styleSpritesOf != sheet)
             {
                 var sprites = new Sprite[sheet.Sprites.Count];
                 for (int i = 0; i < sprites.Length; i++) sprites[i] = Resolve(th, sheet.Sprites[i]);
                 th.styleSprites = sprites;
+                th.styleSpritesOf = sheet;
             }
             return th.styleSprites[index];
         }

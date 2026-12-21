@@ -194,6 +194,32 @@ public class MyWindows : MonoBehaviour
   `Displays.Pointer(raw)`: on another display those are raw, in the main screen's space. Differences of positions (a drag by
   its delta) and points from `RectTransformUtility.WorldToScreenPoint` need nothing.
 
+### Restyle one part
+
+A skin's look is a rule sheet (`Skins.Common`, LAYOUTS.md "State looks from rule tables"). Your theme can add its own rules after the skin's,
+without copying it: each entry of `Theme.Rules` adds rules to the sheet when the theme first builds it.
+
+```csharp
+var gold = new StyleColor(1f, 0.8f, 0.1f);
+Theme th = Theme.Flat(Theme.KspStock());
+th.Rules.Add(s => s.Rule(StyleParts.ListRow, StyleFlags.On).Text(gold));   // a selected list row's text in gold
+th.Rules.Add(s => s.Rule("mymod-badge").Sprite(SpriteIds.Pill).Fill(gold)); // a part of your own (StyledPart.Add(go, "mymod-badge", img))
+Theme.Set(th);
+// later, on the live theme: the sheet is built again and every window restyles
+th.AddRule(s => s.Rule(StyleParts.ListRow, StyleFlags.Hover).Tint(new StyleColor(1, 1, 1, 0.2f)));
+```
+
+- **Who wins.** The more specific rule, as in the skin: the deeper part, then the rule with more flags. Of two rules equally
+  specific, yours wins over the skin's. A flagless rule of yours (`s.Rule(StyleParts.ListRow).Text(gold)`) changes the row at
+  rest but not its hover, on, highlighted or disabled looks, which the skin's rules name a state for: a rule that should beat a
+  state rule names the state.
+- **On a live theme,** add a rule with `th.AddRule(...)`, not `th.Rules.Add(...)`: it drops the sheet and restyles the windows.
+  Nothing else rebuilds the sheet.
+- **Copies.** `Theme.Compact(th)` shares `th`'s rules and sheet (a rule added to either restyles both); a skin made from `th`
+  (`Theme.Flat(th)`…) starts with a copy of its rules. A window's own theme (`WindowBehaviour.ThemeOverride`) takes its own rules.
+- **Two copies of KodeKit:** your theme and its rules are your copy's; they never reach MechJeb's windows, nor MechJeb's yours.
+- Rules set state looks only (sprite, fill, tint, text colour, bold, hidden, opacity), never a size.
+
 ## 6. The agent bridge (optional)
 
 `KodeKit.Agent.AgentServer` lets a test or an AI agent read and drive your windows over HTTP on 127.0.0.1 (LAYOUTS.md, "The agent
@@ -367,6 +393,8 @@ Every later break adds a dated line at the top of this list: what changed, and w
 - **2026-12-21: this section lists the supported surface.** The "Supported" list above names the `IPart` factories, the theme's
   metrics and rules, the style part names, and the widget-of-your-own and bridge extension points; a change to any of them gets a
   line here.
+
+- **2026-12-21: a theme can restyle single parts.** Nothing breaks: an empty `Theme.Rules` gives the same looks as before. `Theme.Rules` adds your rules after the skin's (`Skins.Common`), and `Theme.AddRule` adds one to a live theme and restyles the windows; of two rules equally specific, yours wins (step 5, "Restyle one part").
 
 - **2026-12-21: a widget kind of your own is drawn through the uGUI renderer.** Nothing breaks: the factories build what they built. `SpecRenderers.Register(kind, needs, render)` and `window.Draw(parent, kind, model, text)` record, build and (with `AgentKinds.Register`) put a widget of your own on the bridge in one call, where you recorded it by hand (`window.Record`) before; that still works (step 6, "Your own widget on the bridge").
 

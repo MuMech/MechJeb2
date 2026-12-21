@@ -80,10 +80,32 @@ namespace KodeKit
         /// <summary>Hairlines: the tabs' base line, separators.</summary>
         public Color Rule = new Color(1, 1, 1, 0.14f);
 
-        // the skin's rule sheet over this theme's colours and the sprites it names (Styling.SheetOf), made at the first use; a
-        // Compact copy shares them (the same look at another spacing), a new skin made from this theme (Copy) makes its own
-        internal Headless.StyleSheet styles;
+        // the theme's own rules and the sheet built from the skin's rules over this theme's colours and them (Styling.SheetOf), made
+        // at the first use; a Compact copy shares them (the same look at another spacing), a new skin made from this theme (Copy)
+        // takes the same rules and makes its own sheet. The sprites the sheet names are kept with the sheet they were read from.
+        internal Headless.AuthorRules authored = new Headless.AuthorRules();
         internal Sprite[] styleSprites;
+        internal Headless.StyleSheet styleSpritesOf;
+
+        /// <summary>
+        /// The theme's own style rules (the author layer): each adds rules to the skin's sheet after the library's
+        /// (<see cref="Headless.Skins.Common"/>), as <c>th.Rules.Add(s => s.Rule(StyleParts.ListRow, StyleFlags.On).Fill(gold))</c>. Of two
+        /// rules equally specific (part depth, then flag count), the theme's wins; a theme rule that should beat a library state rule
+        /// names the state. Fill it before the theme is used (<see cref="Set"/>); on a live theme use <see cref="AddRule"/>. They
+        /// travel with <see cref="Compact"/> (shared) and the skins made from this theme (copied).
+        /// </summary>
+        public System.Collections.Generic.List<Action<Headless.StyleSheet>> Rules => authored.Rules;
+
+        /// <summary>
+        /// Adds a rule to a live theme: drops its sheet (and its Compact copies', which share it) and restyles every window, which
+        /// paint from the sheet made again with the rule. Nothing else rebuilds the sheet.
+        /// </summary>
+        public void AddRule(Action<Headless.StyleSheet> rule)
+        {
+            authored.Add(rule);
+            Version++;
+            Changed?.Invoke();
+        }
 
         // the tinted role looks, made once per role and Button (Role is called on every restyle of every role button)
         ElementStyle[] tinted;
@@ -187,7 +209,8 @@ namespace KodeKit
         }
 
         /// <summary>
-        /// MechJeb's COMPACT skin: same sprites and font size, tighter margins and padding.
+        /// MechJeb's COMPACT skin: same sprites and font size, tighter margins and padding. It shares <paramref name="from"/>'s
+        /// <see cref="Rules"/> and sheet: a rule added to either restyles both.
         /// </summary>
         public static Theme Compact(Theme from)
         {
@@ -215,8 +238,9 @@ namespace KodeKit
         {
             var t = (Theme)MemberwiseClone();
             t.Name = name;
-            t.styles = null;
+            t.authored = authored.Copy();
             t.styleSprites = null;
+            t.styleSpritesOf = null;
             return t;
         }
 
