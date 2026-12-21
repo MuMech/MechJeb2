@@ -1,3 +1,5 @@
+// KodeKit's own uGUI factories build on each other: their [Obsolete] (for other mods' views) is not for KodeKit itself
+#pragma warning disable CS0618
 using System;
 using System.Collections.Generic;
 using KodeKit.Headless;
@@ -54,6 +56,8 @@ namespace KodeKit
             var q = new DialogQueue();
             q.Opened += Open;
             q.Hidden += Hide;
+            // a page-only dialog that ended while it waited was never shown, so Hide never runs for it
+            q.Dropped += d => inPage.Remove(d);
             return q;
         }
 
@@ -122,6 +126,24 @@ namespace KodeKit
             {
                 d.Owner = owner;
                 if (d.OwnerAlive == null) d.OwnerAlive = () => owner != null && owner.activeInHierarchy;
+                // owned by a window shown in the page only (drawn off the game's screen): answered there too
+                KodeWindow w = KodeWindow.WindowAbove(owner.transform);
+                if (w != null && w.InPageOnly) inPage.Add(d);
+            }
+            // asked by an act on a window shown in the page only (a headless window, or one drawn off the game's screen) with no
+            // owner on the game's screen: answered through the bridge only, from the queue, with no view on the game's canvas;
+            // dismissed when that window closes or the bridge stops, so the queue never waits on an answer nobody can give
+            else if (d.StyleFrom == null && Agent.UiAgent.ActingInPageOnly != null)
+            {
+                KodeWindow from = Agent.UiAgent.ActingInPageOnly;
+                if (d.OwnerAlive == null) d.OwnerAlive = () => Agent.AgentServer.Running && !from.IsGone;
+                inPage.Add(d);
+            }
+            // a page-only dialog also ends when no page has asked for anything for a while (its tab closed): nothing else could answer it
+            if (inPage.Contains(d))
+            {
+                Func<bool> alive = d.OwnerAlive;
+                d.OwnerAlive = () => Agent.AgentServer.PageAlive && (alive == null || alive());
             }
             // logged, and not thrown on: the dialog has ended either way (a second Show of the same dialog doesn't log twice)
             d.ActionFailed -= LogFailure;
@@ -130,12 +152,34 @@ namespace KodeKit
             d.Label = KodeWindow.Loc(d.Title);
             Host.Make();
             bool shown = Queue.Show(d);
+            if (!shown) inPage.Remove(d);
             Host.Follow();
             return shown;
         }
 
+        // the dialogs answered in the web page only (no view, no layer, no key lock), from Show until they end
+        static readonly HashSet<DialogModel> inPage = new HashSet<DialogModel>();
+
+        /// <summary>
+        /// The dialog is answered in the web page only: asked by the page for a window it alone shows, it has no view on the game's
+        /// screen (<see cref="View"/> stays null), and a notice in the game says a question waits there.
+        /// </summary>
+        public static bool InPageOnly(DialogModel d) => d != null && inPage.Contains(d);
+
+        // the notice in the game while a page-only dialog is shown
+        static Toast pageNotice;
+
         static void Open(DialogModel d)
         {
+            if (inPage.Contains(d))
+            {
+                Log(d, "shown in the web page only");
+                // one notice, sticky until the dialog ends (a click on it hides it sooner)
+                if (pageNotice != null) Toasts.Queue.Dismiss(pageNotice.Id, ChangeSource.Program, Time.unscaledTime);
+                pageNotice = Toasts.Show(KodeKitHost.LocPrefix + "DialogInPage", ToastSeverity.Warning, true); //A question waits in the web page
+                Host.Follow();
+                return;
+            }
             // the keyboard leaves any field: its edit ends (its scope closes before the dialog's opens)
             EventSystem es = EventSystem.current;
             if (es != null && es.currentSelectedGameObject != null && !es.alreadySelecting) es.SetSelectedGameObject(null);
@@ -165,6 +209,17 @@ namespace KodeKit
         static void Hide(DialogModel d)
         {
             Log(d, "ended: " + d.Result + " (" + d.LastSource + ")");
+            if (inPage.Remove(d))
+            {
+                // its notice goes with the last page-only dialog
+                if (pageNotice != null && !(Queue.Current != null && inPage.Contains(Queue.Current)))
+                {
+                    Toasts.Queue.Dismiss(pageNotice.Id, ChangeSource.Program, Time.unscaledTime);
+                    pageNotice = null;
+                }
+                Host.Follow();
+                return;
+            }
             PopupLayer layer = Layer;
             Layer = null;
             layer?.Dismiss(d.Result == DialogResult.Dismissed ? PopupDismiss.OwnerClosed : PopupDismiss.Program);

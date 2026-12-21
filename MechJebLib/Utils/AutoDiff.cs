@@ -390,6 +390,9 @@ namespace MechJebLib.Utils
             public V3 U1, U2;
             public double T1, T2;
             public double Bt;
+
+            // how far through the phase the two collocation points are, for dynamics that depend on it
+            public double Fraction1, Fraction2;
         }
 
         public struct GaussLegendreDualPoint
@@ -398,6 +401,12 @@ namespace MechJebLib.Utils
             public Dual M;
             public DualV3 U;
             public Dual T;
+
+            // how far through the phase the point is, a constant (GaussLegendreSegment.Fraction1 and Fraction2)
+            public double Fraction;
+
+            // the phase's burn time, seeded with its column, for dynamics that depend on the time into the phase
+            public Dual Bt;
         }
 
         public struct GaussLegendreIndexes
@@ -576,51 +585,6 @@ namespace MechJebLib.Utils
         // 34 = d1.T, 35 = d2.T
         // 36 = Bt
 
-        public static int ApplyQAlphaConstraint(double[] f, alglib.sparsematrix j, int ci, Func<DualV3, DualV3, DualV3, Dual> g, V3 r, V3 v, V3 u, (int, int, int) ridx, (int, int, int) vidx, (int, int, int) uidx)
-        {
-            var rd = new DualV3(r, V3.zero);
-            var vd = new DualV3(v, V3.zero);
-            var ud = new DualV3(u, V3.zero);
-
-            alglib.sparseappendemptyrow(j);
-
-            rd = new DualV3(rd.M, V3.xaxis);
-            Dual ans = g(rd, vd, ud);
-            alglib.sparseappendelement(j, ridx.Item1, ans.D);
-            rd = new DualV3(rd.M, V3.yaxis);
-            ans = g(rd, vd, ud);
-            alglib.sparseappendelement(j, ridx.Item2, ans.D);
-            rd = new DualV3(rd.M, V3.zaxis);
-            ans = g(rd, vd, ud);
-            alglib.sparseappendelement(j, ridx.Item3, ans.D);
-            rd = new DualV3(rd.M, V3.zero);
-
-            vd = new DualV3(vd.M, V3.xaxis);
-            ans = g(rd, vd, ud);
-            alglib.sparseappendelement(j, vidx.Item1, ans.D);
-            vd = new DualV3(vd.M, V3.yaxis);
-            ans = g(rd, vd, ud);
-            alglib.sparseappendelement(j, vidx.Item2, ans.D);
-            vd = new DualV3(vd.M, V3.zaxis);
-            ans = g(rd, vd, ud);
-            alglib.sparseappendelement(j, vidx.Item3, ans.D);
-            vd = new DualV3(vd.M, V3.zero);
-
-            ud = new DualV3(ud.M, V3.xaxis);
-            ans = g(rd, vd, ud);
-            alglib.sparseappendelement(j, uidx.Item1, ans.D);
-            ud = new DualV3(ud.M, V3.yaxis);
-            ans = g(rd, vd, ud);
-            alglib.sparseappendelement(j, uidx.Item2, ans.D);
-            ud = new DualV3(ud.M, V3.zaxis);
-            ans = g(rd, vd, ud);
-            alglib.sparseappendelement(j, uidx.Item3, ans.D);
-
-            f[ci++] = ans.M;
-
-            return ci;
-        }
-
         // the variables each mass residual depends on: static, they were allocated on every call
         private static readonly int[] _mDotIdxs1 = { 24, 25, 34, 35, 36 };
         private static readonly int[] _mDotIdxs2 = { 24, 26, 34, 35, 36 };
@@ -645,7 +609,8 @@ namespace MechJebLib.Utils
                 V = segment.V1,
                 U = segment.U1,
                 T = segment.T1,
-                M = segment.M1
+                M = segment.M1,
+                Fraction = segment.Fraction1
             };
             var d2 = new GaussLegendreDualPoint
             {
@@ -653,7 +618,8 @@ namespace MechJebLib.Utils
                 V = segment.V2,
                 U = segment.U2,
                 T = segment.T2,
-                M = segment.M2
+                M = segment.M2,
+                Fraction = segment.Fraction2
             };
             var d3 = new GaussLegendreDualPoint
             {
@@ -752,7 +718,8 @@ namespace MechJebLib.Utils
         // Appends one Jacobian row of a Gauss-Legendre segment, summing the partials of dual seeds that map to the same
         // decision variable (the single mass of a coast phase, the single control and throttle of an unguided phase).
         // The struct-of-arrays layout in PhaseProxy makes indexes.Index(k) non-decreasing in k, so those seeds are
-        // adjacent and the columns reach ALGLIB in increasing order.
+        // adjacent and the columns reach ALGLIB in increasing order.  A negative index is a constant, not a decision variable
+        // (the full throttle of a zero-lift gravity turn), and has no column.
         private static void AppendSegmentRow(alglib.sparsematrix j, Vec jac, in GaussLegendreIndexes indexes)
         {
             alglib.sparseappendemptyrow(j);
@@ -766,6 +733,9 @@ namespace MechJebLib.Utils
                     continue;
 
                 int index = indexes.Index(k);
+
+                if (index < 0)
+                    continue;
 
                 if (index == column)
                 {
@@ -801,7 +771,8 @@ namespace MechJebLib.Utils
                 V = segment.V1,
                 U = segment.U1,
                 T = segment.T1,
-                M = segment.M1
+                M = segment.M1,
+                Fraction = segment.Fraction1
             };
             var d2 = new GaussLegendreDualPoint
             {
@@ -809,7 +780,8 @@ namespace MechJebLib.Utils
                 V = segment.V2,
                 U = segment.U2,
                 T = segment.T2,
-                M = segment.M2
+                M = segment.M2,
+                Fraction = segment.Fraction2
             };
             var d3 = new GaussLegendreDualPoint
             {
@@ -854,6 +826,7 @@ namespace MechJebLib.Utils
                 Dual h4 = h / 4.0;
                 Dual ha = h * (3 - 2 * Math.Sqrt(3)) / 12;
 
+                d1.Bt = d2.Bt = dbt;
                 ans = d0.V - d1.V + h4 * vDot(ref d1) + ha * vDot(ref d2);
 
                 jacX[k] = ans.D.x;
@@ -900,6 +873,7 @@ namespace MechJebLib.Utils
                 Dual h4 = h / 4.0;
                 Dual hb = h * (3 + 2 * Math.Sqrt(3)) / 12;
 
+                d1.Bt = d2.Bt = dbt;
                 ans = d0.V - d2.V + hb * vDot(ref d1) + h4 * vDot(ref d2);
 
                 jacX[k] = ans.D.x;
@@ -945,6 +919,7 @@ namespace MechJebLib.Utils
                 Dual h = dbt / n;
                 Dual h2 = h / 2.0;
 
+                d1.Bt = d2.Bt = dbt;
                 ans = d0.V - d3.V + h2 * (vDot(ref d1) + vDot(ref d2));
 
                 jacX[k] = ans.D.x;

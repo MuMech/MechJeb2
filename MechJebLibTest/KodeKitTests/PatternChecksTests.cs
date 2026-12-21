@@ -128,6 +128,14 @@ namespace MechJebLibTest.KodeKitTests
             return c;
         }
 
+        // drawn as an arrow selector: the bridge's next and previous
+        private static ComboModel ArrowCombo()
+        {
+            ComboModel c = Combo(false);
+            c.Arrows = true;
+            return c;
+        }
+
         // the choices group's extras: chips, a status row, a toggle group
         private static ComboModel MultiCombo()
         {
@@ -474,7 +482,7 @@ namespace MechJebLibTest.KodeKitTests
             [typeof(ChoiceModel)]      = () => new IDescribeParts[] { Choice(1, 0), Choice(2, 1), Choice(5, 4), Stepped(3, 2) },
             [typeof(StepperModel)]     = () => new IDescribeParts[] { Stepper("Altitude"), Stepper("Altitude", false), ScrubbedStepper() },
             [typeof(RangeSliderModel)] = () => new IDescribeParts[] { RangeSlider(false), RangeSlider(true) },
-            [typeof(ComboModel)]       = () => new IDescribeParts[] { Combo(false), Combo(true), Combo(true, true), Combo(true, false, true), MultiCombo(), LoadingCombo(), FreeCombo() },
+            [typeof(ComboModel)]       = () => new IDescribeParts[] { Combo(false), Combo(true), Combo(true, true), Combo(true, false, true), MultiCombo(), LoadingCombo(), FreeCombo(), ArrowCombo() },
             [typeof(DialogModel)]      = () => new IDescribeParts[] { new DialogModel("Delete window?", "It can't be undone.") { ConfirmText = "Delete", Destructive = true }, Prompt("Ascent"), Prompt("") },
             [typeof(InlineEditModel)]  = () => new IDescribeParts[] { Inline(false), Inline(true), Inline(true, false) },
             [typeof(ViewportModel)]    = () => new IDescribeParts[] { new ViewportModel(0, 100) { Label = "Altitude" } },

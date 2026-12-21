@@ -1,6 +1,4 @@
-#if !CSHARP_7_3
 #nullable disable
-#endif
 using System;
 using System.Collections.Generic;
 
@@ -43,8 +41,58 @@ namespace KodeKit.Headless
     /// <item><see cref="Version"/> changes whenever something drawn changes (the focus, the input, its validity, the result).</item>
     /// </list>
     /// </summary>
-    public sealed class DialogModel : IPartProps
+    public sealed class DialogModel : IPartProps, IAgentControl
     {
+        // ---- the agent bridge: the open dialog, its input (or its file picker's selection) as the value; confirm, cancel, other, type,
+        // and a file picker's select, open and go (ControlActions.Picker). The texts shown (title, message, buttons) are the host's to
+        // localize ----
+
+        string IAgentControl.Kind(CommitTarget target) => "dialog";
+
+        void IAgentControl.Read(CommitTarget target, ControlInfo into)
+        {
+            var actions = new List<string> { "confirm", "cancel" };
+            if (OtherText != null) actions.Add("other");
+            if (HasInput) actions.Add("type");
+            FilePickerModel picker = Subject as FilePickerModel;
+            if (picker != null) actions.AddRange(ControlActions.PickerActions);
+            into.Kind = "dialog";
+            into.Label = Title;
+            into.Description = Message;
+            into.Value = HasInput ? Input : picker?.Selected;
+            into.Actions = actions.ToArray();
+        }
+
+        bool IAgentControl.Run(CommitTarget target, string action, string[] args, ChangeSource source, out string refusal)
+        {
+            switch (action)
+            {
+                case "confirm":
+                    refusal = Press(DialogStop.Confirm, source) ? null : "the dialog can't be confirmed now" + (HasInput ? " (its input is not valid)" : "");
+                    break;
+                case "cancel":
+                    // as Escape: a message, which has no Cancel button, is dismissed (no action)
+                    refusal = Cancel(source) ? null : "the dialog can't be cancelled";
+                    break;
+                case "other":
+                    refusal = Press(DialogStop.Other, source) ? null : "the dialog has no third answer";
+                    break;
+                case "type":
+                    refusal = HasInput ? null : "the dialog has no input";
+                    if (HasInput) Input = args.Length > 0 ? args[0] ?? "" : "";
+                    break;
+                case "select":
+                case "open":
+                case "go":
+                    refusal = Subject is FilePickerModel picker ? ControlActions.Picker(picker, action, args) : "this dialog has no file picker";
+                    break;
+                default:
+                    refusal = "a dialog takes confirm, cancel, other or type" + (Subject is FilePickerModel ? ", or select, open or go in its file picker" : "");
+                    break;
+            }
+            return true;
+        }
+
         string label;
 
         /// <summary>What the dialog is called, for <see cref="IDescribeParts"/>: its title unless set.</summary>
@@ -97,7 +145,8 @@ namespace KodeKit.Headless
 
         PartSlot StopPart =>
             stopSlot ?? (stopSlot = new PartSlot("stop", PartRole.Button, true, true, ButtonKeys, i => NameOf(Stops[i]),
-                i => Stops[i] == DialogStop.Input ? PartRole.TextBox : PartRole.Button, i => Stops[i] == DialogStop.Input ? InputKeys : ButtonKeys));
+                i => Stops[i] == DialogStop.Input ? PartRole.TextBox : PartRole.Button, i => Stops[i] == DialogStop.Input ? InputKeys : ButtonKeys,
+                StyleParts.FocusFrame));
 
         static string NameOf(DialogStop stop) =>
             stop == DialogStop.Input ? "input" : stop == DialogStop.Confirm ? "confirm" : stop == DialogStop.Other ? "other" : "cancel";
@@ -151,7 +200,16 @@ namespace KodeKit.Headless
         {
             Title   = title;
             Message = message;
+            Serial  = System.Threading.Interlocked.Increment(ref lastSerial);
         }
+
+        static int lastSerial;
+
+        /// <summary>
+        /// This dialog's number, never given to another in the session: a client that answers a dialog names it by this (the bridge's
+        /// <c>dialog:&lt;serial&gt;</c> id), so a second click can't answer the next dialog in the queue.
+        /// </summary>
+        public int Serial { get; }
 
         public string Title   { get; }
         public string Message { get; }
@@ -496,7 +554,8 @@ namespace KodeKit.Headless
     /// skipped.</item>
     /// <item><see cref="Tick"/> dismisses the dialogs, shown or waiting, whose owner went; <see cref="DismissAll"/> ends every one (a scene
     /// change), and refuses any dialog shown while it runs (from a <see cref="DialogModel.Closed"/> callback).</item>
-    /// <item><see cref="Opened"/> is called when a dialog is shown, <see cref="Hidden"/> when the shown one ended (before the next opens).</item>
+    /// <item><see cref="Opened"/> is called when a dialog is shown, <see cref="Hidden"/> when the shown one ended (before the next opens),
+    /// <see cref="Dropped"/> when a waiting one ended.</item>
     /// </list>
     /// </summary>
     [NotAWidget("a queue that shows one DialogModel (which describes its parts) at a time")]
@@ -514,6 +573,9 @@ namespace KodeKit.Headless
 
         public event Action<DialogModel> Opened;
         public event Action<DialogModel> Hidden;
+
+        /// <summary>A dialog ended while it waited (dismissed, its owner gone): it was never shown, and <see cref="Hidden"/> is not called for it.</summary>
+        public event Action<DialogModel> Dropped;
 
         /// <summary>Shows <paramref name="d"/> now or after the dialogs before it. False: refused (see the rules).</summary>
         public bool Show(DialogModel d)
@@ -542,6 +604,7 @@ namespace KodeKit.Headless
             if (d != Current)
             {
                 pending.Remove(d);
+                Dropped?.Invoke(d);
                 return;
             }
             d.IsShown = false;

@@ -1,6 +1,4 @@
-#if !CSHARP_7_3
 #nullable disable
-#endif
 using System;
 using System.Collections.Generic;
 
@@ -43,8 +41,40 @@ namespace KodeKit.Headless
     /// the group); a press on an item picks it (<see cref="Select"/>).</item>
     /// </list>
     /// </summary>
-    public sealed class ChoiceModel : IPartProps
+    public sealed class ChoiceModel : IPartProps, IAgentControl
     {
+        // ---- the agent bridge: a choice, tabs or a list (by its items' role), its entries as the items; select one (its press, as a
+        // click). An arrow selector and a selection grid (<see cref="Listing"/>) are listed as cycle and grid: their entries unlisted,
+        // their raw value, select by "#n" ----
+
+        string IAgentControl.Kind(CommitTarget target) =>
+            Listing == ChoiceListing.Cycle ? "cycle" : Listing == ChoiceListing.Grid ? "grid"
+            : ItemRole == PartRole.Tab ? "tabs" : ItemRole == PartRole.Option ? "list" : "choice";
+
+        void IAgentControl.Read(CommitTarget target, ControlInfo into)
+        {
+            into.Kind = ((IAgentControl)this).Kind(target);
+            into.Label = Label;
+            if (Listing != ChoiceListing.Entries)
+            {
+                into.Value = AgentControl.Text(target != null ? target.Read() : Shown);
+                into.Actions = Listing == ChoiceListing.Cycle ? AgentControl.CycleActions : AgentControl.SelectActions;
+                return;
+            }
+            into.Items = ItemLabels;
+            into.Value = AgentControl.ItemText(ItemLabels, Shown);
+            into.Actions = AgentControl.SelectActions;
+        }
+
+        bool IAgentControl.Run(CommitTarget target, string action, string[] args, ChangeSource source, out string refusal)
+        {
+            refusal = null;
+            if (action != "select") return false;
+            string[] items = Listing != ChoiceListing.Entries ? null : ItemLabels;
+            refusal = AgentControl.Pick(items, Count, args, out int k) ?? AgentControl.Refused(Press(ItemSlot, k, source));
+            return true;
+        }
+
         readonly Func<int> get;
         readonly Action<int, ChangeSource> set;
 
@@ -151,6 +181,19 @@ namespace KodeKit.Headless
         /// </summary>
         public PartRole ItemRole { get; set; } = PartRole.Radio;
 
+        /// <summary>
+        /// How the agent bridge lists it: by its entries (the default: a choice, tabs or a list, by <see cref="ItemRole"/>), or by its
+        /// count only, as a cycle (an arrow selector) or a grid (a selection grid): its entries unlisted, its raw value, select by "#n".
+        /// </summary>
+        public ChoiceListing Listing { get; set; }
+
+        /// <summary>
+        /// The style part the entries are painted with (their slot's <see cref="PartSlot.Style"/>): <see cref="StyleParts.Segment"/>
+        /// (a joined bar, the default), <see cref="StyleParts.Tab"/>, <see cref="StyleParts.Pill"/>, or the view's own (a row of plain
+        /// buttons: <see cref="StyleParts.Button"/>). Set by the view that draws them.
+        /// </summary>
+        public string ItemStyle { get; set; } = StyleParts.Segment;
+
         /// <summary>The entry drawn as selected, from the model's last value: -1 when that value is not an entry.</summary>
         public int Shown { get; private set; } = -1;
 
@@ -243,8 +286,8 @@ namespace KodeKit.Headless
         bool Select(int i, ChangeSource source, ChangeReason reason)
         {
             if (i < 0 || i >= Count) return false;
-            // a press on an entry hides the keys' cursor; a key's pick keeps it
-            if (reason == ChangeReason.ItemPress) ShowCursor(false);
+            // a press on an entry or on an arrow selector's arrow hides the keys' cursor; a key's pick keeps it
+            if (reason == ChangeReason.ItemPress || reason == ChangeReason.Step) ShowCursor(false);
             if (!Enabled) return false;
             if (Allow != null && !Allow(i, source)) return false;
             nav.Reset(i);
@@ -265,8 +308,8 @@ namespace KodeKit.Headless
         }
 
         /// <summary>
-        /// Moves the pick by <paramref name="delta"/> entries from the value the model holds now (an arrow selector's [&lt;] or [&gt;]:
-        /// an item press): the held value is clamped into the entries first, then the target wraps past either end, or stops at it
+        /// Moves the pick by <paramref name="delta"/> entries from the value the model holds now (an arrow selector's [&lt;] or [&gt;],
+        /// recorded with reason <see cref="ChangeReason.Step"/>, as a combo's arrows are): the held value is clamped into the entries first, then the target wraps past either end, or stops at it
         /// when <paramref name="wrap"/> is false. The setter runs even when the target is the entry already picked (a one-entry list,
         /// or the end of a clamped step), as a click on an entry does. False, with nothing called, with no entries, while disabled or
         /// when <see cref="Allow"/> refuses.
@@ -278,7 +321,7 @@ namespace KodeKit.Headless
             int at = Math.Max(0, Math.Min(n - 1, get()));
             int to = at + delta;
             to = wrap ? ((to % n) + n) % n : Math.Max(0, Math.Min(n - 1, to));
-            return Select(to, source, ChangeReason.ItemPress);
+            return Select(to, source, ChangeReason.Step);
         }
 
         /// <summary>
@@ -336,7 +379,10 @@ namespace KodeKit.Headless
         public const int ItemSlot = 1;
 
         static PartSlot[] SlotsOf(PartRole group, PartRole item, PartKey[] keys) =>
-            new[] { new PartSlot("group", group), new PartSlot("item", item, true, true, keys) };
+            new[] { new PartSlot("group", group), new PartSlot("item", item, true, true, keys, style: StyleParts.Segment) };
+
+        // the entries' slot with another ItemStyle than the shared slots' (made again only when the role, the keys or the style change)
+        PartSlot styledItem;
 
         static readonly PartSlot[] RadioSlots = SlotsOf(PartRole.Group, PartRole.Radio, ItemKeys);
         static readonly PartSlot[] TabSlots = SlotsOf(PartRole.Group, PartRole.Tab, ItemKeys);
@@ -361,8 +407,11 @@ namespace KodeKit.Headless
 
         public int SlotCount => 2;
 
-        public PartSlot Slot(int slot) =>
-            (ItemRole == PartRole.Option ? OptionSlots : ItemRole == PartRole.Tab ? TabSlots : columns > 0 ? GridSlots : RadioSlots)[slot];
+        public PartSlot Slot(int slot)
+        {
+            PartSlot s = (ItemRole == PartRole.Option ? OptionSlots : ItemRole == PartRole.Tab ? TabSlots : columns > 0 ? GridSlots : RadioSlots)[slot];
+            return slot == ItemSlot ? PartSlot.Restyled(ref styledItem, s, ItemStyle) : s;
+        }
 
         public int ItemCount(int slot) => slot == 0 ? 1 : slot == ItemSlot ? Count : 0;
 
@@ -406,5 +455,18 @@ namespace KodeKit.Headless
         public bool Hover(int slot, int item, bool inside, ChangeSource source) => false;
 
         public bool Key(int slot, int item, PartKey key, ChangeSource source) => Key(key, source);
+    }
+
+    /// <summary>How the agent bridge lists a <see cref="ChoiceModel"/> (<see cref="ChoiceModel.Listing"/>).</summary>
+    public enum ChoiceListing
+    {
+        /// <summary>By its entries: a choice, tabs or a list.</summary>
+        Entries,
+
+        /// <summary>By its count only, as a cycle (an arrow selector).</summary>
+        Cycle,
+
+        /// <summary>By its count only, as a grid (a selection grid).</summary>
+        Grid
     }
 }

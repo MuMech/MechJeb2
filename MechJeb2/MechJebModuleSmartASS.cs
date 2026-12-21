@@ -143,6 +143,9 @@ namespace MuMech
         /// </summary>
         internal bool OtherUsersControlAttitude { get; private set; }
 
+        /// <summary>A user of the attitude controller other than SmartASS (the first one), or null when there is none.</summary>
+        internal object OtherAttitudeUser() => Core.Attitude.Users.OtherThan(this);
+
         // SmartASS engaged a target since it was last OFF, so losing the attitude controller means its target is gone
         private bool engaged;
 

@@ -1,6 +1,4 @@
-#if !CSHARP_7_3
 #nullable disable
-#endif
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -53,8 +51,64 @@ namespace KodeKit.Headless
     /// source and reason, and not when the view stays the same. A disabled model changes nothing.</item>
     /// </list>
     /// </summary>
-    public sealed class OrbitModel : IDescribeParts
+    public sealed class OrbitModel : IDescribeParts, IAgentControl
     {
+        // ---- the agent bridge: a 3D view's camera, "yaw pitch zoom" as the value; set <yaw> <pitch> <zoom> (held to the limits), drag <dx>
+        // <dy> in px, y up, wheel <notches> (positive: closer), key <part key> and reset, each the model's own call as the agent. A view that
+        // is already there is not an error ----
+
+        static readonly string[] AgentActions = { "set", "drag", "wheel", "key", "reset" };
+
+        const string AgentUsage = "a 3D view takes set <yaw> <pitch> <zoom>, drag <dx> <dy>, wheel <notches>, key left|right|up|down|pageup|pagedown|home or reset";
+
+        string IAgentControl.Kind(CommitTarget target) => "orbit";
+
+        void IAgentControl.Read(CommitTarget target, ControlInfo into)
+        {
+            into.Kind = "orbit";
+            into.Label = AgentControl.Clean(Label ?? "");
+            into.Enabled = Enabled;
+            into.Value = Value.ToString();
+            into.Actions = AgentActions;
+        }
+
+        bool IAgentControl.Run(CommitTarget target, string action, string[] args, ChangeSource source, out string refusal)
+        {
+            refusal = AgentRun(action, args ?? AgentControl.NoActions, source);
+            return true;
+        }
+
+        string AgentRun(string action, string[] args, ChangeSource source)
+        {
+            if (Array.IndexOf(AgentActions, action) < 0) return AgentUsage;
+            if (!Enabled) return "the 3D view is disabled";
+            switch (action)
+            {
+                case "set":
+                    if (args.Length < 3 || !Number(args[0], out double yaw) || !Number(args[1], out double pitch) || !Number(args[2], out double zoom))
+                        return "set takes yaw, pitch and zoom";
+                    Set(new OrbitView(yaw, pitch, zoom), source);
+                    return null;
+                case "drag":
+                    if (args.Length < 2 || !Number(args[0], out double dx) || !Number(args[1], out double dy)) return "drag takes dx and dy in px";
+                    Drag(dx, dy, source);
+                    return null;
+                case "wheel":
+                    if (args.Length < 1 || !Number(args[0], out double notches)) return "wheel takes a number of notches (positive: closer)";
+                    Wheel(notches, source);
+                    return null;
+                case "key":
+                    if (args.Length < 1 || !Enum.TryParse(args[0], true, out PartKey key)) return AgentUsage;
+                    Key(key, source);
+                    return null;
+                default:
+                    Reset(source);
+                    return null;
+            }
+        }
+
+        static bool Number(string s, out double v) => double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out v) && Finite(v);
+
         public OrbitModel(OrbitView home, double minPitch, double maxPitch, double minZoom, double maxZoom)
         {
             MinPitch = minPitch;

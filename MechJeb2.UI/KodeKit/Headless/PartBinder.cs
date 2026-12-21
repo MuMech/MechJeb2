@@ -1,6 +1,4 @@
-#if !CSHARP_7_3
 #nullable disable
-#endif
 using System;
 using System.Collections.Generic;
 
@@ -12,6 +10,17 @@ namespace KodeKit.Headless
     {
         /// <summary>Sets the widget flags of <paramref name="mask"/> to those of <paramref name="set"/>, leaving the others.</summary>
         void SetWidgetFlags(StyleFlags set, StyleFlags mask);
+    }
+
+    /// <summary>
+    /// A painted part that keeps which part of which model it shows (KodeKit's <c>StyledPart</c>): the binder tells it at the bind, and
+    /// a pooled row each time it paints it, so a test or an agent finds a part by its name (<see cref="PartSlot.PartName"/>) on screen,
+    /// with no GameObject name. A part two binders paint keeps the last one's.
+    /// </summary>
+    public interface IBoundPart
+    {
+        /// <summary>The part shows <paramref name="item"/> of <paramref name="slot"/> of <paramref name="model"/> now. Allocates nothing.</summary>
+        void BoundTo(IPartProps model, int slot, int item);
     }
 
     /// <summary>A control a binder turns on and off (a uGUI Selectable's <c>interactable</c>).</summary>
@@ -73,6 +82,76 @@ namespace KodeKit.Headless
             this.mask = mask | expandedAs;
             this.look = look ?? StyleStates.From;
             model.PartsChanged += Repaint;
+#if DEBUG
+            Track(model);
+#endif
+        }
+
+#if DEBUG
+        // the models some binder paints, for the debug check only, held by weak references (not a ConditionalWeakTable: on Mono's
+        // Boehm collector, KSP's, its keys may never be let go), in buckets by identity hash; dead ones are dropped as buckets are
+        // read and, once the count doubles, all at once
+        static readonly Dictionary<int, List<WeakReference>> painting = new Dictionary<int, List<WeakReference>>();
+        static int tracked, pruneAt = 1024;
+
+        static void Track(IPartProps model)
+        {
+            int h = System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(model);
+            if (!painting.TryGetValue(h, out List<WeakReference> bucket)) painting[h] = bucket = new List<WeakReference>(1);
+            if (Find(bucket, model)) return;
+            bucket.Add(new WeakReference(model));
+            if (++tracked < pruneAt) return;
+            tracked = 0;
+            var empty = new List<int>();
+            foreach (KeyValuePair<int, List<WeakReference>> e in painting)
+            {
+                e.Value.RemoveAll(w => !w.IsAlive);
+                tracked += e.Value.Count;
+                if (e.Value.Count == 0) empty.Add(e.Key);
+            }
+            foreach (int k in empty) painting.Remove(k);
+            pruneAt = Math.Max(1024, tracked * 2);
+        }
+
+        // whether the bucket holds model, its dead references dropped
+        static bool Find(List<WeakReference> bucket, IPartProps model)
+        {
+            bool found = false;
+            for (int i = bucket.Count - 1; i >= 0; i--)
+            {
+                object o = bucket[i].Target;
+                if (o == null) bucket.RemoveAt(i);
+                else if (ReferenceEquals(o, model)) found = true;
+            }
+            return found;
+        }
+
+        /// <summary>How many of the models the debug check remembers are still alive (a test's leak check).</summary>
+        public static int TrackedAlive
+        {
+            get
+            {
+                int n = 0;
+                foreach (List<WeakReference> b in painting.Values)
+                    foreach (WeakReference w in b)
+                        if (w.IsAlive) n++;
+                return n;
+            }
+        }
+#endif
+
+        /// <summary>
+        /// Whether a binder was made for <paramref name="model"/> (a view's check that every model it made is painted). Tracked in a
+        /// debug build only: a release build answers true for any model.
+        /// </summary>
+        public static bool Paints(IPartProps model)
+        {
+#if DEBUG
+            return model != null && painting.TryGetValue(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(model), out List<WeakReference> b)
+                && Find(b, model);
+#else
+            return model != null;
+#endif
         }
 
         // a part's flags as style flags: the model's, and Expanded as the flag the view asked for
@@ -96,6 +175,7 @@ namespace KodeKit.Headless
         {
             var b = new Bound { Slot = slot, Item = item, Part = part, Control = control };
             parts.Add(b);
+            if (part is IBoundPart t) t.BoundTo(Model, slot, item);
             Paint(b, true);
             return this;
         }
@@ -129,6 +209,7 @@ namespace KodeKit.Headless
         public void PaintItem(int slot, int item, IPartPaint part)
         {
             if (part == null) return;
+            if (part is IBoundPart t) t.BoundTo(Model, slot, item);
             PartFlags f = item >= 0 && item < Model.ItemCount(slot) ? Model.Flags(slot, item) : PartFlags.None;
             part.SetWidgetFlags(Style(f), mask);
         }
@@ -145,7 +226,9 @@ namespace KodeKit.Headless
                 for (int k = 0; k < n; k++)
                 {
                     IPartPaint p = r.RowAt(k);
-                    if (p != null) p.SetWidgetFlags(Style(Model.Flags(r.Slot, k)), mask);
+                    if (p == null) continue;
+                    if (p is IBoundPart t) t.BoundTo(Model, r.Slot, k);
+                    p.SetWidgetFlags(Style(Model.Flags(r.Slot, k)), mask);
                 }
             }
         }

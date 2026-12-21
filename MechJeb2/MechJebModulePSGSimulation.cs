@@ -32,7 +32,8 @@ namespace MuMech
         AFTER_PHASE,     // the same wait after a phase ended without staging (the start or end of a coast during a stage)
         ON_PAD,          // a wait before liftoff: the stage not lit yet has no phase in the solution, so its time to go reads 0
         VERTICAL_ASCENT, // after liftoff, the vertical ascent to the pitch start height: no re-solve until guidance takes over
-        PITCH_PROGRAM,   // the pitch program, pitching over to the guidance pitch of the solution it has: no re-solve until guidance takes over
+        PITCHOVER,       // the pitchover, flown along the pad solution's path: no re-solve until guidance takes over
+        GRAVITY_TURN,    // the zero-lift gravity turn, flown along the pad solution's path: no re-solve until guidance takes over
         JETTISON,        // a jettison of a cut burn's engines: no re-solve until it is back in the burn
         COAST_PAUSE,     // a long coast above the atmosphere, once a solve started there has converged: resumes 20 s before the burn
         TERMINAL,        // terminal guidance flies the end of the burn on the frozen solution
@@ -47,6 +48,11 @@ namespace MuMech
     /// </summary>
     public class MechJebModulePSGSimulation : ComputerModule
     {
+        // the lowest closed loop threshold the field takes and the solve uses, in Pa: it must be more than zero (the optimizer's
+        // handover rows divide by it), and much below this the gravity turn runs almost out of the atmosphere and the solve
+        // fails on a rocket that never slows to it (Ascent.NeverSlows)
+        private const double MIN_CLOSED_LOOP_THRESHOLD = 100;
+
         [Persistent(pass = (int)Pass.TYPE)]
         public PersistedLogicalPlan? LogicalPlan;
 
@@ -186,6 +192,21 @@ namespace MuMech
         ///     less, and at most 10000.
         /// </summary>
         public double QAlphaLimit => LimitQa > 0 ? Min(LimitQa, 10000) : 0;
+
+        /// <summary>
+        ///     The dynamic pressure, past max Q, at which closed-loop guidance takes over from the zero-lift gravity turn of a
+        ///     launch from the pad in an atmosphere, in Pa ("Closed loop threshold").  Higher hands over sooner after max Q.  The
+        ///     pad solve plans the handover there by its model atmosphere, and in flight guidance takes over there by the
+        ///     vessel's own dynamic pressure if it gets there before the plan's speed (AscentStateMachine.QHandoverDue).
+        /// </summary>
+        [Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
+        public readonly EditableDouble ClosedLoopThreshold = EditableRanges.Min(new EditableDouble(2500), MIN_CLOSED_LOOP_THRESHOLD);
+
+        /// <summary>
+        ///     The closed loop threshold the pad solve plans the handover at (Ascent.AscentBuilder.PadStart's qGuidance), in Pa:
+        ///     the setting, but no lower than the field takes, for a value set some other way (kOS).
+        /// </summary>
+        internal double QGuidance => Max(ClosedLoopThreshold, MIN_CLOSED_LOOP_THRESHOLD);
 
         [Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
         public readonly EditableDouble MaxCoast = EditableRanges.Min(new EditableDouble(450), 0);
@@ -487,9 +508,9 @@ namespace MuMech
 
         /// <summary>
         ///     Keeps the logical plan current, then the flight plan built from it: the default plan follows the stage stats, an
-        ///     edited one stays as edited, and neither changes while the plan is locked. The Ascent window calls this every physics
-        ///     frame while it is open with PSG selected, and the PSG ascent autopilot until there is a flight plan, so launches
-        ///     don't depend on that window being open (kOS launches never open it). Returns whether there were stages to plan.
+        ///     edited one stays as edited, and neither changes while the plan is locked. MechJebModuleAscentLaunch calls this every
+        ///     physics frame while it has a user (the Ascent and PSG Stages windows, while open), and the PSG ascent autopilot
+        ///     until there is a flight plan, so launches don't depend on a window being open (kOS launches never open one). Returns whether there were stages to plan.
         /// </summary>
         public bool UpdateLogicalPlan()
         {
@@ -538,7 +559,8 @@ namespace MuMech
             switch (Core.PSGAutopilot.State)
             {
                 case PSGState.VERTICAL_ASCENT: return Vessel.VesselOffGround() ? OptimizerState.VERTICAL_ASCENT : OptimizerState.ON_PAD;
-                case PSGState.PITCH_PROGRAM:   return OptimizerState.PITCH_PROGRAM;
+                case PSGState.PITCHOVER:       return OptimizerState.PITCHOVER;
+                case PSGState.GRAVITY_TURN:    return OptimizerState.GRAVITY_TURN;
                 case PSGState.JETTISON:        return OptimizerState.JETTISON;
                 case PSGState.TERMINAL:
                 case PSGState.TERMINAL_RCS:    return OptimizerState.TERMINAL;
@@ -751,11 +773,16 @@ namespace MuMech
                    .SetTarget(peR, apR, attR, Deg2Rad(Inc), Deg2Rad(lan), ArgP, fpa, attachAltFlag, lanflag, ArgPFlag)
                    .FlightPlan(FlightPlan);
 
-                // On the ground guidance flies straight up at full throttle to the pitch start height before the pitch program,
-                // so the solve starts at the top of that rise, which the solution keeps in front of its first phase.  After
-                // liftoff the solves are paused until guidance takes over, past the rise.
+                // On the ground guidance flies straight up at full throttle to the vertical rise's height (PitchStartHeight),
+                // so the solve starts at the top of that rise, which the solution keeps in front of its first phase, with the
+                // pitchover and, in an atmosphere, the zero-lift gravity turn after it until the dynamic pressure has fallen
+                // past max Q to the closed loop threshold (QGuidance), where guidance steers the rest of the stage.  After
+                // liftoff guidance flies that path by speed (PadPath) with the solves paused, to the plan's speed at its end, or
+                // to where the vessel's own dynamic pressure falls to the threshold if that is first, and they start again, from
+                // where the vessel is, as guidance takes over.
                 if (!Vessel.VesselOffGround())
-                    ascentBuilder.VerticalRise(Max(_ascentSettings.PitchStartHeight - VesselState.AltitudeBottom, 0));
+                    ascentBuilder.PadStart(Max(_ascentSettings.PitchStartHeight - VesselState.AltitudeBottom, 0),
+                        qGuidance: MainBody.atmosphere ? QGuidance : -1);
 
                 // note that we have to solve the atmospheric solution even when flying in vacuum, or the optimizer may decide to dip back
                 // into the atmosphere again and burn up the rocket.
@@ -771,19 +798,21 @@ namespace MuMech
                     UpdateAutoAero();
                     double cd = Cd;
                     double aRef = Aref;
-                    double qAlphaMax = QAlphaLimit;
-                    double qMax = Core.AscentSettings.ThrustLimits.LimitDynamicPressure ? Core.AscentSettings.ThrustLimits.MaxDynamicPressure.Val : 0.0;
                     V3 w = 2 * PI / MainBody.rotationPeriod * V3.northpole;
 
-                    ascentBuilder.AerodynamicConstants(cd, aRef, rho0, qAlphaMax, qMax, h0, w);
+                    ascentBuilder.AerodynamicConstants(cd, aRef, rho0, h0, w);
                 }
 
                 if (_solution != null)
                 {
-                    // the launch site has turned with the planet since a solution computed on the ground was solved, so turn it
-                    // onto this problem's initial position before warm starting from it (only a solution computed on the ground
-                    // is turned)
-                    _solution.RotateToLaunchSite(Core.StageStats.VacR);
+                    // The launch site has turned with the planet since a solution computed on the ground was solved, so turn it
+                    // onto this problem's initial position before warm starting from it, and in flight onto the launch site the
+                    // vessel lifted off from, where guidance holds the one it flies (AscentStateMachine.LaunchSite): turning it
+                    // to the vessel would turn the plan by how far the vessel has gone.  Only a solution computed on the ground
+                    // is turned.
+                    V3 site = Vessel.VesselOffGround() ? Core.PSGAutopilot.LaunchSite : Core.StageStats.VacR;
+                    if (site != V3.zero)
+                        _solution.RotateToLaunchSite(site);
                     ascentBuilder.OldSolution(_solution);
                 }
 

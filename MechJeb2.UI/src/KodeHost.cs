@@ -45,6 +45,10 @@ namespace MuMech.UI
 
         // the modules seen on last frame: one that turns on is a window opened, which comes above the others
         readonly HashSet<DisplayModule> wasEnabled = new HashSet<DisplayModule>();
+        // the modules open at the end of the last Update, whether shown or not: one open now and not then opened in between
+        readonly HashSet<DisplayModule> openLastFrame = new HashSet<DisplayModule>();
+        // openLastFrame holds this core's modules: their loop ran since the core changed or its modules were recreated
+        bool modulesSeen;
 
         // views whose per-frame update threw, logged once each; the other windows still update
         readonly HashSet<KodeView> failedSync = new HashSet<KodeView>();
@@ -72,6 +76,8 @@ namespace MuMech.UI
             // the agent bridge, for tests and full control: off unless KSP is launched with -mechjeb-ui-agent <port>
             // (or MECHJEB_UI_AGENT_PORT is set)
             KodeKit.Agent.AgentServer.StartFromLaunch();
+            // the menu's windows for a page served by the bridge, which opens them there only
+            WebMenu.Start(this, () => core);
             MechJebModuleSettings.Changed += OnSettingsChanged;
             KodeWindow.InputHistory.Changed += OnInputHistoryChanged;
             // the keyboard shortcuts (opt-in, none bound by default): KSP's keys read, the bindings followed in the settings
@@ -89,6 +95,7 @@ namespace MuMech.UI
         {
             // the agent bridge's requests waiting for this scene are dropped (503), and new ones answered 503 until the next host pumps
             KodeKit.Agent.AgentServer.HostGone();
+            WebMenu.Stop(this);
             MechJebUiHost.Unregister(this);
             MechJebModuleSettings.Changed -= OnSettingsChanged;
             KodeWindow.InputHistory.Changed -= OnInputHistoryChanged;
@@ -115,7 +122,8 @@ namespace MuMech.UI
         {
             // a dialog's blocker covers the whole screen, and so does the command palette's
             if (CommandPalette.IsOpen) return true;
-            if (Dialogs.IsOpen) return true;
+            // a dialog answered in the web page only has no blocker on the game's screen: the game keeps its clicks
+            if (Dialogs.IsOpen && !Dialogs.InPageOnly(Dialogs.Queue.Current)) return true;
             // a toast takes the click that dismisses it: the part or the map under it mustn't get it too
             if (Toasts.PointerOver) return true;
             // an open context menu under the pointer: its click is the menu's
@@ -151,12 +159,14 @@ namespace MuMech.UI
             {
                 DestroyViews();
                 core = c;
+                ForgetModules();
             }
             // a new core, or "Restore factory default settings", which recreates every module of the same core (this one too)
             MechJebModuleSettings s = core?.Settings;
             if (s != settings)
             {
                 settings = s;
+                ForgetModules();
                 positionScale = GuiUtils.Scale;
                 Toasts.Scale = GuiUtils.Scale;
                 CommandPalette.Scale = GuiUtils.Scale;
@@ -185,9 +195,15 @@ namespace MuMech.UI
             // place. The windows wait (a frame, a few at most) for it
             if (SideViewScreen.Settling) return;
 
-            // the conditions MechJebCore.Update shows the windows under
-            bool show = core.ShowGui &&
-                (HighLogic.LoadedSceneIsEditor || core.vessel == FlightGlobals.ActiveVessel && core.part.State != PartStates.DEAD);
+            // the conditions MechJebCore.Update shows the windows under; a window shown only in a web page doesn't follow the game's
+            // UI being hidden (F2, a screenshot), which is the game's screen only
+            bool ours = HighLogic.LoadedSceneIsEditor || core.vessel == FlightGlobals.ActiveVessel && core.part.State != PartStates.DEAD;
+            bool show = core.ShowGui && ours;
+            bool pages = KodeKit.Agent.AgentServer.ServesPages;
+            // the bridge's requests ran at the top of this Update: a window that opened in them, by an act from the page, opened there
+            // (not before the loop below has seen a new core's or recreated modules once: none of them was seen open, so every open
+            // window would count as opened from the page)
+            bool pageActed = pages && KodeKit.Agent.AgentServer.PageActedThisFrame && modulesSeen;
 
             // picking a target position on the map: its coordinates and biome next to the pointer
             Tooltips.FollowPointer(show ? core.Target?.PickLabel : null);
@@ -204,42 +220,134 @@ namespace MuMech.UI
                 failedSync.Remove(views[m]);
                 views.Remove(m);
                 wasEnabled.Remove(m);
+                openLastFrame.Remove(m);
+                headlessFailed.Remove(m);
             }
 
             foreach (ComputerModule cm in modules)
             {
                 var m = (DisplayModule)cm;
                 if (!factories.TryGetValue(m.GetType(), out Func<DisplayModule, KodeView> factory)) continue;
-                bool want = show && m.Enabled && m.ShowInCurrentScene;
+                // shown only in a web page lasts while the window is open: closed, it opens on the game's screen again
+                if (!m.Enabled && m.WebOnly) m.WebOnly = false;
+                // opened from the page (its menu, or a button in another window): shown only there, never popping up in the game
+                else if (pageActed && m.Enabled && !openLastFrame.Contains(m) && !m.WebOnly && KodeView.CanBeWebOnlyFor(m)) m.WebOnly = true;
+                if (m.Enabled) openLastFrame.Add(m);
+                else openLastFrame.Remove(m);
                 views.TryGetValue(m, out KodeView v);
-                if (want && (v == null || v.RebuildRequested))
+                // in a web page only while the bridge serves one; otherwise on the game's screen as usual
+                bool web = pages && m.WebOnly && KodeView.CanBeWebOnlyFor(m);
+                bool want = (web ? ours : show) && m.Enabled && m.ShowInCurrentScene;
+                // in the page only: a view that builds headless has no uGUI object at all; any other (or one whose headless build
+                // failed) is built as a uGUI window and kept hidden
+                bool headless = web && KodeView.BuildsHeadless(m.GetType()) && !headlessFailed.Contains(m);
+                // the undo entries of a window built again in its other form (Web or Game), for the new one
+                KodeKit.Headless.UndoCarry carry = null;
+                // a headless window not wanted, or wanted on the game's screen now: let go (it has no state on screen to keep)
+                if (v != null && v.IsHeadless && (!want || !headless))
+                {
+                    if (want && !v.RebuildRequested) carry = v.Window.Undo?.Release();
+                    v.Destroy(want);
+                    failedSync.Remove(v);
+                    views.Remove(m);
+                    v = null;
+                }
+                if (want && (v == null || v.RebuildRequested || headless && !v.IsHeadless))
                 {
                     // first shown, or its structure changed (e.g. items added to a custom window): build it (again, in place)
                     if (v != null)
                     {
+                        // shown only in the page now: the same window, headless (a rebuild starts with an empty stack, as drawn)
+                        if (!v.RebuildRequested) carry = v.Window.Undo?.Release();
                         v.Destroy(true);
                         failedSync.Remove(v);
+                        views.Remove(m);
                     }
-                    v = Build(m, factory);
+                    v = headless ? BuildHeadless(m, factory) : null;
+                    // a failed headless build closed the window, unless it falls back to a hidden uGUI one
+                    if (v == null && m.Enabled) v = Build(m, factory);
+                    if (carry != null) v?.Window?.Undo?.Adopt(carry);
                 }
-                if (v == null) continue;
+                if (v == null)
+                {
+                    if (!m.Enabled) wasEnabled.Remove(m);
+                    continue;
+                }
+                if (v.IsHeadless)
+                {
+                    wasEnabled.Add(m);
+                    SyncView(v, m);
+                    continue;
+                }
                 // opened since it was last shown (the module turned on): above the other windows; shown again only, it keeps its place
                 bool opened = m.Enabled && !wasEnabled.Contains(m);
                 // seen only once shown: a window enabled while the UI is hidden is raised when the UI is shown
                 if (!m.Enabled) wasEnabled.Remove(m);
                 else if (want) wasEnabled.Add(m);
                 v.SetVisible(want, opened);
+                v.SetWebOnly(web && v.CanBeWebOnly);
                 if (!want) continue;
-                try
-                {
-                    v.Sync();
-                }
-                catch (Exception e)
-                {
-                    if (!failedSync.Add(v)) continue;
-                    Debug.LogError($"[MechJeb2.UI] the update of the \"{m.GetName()}\" window threw (logged once, the other windows still update):");
-                    Debug.LogException(e);
-                }
+                SyncView(v, m);
+            }
+            modulesSeen = true;
+        }
+
+        // a new core, or its modules recreated: what was kept per module is of the old ones
+        void ForgetModules()
+        {
+            openLastFrame.Clear();
+            headlessFailed.Clear();
+            modulesSeen = false;
+        }
+
+        void SyncView(KodeView v, DisplayModule m)
+        {
+            try
+            {
+                v.Sync();
+            }
+            catch (Exception e)
+            {
+                if (!failedSync.Add(v)) return;
+                Debug.LogError($"[MechJeb2.UI] the update of the \"{m.GetName()}\" window threw (logged once, the other windows still update):");
+                Debug.LogException(e);
+            }
+        }
+
+        // the modules whose view could not be built headless (a factory with no headless form, or a build that threw): shown in the
+        // page as a hidden uGUI window instead, logged once. By module, not type: one custom info window that fails sends only itself
+        readonly HashSet<DisplayModule> headlessFailed = new HashSet<DisplayModule>();
+
+        /// <summary>
+        /// Builds a module's view headless, for a web page only (<see cref="KodeView.BuildHeadless"/>). Null when it can't (a factory it
+        /// calls has no headless form, or the build threw): logged once, and the window is built as a hidden uGUI window from then on.
+        /// </summary>
+        KodeView BuildHeadless(DisplayModule m, Func<DisplayModule, KodeView> factory)
+        {
+            KodeView v = null;
+            try
+            {
+                v = factory(m);
+                v.BuildHeadless();
+                views[m] = v;
+                return v;
+            }
+            catch (NotSupportedException e)
+            {
+                headlessFailed.Add(m);
+                v?.Destroy(); // what its build subscribed to before the throw
+                Debug.LogWarning($"[MechJeb2.UI] the \"{m.GetName()}\" window can't be built headless, so it is kept hidden in the game instead: {e.Message}");
+                return null;
+            }
+            catch (Exception e)
+            {
+                // the drawn build may still work (it is the one players use): the window stays open, as a hidden uGUI one
+                headlessFailed.Add(m);
+                v?.Destroy();
+                views.Remove(m);
+                Debug.LogError($"[MechJeb2.UI] the \"{m.GetName()}\" window could not be built headless, so it is kept hidden in the game instead:");
+                Debug.LogException(e);
+                return null;
             }
         }
 
@@ -391,10 +499,49 @@ namespace MuMech.UI
             t.Window.Tint = c;
         }
 
+        static readonly List<Action<KodeKit.Headless.StyleSheet>> rules = NewRules();
+
+        // a rule that threw in a theme's sheet is dropped here too, so the next themes don't run it again (Theme.RuleDropped)
+        static List<Action<KodeKit.Headless.StyleSheet>> NewRules()
+        {
+            var list = new List<Action<KodeKit.Headless.StyleSheet>>();
+            Theme.RuleDropped += r => list.Remove(r);
+            return list;
+        }
+
+        /// <summary>
+        /// The style rules MechJeb's themes take (a setting's, another mod's): <see cref="ThemeFor"/> copies them into every theme it
+        /// builds, so they survive a skin or Compact switch (<see cref="Theme.Rules"/>, USING "Restyle one part").
+        /// </summary>
+        public static IReadOnlyList<Action<KodeKit.Headless.StyleSheet>> Rules => rules;
+
+        /// <summary>
+        /// Adds a style rule to MechJeb's themes: kept for every theme <see cref="ThemeFor"/> builds from now on, and added to the
+        /// live theme (<see cref="Theme.AddRule"/>), which restyles the windows.
+        /// </summary>
+        public static void AddRule(Action<KodeKit.Headless.StyleSheet> rule)
+        {
+            if (rule == null) throw new ArgumentNullException(nameof(rule));
+            if (rules.Contains(rule)) return; // the same rule twice (a mod adding its rule at each scene) runs once
+            rules.Add(rule);
+            if (Theme.Current != null) Theme.Current.AddRule(rule);
+        }
+
+        /// <summary>Takes a rule out of MechJeb's themes: the next themes <see cref="ThemeFor"/> builds, and the live one, which
+        /// restyles. False when it wasn't there.</summary>
+        public static bool RemoveRule(Action<KodeKit.Headless.StyleSheet> rule)
+        {
+            if (!rules.Remove(rule)) return false;
+            Theme.Current?.RemoveRule(rule);
+            return true;
+        }
+
         /// <summary>The theme of a new UI skin, at MechJeb's COMPACT or normal spacing and a window opacity (also for tests).</summary>
         public static Theme ThemeFor(MechJebModuleSettings.UiSkinType skin, bool compact, float opacity)
         {
             Theme t = Theme.KspStock();
+            // MechJeb's rules (AddRule): the skin made from this theme copies them, Compact shares them
+            t.Rules.AddRange(rules);
             // MechJeb's skins are Unity's built-in IMGUI skin: near-white Arial 13 px. LiberationSans is metric-compatible
             // with Arial (same advance widths), so at 13 px the text has the same size as MechJeb's IMGUI text.
             t.Text = new Color(0.9f, 0.9f, 0.9f);

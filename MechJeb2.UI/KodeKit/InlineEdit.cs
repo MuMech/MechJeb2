@@ -115,6 +115,13 @@ namespace KodeKit
             var box = (Image)input.targetGraphic;
             target.Model = model;
             w.LabelTarget(target, label);
+            // the field's node (recorded by the shared builder) takes the inline edit's model and name
+            KodeKit.Headless.SpecNode node = w.NodeOf(go);
+            if (node != null)
+            {
+                node.Model = model;
+                if (string.IsNullOrEmpty(node.Text)) node.Text = target.Label;
+            }
             inline = go.AddComponent<InlineEdit>();
             inline.Model = model;
             inline.Input = input;
@@ -142,6 +149,12 @@ namespace KodeKit
 
             Theme theme = null;
             TMP_Text text = input.textComponent;
+            // the text's colour is the skin's (StyleParts.InlineText): a field's text while edited (the field slot's Focus, the bad tone
+            // while Invalid), the plain text as a read-out; a read-out's own colour is the part's own text. The part sits on a holder
+            // beside the text, off the pointer's path (a StyledPart handles pointer-down) and outside the text the field scrolls. Its
+            // flags are set by Look, in the window's sync: a colour written inside the field's value change (a binder's) moves where
+            // the field scrolls a typed draft
+            StyledPart textPart = StyledPart.Add(StyledPart.Holder(text.transform.parent), Headless.StyleParts.InlineText, null, null, new[] { text });
             // what is shown now, to restyle only on a change
             int look = -1;
             Color? colour = null;
@@ -159,7 +172,9 @@ namespace KodeKit
                 rule.SetActive(!editing && editable);
                 ruleImage.color = new Color(theme.Dim.r, theme.Dim.g, theme.Dim.b, 0.6f);
                 // a read-out that can't be edited keeps its colour: the field's fade (its "field" part, off with the input) dims it
-                text.color = editing ? (model.Valid ? theme.Field.TextColor : theme.Bad) : c ?? theme.Text;
+                textPart.OwnText = c;
+                textPart.SetWidgetFlags(editing ? Headless.StyleFlags.Focus | (model.Valid ? 0 : Headless.StyleFlags.Invalid) : 0,
+                    Headless.StyleFlags.Focus | Headless.StyleFlags.Invalid);
             }
             inline.Refresh = Look;
             KodeWindow.Styled(go, th =>

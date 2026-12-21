@@ -30,20 +30,6 @@ namespace KodeUI
 			scrollbar.handleRect = handle.rectTransform;
 		}
 
-		public override void Style()
-		{
-			scrollbar.colors = style.stateColors ?? ColorBlock.defaultColorBlock;
-			scrollbar.transition = style.transition ?? Selectable.Transition.ColorTint;
-
-			if (style.stateSprites.HasValue) {
-				scrollbar.spriteState = style.stateSprites.Value;
-			}
-
-			image.sprite = style.sprite;
-			image.color = style.color ?? UnityEngine.Color.white;
-			image.type = style.type ?? Image.Type.Sliced;
-		}
-
 		public UIScrollbar Direction(Scrollbar.Direction direction)
 		{
 			scrollbar.direction = direction;

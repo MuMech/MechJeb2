@@ -15,7 +15,7 @@ namespace MuMech.UI
     /// </summary>
     public static partial class GeneralItemBuilders
     {
-        delegate void Builder(KodeWindow w, UIObject parent, object target, List<Action> refresh);
+        delegate void Builder(KodeWindow w, IPart parent, object target, List<Action> refresh);
 
         static readonly Dictionary<string, Builder> builders = new Dictionary<string, Builder>
         {
@@ -100,7 +100,7 @@ namespace MuMech.UI
         public static bool Has(string id) => builders.ContainsKey(id);
 
         /// <summary>Build the native version of a general item, by id; false when there is none.</summary>
-        public static bool TryBuild(KodeWindow w, UIObject parent, GeneralInfoItem item, List<Action> refresh)
+        public static bool TryBuild(KodeWindow w, IPart parent, GeneralInfoItem item, List<Action> refresh)
         {
             if (!builders.TryGetValue(item.id, out Builder b)) return false;
             b(w, parent, item.Target, refresh);
@@ -108,37 +108,40 @@ namespace MuMech.UI
         }
 
         /// <summary>Build a general item by id from its module (for windows that show the item among their own rows).</summary>
-        public static void Build(KodeWindow w, UIObject parent, string id, object target, List<Action> refresh = null) =>
+        public static void Build(KodeWindow w, IPart parent, string id, object target, List<Action> refresh = null) =>
             builders[id](w, parent, target, refresh ?? new List<Action>());
 
         // ---- the items ----
 
         /// <summary>SolarPanelDeployButton / AntennaDeployButton: auto-deploy toggle + "Toggle ... (currently ...)" button.</summary>
-        static void DeployButton(KodeWindow w, UIObject parent, MechJebModuleDeployableController c, string autoKey)
+        static void DeployButton(KodeWindow w, IPart parent, MechJebModuleDeployableController c, string autoKey)
         {
             // a part's blacklist can leave the core without the controller
             if (c == null) return;
             w.Toggle(parent, autoKey, () => c.AutoDeploy, v => c.AutoDeploy = v);
-            UIButton b = KodeWindow.Button(parent, c.CurrentButtonText ?? " ", c.ToggleDeploy, true);
+            IPart button = KodeWindow.Button(parent, c.CurrentButtonText ?? " ", c.ToggleDeploy, true);
+            // a headless button's text is its node's
+            UIButton b = KodeWindow.InHeadless(button) ? null : KodeWindow.ObjectOf(button).GetComponent<UIButton>();
             string shown = c.CurrentButtonText;
             w.AddSync(() =>
             {
                 string s = c.CurrentButtonText;
                 if ((object)s == shown) return; // the controller swaps between cached strings
                 shown = s;
-                b.Text(s ?? " ");
+                if (b != null) b.Text(s ?? " ");
+                else button.Node.Text = s ?? " ";
             });
         }
 
         /// <summary>MechJebModuleStagingController.AutostageSettingsInfoItem, as a property grid.</summary>
-        static void AutostageSettings(KodeWindow w, UIObject parent, MechJebModuleStagingController s)
+        static void AutostageSettings(KodeWindow w, IPart parent, MechJebModuleStagingController s)
         {
             OptionRows.AutostageSettings(w, parent, s, s);
         }
 
-        static void ClampAutostageThrust(KodeWindow w, UIObject parent, MechJebModuleStagingController s)
+        static void ClampAutostageThrust(KodeWindow w, IPart parent, MechJebModuleStagingController s)
         {
-            Layout row = KodeWindow.Row(parent);
+            IPart row = KodeWindow.Row(parent);
             KodeWindow.Label(row, CachedLocalizer.Instance.MechJebAscentLabel44, true); //"Clamp AutoStage Thrust "
             EditFields.Field(w, row, () => s.ClampAutoStageThrustPct.Text, x => OptionRows.SetClamp(s, x), 50, () => s.ClampAutoStageThrustPct.IsParsed,
                 kind: FieldKind.Number, range: EditUi.Range(s.ClampAutoStageThrustPct));
@@ -146,18 +149,18 @@ namespace MuMech.UI
         }
 
         /// <summary>MechJebModuleThrustWindow.AutostageOnceItem: "Autostaging (active once)" or the "Autostage once" button.</summary>
-        static void AutostageOnce(KodeWindow w, UIObject parent, MechJebModuleThrustWindow window)
+        static void AutostageOnce(KodeWindow w, IPart parent, MechJebModuleThrustWindow window)
         {
             MechJebModuleStagingController s = window.Core.Staging;
             string once = KSP.Localization.Localizer.Format("#MechJeb_Utilities_label1", KSP.Localization.Localizer.Format("#MechJeb_Utilities_label1_1"));
             string always = KSP.Localization.Localizer.Format("#MechJeb_Utilities_label1", " ");
-            UIText status = w.BoundLabel(parent, () => s.AutostagingOnce ? once : always, true);
+            IPart status = w.BoundLabel(parent, () => s.AutostagingOnce ? once : always, true);
             w.Visible(status, () => s.Enabled);
-            UIButton b = KodeWindow.Button(parent, "#MechJeb_Utilities_button1", () => s.AutostageOnce(), true); //"Autostage once"
-            w.Visible(b.gameObject, () => !s.Enabled);
+            IPart b = KodeWindow.Button(parent, "#MechJeb_Utilities_button1", () => s.AutostageOnce(), true); //"Autostage once"
+            w.Visible(b, () => !s.Enabled);
         }
 
-        static void Separator(UIObject parent)
+        static void Separator(IPart parent)
         {
             KodeWindow.Rule(parent);
         }

@@ -45,10 +45,12 @@ namespace MuMech.UI
         void BuildTimeline(KodeWindow w, UIObject plotColumn)
         {
             eventsStages = eventsRanges = -1;
+#pragma warning disable CS0618 // the plot column is the view's own layout, no node of its own: its part would be the plot row's
             Layout row = KodeWindow.Row(plotColumn);
             row.gameObject.name = "EventsRow";
             // under the plot exactly: the Y labels' room on the left, the right labels' when they show
             KodeWindow.Space(row, 70);
+#pragma warning restore CS0618
             TimelineModel model = keptEvents.GetValue(g, _ => new TimelineModel(graph.View) { LaneCount = 2 });
             model.Picked += EventPicked;
             // everything recorded is before "now", the last record: nothing is drawn faded

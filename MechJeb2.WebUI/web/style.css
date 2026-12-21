@@ -1,0 +1,147 @@
+/* The page's structure in the game's sizes; the skin's look (sprites, colours) comes from the game's theme (theme.js, /theme). */
+/* ui-sdk's own rules first, then the page's looks; the game's theme (an adopted sheet, no layer) over both */
+@layer ui-sdk, page;
+:root { color-scheme: dark; --mj-text:#e6e6e6; --mj-dim:#bfbfbf; --mj-header:#9eb0bf; --mj-rule:#ffffff24; --mj-bad:#ff5959; --mj-accent:#2ebf7a;
+  --mj-font-size:13px; --mj-line:21px; --mj-row:22px; --mj-pad:6px; --mj-gap:2px; --mj-font:"Liberation Sans", Arial, sans-serif;
+  --mj-header-size:11px; --mj-header-case:uppercase; }
+body { margin:0; background:#20282e; color:var(--mj-text); font:var(--mj-font-size)/var(--mj-line) var(--mj-font); }
+header { position:sticky; top:0; z-index:2; display:flex; gap:14px; align-items:center; padding:6px 12px; background:#12171b; border-bottom:1px solid var(--mj-rule); flex-wrap:wrap; }
+header b { font-size:14px; }
+.stat { color:var(--mj-dim); }
+.stat.ok { color:var(--mj-good, #3c3); }
+.stat.bad { color:var(--mj-bad); }
+#login { padding:12px; max-width:560px; }
+#login input { width:100%; margin:6px 0; }
+/* the windows are placed (move.js): dragged by their title row, kept per window in this browser */
+main { position:relative; isolation:isolate; }
+/* the last refused act, beside the status line */
+#acterr { max-width:50vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+/* an arrow selector: [<] its value [>]; a multi-select: a toggle per item */
+.ctl.cycle { display:flex; align-items:center; gap:var(--mj-gap); }
+.ctl.cycle > .cycle-val { flex:1 1 auto; text-align:center; }
+.ctl.cycle > ui-button > button { width:auto; }
+.ctl.toggles { display:flex; flex-wrap:wrap; gap:var(--mj-gap); }
+/* the page's own menu (webmenu.js), under the header, above the windows */
+#menu { position:fixed; top:38px; right:12px; z-index:100000; max-height:calc(100vh - 50px); overflow:auto; box-shadow:0 4px 16px #0008; }
+.menu-cols { display:flex; gap:16px; align-items:flex-start; }
+.menu-row { display:flex; align-items:center; gap:6px; min-height:var(--mj-row); white-space:nowrap; cursor:pointer; }
+.menu-row.ingame span::after { content:" (game)"; color:var(--mj-dim); }
+#winmenu { margin-left:auto; }
+#winmenu[hidden] + #arrange { margin-left:auto; }
+#winmenu.on { background:var(--mj-accent); color:#000; }
+.hbtn { font:inherit; color:var(--mj-text); background:#2a3238; border:1px solid var(--mj-rule); border-radius:3px; padding:1px 8px; cursor:pointer; }
+
+/* a window: the skin's window sprite, its title row (the title, then its icons) and its body, at the game's width */
+.win { position:absolute; box-sizing:border-box; min-width:200px; padding:var(--mj-pad); background:#262c31; border-radius:4px; }
+.win.blocked { opacity:.45; }
+.head { display:flex; align-items:center; gap:var(--mj-gap); min-height:var(--mj-row); cursor:grab; touch-action:none; user-select:none; }
+.head.dragging { cursor:grabbing; }
+.head .title { flex:1 1 auto; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.head ui-button > button { width:auto; min-width:18px; height:18px; min-height:0; padding:0 3px; line-height:1; }
+/* an icon button: the game's square (the font size + 3) and its icon at three quarters of the font size, tinted as the text */
+.head ui-button > button.iconbtn { width:calc(var(--mj-font-size) + 3px); min-width:0; padding:0; display:inline-flex; align-items:center; justify-content:center; }
+.icon { display:inline-block; width:calc(var(--mj-font-size) * .75); height:calc(var(--mj-font-size) * .75); background-color:currentColor;
+  -webkit-mask:var(--icon) center / contain no-repeat; mask:var(--icon) center / contain no-repeat; }
+.body { display:flex; flex-direction:column; gap:var(--mj-gap); }
+
+/* the layout's nodes */
+/* a row, as the game's horizontal group: one line, its items shrinking rather than wrapping */
+.lrow { display:flex; flex-wrap:nowrap; gap:4px; align-items:center; min-height:var(--mj-line); }
+.lrow > *, .lrow > .cell > * { flex:1 1 0; min-width:0; }
+.lrow .tick, .lrow > .cell > .tick { flex:0 0 auto; }
+/* a field at the game's width; a label takes the room left, a unit after a control its own width */
+.lrow > .cell > .sized, .tcell > .sized, .tcell > .cell > .sized { flex:0 0 auto; }
+.lrow > .txt { flex:1 1 auto; }
+.lrow > .cell + .txt { flex:0 0 auto; }
+.lrow > .cell > ui-button > button, .lrow > .cell > ui-toggle:not(.fold) > button { flex:1 1 var(--w, 0px); min-width:0; width:auto; }
+/* a read-out in a row (a fold's summary) keeps its text on one line */
+.lrow > .val, .lrow > .cell > .val { flex:0 1 auto; min-width:auto; white-space:nowrap; }
+.lrow > .cell > .err { flex-basis:100%; }
+.ltable { display:grid; column-gap:4px; row-gap:var(--mj-gap); align-items:center; }
+.tcell { display:flex; gap:4px; align-items:center; min-width:0; min-height:var(--mj-line); }
+.tcell > *, .tcell > .cell > * { flex:1 1 auto; min-width:0; }
+.tcell .tick { flex:0 0 auto; }
+.lcol { display:flex; flex-direction:column; gap:var(--mj-gap); }
+.lgrid { display:grid; grid-template-columns:repeat(auto-fill, minmax(84px, 1fr)); gap:var(--mj-gap); }
+.txt { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.hdr { margin-top:4px; font-size:var(--mj-header-size); font-weight:700; letter-spacing:.04em; text-transform:var(--mj-header-case); color:var(--mj-header); }
+.body hr { width:100%; border:0; border-top:1px solid var(--mj-rule); margin:2px 0; }
+.box-items { display:flex; flex-direction:column; gap:var(--mj-gap); }
+/* a table grid's columns (a box's row of columns): side by side, tops aligned, values on one line, scrolled when too wide */
+.box-items > .lrow { flex-wrap:nowrap; align-items:flex-start; overflow-x:auto; }
+.box-items > .lrow > .lcol { flex:0 0 auto; }
+.box-items > .lrow > .lcol .ctl.val { white-space:nowrap; }
+.fold-items { display:flex; flex-direction:column; gap:var(--mj-gap); padding-left:4px; }
+.frame { display:flex; flex-direction:column; gap:var(--mj-gap); padding:4px; border-radius:3px; background:#ffffff0d; }
+.popover { display:flex; flex-direction:column; gap:var(--mj-gap); padding:var(--mj-pad); }
+.cell { display:contents; }
+/* a headless window: the game gives no width for it or its controls, so the page sizes it. A readable column, fields and steppers
+   at a field's width, buttons sharing a row, a label taking the room left; the game's own rules (rows, tables, folds) are kept */
+.win.headless { width:min(340px, calc(100vw - 24px)); }
+.win.headless .headbtn { padding:0 6px; line-height:16px; }
+.win.headless .head .headbtn:first-of-type { margin-left:auto; }
+.win.headless .lrow { flex-wrap:wrap; }
+.win.headless .lrow > .txt { flex:1 1 8em; white-space:normal; }
+.win.headless .lrow > .cell > ui-input, .win.headless .lrow > .cell > ui-number-input,
+.win.headless .tcell > ui-input, .win.headless .tcell > ui-number-input,
+.win.headless .tcell > .cell > ui-input, .win.headless .tcell > .cell > ui-number-input { flex:0 0 7em; width:7em; }
+.win.headless .lrow > .cell > ui-button > button { flex:1 1 6em; }
+.win.headless .lrow > .cell > ui-segmented-control { flex:1 1 100%; }
+.win.headless .lgrid { grid-template-columns:repeat(auto-fill, minmax(120px, 1fr)); }
+.win.headless .ltable { grid-template-columns:auto minmax(7em, 1fr) auto auto !important; }
+/* its texts wrap (a help paragraph has no width of the game's to be cut at) */
+.win.headless .txt { white-space:normal; overflow:visible; }
+.menu-row.gameonly { cursor:default; color:var(--mj-dim); }
+.menu-row.gameonly span::after { content:" (game only)"; }
+
+/* the controls, at the game's row height; their sprites are the theme's: these looks are a layer under it, the theme's rules win */
+@layer page {
+  button { font:inherit; color:inherit; }
+  .val { font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+  .ctl.disabled { opacity:.5; }
+  .ctl.has-err { outline:1px solid var(--mj-bad); outline-offset:1px; }
+  .err { color:var(--mj-bad); font-size:12px; }
+  ui-button > button, ui-toggle > button, ui-select-trigger > button { box-sizing:border-box; width:100%; min-height:var(--mj-row); padding:1px 6px;
+    background:#3a4148; border:0; border-radius:3px; cursor:pointer; overflow:hidden; line-height:1.15; }
+  ui-select-trigger > button { white-space:nowrap; text-overflow:ellipsis; }
+  ui-button > button:disabled { cursor:default; }
+  /* a folding header: the game's section header, its arrow first */
+  ui-toggle.fold > button { min-height:var(--mj-line); padding:0; background:none; border:0; border-image:none; text-align:left;
+    font-size:var(--mj-header-size); font-weight:700; letter-spacing:.04em; text-transform:var(--mj-header-case); color:var(--mj-header); }
+  ui-number-input, ui-input, ui-select { width:100%; }
+  ui-input.ctl { display:flex; }
+  ui-input > input, ui-number-input-control > input { box-sizing:border-box; width:100%; min-width:0; min-height:var(--mj-row); padding:0 4px;
+    font:inherit; color:inherit; background:#15191c; border:0; outline:none; text-align:right; }
+  ui-input > input { flex:1 1 auto; text-align:left; }
+  ui-input.num > input { text-align:right; }
+  ui-number-input-group { display:flex; align-items:stretch; gap:2px; }
+  ui-number-input-control { flex:1 1 auto; display:flex; }
+  ui-number-input-control > input { background:none; }
+  ui-number-input-decrement > button, ui-number-input-increment > button { box-sizing:border-box; width:var(--mj-row); min-height:var(--mj-row); padding:0;
+    background:#3a4148; border:0; border-radius:3px; cursor:pointer; }
+  ui-number-input-decrement > button::before { content:"-"; }
+  ui-number-input-increment > button::before { content:"+"; }
+  ui-select-trigger > button { display:flex; align-items:center; text-align:left; }
+  ui-select-trigger > button::after { content:"▾"; margin-left:auto; padding-left:6px; }
+  ui-select-content { padding:2px; background:#262c31; box-shadow:0 4px 12px #0008; z-index:10; }
+  ui-select-item { display:block; padding:1px 6px; cursor:pointer; }
+  ui-select-item[data-highlighted] { background:#ffffff1f; }
+  /* a switch: a small track with its knob, as the game draws it */
+  ui-switch { position:relative; display:inline-block; box-sizing:border-box; width:24px; height:14px; border-radius:7px; background:#555d64; cursor:pointer; }
+  ui-switch[data-checked] { background:var(--mj-accent); }
+  ui-switch-thumb { position:absolute; top:2px; left:2px; width:10px; height:10px; border-radius:50%; background:#fff; transition:left .1s; }
+  ui-switch-thumb[data-checked] { left:12px; }
+  ui-checkbox { display:inline-block; box-sizing:border-box; width:16px; height:16px; background:#15191c; cursor:pointer; }
+  ui-checkbox-indicator { display:block; width:100%; height:100%; }
+  /* a segmented choice: its segments side by side, the chosen one the accent */
+  ui-segmented-control { position:relative; display:flex; gap:2px; }
+  ui-segmented-control-item { flex:1 1 0; min-width:0; box-sizing:border-box; min-height:var(--mj-row); padding:0 6px; display:flex; align-items:center; justify-content:center;
+    background:#3a4148; border-radius:3px; cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  ui-segmented-control-item[data-checked] { background:var(--mj-accent); color:var(--mj-accent-text, #041); }
+  ui-segmented-control-indicator { display:none; }
+  ui-toggle.chip > button { width:auto; border-radius:9px; }
+  .dialog-buttons { display:flex; gap:8px; justify-content:flex-end; margin-top:12px; }
+  #dialog-input ui-input { margin-top:8px; }
+  ui-alert-dialog-content { position:fixed; inset:0; margin:auto; width:min(420px, 90vw); height:fit-content; padding:12px; background:#262c31; color:var(--mj-text); z-index:20; box-shadow:0 8px 30px #000a; }
+  ui-alert-dialog-title { display:block; font-weight:700; margin-bottom:6px; }
+}

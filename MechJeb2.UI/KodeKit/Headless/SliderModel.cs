@@ -1,6 +1,4 @@
-#if !CSHARP_7_3
 #nullable disable
-#endif
 using System;
 using System.Collections.Generic;
 
@@ -24,8 +22,33 @@ namespace KodeKit.Headless
     /// <see cref="LargeStep"/> for PageUp/PageDown, and <see cref="Vertical"/> (Up/Down move it, Left/Right don't).</item>
     /// </list>
     /// </summary>
-    public sealed class SliderModel : IPartProps
+    public sealed class SliderModel : IPartProps, IAgentControl
     {
+        // ---- the agent bridge: a slider, its value as G4, its bounds as the range; set number (constrained to its range) ----
+
+        readonly AgentControl.RangeText agentRange = new AgentControl.RangeText();
+
+        string IAgentControl.Kind(CommitTarget target) => "slider";
+
+        void IAgentControl.Read(CommitTarget target, ControlInfo into)
+        {
+            into.Kind = "slider";
+            into.Label = Label;
+            into.Value = Shown.ToString("G4", System.Globalization.CultureInfo.InvariantCulture);
+            into.Range = agentRange.Of(Min, Max, null);
+            into.Actions = AgentControl.SetActions;
+        }
+
+        bool IAgentControl.Run(CommitTarget target, string action, string[] args, ChangeSource source, out string refusal)
+        {
+            refusal = null;
+            if (action != "set") return false;
+            if (!double.TryParse(args[0] ?? "", System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double d))
+                refusal = "set takes a number";
+            else refusal = AgentControl.Refused(Set((float)d, source) || Math.Abs(Shown - Constrain((float)d)) < 1e-6f);
+            return true;
+        }
+
         readonly Action beginGroup, endGroup;
 
         /// <summary>
@@ -181,7 +204,7 @@ namespace KodeKit.Headless
 
         // ---- part props: one part, the slider ----
 
-        static readonly PartSlot[] Slots = { new PartSlot("slider", PartRole.Slider) };
+        static readonly PartSlot[] Slots = { new PartSlot("slider", PartRole.Slider, style: StyleParts.Slider) };
         readonly PartsClock clock = new PartsClock();
 
         void Touch() => clock.Touch(PartsClock.Mix(PartsClock.Mix(Dragging ? 1 : 0, Value.Enabled ? 1 : 0), Value.ReadOnly ? 1 : 0));

@@ -1,6 +1,4 @@
-#if !CSHARP_7_3
 #nullable disable
-#endif
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -88,8 +86,45 @@ namespace KodeKit.Headless
     /// with the swatch's name or its hex text, there only while there are swatches); they take a press, which picks.</item>
     /// </list>
     /// </summary>
-    public sealed class ColorModel : IPartProps
+    public sealed class ColorModel : IPartProps, IAgentControl
     {
+        // ---- the agent bridge: colour, the live colour as RGBA(...); set #rrggbb, #rrggbbaa or r,g,b[,a] (also as several arguments; no
+        // alpha keeps the colour's), channel name value (one channel from 0 to 1) ----
+
+        string IAgentControl.Kind(CommitTarget target) => "colour";
+
+        void IAgentControl.Read(CommitTarget target, ControlInfo into)
+        {
+            into.Kind = "colour";
+            into.Label = Label;
+            // the live colour (the target's getter, not the model's last sync), written as Unity's Color writes it, which "set" takes back
+            object v = target?.Read();
+            into.Value = v is StyleColor sc ? ToText(sc) : AgentControl.Text(v);
+            into.Actions = AgentControl.ColourActions;
+        }
+
+        bool IAgentControl.Run(CommitTarget target, string action, string[] args, ChangeSource source, out string refusal)
+        {
+            refusal = null;
+            switch (action)
+            {
+                case "set":
+                    // "r,g,b" given as several arguments is one text
+                    string text = string.Join(",", args);
+                    refusal = !TryParse(text, Value.Value.A, out _) ? "set takes #rrggbb, #rrggbbaa or r,g,b[,a] from 0 to 1" : AgentControl.Refused(SetText(text, source));
+                    return true;
+                case "channel":
+                    if (args.Length != 2) refusal = "channel takes a name (r, g, b, a, h, s, v) and a number from 0 to 1, and nothing else";
+                    else if (!TryChannel(args[0], out ColorChannel ch)) refusal = $"no channel \"{args[0]}\" (r, g, b, a, h, s, v)";
+                    else if (!double.TryParse(args[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double d) || double.IsNaN(d) || double.IsInfinity(d) || d < 0 || d > 1)
+                        refusal = "channel takes a number from 0 to 1";
+                    else refusal = AgentControl.Refused(SetChannel(ch, (float)d, source));
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
         readonly Action beginGroup, endGroup;
         float h, s, v;
 
@@ -600,8 +635,8 @@ namespace KodeKit.Headless
             new PartSlot("hue", PartRole.Slider),
             new PartSlot("swatch", PartRole.Figure),
             new PartSlot("bar", PartRole.Slider, true, nameOf: i => BarNames[i]),
-            new PartSlot("preset", PartRole.Button, true),
-            new PartSlot("recent", PartRole.Button, true)
+            new PartSlot("preset", PartRole.Button, true, style: StyleParts.Swatch),
+            new PartSlot("recent", PartRole.Button, true, style: StyleParts.Swatch)
         };
 
         /// <summary>The slot of the presets' buttons (none until <see cref="SetPresets"/>).</summary>

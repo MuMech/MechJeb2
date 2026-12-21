@@ -23,7 +23,7 @@ namespace KodeKit
 
         string NextPanelScope() => buildScope + "p" + scopePanels++ + "/";
 
-        void BuildInScope(string scope, Action<Layout> build, Layout panel)
+        void BuildInScope<T>(string scope, Action<T> build, T panel)
         {
             string outerScope = buildScope;
             int outerFields = scopeFields, outerPanels = scopePanels;

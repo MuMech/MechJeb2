@@ -1,4 +1,5 @@
 using KodeKit;
+using KodeKit.Headless;
 using KodeUI;
 using UnityEngine.UI;
 
@@ -8,7 +9,7 @@ namespace MuMech.UI
     /// MechJebModuleWaypointHelpWindow ("Waypoint Help") in KodeKit: the topic grid, and for each topic its sections
     /// (a button, and the text under it while selected). The texts come from the module, so both UIs show the same.
     /// </summary>
-    [KodeViewFor(typeof(MechJebModuleWaypointHelpWindow))]
+    [KodeViewFor(typeof(MechJebModuleWaypointHelpWindow), Headless = true)]
     public class WaypointHelpView : KodeView
     {
         const float TextWidth = 400;
@@ -21,22 +22,22 @@ namespace MuMech.UI
 
         protected override void BuildContents(KodeWindow w)
         {
-            UIObject r = w.Root;
-            Layout grid = KodeWindow.Row(r);
+            IPart r = w.RootPart;
+            IPart grid = KodeWindow.Row(r);
             w.Segmented(grid, help.Topics, () => help.SelTopic, i => help.SelTopic = i, ChoiceStyle.Tabs, "#MechJeb_NewUI_Label_Topic"); // navigation; Topic
 
             for (int t = 0; t < help.Topics.Length; t++)
             {
                 int topic = t;
-                Layout panel = KodeWindow.ListBox(r);
-                w.Visible(panel.gameObject, () => help.SelTopic == topic);
+                IPart panel = KodeWindow.ListBox(r);
+                w.Visible(panel, () => help.SelTopic == topic);
                 help.HelpContent(help.Topics[t], (title, text) =>
                 {
-                    Layout section = KodeWindow.Panel(panel);
+                    IPart section = KodeWindow.Panel(panel);
                     RoverUi.StateButton(w, section, title, () => help.ToggleSubTopic(title), () => help._selSubTopic == title);
-                    UIText body = KodeWindow.Paragraph(section, text);
-                    body.PreferredWidth(TextWidth);
-                    w.Visible(body.gameObject, () => help._selSubTopic == title);
+                    IPart body = KodeWindow.Paragraph(section, text);
+                    KodeWindow.PreferredWidth(body, TextWidth);
+                    w.Visible(body, () => help._selSubTopic == title);
                 });
             }
         }

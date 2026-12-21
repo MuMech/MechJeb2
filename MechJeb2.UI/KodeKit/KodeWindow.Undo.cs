@@ -20,7 +20,9 @@ namespace KodeKit
 
         /// <summary>
         /// This window's undo stack, fed by <see cref="Commits"/>. It belongs to this window instance: a rebuilt window (a language
-        /// switch, a layout change) starts with an empty one, since its commit keys and controls are new.
+        /// switch, a layout change) starts with an empty one, since its commit keys and controls are new. A host that builds the same
+        /// window in another form (headless for a web page, drawn again for the game) moves the entries across
+        /// (<see cref="Headless.UndoStack.Release"/>, <see cref="Headless.UndoStack.Adopt"/>).
         /// </summary>
         public Headless.UndoStack Undo { get; private set; }
 
@@ -34,7 +36,8 @@ namespace KodeKit
             {
                 KodeLog.Error($"the undo or redo of {e} threw; the entry stays:", x);
             };
-            Root.gameObject.AddComponent<UndoLifetime>().Stack = Undo;
+            // a headless window has no object to outlive: its Close detaches the stack
+            if (Root != null) Root.gameObject.AddComponent<UndoLifetime>().Stack = Undo;
         }
 
         /// <summary>Undoes (or redoes) this window's latest edit, of any source.</summary>
@@ -55,6 +58,8 @@ namespace KodeKit
         public void UndoButtons()
         {
             Undo.Recording = true;
+            // a headless window has no title bar: its changes are undone through the bridge (UiAgent.Undo)
+            if (IsHeadlessWindow) return;
             UndoButton(TitleIcon(UndoIcons.Undo, KodeKitHost.LocPrefix + "Undo_tooltip", () => UndoOrRedo(false)), () => Undo.CanUndo()); //Undo this window's last change
             UndoButton(TitleIcon(UndoIcons.Redo, KodeKitHost.LocPrefix + "Redo_tooltip", () => UndoOrRedo(true)), () => Undo.CanRedo()); //Redo the last undone change
         }

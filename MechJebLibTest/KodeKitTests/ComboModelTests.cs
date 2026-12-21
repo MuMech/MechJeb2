@@ -493,6 +493,152 @@ namespace MechJebLibTest.KodeKitTests
             Assert.Equal(3, n);
         }
 
+        // ---- the arrow selector's step ----
+
+        [Fact]
+        public void StepMovesByEntriesWithTheSourceAndReasonStep()
+        {
+            var h = new Host(Bodies, 4);
+            var changes = new List<ValueChange<int>>();
+            h.Model.ValueChanged += changes.Add;
+            Assert.True(h.Model.Step(1, ChangeSource.Pointer));
+            Assert.Equal(5, h.Value);
+            Assert.True(h.Model.Step(-2, ChangeSource.Agent));
+            Assert.Equal(3, h.Value);
+            Assert.Equal(new[] { (5, ChangeSource.Pointer), (3, ChangeSource.Agent) }, h.Sets);
+            Assert.Equal(ChangeSource.Agent, h.Model.LastSource);
+            Assert.Equal(ChangeReason.Step, h.Model.LastReason);
+            Assert.Equal(2, changes.Count);
+            Assert.Equal(4, changes[0].Old);
+            Assert.Equal(5, changes[0].New);
+            Assert.Equal(ChangeReason.Step, changes[1].Reason);
+        }
+
+        [Fact]
+        public void StepWrapsPastTheLastEntryToTheFirst()
+        {
+            var h = new Host(Bodies, Bodies.Length - 1);
+            Assert.True(h.Model.Step(1, ChangeSource.Pointer));
+            Assert.Equal(0, h.Value);
+        }
+
+        [Fact]
+        public void StepWrapsPastTheFirstEntryToTheLast()
+        {
+            var h = new Host(Bodies, 0);
+            Assert.True(h.Model.Step(-1, ChangeSource.Pointer));
+            Assert.Equal(Bodies.Length - 1, h.Value);
+        }
+
+        [Fact]
+        public void StepClampsAValueOutsideTheEntriesFirst()
+        {
+            var h = new Host(Bodies, 99);
+            Assert.True(h.Model.Step(-1, ChangeSource.Pointer));
+            Assert.Equal(Bodies.Length - 2, h.Value);
+            h.Value = -5;
+            Assert.True(h.Model.Step(1, ChangeSource.Pointer));
+            Assert.Equal(1, h.Value);
+        }
+
+        [Fact]
+        public void StepCountsTheEntriesTheDropDownShowsNow()
+        {
+            string[] shown = { "A", "B", "C" };
+            int value = 2;
+            var m = new ComboModel(() => value, (i, s) => value = i, 1.0, () => shown);
+            Assert.True(m.Step(1, ChangeSource.Pointer));
+            Assert.Equal(0, value);
+        }
+
+        [Fact]
+        public void StepWithNoEntriesCallsNothing()
+        {
+            var h = new Host(new string[0], 0);
+            Assert.False(h.Model.Step(1, ChangeSource.Pointer));
+            Assert.False(h.Model.Step(-1, ChangeSource.Pointer));
+            Assert.Empty(h.Sets);
+        }
+
+        [Fact]
+        public void StepWhileDisabledCallsNothing()
+        {
+            var h = new Host(Bodies, 4);
+            h.Model.EnabledWhen = () => false;
+            Assert.False(h.Model.Step(1, ChangeSource.Pointer));
+            Assert.Empty(h.Sets);
+            Assert.Equal(4, h.Value);
+        }
+
+        [Fact]
+        public void StepWithChipsOrAFreeTextCallsNothing()
+        {
+            var chips = new Host(Bodies, 4);
+            chips.Model.MultiSelect = true;
+            Assert.False(chips.Model.Step(1, ChangeSource.Pointer));
+            Assert.Empty(chips.Sets);
+            var free = new Host(Bodies, 4);
+            string text = "";
+            free.Model.UseText(() => text, (s, src) => text = s);
+            free.Model.FreeText = true;
+            Assert.False(free.Model.Step(1, ChangeSource.Pointer));
+            Assert.Empty(free.Sets);
+        }
+
+        [Fact]
+        public void ARefusedStepRaisesNoChange()
+        {
+            int value = 1, calls = 0;
+            var m = new ComboModel(() => value, (i, s) => calls++);
+            m.SetItems(Bodies);
+            var changes = new List<ValueChange<int>>();
+            m.ValueChanged += changes.Add;
+            Assert.True(m.Step(1, ChangeSource.Pointer));
+            Assert.Equal(1, calls);
+            Assert.Equal(1, value);
+            Assert.Empty(changes);
+        }
+
+        [Fact]
+        public void AStepOnAOneEntryListStillCallsTheSetterButRaisesNoChange()
+        {
+            var h = new Host(new[] { "Only" }, 0);
+            var changes = new List<ValueChange<int>>();
+            h.Model.ValueChanged += changes.Add;
+            Assert.True(h.Model.Step(1, ChangeSource.Pointer));
+            Assert.Equal(new[] { (0, ChangeSource.Pointer) }, h.Sets);
+            Assert.Empty(changes);
+        }
+
+        [Fact]
+        public void AStepGoesThroughTheCommitTargetWithReasonStep()
+        {
+            var path = new CommitPath("W");
+            int v = 0;
+            CommitTarget<int> t = path.Target("ComboBox", () => v, x => v = x);
+            var m = new ComboModel(() => v, t.Set);
+            m.SetItems(Bodies);
+            t.Model = m;
+            Assert.True(m.Step(-1, ChangeSource.Pointer));
+            Assert.Equal(Bodies.Length - 1, v);
+            Assert.Equal(ChangeReason.Step, path.Last.Reason);
+            Assert.Equal(ChangeSource.Pointer, path.Last.Source);
+        }
+
+        [Fact]
+        public void AStepAllocatesNothing()
+        {
+            int v = 0;
+            var m = new ComboModel(() => v, (i, s) => v = i);
+            m.SetItems(Bodies);
+            m.ValueChanged += c => { };
+            m.Step(1, ChangeSource.Pointer);
+            AssertionExtensions.ShouldNotAllocate(() =>
+            {
+                for (int i = 0; i < 50; i++) m.Step(i % 3 == 0 ? -1 : 1, ChangeSource.Pointer);
+            });
+        }
+
         [Fact]
         public void AKeystrokeInTheFilterAllocatesNothing()
         {
