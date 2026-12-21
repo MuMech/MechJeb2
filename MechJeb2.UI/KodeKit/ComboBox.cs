@@ -143,7 +143,7 @@ namespace KodeKit
             w.LabelTarget(target, rowLabel);
             // the button is the drop-down's node (not a plain button's)
             KodeWindow.UnrecordIn(parent, Button.gameObject);
-            w.Record(parent, Button.gameObject, target.Kind, Model, target: target);
+            Headless.SpecNode node = w.Record(parent, Button.gameObject, target.Kind, Model, target: target);
             label = Button.GetComponentInChildren<TMP_Text>();
             // on the button, which outlives the popup: the lock waits for the closing key's release, and a closing window drops it
             keys = Button.gameObject.AddComponent<KeyboardScope>();
@@ -283,6 +283,10 @@ namespace KodeKit
                 useArrows = a;
                 Button.gameObject.SetActive(!a);
                 arrows.gameObject.SetActive(a);
+                // the drop-down's node and target follow what is on screen, so the agent bridge lists it in either form
+                Component shownAs = a ? (Component)arrows : Button;
+                target.Control = shownAs;
+                w.Rebind(node, shownAs.gameObject);
             });
         }
 

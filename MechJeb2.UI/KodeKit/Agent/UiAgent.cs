@@ -504,6 +504,9 @@ namespace KodeKit.Agent
             public string Ref, Key, RawLabel, Label;
             public Selectable Selectable;
 
+            // the object the target was last seen on (a drop-down drawn as arrows moves to its arrow row): its Selectable is that one's
+            public Component Anchor;
+
             // the tooltips its description is looked up from, when the window's path looks it up (null: the target's own)
             public List<TooltipTrigger> Near;
         }
@@ -699,7 +702,7 @@ namespace KodeKit.Agent
         {
             if (!k.Targets.TryGetValue(t, out TargetSlot s))
             {
-                s = new TargetSlot { Key = t.Key, Selectable = c as Selectable ?? c.GetComponent<Selectable>() };
+                s = new TargetSlot { Key = t.Key };
                 s.Ref = RefOf(w) + "." + s.Key;
                 if (KodeWindow.DescribedByTooltips(t))
                 {
@@ -707,6 +710,11 @@ namespace KodeKit.Agent
                     KodeWindow.TooltipsNear(t, s.Near);
                 }
                 k.Targets[t] = s;
+            }
+            if (!ReferenceEquals(s.Anchor, c))
+            {
+                s.Anchor = c;
+                s.Selectable = c as Selectable ?? c.GetComponent<Selectable>();
             }
             string description = s.Near != null ? KodeWindow.DescribeTarget(t, s.Near) : t.Description;
             ControlInfo info = ControlInfo.Of(t, description, s.Key, s.Info);
