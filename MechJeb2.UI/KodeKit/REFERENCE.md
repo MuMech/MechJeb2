@@ -90,9 +90,9 @@ Agent: `colour`: set, channel.
 
 ### ComboModel
 
-Part props (`IPartProps`); 7 samples.
+Part props (`IPartProps`); 8 samples.
 
-Agent: `combo`: select; `combo`: select, set.
+Agent: `combo`: select; `combo`: select, set; `combo`: select, next, previous.
 
 | Slot | Role | Focusable | Keys | Style part | Flags seen |
 |---|---|---|---|---|---|

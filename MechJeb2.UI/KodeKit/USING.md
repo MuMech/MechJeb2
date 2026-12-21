@@ -417,15 +417,16 @@ says what your mod may rely on, and lists every break. Anything not named here i
 - **`KodeKitHost`**: the six constants of step 2. A new constant is a break and gets a line in "Changes".
 - **`KodeWindow` and its parts**: the constructor, `HeadlessSpec(title)`, `Sync()`, `AddSync`, `RootPart`, and the factories'
   `IPart` overloads, which take an `IPart` parent and return an `IPart` (a node of the window's description, `WindowSpec`):
-  - layout: `Panel`, `Row`, `Box`, `Section`, `LazyPanel`, `Group`, `FlowWrap`, `UniformGrid`, `Padded`, `Space`, `FlexibleSpace`,
-    `Rule`, `MasterDetail`;
+  - layout: `Panel`, `Row`, `Box`, `Section`, `LazyPanel`, `Group`, `FlowWrap`, `UniformGrid`, `Padded`, `Rule`, `MasterDetail`;
   - texts: `Label`, `BoundLabel`, `LiveLabel`, `Paragraph`, `Header`, `StatusBar`, `Badge`, `Pips`, `KbdChip`;
   - buttons: `Button`, `BoundButton`, `IconButton`, `RepeatButton`, `SplitButton`, `HeaderButton`, `ListRow`, `Chip`;
   - values: `Switch`, `SwitchRow`, `Toggle`, `CheckBox`, `Slider`, `Stepper`, `Segmented`, `ToggleGroup`, `SelectionGrid`, `SelectBox`,
-    `ListBox`, `ArrowSelector`;
-  - the factories that return a view of their own: `ScrollList` (`ScrollView`), `ActionBar` (`ActionBarRow`), `Properties`
-    (`PropertyGrid`), `Form` (`FormView`), `Split` (`SplitView`), `Menubar` (`MenubarView`), `RangeSlider` (`RangeSliderView`),
-    `Meter`, `Breadcrumb`, `Spinner`, `Compass`, `NodeCanvas`, `LiveText`;
+    `ListBox`;
+  - the factories that take an `IPart` parent and return nothing: `Space`, `FlexibleSpace`, `ArrowSelector`;
+  - the factories that take an `IPart` parent and return a view of their own: `ScrollList` (`ScrollView`), `ActionBar`
+    (`ActionBarRow`), `Properties` (`PropertyGrid`), `Form` (`FormView`), `Split` (`SplitView`), `Menubar` (`MenubarView`),
+    `RangeSlider` (`RangeSliderView`), `Meter` (`MeterHandle`), `Breadcrumb` (`BreadcrumbView`), `Spinner` (`SpinnerView`), `Compass`
+    (`CompassGrid`), `NodeCanvas` (`NodeCanvasView`), `LiveText` (`CharText`);
   - the overloads of these that return a headless model through an `out` parameter;
   - on a part: `Visible`, `EnableWhen`, `BindRole`, `ToneText`, `SetText`, `Wrap`, `WrapToWidth`, `PreferredWidth`, `Tooltip`,
     `NameButton`, and `PartOf`, `UI`, `ObjectOf`, `TextOf` to go between a part and its uGUI object;
@@ -434,15 +435,17 @@ says what your mod may rely on, and lists every break. Anything not named here i
   after this one ("Changes", "the factories take and return parts").
 - **Overlays and input**: `Dialogs.Confirm` and `Dialogs.Show`, `Toasts.Show`, `ComboBox`, `Shortcuts`, `KeyboardScope`.
 - **`Theme`**: `Theme.Current`, `Theme.Set`, `Theme.Changed`, the preset factories (`KodeDefault`, `KspStock`, `Compact`, `Classic`,
-  `Flat`, `Glass`, `ZTheme`), the public fields of a theme (font, sizes, colours), `Theme.Metrics` (`Headless.ThemeMetrics`, the
-  widgets' paddings and proportions), and your rules: `Theme.Rules`, `AddRule` and `RemoveRule` on the `Headless.StyleSheet`, with the
-  names in `StyleParts` and the part names the models give their slots (a rename of one is a break).
+  `Flat`, `Glass`, `ZTheme`), the public fields of a theme (font, sizes, colours, the `ElementStyle` of each element),
+  `Theme.Metrics` (`Headless.ThemeMetrics`, the widgets' paddings and proportions), and your rules: `Theme.Rules`, `Theme.AddRule`
+  and `Theme.RemoveRule` (rules that take a `Headless.StyleSheet`), with the names in `StyleParts` and the part names the models
+  give their slots (a rename of one is a break).
 - **The headless models** (`KodeKit.Headless`, one file per model, indexed in LAYOUTS.md): the public members that the model's section
   in LAYOUTS.md names, and the shared shape: `Value`, `ValueChanged` with a `ChangeSource` and a `ChangeReason`, `Enabled`, `Key`.
-- **A widget of your own** (step 6): `SpecRenderers` (`Register`, `Replace`, `Restore`, `Default`), `SpecKinds` (`Drawn`,
-  `NotDrawn`, `NotRouted`, `IsBuiltIn`), `SpecArgs`, `ValueBinding`, `AgentKinds.Register`, `IAgentControl` with the `ControlInfo`
-  its `Read` fills, a commit target's `Model`, `Read` and `Write`, and a `SpecNode`'s `Kind`, `Model` and `Target` as `window.Spec`
-  gives them.
+- **A widget of your own** (step 6): `IPart`, `SpecRenderers` (`Register`, `Replace`, `Restore`, `Default`), `SpecKinds` (`Drawn`,
+  `NotDrawn`, `NotRouted`, `IsBuiltIn`), `SpecNeeds`, `SpecArgs`, `ValueBinding`, `AgentKinds.Register`, `IAgentControl` with the
+  `ControlInfo` its `Read` fills, `ChangeSource` and `ChangeReason`, a commit target's (`CommitTarget`, `CommitTarget<T>`) `Model`,
+  `Read` and `Write`, and a `SpecNode`'s `Kind`, `Model` and `Target` as `window.Spec` gives them. Step 6 names `ControlInfo.Of`
+  and `ControlActions.Run` only to say how KodeKit asks your model; call neither.
 - **The agent bridge**: the `version` every answer carries (`UiAgent.Version`, 2 today), the endpoints and their JSON as LAYOUTS.md
   describes them, `UiAgent.RegisterInput`, `AgentServer.StartFromLaunch`, `Pump`, `HostGone`, `Running`, `AddRoute` and `ServeFiles`,
   and `KodeWindow.ShownInPageOnly` for a host that shows a drawn window in a web page only.
@@ -461,7 +464,7 @@ Every later break adds a dated line at the top of this list: what changed, and w
 - **2026-12-21: tones are style parts.** A tone text, a status bar and a badge are painted by the skin (`tone-text`, `button-tone-text`, `status`, `status-edge`, `badge`), each tone a variant of its part (`StyleParts.Toned(part, tone)`: `status.good`…; `StyleParts.Variants` lists them), coloured from the theme's `Good`, `Warn`, `Bad`, `Dim` and `Caution` (now also in `SkinPalette`). A theme rule on one of these names restyles that tone (`Theme.AddRule`). A text you coloured by hand from `Theme.ToneColor` can take `KodeWindow.TonePart(text, tone)` instead, and a colour of its own (data) goes in the part's `OwnText`. Nothing to change otherwise.
 - **2026-12-21: the agent bridge asks interfaces, not KodeKit's model types.** A model on a node of your own kind takes part as KodeKit's do: it implements `IAgentControl`, and `IAgentNode` for its text as shown (`ShownText`) and, when it heads a section it opens and closes, its state (`Open`: the outline nests the section's body under it). A field's model implements `IAgentField.RefusalOf` to say why it refuses a typed text. `ControlInfo.Busy` is new (a button's model sets it while pending). An arrow selector or a selection grid is a cycle or a grid by its `ChoiceModel.Listing` (`ChoiceListing.Cycle`, `Grid`), no longer by its target's widget name: a `ChoiceModel` of yours on such a target sets it. A commit target with no `IAgentControl` model is listed by its widget kind in lower case with no actions (it no longer gets cycle, grid, chip, items or colour by its widget name), and the bridge only flips or sets it when it holds a bool. `IndexChoice` is removed: give the target a `ChoiceModel` instead. In a headless window every node model is listed the same way, so a section or a meter now also takes its node's tooltip as its description, its name as its id and its `EnableWhen` condition, and one with no title is named by its tooltip or the label near it, as a button already was.
 
-- **2026-12-21: a drop-down drawn as an arrow selector steps through its model.** Nothing breaks for a view. `[<]` and `[>]` call
+- **2026-12-21: a drop-down drawn as an arrow selector steps through its model.** Nothing breaks to build; a handler on `ComboBox.Picked` now also runs for an arrow step. `[<]` and `[>]` call
   `ComboModel.Step(-1 or 1, source)`, which wraps past either end and commits with reason `Step`; they now raise `ComboBox.Picked`
   too, as a pick from the list does. The arrows are not nodes of their own: while `ComboModel.Arrows` is set (the `ComboBox` sets
   it) the agent bridge lists `next` and `previous` on the combo, which step it the same way.
@@ -532,5 +535,3 @@ KodeWindow.Tooltip(stop, "Stops the autopilot");
 ```
 
 Content that has no part keeps the old overloads until the next change: a popover's panel (it has no window to record in), a virtual list's rows, and the content of a `ScrollList`. Wrap those calls in `#pragma warning disable CS0618` / `restore`, with the reason, as MechJeb's own views do.
-
-- **2026-12-21**: this section is created.
