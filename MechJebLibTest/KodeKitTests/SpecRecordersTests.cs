@@ -197,6 +197,22 @@ namespace MechJebLibTest.KodeKitTests
         }
 
         [Fact]
+        public void AControlGivenNoLabelTakesTheTextRightBeforeItAsADrawnWindowDoes()
+        {
+            WindowSpec spec = Headless(out _);
+            SpecRecorders.Header(spec.Root, "#Mode", true);
+            SpecNode afterHeader = SpecRecorders.Choice(spec.Root, "Segmented", new[] { "#A", "#B" }, () => 0, _ => { }, null, PartRole.Radio,
+                null, out _);
+            SpecRecorders.Label(spec.Root, "Speed:");
+            SpecNode afterLabel = SpecRecorders.Toggle(spec.Root, "Switch", null, () => false, _ => { }, null);
+            SpecRecorders.Container(spec.Root, SpecKinds.Space);
+            SpecNode afterSpace = SpecRecorders.Toggle(spec.Root, "Switch", null, () => false, _ => { }, null);
+            Assert.Equal("#Mode", afterHeader.Target.Label);
+            Assert.Equal("Speed", afterLabel.Target.Label);
+            Assert.Null(afterSpace.Target.Label);
+        }
+
+        [Fact]
         public void ItsSyncsRunInOrderAndOneThatThrowsIsReportedOnceWhileTheOthersRun()
         {
             WindowSpec spec = Headless(out _);

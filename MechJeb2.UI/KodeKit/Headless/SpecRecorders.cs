@@ -148,7 +148,8 @@ namespace KodeKit.Headless
 
         /// <summary>
         /// The label a control about to be added to <paramref name="parent"/> takes when its factory is given none: the text of the label
-        /// right before it (its last child), as KodeKit's <c>LabelBefore</c> reads it in a drawn window; null when the last child is no label.
+        /// right before it (its last child: a label, a header or a paragraph, any text a drawn window holds as a plain text), as KodeKit's
+        /// <c>LabelBefore</c> reads it in a drawn window; null when the last child is no such text.
         /// </summary>
         public static string LabelBefore(IPart parent)
         {
@@ -156,7 +157,8 @@ namespace KodeKit.Headless
             IReadOnlyList<SpecNode> c = parent.Node.Body.Children;
             if (c.Count == 0) return null;
             SpecNode last = c[c.Count - 1];
-            if (last.Kind != SpecKinds.Label || string.IsNullOrEmpty(last.Text)) return null;
+            if (last.Kind != SpecKinds.Label && last.Kind != SpecKinds.Header && last.Kind != SpecKinds.Paragraph || string.IsNullOrEmpty(last.Text))
+                return null;
             string t = last.Text;
             return t.Length > 1 && t[0] == '#' ? t : t.TrimEnd(':', ' ', '\u00A0');
         }
