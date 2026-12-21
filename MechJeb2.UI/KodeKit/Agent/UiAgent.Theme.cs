@@ -15,21 +15,25 @@ namespace KodeKit.Agent
         static Theme themeWritten;
         static int themeVersionWritten = -1;
 
-        // the window tint last seen, and how many times it changed: a host's opacity slider sets it in place, with no new theme
+        // the theme and window tint last seen, and how many times the tint changed on the same theme: a host's opacity slider sets it
+        // in place, with no new theme (a new theme brings its own tint and its own Version)
+        static Theme stampTheme;
         static Color stampTint;
         static int tintChanges;
 
         /// <summary>
-        /// The theme's stamp, "theme" in every snapshot and in /theme: it changes when <see cref="Theme.Version"/> does (a skin switch, a
-        /// rule added or removed) and when the window tint is set in place (a host's opacity slider). A client fetches /theme again then.
+        /// The theme's stamp, "theme" in every snapshot and in /theme: <see cref="Theme.Version"/> (a skin switch, a rule added or removed)
+        /// plus the times the current theme's window tint was set in place (a host's opacity slider). A client fetches /theme again when it
+        /// changes.
         /// </summary>
         static int ThemeStamp()
         {
             Theme th = Theme.Current;
-            if (th != null && th.Window != null && th.Window.Tint != stampTint)
+            if (th != null && th.Window != null && (th != stampTheme || th.Window.Tint != stampTint))
             {
+                if (th == stampTheme) tintChanges++;
+                stampTheme = th;
                 stampTint = th.Window.Tint;
-                tintChanges++;
             }
             return Theme.Version + tintChanges;
         }
