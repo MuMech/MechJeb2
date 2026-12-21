@@ -112,14 +112,17 @@ namespace KodeKit.Agent
         /// </summary>
         public static bool PageActedThisFrame => pageActFrame == UnityEngine.Time.frameCount;
 
-        // when the page served here last asked for anything (unscaled seconds; its acts send its Origin, its polls ask with client=page)
-        static float pageSeenAt = float.NegativeInfinity;
+        // when a client (the page, or an agent) last asked for anything (unscaled seconds)
+        static float clientSeenAt = float.NegativeInfinity;
 
-        /// <summary>How long a page may go without a request before it counts as closed (a hidden tab still polls every 5 s).</summary>
+        /// <summary>How long the clients may go without a request before none counts as there (a hidden page still polls every 5 s).</summary>
         public const float PageTimeout = 15;
 
-        /// <summary>A page served here polled or acted within <see cref="PageTimeout"/>: something can still answer a page-only dialog.</summary>
-        public static bool PageAlive => ServesPages && UnityEngine.Time.unscaledTime - pageSeenAt < PageTimeout;
+        /// <summary>
+        /// A client (the page served here, or an agent) polled or acted within <see cref="PageTimeout"/>: something can still answer a
+        /// page-only dialog.
+        /// </summary>
+        public static bool PageAlive => Running && UnityEngine.Time.unscaledTime - clientSeenAt < PageTimeout;
 
         public static int Port { get; private set; }
 
@@ -590,7 +593,7 @@ namespace KodeKit.Agent
             {
                 if (Interlocked.CompareExchange(ref r.State, 1, 0) != 0) continue; // dropped after its timeout
                 if (r.FromPage && r.Path == "/act") pageActFrame = UnityEngine.Time.frameCount;
-                if (r.FromPage || r.Query.TryGetValue("client", out string client) && client == "page") pageSeenAt = UnityEngine.Time.unscaledTime;
+                clientSeenAt = UnityEngine.Time.unscaledTime;
                 if (r.Handler != null) r.Response = HandleRoute(r);
                 else if (r.Path == "/snapshot") Snapshot(r);
                 else r.Response = UiAgent.Handle(r.Path, r.Query, r.Body);

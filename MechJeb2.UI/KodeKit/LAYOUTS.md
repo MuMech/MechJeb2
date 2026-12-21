@@ -2680,8 +2680,8 @@ optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, 
   from `SpecOutline` with no title bar, `width`, `widths` or `icons`: the page lays it out with its own CSS (`.win.headless`). A
   dialog asked by a page act with no owner (`Dialogs.Show(d, null)`, no `StyleFrom`) is answered in the page only
   (`Dialogs.InPageOnly`): no view, no key lock, no blocker on the game's clicks, and a sticky notice in the game
-  (`#MechJeb_NewUI_DialogInPage`) until it ends. It is dismissed when no page has polled or acted for `AgentServer.PageTimeout`
-  (15 s; the page polls with `client=page`, every 5 s in a hidden tab). The dialog's control has the id `dialog:<serial>`
+  (`#MechJeb_NewUI_DialogInPage`) until it ends. It is dismissed when no client (the page or an agent) has asked the bridge anything
+  for `AgentServer.PageTimeout` (15 s; the page polls every 5 s even in a hidden tab). The dialog's control has the id `dialog:<serial>`
   (`DialogModel.Serial`): a step that names it by that id can't answer the next dialog in the queue.
   A headless window's controls are read node by node: a getter that throws makes that node an error read-out (logged once), not
   the poll fail. Its buttons' ids are numbered as the drawn window's (`ControlMatch.ButtonIds`, hidden ones included), so a button
