@@ -1,4 +1,5 @@
 using KodeKit;
+using KodeKit.Headless;
 using KodeUI;
 using KSP.Localization;
 
@@ -36,24 +37,26 @@ namespace MuMech.UI
 
         protected override void BuildContents(KodeWindow w)
         {
-            UIObject r = w.Root;
+            IPart r = KodeWindow.PartOf(w.Root);
 
             //"Select a target to rendezvous with.", "Rendezvous target must be in the same sphere of influence."
-            Layout main = GuidanceUi.RendezvousGate(w, r, Mode, "#MechJeb_RZauto_label1", "#MechJeb_RZauto_label2");
+            IPart main = GuidanceUi.RendezvousGate(w, r, Mode, "#MechJeb_RZauto_label1", "#MechJeb_RZauto_label2");
 
             // "Rendezvous target": name on the right
             GuidanceUi.Pair(w, main, "#MechJeb_RZauto_label3", "Kerbin Station Alpha Mk2", ct => ct.Append(targetName.Get(Core.Target)), () => Mode() == 2);
 
-            UIButton engage = KodeWindow.Button(main, "#MechJeb_RZauto_button1", () => Autopilot.Users.Add(window)); //"Engage autopilot"
-            w.BindRole(engage, () => problem == null ? ButtonRole.Primary : ButtonRole.Normal);
-            GuidanceUi.Enable(w, engage, () => problem == null);
-            w.Visible(engage.gameObject, () => Autopilot != null && !Autopilot.Enabled);
+            IPart engage = KodeWindow.Button(main, "#MechJeb_RZauto_button1", () => Autopilot.Users.Add(window)); //"Engage autopilot"
+            UIButton engageButton = KodeWindow.ObjectOf(engage).GetComponent<UIButton>();
+            w.BindRole(engageButton, () => problem == null ? ButtonRole.Primary : ButtonRole.Normal);
+            GuidanceUi.Enable(w, engageButton, () => problem == null);
+            w.Visible(engage, () => Autopilot != null && !Autopilot.Enabled);
             // why it can't start, under it, before it is pressed (it would stop at once with the same reason)
-            UIText cant = KodeWindow.WrapToWidth(w.BoundLabel(main, () => problem ?? "", true));
+            IPart cant = KodeWindow.WrapToWidth(w.BoundLabel(main, () => problem ?? "", true));
             KodeWindow.ToneText(cant, KodeWindow.Tone.Dim);
-            w.Visible(cant.gameObject, () => problem != null);
-            UIButton disengage = KodeWindow.Button(main, "#MechJeb_RZauto_button2", () => Autopilot.Users.Clear(), ButtonRole.Danger); //"Disengage autopilot", also a run kOS started
-            w.Visible(disengage.gameObject, () => Autopilot != null && Autopilot.Enabled);
+            // the label inside its cell, not the cell: the cell keeps its place while the label is hidden
+            w.Visible(KodeWindow.TextOf(cant).gameObject, () => problem != null);
+            IPart disengage = KodeWindow.Button(main, "#MechJeb_RZauto_button2", () => Autopilot.Users.Clear(), ButtonRole.Danger); //"Disengage autopilot", also a run kOS started
+            w.Visible(disengage, () => Autopilot != null && Autopilot.Enabled);
 
             // one field column
             KodeWindow.PropertyGrid g = w.Properties(main);
@@ -61,10 +64,10 @@ namespace MuMech.UI
             EditUi.Grid(g, "#MechJeb_NewUI_RzMaxPhasingOrbits", () => Autopilot?.maxPhasingOrbits, null, 60); //Max phasing orbits
             EditUi.Grid(g, "#MechJeb_NewUI_RzMaxClosingVelocity", () => Autopilot?.maxClosingSpeed, "m/s", 60); //Max closing velocity
 
-            UIText warn = GuidanceUi.Warning(w, main, "#MechJeb_RZauto_label6"); //"Max # of phasing orbits must be at least 5."
-            w.Visible(warn.gameObject, () => Autopilot != null && Autopilot.maxPhasingOrbits < 5);
+            IPart warn = GuidanceUi.Warning(w, main, "#MechJeb_RZauto_label6"); //"Max # of phasing orbits must be at least 5."
+            w.Visible(warn, () => Autopilot != null && Autopilot.maxPhasingOrbits < 5);
 
-            UIText status = w.Wrap(w.BoundLabel(main, GuidanceUi.Format1("#MechJeb_RZauto_label7", () => Autopilot?.status), true)); //"Status: <<1>>"
+            IPart status = w.Wrap(w.BoundLabel(main, GuidanceUi.Format1("#MechJeb_RZauto_label7", () => Autopilot?.status), true)); //"Status: <<1>>"
             // it stays after the autopilot stops: that's where the reason shows
             w.Visible(status, () => Autopilot != null && !string.IsNullOrEmpty(Autopilot.status));
 

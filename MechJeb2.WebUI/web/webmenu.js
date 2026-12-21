@@ -44,7 +44,7 @@ export function setupMenu(button, panel, token) {
       for (const w of data.windows) {
         const box = list.boxes.get(w.id);
         if (box.checked !== w.open) box.checked = w.open;
-        box.closest("label").classList.toggle("ingame", w.open && !w.webOnly);
+        box.closest("label").classList.toggle("ingame", w.open && !w.webOnly && !w.gameOnly);
       }
       return;
     }
@@ -57,9 +57,12 @@ export function setupMenu(button, panel, token) {
       for (const w of ws) {
         const box = el("input", { type: "checkbox" });
         box.checked = w.open;
+        // a window shown on the game's screen only: listed, its tick the game's state, not to be changed from here
+        if (w.gameOnly) box.disabled = true;
         box.addEventListener("change", () => set(w.id, box.checked));
-        const row = el("label", { class: "menu-row", title: "Open or close it in this page only" }, box, el("span", {}, w.name));
-        row.classList.toggle("ingame", w.open && !w.webOnly);
+        const row = el("label", { class: "menu-row" + (w.gameOnly ? " gameonly" : ""),
+          title: w.gameOnly ? "Shown on the game's screen only" : "Open or close it in this page only" }, box, el("span", {}, w.name));
+        row.classList.toggle("ingame", w.open && !w.webOnly && !w.gameOnly);
         list.boxes.set(w.id, box);
         col.append(row);
       }
@@ -81,6 +84,16 @@ export function setupMenu(button, panel, token) {
     if (open) refresh();
   });
 
+  // a headless window's own ✕ and "show in game" (app.js): the window closes, or comes back to the game's screen
+  async function post(path) {
+    try {
+      await fetch(path, { method: "POST", headers: { "X-Agent-Token": token() } });
+    } catch { /* the next snapshot shows the game's state */ }
+    refresh();
+  }
+  const close = id => post("/windows/open?id=" + encodeURIComponent(id) + "&open=false");
+  const showInGame = id => post("/windows/webonly?id=" + encodeURIComponent(id) + "&on=false");
+
   // follows the game while it's open (a window closed by its ✕, or in the game)
-  return { poll: () => { if (open) refresh(); }, probe: () => load() };
+  return { poll: () => { if (open) refresh(); }, probe: () => load(), close, showInGame };
 }

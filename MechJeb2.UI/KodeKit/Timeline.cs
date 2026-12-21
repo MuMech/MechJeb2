@@ -97,6 +97,7 @@ namespace KodeKit
             // its description's label: the window's title unless the host named the timeline
             if (string.IsNullOrEmpty(model.Label)) model.Label = w.Behaviour.Frame.Label;
             Strip = Graphs.Surface(parent, width, RowHeight + 2, "Timeline");
+            w.Record(parent, Strip.gameObject, KodeKit.Headless.SpecKinds.Canvas, model);
             surface = Strip.GetComponent<UIObject>();
             Size = Strip.GetComponent<LayoutElement>();
             Size.flexibleWidth = 1;

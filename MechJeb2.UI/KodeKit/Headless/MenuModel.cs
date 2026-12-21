@@ -653,7 +653,8 @@ namespace KodeKit.Headless
         private PartSlot entrySlot;
 
         private PartSlot EntryPart =>
-            entrySlot ?? (entrySlot = new PartSlot("entry", PartRole.MenuItem, true, false, null, i => entries[i].Name ?? "entry" + i, i => RoleOf(entries[i].Kind)));
+            entrySlot ?? (entrySlot = new PartSlot("entry", PartRole.MenuItem, true, false, null, i => entries[i].Name ?? "entry" + i, i => RoleOf(entries[i].Kind),
+                style: StyleParts.MenuEntry));
         private readonly PartsClock clock = new PartsClock();
 
         /// <summary>Moves when the menu opens or closes; an entry's flags are read live (they move no version).</summary>

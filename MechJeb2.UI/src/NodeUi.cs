@@ -1,5 +1,6 @@
 using System;
 using KodeKit;
+using KodeKit.Headless;
 using KodeUI;
 
 namespace MuMech.UI
@@ -20,25 +21,25 @@ namespace MuMech.UI
         /// when set, the next-node button stays shown while it can't run, disabled, with this text under it; otherwise it is
         /// hidden then
         /// </param>
-        public static void ExecuteButtons(KodeWindow w, UIObject parent, MechJebCore core, object controller, string oneKey, string allKey,
+        public static void ExecuteButtons(KodeWindow w, IPart parent, MechJebCore core, object controller, string oneKey, string allKey,
             string abortKey, Func<bool> canOne, Func<bool> canAll, bool flexible, ButtonRole oneRole = ButtonRole.Primary, string noNodeKey = null)
         {
             bool Idle() => core.Node != null && !core.Node.Enabled;
-            UIButton one = KodeWindow.Button(parent, oneKey, () => core.Node.ExecuteOneNode(controller), oneRole, flexible);
+            IPart one = KodeWindow.Button(parent, oneKey, () => core.Node.ExecuteOneNode(controller), oneRole, flexible);
             if (noNodeKey == null)
-                w.Visible(one.gameObject, () => Idle() && canOne());
+                w.Visible(one, () => Idle() && canOne());
             else
             {
-                w.Visible(one.gameObject, Idle);
-                GuidanceUi.Enable(w, one, canOne);
-                UIText why = KodeWindow.Paragraph(parent, noNodeKey);
+                w.Visible(one, Idle);
+                GuidanceUi.Enable(w, KodeWindow.ObjectOf(one).GetComponent<UIButton>(), canOne);
+                IPart why = KodeWindow.Paragraph(parent, noNodeKey);
                 KodeWindow.ToneText(why, KodeWindow.Tone.Dim);
-                w.Visible(why.gameObject, () => Idle() && !canOne());
+                w.Visible(why, () => Idle() && !canOne());
             }
-            UIButton all = KodeWindow.Button(parent, allKey, () => core.Node.ExecuteAllNodes(controller), ButtonRole.Normal, flexible);
-            w.Visible(all.gameObject, () => Idle() && canAll());
-            UIButton abort = KodeWindow.Button(parent, abortKey, () => core.Node.Abort(), ButtonRole.Danger, flexible);
-            w.Visible(abort.gameObject, () => core.Node != null && core.Node.Enabled);
+            IPart all = KodeWindow.Button(parent, allKey, () => core.Node.ExecuteAllNodes(controller), ButtonRole.Normal, flexible);
+            w.Visible(all, () => Idle() && canAll());
+            IPart abort = KodeWindow.Button(parent, abortKey, () => core.Node.Abort(), ButtonRole.Danger, flexible);
+            w.Visible(abort, () => core.Node != null && core.Node.Enabled);
         }
 
         public static bool Autowarp(MechJebCore core) => core.Node != null && core.Node.Autowarp;
@@ -49,7 +50,7 @@ namespace MuMech.UI
         }
 
         /// <summary>The executor's "Auto-warp" switch; <paramref name="key"/> is the window's own label.</summary>
-        public static UnityEngine.UI.Toggle AutowarpToggle(KodeWindow w, UIObject parent, MechJebCore core, string key) =>
+        public static IPart AutowarpToggle(KodeWindow w, IPart parent, MechJebCore core, string key) =>
             w.Toggle(parent, key, () => Autowarp(core), v => Autowarp(core, v));
     }
 }

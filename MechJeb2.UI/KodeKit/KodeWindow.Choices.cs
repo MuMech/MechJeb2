@@ -3,6 +3,7 @@ using KodeUI;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
+using SpecNode = KodeKit.Headless.SpecNode;
 
 namespace KodeKit
 {
@@ -25,6 +26,7 @@ namespace KodeKit
         /// <param name="deselectable">Single only: a press on the item that is on turns it off.</param>
         /// <param name="loop">The model's arrow moves wrap at the ends of a row (for the bridge and tests).</param>
         /// <param name="label">The group's name (a '#key' or a text; null: the label right before it in its row).</param>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Layout ToggleGroup(UIObject parent, string[] items, out Headless.ToggleGroupModel model, bool multiple = false, bool deselectable = false,
             ToggleGroupStyle style = ToggleGroupStyle.Joined, int columns = 0, bool loop = false, string label = null)
         {
@@ -47,7 +49,8 @@ namespace KodeKit
             // the behaviour (what is on, what a press does) is Headless.ToggleGroupModel, tested without KSP; this draws it
             var group = new Headless.ToggleGroupModel(items.Length)
             {
-                Multiple = multiple, Deselectable = deselectable, Loop = loop, Columns = columns, ItemLabels = new string[items.Length]
+                Multiple = multiple, Deselectable = deselectable, Loop = loop, Columns = columns, ItemLabels = new string[items.Length],
+                ItemStyle = style == ToggleGroupStyle.Joined ? Headless.StyleParts.Segment : Headless.StyleParts.Chip
             };
             model = group;
             void ItemLabels()
@@ -61,22 +64,25 @@ namespace KodeKit
             target.Model = group;
             LabelTarget(target, rowLabel);
             Behaviour.AddRelocalize(ItemLabels);
+            // the box is the group's node; its cells (recorded inside it) are its items, dropped at the end
+            UnrecordIn(parent, box.gameObject);
+            SpecNode node = Record(parent, box.gameObject, target.Kind, group, target: target);
 
             var binder = new Headless.PartBinder(group);
             for (int i = 0; i < items.Length; i++)
             {
                 int k = i;
                 UIButton b = Button(box, items[i], () => group.Press(Headless.ToggleGroupModel.ItemSlot, k, Pointer));
-                if (style == ToggleGroupStyle.Chips) b.Content.Padding(9, 9, 1, 1);
+                if (style == ToggleGroupStyle.Chips) Pad(b.Content, Th.Metrics.PillPadding);
                 // a toggle needs no flash: its new fill already says it happened
                 UnityEngine.Object.Destroy(b.GetComponent<ClickFlash>());
-                string part = style == ToggleGroupStyle.Joined ? Headless.StyleParts.Segment : Headless.StyleParts.Chip;
-                StyledPart cell = Part(b.GetComponent<Button>(), b.GetComponent<Image>(), part, new[] { b.GetComponentInChildren<TMP_Text>() });
+                StyledPart cell = Part(b.GetComponent<Button>(), b.GetComponent<Image>(), group.ItemStyle, new[] { b.GetComponentInChildren<TMP_Text>() });
                 binder.Bind(Headless.ToggleGroupModel.ItemSlot, i, cell, b.GetComponent<Button>());
             }
 
             // a change from outside (the host's own selection) repaints at once, through the binder
             syncs.Add(() => group.Sync());
+            ClearChildren(node);
             return box;
         }
 
@@ -87,13 +93,17 @@ namespace KodeKit
         /// the model it draws (<see cref="Headless.ChoiceModel.Columns"/> is the columns: the model's arrows move by cell, for the agent
         /// bridge and the tests; the view routes no key).
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Layout SelectionGrid(UIObject parent, string[] items, Func<int> get, Action<int> set, int columns, out Headless.ChoiceModel model,
             int padding = 0, string label = null)
         {
             string shown = label ?? LabelBefore(parent);
             Layout grid = UniformGrid(parent, Math.Max(1, columns));
+            // the grid object is the choice's node, not a node of its own: the one the cells' factory records moves onto it
+            UnrecordIn(parent, grid.gameObject);
             SelectionGrid(grid, items, get, set, out model, padding, shown);
             model.Columns = Math.Max(1, columns);
+            Rebind(NodeOfModel(model), grid.gameObject);
             return grid;
         }
     }

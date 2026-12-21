@@ -1,3 +1,5 @@
+// KodeKit's own uGUI factories build on each other: their [Obsolete] (for other mods' views) is not for KodeKit itself
+#pragma warning disable CS0618
 using System;
 using System.Collections.Generic;
 using KodeUI;
@@ -139,6 +141,9 @@ namespace KodeKit
             target.Control = Button;
             target.Model = Model;
             w.LabelTarget(target, rowLabel);
+            // the button is the drop-down's node (not a plain button's)
+            KodeWindow.UnrecordIn(parent, Button.gameObject);
+            Headless.SpecNode node = w.Record(parent, Button.gameObject, target.Kind, Model, target: target);
             label = Button.GetComponentInChildren<TMP_Text>();
             // on the button, which outlives the popup: the lock waits for the closing key's release, and a closing window drops it
             keys = Button.gameObject.AddComponent<KeyboardScope>();
@@ -146,7 +151,8 @@ namespace KodeKit
 
             // a dropdown field: dark field background, entry on the left, a caret on the right
             Button.Content.ChildAlignment(TextAnchor.MiddleLeft);
-            Button.Content.Padding(6, RestRightPadding, 1, 1);
+            restPadding = KodeWindow.ThemeOf(Button.gameObject).Metrics.FieldPadding;
+            KodeWindow.Pad(Button.Content, restPadding);
             label.alignment = TextAlignmentOptions.Left;
             var caretGo = new GameObject("Caret", typeof(RectTransform), typeof(UnityEngine.UI.Image), typeof(UnityEngine.UI.LayoutElement));
             caretGo.layer = Button.gameObject.layer;
@@ -167,7 +173,7 @@ namespace KodeKit
                 th.Field.ApplySelectable(button, bg);
                 th.ApplyText(label, th.Text);
                 label.alignment = TextAlignmentOptions.Left;
-                caretRt.sizeDelta = new Vector2(th.FontSize * 0.7f, th.FontSize * 0.7f);
+                caretRt.sizeDelta = new Vector2(th.FontSize * th.Metrics.CaretScale, th.FontSize * th.Metrics.CaretScale);
             });
 
             Color dotColor = Color.white;
@@ -251,6 +257,8 @@ namespace KodeKit
                 });
             }
             UIButton next = KodeWindow.Button(arrows, ">", () => Model.Step(1, KodeWindow.Pointer));
+            // the arrow selector is the same drop-down drawn another way: its buttons and entry are not nodes of their own
+            KodeWindow.UnrecordIn(parent, arrows.gameObject);
             // the arrows fade through their button part; the entry is plain text, so its cell takes the fade
             CanvasGroup dimEntry = KodeWindow.CellOf(current).AddComponent<CanvasGroup>();
             bool useArrows = !UseArrowSelector();
@@ -270,10 +278,15 @@ namespace KodeKit
 
                 // the arrows step the single value: a drop-down of chips or a typed text has none
                 bool a = UseArrowSelector() && !Model.MultiSelect && !Model.FreeText;
+                Model.Arrows = a;
                 if (a == useArrows) return;
                 useArrows = a;
                 Button.gameObject.SetActive(!a);
                 arrows.gameObject.SetActive(a);
+                // the drop-down's node and target follow what is on screen, so the agent bridge lists it in either form
+                Component shownAs = a ? (Component)arrows : Button;
+                target.Control = shownAs;
+                w.Rebind(node, shownAs.gameObject);
             });
         }
 
@@ -489,6 +502,13 @@ namespace KodeKit
             // the removed target's label is the model's: give it again, so a language switch finds the new target
             Model.Label = null;
             window.LabelTarget(text, nameLabel);
+            // its node follows the target
+            KodeKit.Headless.SpecNode node = window.NodeOf(Button.gameObject);
+            if (node != null)
+            {
+                node.Target = text;
+                node.Model = Model;
+            }
             TextTarget = text;
             Model.UseText(getText, (t, source) =>
             {
@@ -514,8 +534,9 @@ namespace KodeKit
 
         bool loadingSpinner;
 
-        // the button's right padding at rest: room for the caret
-        const int RestRightPadding = 18;
+        // the button's padding at rest (its right: room for the caret), the theme's FieldPadding when it was built
+        Headless.Insets restPadding;
+        int RestRightPadding => restPadding.Right;
 
         // a drop-down whose button is as wide as its entry (not flexible): while the spinner shows, the button keeps the width it had
         readonly bool fitsText;
@@ -539,7 +560,8 @@ namespace KodeKit
             float pinMin = 0, pinPreferred = 0;
             bool wrap = false;
             TextOverflowModes overflow = TextOverflowModes.Overflow;
-            void ApplyPadding() => Button.Content.Padding(6, shown && !repin ? Mathf.CeilToInt(room) : RestRightPadding, 1, 1);
+            void ApplyPadding() => Button.Content.Padding(restPadding.Left, shown && !repin ? Mathf.CeilToInt(room) : RestRightPadding, restPadding.Top,
+                restPadding.Bottom);
             void Unpin()
             {
                 buttonLe.minWidth = pinMin;
@@ -556,7 +578,7 @@ namespace KodeKit
             KodeWindow.Styled(spinner.gameObject, th =>
             {
                 float size = Mathf.Round(th.FontSize * 0.85f);
-                float fromRight = 5 + th.FontSize * 0.7f + 4;
+                float fromRight = 5 + th.FontSize * th.Metrics.CaretScale + 4;
                 rt.sizeDelta = new Vector2(size, size);
                 rt.anchoredPosition = new Vector2(-fromRight, 0);
                 room = Mathf.Max(RestRightPadding, fromRight + size + 4);

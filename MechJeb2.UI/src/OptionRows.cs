@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
 using KodeKit;
+using KodeKit.Headless;
 using KodeUI;
 using KSP.Localization;
 using MechJebLib.Staging;
 using MechJebLibBindings;
+using UnityEngine;
 using Tone = KodeKit.KodeWindow.Tone;
 using static MuMech.MechJebModuleThrustController;
 
@@ -18,11 +20,11 @@ namespace MuMech.UI
     internal static class OptionRows
     {
         /// <summary>[switch] label [field] unit on an IEditable; the field dims while the switch is off.</summary>
-        public static Layout Switch(KodeWindow.PropertyGrid g, string label, Func<bool> get, Action<bool> set, IEditable ed = null,
+        public static IPart Switch(KodeWindow.PropertyGrid g, string label, Func<bool> get, Action<bool> set, IEditable ed = null,
             string unit = null, float width = 60, Func<Tone> tone = null) =>
-            ed == null
+            KodeWindow.PartOf(ed == null
                 ? g.Switch(label, get, set, tone: tone)
-                : g.Switch(label, get, set, () => ed.Text, s => ed.Text = s, width, unit, EditUi.Valid(ed), tone, range: EditUi.Range(ed));
+                : g.Switch(label, get, set, () => ed.Text, s => ed.Text = s, width, unit, EditUi.Valid(ed), tone, range: EditUi.Range(ed)));
 
         /// <summary>
         /// The hoverslam autopilot's and simulation's settings, one row each: the Hoverslam window, and Landing Guidance's Hoverslam
@@ -56,9 +58,9 @@ namespace MuMech.UI
         /// label [field] unit on an IEditable. A '#key' is passed on as it is, so the row follows a language switch and gets the
         /// key's tooltip; a literal text is trimmed (MechJeb's built strings often end with ": ").
         /// </summary>
-        public static Layout Field(KodeWindow.PropertyGrid g, string label, IEditable ed, string unit, float width = 60) =>
-            g.Field(IsKey(label) ? label : label?.Trim(), () => ed.Text, s => ed.Text = s, width, unit, EditUi.Valid(ed), FieldKind.Number,
-                EditUi.Range(ed));
+        public static IPart Field(KodeWindow.PropertyGrid g, string label, IEditable ed, string unit, float width = 60) =>
+            KodeWindow.PartOf(g.Field(IsKey(label) ? label : label?.Trim(), () => ed.Text, s => ed.Text = s, width, unit, EditUi.Valid(ed), FieldKind.Number,
+                EditUi.Range(ed)));
 
         static bool IsKey(string label) => label != null && label.Length > 1 && label[0] == '#';
 
@@ -67,12 +69,12 @@ namespace MuMech.UI
         /// the label green while that limiter acts and <paramref name="l"/> applies now (<paramref name="applies"/>).
         /// <paramref name="psg"/>: PSG ascents fly without the throttle and electric limits, so those rows hide.
         /// </summary>
-        public static KodeWindow.PropertyGrid ThrustLimits(KodeWindow w, UIObject parent, MechJebModuleThrustController t, IThrustLimits l,
+        public static KodeWindow.PropertyGrid ThrustLimits(KodeWindow w, IPart parent, MechJebModuleThrustController t, IThrustLimits l,
             Func<bool> applies, Func<bool> psg = null, bool jets = true) => ThrustLimits(w, parent, t, l, applies, out _, psg, jets);
 
         /// <summary>As above, with the "Keep limited throttle over" row in <paramref name="minThrottle"/>.</summary>
-        public static KodeWindow.PropertyGrid ThrustLimits(KodeWindow w, UIObject parent, MechJebModuleThrustController t, IThrustLimits l,
-            Func<bool> applies, out Layout minThrottle, Func<bool> psg = null, bool jets = true)
+        public static KodeWindow.PropertyGrid ThrustLimits(KodeWindow w, IPart parent, MechJebModuleThrustController t, IThrustLimits l,
+            Func<bool> applies, out IPart minThrottle, Func<bool> psg = null, bool jets = true)
         {
             KodeWindow.PropertyGrid g = w.Properties(parent);
             Switch(g, "#MechJeb_Ascent_checkbox12", () => l.LimitToPreventOverheats, v => l.LimitToPreventOverheats = v,
@@ -81,17 +83,17 @@ namespace MuMech.UI
                 LimiterTones.For(t, LimitMode.DYNAMIC_PRESSURE, applies)); //Limit to Max Q
             Switch(g, "#MechJeb_Ascent_checkbox16", () => l.LimitAcceleration, v => l.LimitAcceleration = v, l.MaxAcceleration, "m/s²", 55,
                 LimiterTones.For(t, LimitMode.ACCELERATION, applies)); //"Limit acceleration to"
-            Layout throttle = Switch(g, "#MechJeb_Ascent_checkbox17", () => l.LimitThrottle, v => l.LimitThrottle = v, l.MaxThrottle, "%", 55,
+            IPart throttle = Switch(g, "#MechJeb_Ascent_checkbox17", () => l.LimitThrottle, v => l.LimitThrottle = v, l.MaxThrottle, "%", 55,
                 () => LimiterTones.Throttle(t, l, applies)); //"Limit throttle to"
             minThrottle = MinThrottle(g, t, l, applies, 55); //"Keep limited throttle over"
 
-            Layout electric = ElectricLimit(w, g, t, l, applies, 55, out Layout hi);
+            IPart electric = ElectricLimit(w, g, t, l, applies, 55, out IPart hi);
 
             if (psg != null)
             {
-                w.Visible(throttle.gameObject, () => !psg());
-                w.Visible(electric.gameObject, () => !psg());
-                w.Visible(hi.gameObject, () => !psg());
+                w.Visible(throttle, () => !psg());
+                w.Visible(electric, () => !psg());
+                w.Visible(hi, () => !psg());
             }
 
             if (jets)
@@ -117,27 +119,27 @@ namespace MuMech.UI
         /// </code>
         /// Returns the first row; <paramref name="hi"/> is the second. Both dim while the switch is off.
         /// </summary>
-        public static Layout ElectricLimit(KodeWindow w, KodeWindow.PropertyGrid g, MechJebModuleThrustController t, IThrustLimits l,
-            Func<bool> applies, float width, out Layout hi)
+        public static IPart ElectricLimit(KodeWindow w, KodeWindow.PropertyGrid g, MechJebModuleThrustController t, IThrustLimits l,
+            Func<bool> applies, float width, out IPart hi)
         {
-            Layout electric = g.Switch("#MechJeb_NewUI_ElectricLimit", () => l.ElectricThrottle, v => l.ElectricThrottle = v,
-                tone: LimiterTones.Electric(t, applies), suffix: "#MechJeb_NewUI_ElectricLoRow"); //Electric limit, Lo
-            TMPro.TMP_InputField lo = EditFields.Field(w, electric, () => l.ElectricThrottleLo.Text, s => l.ElectricThrottleLo.Text = s, width,
+            IPart electric = KodeWindow.PartOf(g.Switch("#MechJeb_NewUI_ElectricLimit", () => l.ElectricThrottle, v => l.ElectricThrottle = v,
+                tone: LimiterTones.Electric(t, applies), suffix: "#MechJeb_NewUI_ElectricLoRow")); //Electric limit, Lo
+            TMPro.TMP_InputField lo = EditFields.Field(w, KodeWindow.UI(electric), () => l.ElectricThrottleLo.Text, s => l.ElectricThrottleLo.Text = s, width,
                 () => l.ElectricThrottleLo.IsParsed, label: "#MechJeb_NewUI_Label_ElectricLo", range: EditUi.Range(l.ElectricThrottleLo)); //Electric limit, low
-            UIText loUnit = KodeWindow.Label(electric, "%");
-            hi = g.Row();
+            IPart loUnit = KodeWindow.Label(electric, "%");
+            hi = KodeWindow.PartOf(g.Row());
             KodeWindow.Label(hi, "");
-            UIText hiLabel = KodeWindow.Label(hi, "#MechJeb_NewUI_ElectricHiRow"); //Hi
-            hiLabel.tmpText.alignment = TMPro.TextAlignmentOptions.Right;
+            IPart hiLabel = KodeWindow.Label(hi, "#MechJeb_NewUI_ElectricHiRow"); //Hi
+            KodeWindow.TextOf(hiLabel).alignment = TMPro.TextAlignmentOptions.Right;
             EditUi.Field(w, hi, () => l.ElectricThrottleHi, width, label: "#MechJeb_NewUI_Label_ElectricHi"); //Electric limit, high
             KodeWindow.Label(hi, "%");
-            g.Dim(lo.gameObject, loUnit.gameObject, () => !l.ElectricThrottle);
-            g.Dim(hi.gameObject, null, () => !l.ElectricThrottle);
+            g.Dim(lo.gameObject, KodeWindow.ObjectOf(loUnit), () => !l.ElectricThrottle);
+            g.Dim(KodeWindow.ObjectOf(hi), null, () => !l.ElectricThrottle);
             return electric;
         }
 
         /// <summary>[switch] Keep limited throttle over [min] %, yellow when the setting looks wrong for the fuel model.</summary>
-        public static Layout MinThrottle(KodeWindow.PropertyGrid g, MechJebModuleThrustController t, IThrustLimits l, Func<bool> applies,
+        public static IPart MinThrottle(KodeWindow.PropertyGrid g, MechJebModuleThrustController t, IThrustLimits l, Func<bool> applies,
             float width) =>
             Switch(g, "#MechJeb_Ascent_checkbox18", () => l.LimiterMinThrottle, v => l.LimiterMinThrottle = v, l.MinThrottle, "%", width,
                 () => LimiterTones.MinThrottle(t, l, applies)); //"Keep limited throttle over"
@@ -156,7 +158,7 @@ namespace MuMech.UI
         /// StagingController.AutostageSettingsInfoItem on <paramref name="r"/> (the controller's general rules, or a module's own):
         /// limit, delays, clamp, hot staging, solids, fairings, and under the grid the vessel's payload fairings.
         /// </summary>
-        public static KodeWindow.PropertyGrid AutostageSettings(KodeWindow w, UIObject parent, MechJebModuleStagingController s, IStagingRules r)
+        public static KodeWindow.PropertyGrid AutostageSettings(KodeWindow w, IPart parent, MechJebModuleStagingController s, IStagingRules r)
         {
             KodeWindow.PropertyGrid g = w.Properties(parent);
             Field(g, "#MechJeb_Ascent_label42", r.AutostageLimit, "", 40); //"Stop at stage #"
@@ -166,8 +168,8 @@ namespace MuMech.UI
                 () => r.ClampAutoStageThrustPct.IsParsed, FieldKind.Number, EditUi.Range(r.ClampAutoStageThrustPct)); //"Clamp AutoStage Thrust "
 
             Switch(g, "#MechJeb_Ascent_hotStaging", () => r.HotStaging, v => r.HotStaging = v); //"Support hotstaging"
-            Layout lead = Field(g, "#MechJeb_Ascent_leadTime", r.HotStagingLeadTime, "s", 50); //lead time
-            g.Dim(lead.gameObject, null, () => !r.HotStaging);
+            IPart lead = Field(g, "#MechJeb_Ascent_leadTime", r.HotStagingLeadTime, "s", 50); //lead time
+            g.Dim(KodeWindow.ObjectOf(lead), null, () => !r.HotStaging);
             Switch(g, "#MechJeb_Ascent_dropSolids", () => r.DropSolids, v => r.DropSolids = v, r.DropSolidsTwrPct, "% rocket accel", 50); //"Drop solids early"
 
             // last, so that the payload fairings below follow them
@@ -196,47 +198,48 @@ namespace MuMech.UI
         ///   Guessed by MechJeb               [Guess again]
         /// </code>
         /// </summary>
-        static void PayloadFairings(KodeWindow w, UIObject parent, MechJebModuleStagingController s)
+        static void PayloadFairings(KodeWindow w, IPart parent, MechJebModuleStagingController s)
         {
             var texts = new PayloadFairingTexts(s);
-            w.Section(parent, "#MechJeb_NewUI_PayloadFairings", false, content => PayloadFairingRows(w, content, s, texts),
+            w.Section(parent, "#MechJeb_NewUI_PayloadFairings", false, content => PayloadFairingRows(w, KodeWindow.PartOf(content), s, texts),
                 w.Root.name + "/PayloadFairings", texts.Summary); //Payload fairings
         }
 
-        static void PayloadFairingRows(KodeWindow w, Layout content, MechJebModuleStagingController s, PayloadFairingTexts texts)
+        static void PayloadFairingRows(KodeWindow w, IPart content, MechJebModuleStagingController s, PayloadFairingTexts texts)
         {
-            Layout list = KodeWindow.Panel(content);
-            UIText empty = KodeWindow.Label(content, "#MechJeb_NewUI_PayloadFairingsEmpty"); //No fairings on this vessel
+            IPart list = KodeWindow.Panel(content);
+            IPart empty = KodeWindow.Label(content, "#MechJeb_NewUI_PayloadFairingsEmpty"); //No fairings on this vessel
             w.Visible(empty, () => s.PayloadFairingGroups.Count == 0);
 
-            Layout bar = KodeWindow.Row(content);
+            IPart bar = KodeWindow.Row(content);
             w.BoundLabel(bar, Localizer.Format("#MechJeb_NewUI_PayloadFairingsGuessed"), texts.Status, true); //Guessed by MechJeb
             UIButton again = null;
-            again = KodeWindow.Button(bar, "#MechJeb_NewUI_PayloadFairingsGuessAgain", () => Dialogs.Confirm(again.gameObject,
+            again = KodeWindow.ObjectOf(KodeWindow.Button(bar, "#MechJeb_NewUI_PayloadFairingsGuessAgain", () => Dialogs.Confirm(again.gameObject,
                 "#MechJeb_NewUI_PayloadFairingsGuessAgain", "#MechJeb_NewUI_PayloadFairingsGuessAgainAsk", "#MechJeb_NewUI_PayloadFairingsGuessAgain",
-                s.GuessPayloadFairings)); //Guess again
+                s.GuessPayloadFairings))).GetComponent<UIButton>(); //Guess again
             GuidanceUi.Enable(w, again, () => s.PayloadFairingsDecided);
 
             // a row per fairing, from a pool: the fairings change with each staging and vessel switch. Row i shows fairing i.
+            GameObject listObject = KodeWindow.ObjectOf(list);
             int made = 0;
             w.AddSync(() =>
             {
                 int n = s.PayloadFairingGroups.Count;
-                for (; made < n && list.gameObject.activeInHierarchy; made++)
+                for (; made < n && listObject.activeInHierarchy; made++)
                     PayloadFairingRow(w, list, s, texts, made);
             });
         }
 
-        static void PayloadFairingRow(KodeWindow w, UIObject list, MechJebModuleStagingController s, PayloadFairingTexts texts, int i)
+        static void PayloadFairingRow(KodeWindow w, IPart list, MechJebModuleStagingController s, PayloadFairingTexts texts, int i)
         {
-            Layout row = KodeWindow.Row(list);
-            var box = w.CheckBox(row, "", () => s.PayloadFairingChosen(i), v => s.ChoosePayloadFairing(i, v),
+            IPart row = KodeWindow.Row(list);
+            IPart box = w.CheckBox(row, "", () => s.PayloadFairingChosen(i), v => s.ChoosePayloadFairing(i, v),
                 name: Localizer.Format("#MechJeb_NewUI_Label_PayloadFairing", i + 1)); //Payload fairing 1
             // the box's own row (with its empty label) keeps its size: the fairing's text follows the box, and the space beside
-            // the box toggles nothing
-            KodeWindow.RowOf(box).GetComponent<UIObject>().FlexibleLayout(false, false);
+            // the box toggles nothing (the box's part is that row)
+            KodeWindow.ObjectOf(box).GetComponent<UIObject>().FlexibleLayout(false, false);
             w.BoundLabel(row, () => texts.Row(i), true);
-            w.Visible(row.gameObject, () => i < s.PayloadFairingGroups.Count);
+            w.Visible(row, () => i < s.PayloadFairingGroups.Count);
         }
 
         /// <summary>

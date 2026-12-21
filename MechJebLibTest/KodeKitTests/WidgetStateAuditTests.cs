@@ -76,7 +76,8 @@ namespace MechJebLibTest.KodeKitTests
         }
 
         private const string ThemeTransition = "the theme's own transition on the button", FieldText = "EditField's text in the bad tone",
-            ThemeTransitionBox = "the theme's own transition on the box", ThemeTransitionField = "the theme's own transition on the field";
+            ThemeTransitionBox = "the theme's own transition on the box", ThemeTransitionField = "the theme's own transition on the field",
+            FieldLooks = "the theme's own transition on the field; its frame shows Focus, its text part Invalid";
 
         private static Site S(string widget, string part, Ch ch, StyleFlags own, StyleFlags raised, StyleFlags mask, string source, bool control = false) =>
             new Site { Widget = widget, Part = part, Channels = ch, Own = own, Raised = raised, Mask = mask, Control = control, Source = source };
@@ -112,7 +113,8 @@ namespace MechJebLibTest.KodeKitTests
             Follow("Switch3", StyleParts.SwitchKnob, Img, "KodeWindow.Layouts.cs Switch3: knob"),
 
             // a check box: its look is the theme's (Toggle style), its "check-box" part only fades the box with its tick (Fade)
-            S("Check box", StyleParts.CheckBox, Ch.Alpha, Selectable, N, N, "KodeWindow.cs CheckBox: StyledPart.Fade").Shows(H | P, ThemeTransitionBox),
+            S("Check box", StyleParts.CheckBox, Ch.Alpha, Selectable, O | D, All, "KodeWindow.cs CheckBox: StyledPart.Fade, bound without its control")
+                .Shows(H | P | O, ThemeTransitionBox + "; the toggle's tick shows On"),
 
             // a choice's cells and a toggle group's: On, Disabled (with the cell's button) and Highlighted (the keys' item) from the model
             S("Choice (Joined)", StyleParts.Segment, IT, Selectable, O | D | L, All, "KodeWindow.Layouts.cs Choice", true),
@@ -124,11 +126,15 @@ namespace MechJebLibTest.KodeKitTests
             S("Toggle group (Joined)", StyleParts.Segment, IT, Selectable, O | D | L, All, "KodeWindow.Choices.cs ToggleGroup", true),
             S("Toggle group (Chips)", StyleParts.Chip, IT, Selectable, O | D | L, All, "KodeWindow.Choices.cs ToggleGroup", true),
             S("Chip", StyleParts.Chip, IT, Selectable, O | D, All, "KodeWindow.Layouts.cs Chip (binder without its control)"),
+            Follow("Chip", StyleParts.ChipDot, Img, "KodeWindow.Layouts.cs Chip: the legend dot (its series colour its own fill)"),
+            // a selection grid's cells: the plain button's look and fade, the fill green on the chosen one (PaintFill)
+            S("Selection grid", StyleParts.ButtonChosen, Img, Selectable, O | D, All, "KodeWindow.cs SelectionGrid: the cell's Fade part with PaintFill", true)
+                .Shows(H | P, ThemeTransition),
 
-            // a stepper: its field (the field's Invalid is EditField's text colour) and its two buttons; the stepper's binder paints no
-            // part, it writes the three controls' interactable from the model's Disabled, which their Selectables give their parts
-            S("Stepper field", StyleParts.StepperField, Img, Selectable, I, N, "KodeWindow.Layouts.cs Stepper: field").Shows(I, FieldText),
-            S("Stepper button", StyleParts.StepperButton, IT, Selectable, N, N, "KodeWindow.Layouts.cs StepButton"),
+            // a stepper: its field (the field's Invalid is its text part's, from the field's own model) and its two buttons; the
+            // stepper's binder paints the three parts and writes their controls' interactable from the model's Disabled
+            S("Stepper field", StyleParts.StepperField, Img, Selectable, D | I, All, "KodeWindow.Layouts.cs Stepper: field", true).Shows(I, FieldText),
+            S("Stepper button", StyleParts.StepperButton, IT, Selectable, D, All, "KodeWindow.Layouts.cs StepButton", true),
 
             // title-bar buttons
             S("Title icon", StyleParts.TitleIcon, IT, Selectable, N, N, "KodeWindow.Layouts.cs TitleButton"),
@@ -150,8 +156,21 @@ namespace MechJebLibTest.KodeKitTests
             S("Breadcrumb more", StyleParts.Crumb, IT, Selectable, D | L, All | L, "Breadcrumb.cs: the … crumb (Expanded as Highlighted)", true),
 
             // the focus frame: an edit field's (Set) and a dialog stop's (mask Focus; Confirm's Disabled through its button)
-            S("Edit field", StyleParts.Field, Ch.Alpha, Selectable, N, N, "EditField.cs: StyledPart.Fade").Shows(H | P, ThemeTransitionField),
-            S("Edit field", StyleParts.FocusFrame, Img, N, F, F, "EditField.cs: frame.Set(Focus)"),
+            // an edit field: its model's Focus and Invalid (mask F | I; Disabled is the field's own) paint its fade part, its text part
+            // (Invalid: the bad tone) and its frame (Focus), made the first time the model is focused
+            S("Edit field", StyleParts.Field, Ch.Alpha, Selectable, F | I, F | I, "EditField.cs: StyledPart.Fade, BindField").Shows(H | P | F | I, FieldLooks),
+            S("Edit field", StyleParts.FieldText, Txt, N, F | I, F | I, "EditField.cs BindField: the field's text"),
+            S("Edit field", StyleParts.FocusFrame, Img, N, F | I, F | I, "EditField.cs BindField: the frame (Focus)"),
+            // an inline edit's text: Focus while editing, Invalid with it (set in the window's sync)
+            S("Inline edit", StyleParts.InlineText, Txt, N, F | I, F | I, "InlineEdit.cs: the text (Look sets Focus while editing, Invalid with it)"),
+            // a table's cells: the row of now (Set)
+            S("Table cell", StyleParts.TableCell, Txt, N, L, L, "TableGrid.cs: cells (Highlighted: the row of now)"),
+            // the tones: no flag, the part's name is its tone's variant (StyleParts.Toned), switched when the tone changes
+            S("Status bar", StyleParts.Status, Img, N, N, N, "KodeWindow.Layouts.cs StatusBar: the tint (its tone's variant)"),
+            S("Status bar", StyleParts.StatusEdge, Img, N, N, N, "KodeWindow.Layouts.cs StatusBar: the edge (its tone's variant)"),
+            S("Badge", StyleParts.Badge, IT, N, N, N, "KodeWindow.Layouts.cs Badge: the pill and its text (its tone's variant)"),
+            S("Tone text", StyleParts.ToneText, Txt, N, N, N, "KodeWindow.Layouts.cs TonePart: a toned text (its tone's variant)"),
+            S("Tone text (button)", StyleParts.ButtonToneText, Txt, N, N, N, "KodeWindow.Layouts.cs TonePart: a button's toned text"),
             S("Dialog button", StyleParts.FocusFrame, Img, N, F | D, F, "Dialog.cs: stop frames (mask Focus), Confirm's interactable", true),
             S("Dialog button", StyleParts.ButtonPrimary, IT, Selectable, N, N, "Dialog.cs: the stop's button"),
             S("Dialog input", StyleParts.FocusFrame, Img, N, F | I, F, "Dialog.cs: the input's frame (mask Focus; Invalid is EditField's text colour)").Shows(I, FieldText),
@@ -173,7 +192,13 @@ namespace MechJebLibTest.KodeKitTests
             S("Range thumb", StyleParts.RangeThumb, Img, Pointer, L, All, "KodeWindow.Numbers.cs RangeSlider: thumbs"),
 
             // a slider: its handle painted as a range thumb from the slider's root (the whole slider takes the pointer), the root fading it all
-            S("Slider", StyleParts.Slider, Img, Selectable, N, N, "KodeWindow.cs Slider: the handle, StyledPart.Add on the root"),
+            S("Slider", StyleParts.Slider, Img, Selectable, D, All, "KodeWindow.cs Slider: the handle, StyledPart.Add on the root (binder without its control)"),
+
+            // a folding section's chevron: right while folded, down while open (Expanded as Highlighted)
+            S("Fold section", StyleParts.FoldHeader, Img, N, L, All | L, "KodeWindow.Layouts.cs FoldSection: chevron"),
+
+            // an action bar's buttons: Disabled read from each button (no control), painted on its role part by emphasis
+            S("Action bar button", StyleParts.ButtonPrimary, IT, Selectable, D, All, "KodeWindow.Layouts.cs ActionBarRow (BindRows)"),
 
             // feedback
             S("Busy meter", StyleParts.BusyBar, Img, N, B, B, "KodeWindow.Feedback.cs BusyMeter: driver Set(Busy)"),
@@ -414,6 +439,9 @@ namespace MechJebLibTest.KodeKitTests
         /// </summary>
         private static readonly string[] ByDesign =
         {
+            "invisible: Action bar button: Focus over rest",
+            "invisible: Check box: Focus over On",
+            "invisible: Stepper field: Focus over Invalid",
             "invisible: Breadcrumb crumb: Focus over On",
             "invisible: Breadcrumb crumb: Focus over rest",
             "invisible: Breadcrumb more: Focus over Highlighted",
@@ -425,6 +453,11 @@ namespace MechJebLibTest.KodeKitTests
             "invisible: Button (Primary): Focus over rest",
             "invisible: Button (Selected): Focus over rest",
             "invisible: Button (plain): Focus over rest",
+            "invisible: Selection grid: Focus over On",
+            "invisible: Selection grid: Focus over rest",
+            // the edit starting shows in the field itself; its text keeps the read-out's colour where a skin's field text is the text
+            "invisible: Inline edit: Focus over rest",
+            "invisible: Inline edit: Focus over Invalid",
             "invisible: Canvas node remove: Focus over rest",
             "invisible: Check box: Focus over rest",
             "invisible: Chip: Focus over On",
@@ -561,19 +594,23 @@ namespace MechJebLibTest.KodeKitTests
             { "ComboBox.cs", 7 },
             { "CommandPalette.cs", 2 },
             { "Dialog.cs", 2 },
-            { "EditField.cs", 2 },
+            { "EditField.cs", 4 },
             { "FilePicker.cs", 1 },
             { "Graphs.cs", 1 },
+            { "InlineEdit.cs", 1 },
             { "KodeWindow.Choices.cs", 1 },
             { "KodeWindow.Feedback.cs", 7 },
             { "KodeWindow.Forms.cs", 1 },
-            { "KodeWindow.Layouts.cs", 12 },
+            { "KodeWindow.Layouts.cs", 21 },
             { "KodeWindow.MenuWidgets.cs", 6 },
             { "KodeWindow.Numbers.cs", 3 },
             { "KodeWindow.Split.cs", 2 },
-            { "KodeWindow.cs", 6 },
+            { "KodeWindow.cs", 8 },
             { "MenuPopup.cs", 2 },
             { "NodeCanvas.cs", 6 },
+            // the binder's own bind: it adds the part a slot declares (PartSlot.Style), whose looks are its widget's sites above
+            { "PartBinding.cs", 1 },
+            { "TableGrid.cs", 1 },
             { "TreeList.cs", 4 },
             { "VirtualList.cs", 1 }
         };

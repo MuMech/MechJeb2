@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using KodeKit.Headless;
 using KodeUI;
 using TMPro;
 using UnityEngine;
@@ -22,9 +23,17 @@ namespace KodeKit.Agent
         /// <c>{"fold": ref, "head": [...], "items": [...]}</c> a folding header, the controls in its header row (a summary; "head" left out when none) and its open content, <c>{"bar": [...]}</c> the title bar's
         /// controls (first), and <c>{"popover": [...]}</c> an open popover's panel (last); then "width", the window's width on the canvas, "styles", each control's style part by ref, "widths", each control's width on the canvas by ref (<see cref="ThemeAnswer"/>), and "icons", each icon button's icon by ref, an index in /icons (<see cref="IconsAnswer"/>). Shown objects only. Walked when the window
         /// is written whole: a text that changes without its window's list of controls changing is the one written then.
+        /// The outline, its texts and the styles come from the window's description (<see cref="WriteOutline"/>); the inside of a node
+        /// that has none of its own (a property grid's cells, what a widget is made of) from its objects. "width", "widths" and
+        /// "icons" are the uGUI view's own, read from its objects: the description holds no sizes or sprites.
         /// </summary>
         static void WriteLayout(JsonWriter j, KodeWindow w, List<Control> list, bool readouts)
         {
+            if (w.IsHeadlessWindow)
+            {
+                WriteHeadlessLayout(j, w, list, readouts);
+                return;
+            }
             layoutAnchors.Clear();
             layoutFolded.Clear();
             layoutAbove.Clear();
@@ -41,36 +50,15 @@ namespace KodeKit.Agent
                 for (Transform p = a.Key.transform.parent; p != null && p != stop; p = p.parent)
                     if (!layoutAbove.Add(p.gameObject))
                         break;
-            j.OpenArray("layout");
-            Transform title = w.TitleRow != null ? w.TitleRow.transform : null;
-            if (title != null)
-            {
-                // the title bar's controls (Close, the undo icons); its title is the window's "title"
-                j.Open().OpenArray("bar");
-                for (int i = 0; i < title.childCount; i++)
-                    if (title.GetChild(i).gameObject.activeSelf && layoutAnchors.TryGetValue(title.GetChild(i).gameObject, out Control c))
-                        j.Value(c.Ref);
-                j.CloseArray().Close();
-            }
-            Transform root = w.Root.transform;
-            for (int i = 0; i < root.childCount; i++)
-                if (root.GetChild(i) != title)
-                    LayoutNode(j, root.GetChild(i), false);
-            for (int p = 0; p < w.popovers.Count; p++)
-            {
-                if (w.popovers[p] == null || w.popovers[p].Panel == null || !w.popovers[p].IsOpen) continue;
-                j.Open().OpenArray("popover");
-                LayoutChildren(j, w.popovers[p].Panel, false);
-                j.CloseArray().Close();
-            }
-            j.CloseArray();
+            WriteOutline(j, w);
             // its width on the canvas, for a client that draws it as wide as the game does
             j.Prop("width", Mathf.Round(w.Root.rectTransform.rect.width));
             // the style part each control is painted as (the skin's rules for it in /theme)
             j.Open("styles");
             foreach (KeyValuePair<GameObject, Control> a in layoutAnchors)
             {
-                string part = StyleOf(a.Value, layoutAbove.Contains(a.Key));
+                SpecNode n = NodeOfControl(w, a.Value);
+                string part = StyleOf(a.Value, n != null ? outline.Holds(n) : layoutAbove.Contains(a.Key), n);
                 if (part != null) j.Prop(a.Value.Ref, part);
             }
             j.Close();
@@ -82,7 +70,198 @@ namespace KodeKit.Agent
             j.Close();
             // each icon button's icon (Close, Undo, Edit…), an index in /icons
             WriteIcons(j, layoutAnchors);
+            outline.Clear();
         }
+
+        // ---- a headless window (KodeWindow.HeadlessSpec): its nodes only ----
+
+        static readonly List<Control> headlessAnchored = new List<Control>();
+
+        /// <summary>
+        /// A headless window's "layout" and "styles", from its nodes alone (<see cref="SpecOutline"/>): it has no title bar, no width,
+        /// no "widths" and no "icons" (no uGUI view to measure). A page lays it out with its own CSS.
+        /// </summary>
+        static void WriteHeadlessLayout(JsonWriter j, KodeWindow w, List<Control> list, bool readouts)
+        {
+            outline.Clear();
+            headlessAnchored.Clear();
+            for (int i = 0; i < list.Count; i++)
+            {
+                Control c = list[i];
+                SpecNode n = c.Part ?? c.Node;
+                if (n == null || !readouts && c.Kind == "readout") continue;
+                outline.Anchor(n, c.Ref);
+                headlessAnchored.Add(c);
+            }
+            outlineJson.J = j;
+            outline.Write(outlineJson, w.Spec.Root, null, outlineSource);
+            outlineJson.J = null;
+            j.Open("styles");
+            foreach (Control c in headlessAnchored)
+            {
+                SpecNode n = c.Part ?? c.Node;
+                string part = StyleOf(c, outline.Holds(n), n);
+                if (part != null) j.Prop(c.Ref, part);
+            }
+            j.Close();
+            headlessAnchored.Clear();
+            outline.Clear();
+        }
+
+        /// <summary>
+        /// The controls of a headless window, from its shown nodes in the description's order: its commit targets (acted on through
+        /// <see cref="ControlActions"/>), its buttons and folding headers (through their models), read-outs, meters and a mod's kinds.
+        /// </summary>
+        static List<Control> CollectHeadless(KodeWindow w)
+        {
+            var list = new List<Control>();
+            string wref = RefOf(w);
+            foreach (SpecNode n in w.Spec.Root.Descendants())
+            {
+                if (n == w.Spec.Root || !n.Shown) continue;
+                Control c = HeadlessControl(w, wref, n);
+                if (c == null) continue;
+                c.Part = n;
+                c.Module = w.ModuleName;
+                list.Add(c);
+            }
+            return list;
+        }
+
+        static Control HeadlessControl(KodeWindow w, string wref, SpecNode n)
+        {
+            if (AgentKinds.Lists(n)) return FromNode(w, n, new Control(), new ControlInfo());
+            if (n.Target != null)
+            {
+                if (n.Target.Removed) return null;
+                ControlInfo info = ControlInfo.Of(n.Target);
+                var t = new Control
+                {
+                    Ref = wref + "." + n.Target.Key, Kind = info.Kind, Label = Clean(KodeWindow.ShownLabel(info.Label)), Description = info.Description,
+                    Value = info.Value, Items = info.Items, Sources = info.Sources, Id = n.Target.Id, Window = w, Target = n.Target,
+                    Actions = info.Actions, Error = info.Error, Enabled = info.Enabled && n.EnabledNow, Range = info.Range, Invalid = info.Invalid
+                };
+                return t;
+            }
+            if (n.Model is IAgentControl m)
+            {
+                // the model's, asked with its node's title as the label (which stays where the model holds none: a folding header; a
+                // meter takes it over its own); a label still empty: the tooltip, else the text near it
+                ControlInfo info = modelScratch;
+                info.Clear();
+                info.Description = null;
+                info.Label = KodeWindow.ShownLabel(n.Value != null ? n.Value() : n.Text);
+                m.Read(null, info);
+                string tip = n.Tip != null ? Clean(n.Tip()) : null;
+                string label = Clean(info.Label);
+                if (string.IsNullOrEmpty(label)) label = tip ?? SpecOutline.LabelNear(n, nodeText);
+                return new Control
+                {
+                    Ref = refs.Of(w.Serial, RefLetter(info.Kind), n.Serial), Kind = info.Kind, Label = label, Description = info.Description ?? tip,
+                    Id = n.Name, Window = w, Model = m, Value = info.Value, Items = info.Items, Sources = info.Sources, Range = info.Range,
+                    Invalid = info.Invalid, Error = info.Error, Enabled = info.Enabled && n.EnabledNow, Busy = info.Busy,
+                    Actions = info.Actions ?? NoActions
+                };
+            }
+            if (n.Kind == SpecKinds.Readout && n.Value != null)
+                return new Control
+                {
+                    Ref = refs.Of(w.Serial, 'r', n.Serial), Kind = "readout", Window = w, Label = SpecOutline.LabelNear(n, nodeText),
+                    Value = Clean(n.Value()), Actions = new string[0]
+                };
+            return null;
+        }
+
+        // ---- the outline from the window's description ----
+
+        static readonly SpecOutline outline = new SpecOutline();
+        static readonly OutlineJson outlineJson = new OutlineJson();
+        static readonly OutlineSource outlineSource = new OutlineSource();
+
+        /// <summary>
+        /// The node a listed control is: a mod's own node, else the node recorded for its anchor itself (null: none, a control drawn
+        /// inside a node, as a check box in its row or a button a table draws).
+        /// </summary>
+        static SpecNode NodeOfControl(KodeWindow w, Control c) => c.Node ?? w.NodeOf(c.Anchor);
+
+        /// <summary>
+        /// "layout" from the window's nodes (<see cref="SpecOutline"/>): each listed control placed by its node, the texts and the shapes
+        /// from the nodes' kinds, texts and visibility. What the description doesn't hold, the inside of a node no node describes (a
+        /// widget made of parts, a list's pooled rows, a control with no node of its own), comes from that node's GameObjects as before.
+        /// </summary>
+        static void WriteOutline(JsonWriter j, KodeWindow w)
+        {
+            outline.Clear();
+            foreach (KeyValuePair<GameObject, Control> a in layoutAnchors)
+            {
+                SpecNode n = NodeOfControl(w, a.Value);
+                if (n != null) outline.Anchor(n, a.Value.Ref);
+                else outline.Inside(w.NodeAt(a.Key.transform));
+            }
+            outlineJson.J = j;
+            outline.Write(outlineJson, w.Spec.Root, w.TitleNode, outlineSource);
+            outlineJson.J = null;
+        }
+
+        /// <summary>A node's text as shown (its value, else its localized text), cleaned; a folding header's title without its colon.</summary>
+        static string NodeText(SpecNode n)
+        {
+            string s = n.Value != null ? n.Value() : n.Text != null ? KodeWindow.Loc(n.Text) : null;
+            if (s != null && SpecOutline.HeaderOpen(n).HasValue) s = s.TrimEnd(':', ' ', '\u00A0');
+            return Clean(s);
+        }
+
+        // a headless window's control's ref letter, by its kind as the model lists it (b, d, m as a drawn window's; n: any other)
+        static char RefLetter(string kind) => kind == "button" ? 'b' : kind == "disclosure" ? 'd' : kind == "meter" ? 'm' : 'n';
+
+        static readonly System.Func<SpecNode, string> nodeText = NodeText;
+
+        sealed class OutlineJson : IOutlineWriter
+        {
+            public JsonWriter J;
+            public void Value(string s) => J.Value(s);
+            public void OpenObject() => J.Open();
+            public void CloseObject() => J.Close();
+
+            public void OpenArray(string name)
+            {
+                if (name == null) J.OpenArray();
+                else J.OpenArray(name);
+            }
+
+            public void CloseArray() => J.CloseArray();
+            public void Prop(string name, string value) => J.Prop(name, value);
+            public void Prop(string name, bool value) => J.Prop(name, value);
+            public void Prop(string name, int value) => J.Prop(name, value);
+        }
+
+        // what only a node's GameObjects hold: its text as shown, whether its object is active, and the cells of a property grid's row
+        sealed class OutlineSource : IOutlineSource
+        {
+            public string TextOf(SpecNode n) => NodeText(n);
+
+            // a view hidden by SetActive (a pooled row) is left out
+            public bool Shown(SpecNode n) => !(n.View is GameObject go) || go == null || go.activeSelf;
+
+            public bool Interior(IOutlineWriter j, SpecNode n, bool inRow, bool asNode)
+            {
+                if (!(n.View is GameObject go) || go == null) return false;
+                JsonWriter jw = ((OutlineJson)j).J;
+                if (asNode) LayoutNode(jw, go.transform, inRow);
+                else if (SpecOutline.IsPopover(n)) LayoutChildren(jw, go.transform, false);
+                else LayoutGroup(jw, go.transform, false);
+                return true;
+            }
+
+            public bool Cells(IOutlineWriter j, SpecNode row)
+            {
+                if (!(row.View is GameObject go) || go == null) return false;
+                RowCells(((OutlineJson)j).J, go.transform);
+                return true;
+            }
+        }
+
+        // ---- the inside of a node the description doesn't break down, from its objects ----
 
         // the controls inside a folding header's row, depth first (a summary read-out), opening "head" at the first
         static void HeadRefs(JsonWriter j, Transform t, ref bool head)
@@ -168,6 +347,17 @@ namespace KodeKit.Agent
             LayoutGroup(j, t, inRow);
         }
 
+        // a property grid row's cells, each its children in an array (a hidden cell empty)
+        static void RowCells(JsonWriter j, Transform row)
+        {
+            for (int i = 0; i < row.childCount; i++)
+            {
+                j.OpenArray();
+                if (row.GetChild(i).gameObject.activeSelf) LayoutNode(j, row.GetChild(i), true);
+                j.CloseArray();
+            }
+        }
+
         // an object's children in the node of its layout group: a table, a row, a grid, a column inside a row, else spliced in its parent's
         static void LayoutGroup(JsonWriter j, Transform t, bool inRow)
         {
@@ -185,12 +375,7 @@ namespace KodeKit.Agent
                     // a row that is a control itself (a meter's bar row): its ref, its cells the label and value around it
                     if (layoutAnchors.TryGetValue(row.gameObject, out Control rc)) j.Prop("control", rc.Ref);
                     j.OpenArray("cells");
-                    for (int i = 0; i < row.childCount; i++)
-                    {
-                        j.OpenArray();
-                        if (row.GetChild(i).gameObject.activeSelf) LayoutNode(j, row.GetChild(i), true);
-                        j.CloseArray();
-                    }
+                    RowCells(j, row);
                     j.CloseArray().Close();
                 }
                 j.CloseArray().Close();

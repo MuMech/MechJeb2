@@ -57,6 +57,8 @@ namespace MuMech.UI
             img.sprite = Sprite;
             KodeWindow.Styled(go, th => img.color = new Color(th.Text.r, th.Text.g, th.Text.b, 0.45f));
             var g = go.GetComponent<ResizeGrip>();
+            // the grip is the window's own: a node of the window's description, with its resize model
+            w.Record(w.Root, go, KodeKit.Headless.SpecKinds.Custom, g.Model);
             g.Model.Label = w.Behaviour.Frame.Label;
             g.Root = w.Root.rectTransform;
             g.Resized = resized;

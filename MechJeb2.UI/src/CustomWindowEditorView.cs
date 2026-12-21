@@ -268,26 +268,26 @@ namespace MuMech.UI
             }
             else checkedItems.Prune();
 
-            UIObject r = w.Root;
+            IPart r = KodeWindow.PartOf(w.Root);
 
-            Layout top = KodeWindow.Row(r);
+            IPart top = KodeWindow.Row(r);
             KodeWindow.Button(top, "#MechJeb_WindowEd_button1", ed.AddNewWindow, true); //New window
             if (Edited != null)
             {
-                UIButton delete = null;
+                IPart delete = null;
                 delete = KodeWindow.Button(top, "#MechJeb_WindowEd_button2", () => ConfirmDelete(delete), ButtonRole.Danger, true); //Delete window
             }
 
             // sharing: the edited window's configuration to the clipboard, or a new window from it
-            Layout share = KodeWindow.Row(r);
+            IPart share = KodeWindow.Row(r);
             if (Edited != null)
-                Tooltips.Add(KodeWindow.Button(share, "#MechJeb_NewUI_ExportWindow", ExportEdited, true).gameObject, "#MechJeb_NewUI_ExportWindow_tooltip"); //Export
-            Tooltips.Add(KodeWindow.Button(share, "#MechJeb_NewUI_ImportWindow", ImportFromClipboard, true).gameObject, "#MechJeb_NewUI_ImportWindow_tooltip"); //Import
+                KodeWindow.Tooltip(KodeWindow.Button(share, "#MechJeb_NewUI_ExportWindow", ExportEdited, true), "#MechJeb_NewUI_ExportWindow_tooltip"); //Export
+            KodeWindow.Tooltip(KodeWindow.Button(share, "#MechJeb_NewUI_ImportWindow", ImportFromClipboard, true), "#MechJeb_NewUI_ImportWindow_tooltip"); //Import
             // the edited window's read-outs as a Markdown table (also in that window's title menu)
             if (Edited != null)
-                Tooltips.Add(KodeWindow.Button(share, "#MechJeb_NewUI_CopyValuesMarkdown", () => //Copy values as Markdown
+                KodeWindow.Tooltip(KodeWindow.Button(share, "#MechJeb_NewUI_CopyValuesMarkdown", () => //Copy values as Markdown
                         // the values the window draws while it is open, else those something computes anyway
-                        InfoItemMenu.CopyWindowMarkdown(Edited, Edited.Enabled ? Edited.DrawnValue : null), true).gameObject,
+                        InfoItemMenu.CopyWindowMarkdown(Edited, Edited.Enabled ? Edited.DrawnValue : null), true),
                     "#MechJeb_NewUI_CopyWindowMarkdown_tooltip");
 
             if (Edited != null) BuildEditedWindow(w, r);
@@ -296,17 +296,17 @@ namespace MuMech.UI
             KodeWindow.Header(r, "#MechJeb_WindowEd_label5"); //Window presets:
             var presetNames = new string[CustomWindowPresets.presets.Length];
             for (int i = 0; i < presetNames.Length; i++) presetNames[i] = CustomWindowPresets.presets[i].name;
-            Layout pick = KodeWindow.Row(r);
-            new ComboBox(w, pick, () => ed.presetIndex, i => ed.presetIndex = i, () => presetNames, name: "#MechJeb_WindowEd_label5"); //Window presets
+            IPart pick = KodeWindow.Row(r);
+            new ComboBox(w, KodeWindow.UI(pick), () => ed.presetIndex, i => ed.presetIndex = i, () => presetNames, name: "#MechJeb_WindowEd_label5"); //Window presets
             KodeWindow.Button(pick, "#MechJeb_NewUI_Create", CreateFromPreset, ButtonRole.Primary); //Create
         }
 
         /// <summary>"Delete window" asks first: the window and its items go, and nothing brings them back.</summary>
-        void ConfirmDelete(UIButton from)
+        void ConfirmDelete(IPart from)
         {
             MechJebModuleCustomInfoWindow doomed = Edited;
             if (doomed == null) return;
-            Dialogs.Confirm(from.gameObject, "#MechJeb_NewUI_DeleteWindowTitle", //Delete window?
+            Dialogs.Confirm(KodeWindow.ObjectOf(from), "#MechJeb_NewUI_DeleteWindowTitle", //Delete window?
                 Localizer.Format("#MechJeb_NewUI_DeleteWindowMessage", doomed.GetName()), //The custom window "<<1>>" and its items will be deleted...
                 "#MechJeb_NewUI_Delete", () => //Delete
                 {
@@ -337,14 +337,16 @@ namespace MuMech.UI
         }
 
         /// <summary>The edited window's title, in a field; a change marks the window for saving.</summary>
-        static void TitleField(KodeWindow w, UIObject parent, MechJebModuleCustomInfoWindow edited) =>
-            EditFields.Field(w, parent, () => edited.title, s =>
+        static void TitleField(KodeWindow w, IPart parent, MechJebModuleCustomInfoWindow edited) =>
+            EditFields.Field(w, KodeWindow.UI(parent), () => edited.title, s =>
             {
                 s = MuUtils.SanitizeConfigText(s);
                 if (edited.title == s) return;
                 edited.title = s;
                 edited.Dirty = true;
             }, 120, label: "#MechJeb_WindowEd_Edtitle", kind: FieldKind.Text); //Title
+
+        static UIButton ButtonOf(IPart part) => KodeWindow.ObjectOf(part).GetComponent<UIButton>();
 
         string[] titles = new string[0];
 
@@ -361,32 +363,34 @@ namespace MuMech.UI
             return titles;
         }
 
-        void BuildEditedWindow(KodeWindow w, UIObject r)
+        void BuildEditedWindow(KodeWindow w, IPart r)
         {
             MechJebModuleCustomInfoWindow edited = Edited;
             List<ComputerModule> all = AllWindows;
 
             // the edited window picked from a dropdown, its title in a field
             KodeWindow.Header(r, "#MechJeb_NewUI_Window"); //Window
-            Layout pick = KodeWindow.Row(r);
-            new ComboBox(w, pick, () => all.IndexOf(edited), i => ed.editedWindow = (MechJebModuleCustomInfoWindow)all[i], WindowTitles, name: "#MechJeb_NewUI_Window"); //Window
+            IPart pick = KodeWindow.Row(r);
+            new ComboBox(w, KodeWindow.UI(pick), () => all.IndexOf(edited), i => ed.editedWindow = (MechJebModuleCustomInfoWindow)all[i], WindowTitles, name: "#MechJeb_NewUI_Window"); //Window
             TitleField(w, pick, edited);
 
             // where and how it shows
             KodeWindow.Header(r, "#MechJeb_NewUI_Display"); //Display
 
-            Layout showIn = KodeWindow.Row(r);
+            IPart showIn = KodeWindow.Row(r);
             KodeWindow.Label(showIn, "#MechJeb_WindowEd_label1"); //Show in:
             w.Toggle(showIn, "#MechJeb_WindowEd_checkbox1", () => edited.ShowInFlight, v => edited.ShowInFlight = v); //Flight
             w.Toggle(showIn, "#MechJeb_WindowEd_checkbox2", () => edited.ShowInEditor, v => edited.ShowInEditor = v); //Editor
 
-            Layout flags = KodeWindow.Row(r);
+            IPart flags = KodeWindow.Row(r);
             w.Toggle(flags, "#MechJeb_WindowEd_checkbox3", () => edited.IsOverlay, v => edited.IsOverlay = v); //Overlay
             w.Toggle(flags, "#MechJeb_WindowEd_checkbox4", () => edited.WindowLocked, v => edited.WindowLocked = v); //Locked
-            Tooltips.Add(w.Toggle(flags, "#MechJeb_WindowEd_checkbox8", () => edited.ClickThrough, v => edited.ClickThrough = v).gameObject, "#MechJeb_WindowEd_checkbox8_tooltip"); //Click through
+            IPart clickThrough = w.Toggle(flags, "#MechJeb_WindowEd_checkbox8", () => edited.ClickThrough, v => edited.ClickThrough = v); //Click through
+            // the tooltip goes on the switch itself (the part is its row)
+            Tooltips.Add(KodeWindow.ObjectOf(clickThrough).GetComponentInChildren<UnityEngine.UI.Toggle>(true).gameObject, "#MechJeb_WindowEd_checkbox8_tooltip");
 
             // Compact: off, the new UI's global setting, or on, whichever that one is
-            Layout compact = KodeWindow.Row(r);
+            IPart compact = KodeWindow.Row(r);
             KodeWindow.Label(compact, "#MechJeb_WindowEd_checkbox5"); //Compact
             string[] compactNames =
             {
@@ -395,8 +399,8 @@ namespace MuMech.UI
             w.Segmented(compact, compactNames, () => (int)edited.Compact, v => edited.Compact = (MechJebModuleCustomInfoWindow.CompactMode)v);
 
             // Width: Auto (fits the values) or Fixed, set with [−][field][+] px (1 px a press, 10 with Right Shift or Left Alt) or the window's resize grip
-            Layout width = KodeWindow.Row(r);
-            Tooltips.Add(KodeWindow.Label(width, "#MechJeb_NewUI_Width", true).gameObject, "#MechJeb_NewUI_Width_tooltip"); //Width
+            IPart width = KodeWindow.Row(r);
+            KodeWindow.Tooltip(KodeWindow.Label(width, "#MechJeb_NewUI_Width", true), "#MechJeb_NewUI_Width_tooltip"); //Width
             string auto = Localizer.Format("#MechJeb_NewUI_WidthAuto"), fixedName = Localizer.Format("#MechJeb_NewUI_WidthFixed");
             w.Switch(width, () => edited.WidthFixed, v => edited.WidthFixed = v);
             w.BoundLabel(width, auto.Length > fixedName.Length ? auto : fixedName, () => edited.WidthFixed ? fixedName : auto);
@@ -431,7 +435,7 @@ namespace MuMech.UI
             KodeWindow.Label(width, "px");
 
             // Color: [x] Text [x] Background (exclusive), with the picker under them
-            Layout color = KodeWindow.Row(r);
+            IPart color = KodeWindow.Row(r);
             KodeWindow.Label(color, "#MechJeb_WindowEd_label2"); //Color:
             w.Toggle(color, "#MechJeb_WindowEd_checkbox6", () => ed.editingText, v => //Text
             {
@@ -454,14 +458,17 @@ namespace MuMech.UI
             // the window's items: click to select, drag to reorder (the buttons stay, for one place at a time and for the bridge)
             // the label, and the toggle column's "all" box at the end of its line: check rows to remove or move them together (a
             // click, no modifier key)
-            Layout checkAll = KodeWindow.Row(r);
+            IPart checkAll = KodeWindow.Row(r);
             KodeWindow.Label(checkAll, "#MechJeb_WindowEd_label3", true); //Window contents (click to edit):
-            Tooltips.Add(KodeWindow.RowOf(SelectionColumn.AllBox(w, checkAll, checkedItems, "#MechJeb_NewUI_SelectAll")), "#MechJeb_NewUI_SelectItems_tooltip"); //All
+            KodeWindow.Tooltip(KodeWindow.PartOf(KodeWindow.RowOf(SelectionColumn.AllBox(w, KodeWindow.UI(checkAll), checkedItems, "#MechJeb_NewUI_SelectAll"))), "#MechJeb_NewUI_SelectItems_tooltip"); //All
             shownSelected = -1;
             shownHeaderText = null;
-            contentsList = VirtualList.ListRows(w, r, 200, edited.items.Count, i => edited.items[i].ListName, i => ed.selectedItemIndex = i, BindContentsRow);
+            contentsList = VirtualList.ListRows(w, KodeWindow.UI(r), 200, edited.items.Count, i => edited.items[i].ListName, i => ed.selectedItemIndex = i, BindContentsRow);
             itemsTarget = w.Target("ItemList", ItemCount, _ => { }, "#MechJeb_WindowEd_label3");
             itemsTarget.Control = contentsList.View;
+            // the list's node in the window's description carries the edits' target
+            KodeKit.Headless.SpecNode listNode = w.NodeOf(contentsList.View.gameObject);
+            if (listNode != null) listNode.Target = itemsTarget;
             itemsTarget.State = new ItemsState(this);
             reorder = new ReorderModel(() => edited.items.Count, MoveItem);
             // the list's edits, for a host (the agent bridge): moves, and adds from the registry list (made below)
@@ -476,10 +483,11 @@ namespace MuMech.UI
                 i => i < edited.items.Count ? edited.items[i].ListName : null, "#MechJeb_NewUI_SelectRow"); //Select <<1>>
             w.AddSync(SyncSelection);
 
-            Layout edit = KodeWindow.Row(r);
-            UIButton remove = KodeWindow.Button(edit, "#MechJeb_WindowEd_button3", RemoveSelected, true); //Remove
-            UIButton up = KodeWindow.Button(edit, "#MechJeb_WindowEd_button4", () => MoveSelected(-1), true); //Move up
-            UIButton down = KodeWindow.Button(edit, "#MechJeb_WindowEd_button5", () => MoveSelected(1), true); //Move down
+            IPart edit = KodeWindow.Row(r);
+            // the buttons, whose texts the sync writes
+            UIButton remove = ButtonOf(KodeWindow.Button(edit, "#MechJeb_WindowEd_button3", RemoveSelected, true)); //Remove
+            UIButton up = ButtonOf(KodeWindow.Button(edit, "#MechJeb_WindowEd_button4", () => MoveSelected(-1), true)); //Move up
+            UIButton down = ButtonOf(KodeWindow.Button(edit, "#MechJeb_WindowEd_button5", () => MoveSelected(1), true)); //Move down
             // with rows checked, the buttons act on them and say how many: "Remove (3)"
             int shownChecked = 0;
             w.AddSync(() =>
@@ -492,8 +500,8 @@ namespace MuMech.UI
                 down.Text(n > 0 ? Localizer.Format("#MechJeb_NewUI_MoveDownChecked", n) : KodeWindow.Loc("#MechJeb_WindowEd_button5")); //Move down (<<1>>)
             });
             // the selected value on the clipboard (also in a value's context menu, a right-click in its window)
-            UIButton copy = KodeWindow.Button(edit, "#MechJeb_NewUI_Menu_CopyValue", () => InfoItemMenu.CopySelected(ed), true); //Copy value
-            var copyButton = copy.GetComponent<UnityEngine.UI.Button>();
+            IPart copy = KodeWindow.Button(edit, "#MechJeb_NewUI_Menu_CopyValue", () => InfoItemMenu.CopySelected(ed), true); //Copy value
+            var copyButton = KodeWindow.ObjectOf(copy).GetComponent<UnityEngine.UI.Button>();
             w.AddSync(() =>
             {
                 int i = ed.selectedItemIndex;
@@ -502,26 +510,26 @@ namespace MuMech.UI
             });
 
             // the selected header's text
-            Layout header = KodeWindow.Row(r);
+            IPart header = KodeWindow.Row(r);
             KodeWindow.Label(header, "#MechJeb_WindowEd_HeaderText"); //Header text:
-            EditFields.Field(w, header, () => ed.SelectedHeader()?.Text ?? "", s => ed.SetHeaderText(ed.SelectedHeader(), s), 120, kind: FieldKind.Text);
-            w.Visible(header.gameObject, () => ed.SelectedHeader() != null);
+            EditFields.Field(w, KodeWindow.UI(header), () => ed.SelectedHeader()?.Text ?? "", s => ed.SetHeaderText(ed.SelectedHeader(), s), 120, kind: FieldKind.Text);
+            w.Visible(header, () => ed.SelectedHeader() != null);
 
             // the registry: pick a category ("All" first: every item, as a tree by category), click an item to add it
             KodeWindow.Label(r, "#MechJeb_WindowEd_label4"); //Click an item to add it to the info window:
             string[] categoryNames = new string[MechJebModuleCustomWindowEditor.categories.Length + 1];
             categoryNames[0] = KodeWindow.Loc("#MechJeb_NewUI_CategoryAll"); //All
             Array.Copy(MechJebModuleCustomWindowEditor.categories, 0, categoryNames, 1, categoryNames.Length - 1);
-            new ComboBox(w, r, () => ed.itemCategoryAll ? 0 : (int)ed.itemCategory + 1, i =>
+            new ComboBox(w, KodeWindow.UI(r), () => ed.itemCategoryAll ? 0 : (int)ed.itemCategory + 1, i =>
             {
                 ed.itemCategoryAll = i == 0;
                 if (i > 0) ed.itemCategory = (InfoItem.Category)(i - 1);
             }, () => categoryNames, name: "#MechJeb_NewUI_Label_Category"); //Category
 
             // a filter over the category's items: type "apo" and only the matching rows stay, the best match first
-            Layout filterRow = KodeWindow.Row(r);
+            IPart filterRow = KodeWindow.Row(r);
             KodeWindow.Label(filterRow, "#MechJeb_NewUI_Filter"); //Filter:
-            EditFields.Field(w, filterRow, () => ed.itemFilter, s =>
+            EditFields.Field(w, KodeWindow.UI(filterRow), () => ed.itemFilter, s =>
             {
                 ed.itemFilter = s ?? "";
                 ApplyRegistryFilter();
@@ -568,7 +576,7 @@ namespace MuMech.UI
         }
 
         // one category: a virtual list (only the rows in view are built) bound to the filter's results by rank
-        void BuildRegistryList(KodeWindow w, UIObject r, MechJebModuleCustomInfoWindow edited)
+        void BuildRegistryList(KodeWindow w, IPart r, MechJebModuleCustomInfoWindow edited)
         {
             registryTree = null;
             var labels = new List<string>();
@@ -582,13 +590,13 @@ namespace MuMech.UI
             }
             registryFilter = new FuzzyFilter(labels.ToArray(), keys.ToArray());
             registryFilter.Apply(ed.itemFilter);
-            registryList = VirtualList.ListRows(w, r, 160, registryFilter.Results.Count, RegistryLabelAt,
+            registryList = VirtualList.ListRows(w, KodeWindow.UI(r), 160, registryFilter.Results.Count, RegistryLabelAt,
                 rank => transfer.Transfer(rank, edited.items.Count, KodeWindow.Pointer));
         }
 
         // "All": every category a branch (closed until clicked), its items the leaves, on a virtual list of the visible rows; the
         // filter opens the branches with a match and closes the others; a branch row is neither added nor dragged
-        void BuildRegistryTree(KodeWindow w, UIObject r, MechJebModuleCustomInfoWindow edited)
+        void BuildRegistryTree(KodeWindow w, IPart r, MechJebModuleCustomInfoWindow edited)
         {
             registryFilter = null;
             registryItems.Clear();
@@ -610,7 +618,7 @@ namespace MuMech.UI
             }
             tree.Find(ed.itemFilter);
             UpdateBranchLabels(tree);
-            registryTree = new TreeList<InfoItem>(w, r, 160, tree, row => row.Node.IsBranch ? BranchLabel(row.Node) : row.Node.Label,
+            registryTree = new TreeList<InfoItem>(w, KodeWindow.UI(r), 160, tree, row => row.Node.IsBranch ? BranchLabel(row.Node) : row.Node.Label,
                 (node, row) => transfer.Transfer(row, edited.items.Count, KodeWindow.Pointer));
             registryTree.Folded += () => registryDrag?.Cancel();
             registryList = registryTree.List;

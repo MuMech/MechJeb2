@@ -263,8 +263,55 @@ namespace KodeKit.Headless
     /// is clean and valid. Nothing here allocates per frame beyond what the validators and rules do.</item>
     /// </list>
     /// </summary>
-    public sealed class FormModel : IPartProps
+    public sealed class FormModel : IPartProps, IAgentControl
     {
+        // ---- the agent bridge: a form, clean or dirty as the value (validity is in the error, and in Apply's refusal), the form-wide
+        // error when shown, else the first field's; apply (every draft as one change, or why not), revert, defaults ----
+
+        string IAgentControl.Kind(CommitTarget target) => "form";
+
+        void IAgentControl.Read(CommitTarget target, ControlInfo into)
+        {
+            into.Kind = "form";
+            into.Label = Label;
+            into.Value = Dirty ? "dirty" : "clean";
+            into.Error = FormErrorShown ?? FirstShownError();
+            into.Actions = AgentControl.FormActions;
+        }
+
+        // the first field's shown error (null: none)
+        string FirstShownError()
+        {
+            for (int i = 0; i < Fields.Count; i++)
+            {
+                string e = Fields[i].Error.Shown;
+                if (e != null) return e;
+            }
+            return null;
+        }
+
+        bool IAgentControl.Run(CommitTarget target, string action, string[] args, ChangeSource source, out string refusal)
+        {
+            refusal = null;
+            switch (action)
+            {
+                case "apply":
+                    if (Apply(source)) return true;
+                    if (!Valid) refusal = "the form is not valid" + (FormErrorShown != null ? ": " + FormErrorShown : "");
+                    else if (!Dirty) refusal = "nothing to apply";
+                    else refusal = BlockedField is string blocked ? "the field " + blocked + " can't be written now (disabled or read-only)" : "refused";
+                    return true;
+                case "revert":
+                    refusal = Revert(source) ? null : "nothing to revert";
+                    return true;
+                case "defaults":
+                    refusal = Defaults(source) ? null : "no default changes anything";
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
         readonly List<IFormField> fields = new List<IFormField>();
         readonly List<Func<string>> rules = new List<Func<string>>();
         readonly CommitTarget<FormSnapshot> target;
@@ -657,9 +704,9 @@ namespace KodeKit.Headless
         {
             new PartSlot("form", PartRole.Group),
             null,
-            new PartSlot("apply", PartRole.Button),
-            new PartSlot("revert", PartRole.Button),
-            new PartSlot("defaults", PartRole.Button)
+            new PartSlot("apply", PartRole.Button, style: StyleParts.Button),
+            new PartSlot("revert", PartRole.Button, style: StyleParts.Button),
+            new PartSlot("defaults", PartRole.Button, style: StyleParts.Button)
         };
 
         readonly PartsClock clock = new PartsClock();

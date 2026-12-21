@@ -1,3 +1,5 @@
+// KodeKit's own uGUI factories build on each other: their [Obsolete] (for other mods' views) is not for KodeKit itself
+#pragma warning disable CS0618
 using System;
 using System.Collections.Generic;
 using KodeKit.Headless;
@@ -39,6 +41,7 @@ namespace KodeKit
         /// (<see cref="StyleFlags.Busy"/>, as <see cref="Pending"/> does from the button's model); <see cref="SpinnerView.SetBusy"/> only
         /// starts and stops its turning (nothing runs per frame while not busy) and takes its place in the layout (none while not busy).
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public static SpinnerView Spinner(UIObject parent)
         {
             var go = new GameObject("Spinner", typeof(RectTransform), typeof(Image), typeof(LayoutElement)) { layer = parent.gameObject.layer };
@@ -134,6 +137,7 @@ namespace KodeKit
         /// full, or over its left half while it is half full. The model is read once a frame while the pips are shown, and the icons
         /// change only when it did. The tooltip is its sentence ("3.5 of 5").
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Layout Pips(UIObject parent, Headless.PipsModel model)
         {
             Layout row = parent.Add<Layout>("Pips");
@@ -226,6 +230,7 @@ namespace KodeKit
                 model.Sync();
             });
             Tooltips.Add(row.gameObject, () => model.Text);
+            Record(parent, row.gameObject, SpecKinds.Pips, model);
             return row;
         }
 
@@ -237,15 +242,23 @@ namespace KodeKit
         }
 
         /// <summary>Pips of <paramref name="count"/> with <paramref name="value"/> filled, and their model.</summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Layout Pips(UIObject parent, Func<double> value, int count, out Headless.PipsModel model, bool halves = false, string label = null)
         {
-            var m = model = new Headless.PipsModel(value, count, halves);
+            model = PipsModelOf(value, count, halves, label);
+            return Pips(parent, model);
+        }
+
+        // the pips' model, named by its label as shown (it follows a language switch)
+        Headless.PipsModel PipsModelOf(Func<double> value, int count, bool halves, string label)
+        {
+            var m = new Headless.PipsModel(value, count, halves);
             if (label != null)
             {
                 m.Label = ShownLabel(label);
                 Behaviour.AddRelocalize(() => m.Label = ShownLabel(label));
             }
-            return Pips(parent, m);
+            return m;
         }
     }
 

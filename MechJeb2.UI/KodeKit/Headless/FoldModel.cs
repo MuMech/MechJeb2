@@ -23,8 +23,32 @@ namespace KodeKit.Headless
     /// panel, a region that is there only while open.</item>
     /// </list>
     /// </summary>
-    public sealed class FoldModel : IPartProps
+    public sealed class FoldModel : IPartProps, IAgentControl, IAgentNode
     {
+        // ---- the agent bridge: a folding header (disclosure), its node's title as the label, open or closed as the value; expand,
+        // collapse, toggle ----
+
+        string IAgentControl.Kind(CommitTarget target) => "disclosure";
+
+        string IAgentNode.ShownText => null;
+
+        bool? IAgentNode.Open => open;
+
+        void IAgentControl.Read(CommitTarget target, ControlInfo into)
+        {
+            into.Kind = "disclosure";
+            into.Value = IsOpen ? "open" : "closed";
+            into.Actions = AgentControl.FoldActions;
+        }
+
+        bool IAgentControl.Run(CommitTarget target, string action, string[] args, ChangeSource source, out string refusal)
+        {
+            refusal = null;
+            if (action == "toggle" || action == "expand" && !IsOpen || action == "collapse" && IsOpen) Toggle(source);
+            else if (action != "expand" && action != "collapse") refusal = "a header takes expand, collapse or toggle";
+            return true;
+        }
+
         readonly Disclosure<string> folds;
         readonly string key;
         bool open;
@@ -97,7 +121,10 @@ namespace KodeKit.Headless
         /// <summary>The slot of the panel.</summary>
         public const int PanelSlot = 1;
 
-        static readonly PartSlot[] Slots = { new PartSlot("header", PartRole.Button), new PartSlot("panel", PartRole.Region) };
+        /// <summary>The slot of the header.</summary>
+        public const int HeaderSlot = 0;
+
+        static readonly PartSlot[] Slots = { new PartSlot("header", PartRole.Button, style: StyleParts.FoldHeader), new PartSlot("panel", PartRole.Region) };
         readonly PartsClock clock = new PartsClock();
 
         /// <summary>Moves at every change of the open state.</summary>

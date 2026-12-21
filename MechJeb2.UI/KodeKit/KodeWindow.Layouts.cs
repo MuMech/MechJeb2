@@ -1,9 +1,15 @@
+// KodeKit's own uGUI factories build on each other: their [Obsolete] (for other mods' views) is not for KodeKit itself
+#pragma warning disable CS0618
 using System;
 using KodeUI;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
+using SpecKinds = KodeKit.Headless.SpecKinds;
+using SpecNode = KodeKit.Headless.SpecNode;
+using IPart = KodeKit.Headless.IPart;
+using SpecRecorders = KodeKit.Headless.SpecRecorders;
 
 namespace KodeKit
 {
@@ -56,6 +62,7 @@ namespace KodeKit
         /// A section header: small, upper case, in the theme's header colour. Hidden when <see cref="ShowHeaders"/> is off
         /// (the setting "Section headers"), unless <paramref name="always"/>.
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public static UIText Header(UIObject parent, string text, bool always = false)
         {
             // labels that become headers often end in a colon ("Mode:"); a header doesn't need it
@@ -72,10 +79,18 @@ namespace KodeKit
                 t.tmpText.fontStyle = th.HeaderUpper ? FontStyles.Bold | FontStyles.UpperCase : FontStyles.Bold;
             });
             t.gameObject.SetActive(always || ShowHeaders);
+            // the label's own node becomes a header's
+            UnrecordIn(parent, t.gameObject);
+            TMP_Text shownText = t.tmpText;
+            SpecNode n = RecordIn(parent, t.gameObject, SpecKinds.Header, text: text)?.ReadsValue(() => shownText != null ? shownText.text : null);
+            // shown as built: always, or while the "Section headers" setting is on
+            bool shown = always || ShowHeaders;
+            n?.AddVisible(() => shown);
             return t;
         }
 
         /// <summary>A hairline across the parent, in the theme's rule colour.</summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public static Image Rule(UIObject parent)
         {
             GameObject go = Child(parent.transform, "Rule", typeof(Image), typeof(LayoutElement));
@@ -85,19 +100,25 @@ namespace KodeKit
             var img = go.GetComponent<Image>();
             img.raycastTarget = false;
             Styled(go, th => img.color = th.Rule);
+            RecordIn(parent, go, SpecKinds.Rule);
             return img;
         }
 
         // ---- buttons with a role ----
 
         /// <summary>A button whose look says what it does: the main action, a destructive one, or a selected choice.</summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public static UIButton Button(UIObject parent, string text, Action onClick, ButtonRole role, bool flexible = false) =>
             Role(Button(parent, text, onClick, flexible), role);
 
         /// <summary>Gives a button a fixed role (primary, danger).</summary>
         public static UIButton Role(UIButton b, ButtonRole role)
         {
-            if (role != ButtonRole.Normal) RolePart(b, role);
+            if (role != ButtonRole.Normal)
+            {
+                RolePart(b, role);
+                PartIn(b, b.gameObject, RolePartName(role));
+            }
             return b;
         }
 
@@ -120,12 +141,15 @@ namespace KodeKit
         {
             ButtonRole shown = role();
             StyledPart part = RolePart(b, shown);
+            SpecNode node = NodeOf(b.gameObject);
+            if (node != null) node.Part = RolePartName(shown);
             syncs.Add(() =>
             {
                 ButtonRole r = role();
                 if (r == shown) return;
                 shown = r;
                 part.Part = RolePartName(r);
+                if (node != null) node.Part = RolePartName(r);
             });
         }
 
@@ -135,6 +159,7 @@ namespace KodeKit
         /// An on/off switch: a pill track in the accent colour when on, with a knob that moves across. <paramref name="label"/> names it
         /// (a '#key' or a text; null: the label right before it in its row, <see cref="LabelBefore"/>).
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Toggle Switch(UIObject parent, Func<bool> get, Action<bool> set, string label = null)
         {
             label = label ?? LabelBefore(parent);
@@ -160,6 +185,7 @@ namespace KodeKit
             trackPart.Follower(knobGo, Headless.StyleParts.SwitchKnob, knob);
             // the track's On (and Disabled) from the model's part props; the knob's place is drawn here
             new Headless.PartBinder(model).Bind(0, 0, trackPart, toggle);
+            Record(parent, go, target.Kind, model, Headless.StyleParts.Switch, target: target);
 
             void Look(Theme th)
             {
@@ -185,7 +211,7 @@ namespace KodeKit
             Styled(go, th =>
             {
                 float h = Mathf.Round(th.FontSize + 1);
-                le.minWidth = le.preferredWidth = Mathf.Round(h * 1.8f);
+                le.minWidth = le.preferredWidth = Mathf.Round(h * th.Metrics.SwitchAspect);
                 le.minHeight = le.preferredHeight = h;
                 krt.sizeDelta = new Vector2(h - 4, h - 4);
                 Look(th);
@@ -199,6 +225,7 @@ namespace KodeKit
         /// A click on a third of the track moves the knob there. The right position is "on", in the accent colour.
         /// </summary>
         /// <param name="label">Its name (a '#key' or a text; null: the label right before it in its row).</param>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Button Switch3(UIObject parent, string[] names, Func<int> get, Action<int> set, string label = null)
         {
             label = label ?? LabelBefore(parent);
@@ -239,12 +266,13 @@ namespace KodeKit
             Styled(go, th =>
             {
                 float h = Mathf.Round(th.FontSize + 1);
-                le.minWidth = le.preferredWidth = Mathf.Round(h * 2.7f);
+                le.minWidth = le.preferredWidth = Mathf.Round(h * th.Metrics.Switch3Aspect);
                 le.minHeight = le.preferredHeight = h;
                 krt.sizeDelta = new Vector2(h - 4, h - 4);
                 Look(th);
             });
             syncs.Add(() => model.Sync());
+            Record(parent, go, target.Kind, model, Headless.StyleParts.Switch, target: target);
             BoundLabel(parent, () => model.ShownName);
             return button;
         }
@@ -273,6 +301,7 @@ namespace KodeKit
         }
 
         /// <summary>A switch on the left and its label (a click on the label flips it too).</summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Toggle SwitchRow(UIObject parent, string text, Func<bool> get, Action<bool> set) => SwitchToggle(parent, text, get, set, null);
 
         /// <summary>
@@ -288,12 +317,24 @@ namespace KodeKit
             LabelFlips(label, t);
             Labelled(t, text);
             if (green != null) ToneText(label, () => green() ? Tone.Good : Tone.Normal);
+            // one node for the row: the switch it holds recorded its own, and the label is a part of the row
+            Headless.CommitTarget target = Commits.Find(t);
+            UnrecordIn(parent, row.gameObject);
+            if (target != null) Record(parent, row.gameObject, target.Kind, target.Model, Headless.StyleParts.Switch, target: target);
+            else Record(parent, row.gameObject, SpecKinds.Row);
             return t;
         }
 
         // the label of the control's commit target, its id from the label, for an observer that names controls, and the label of
         // the model that draws it (as shown), for its description
-        void Labelled(object control, string label) => LabelTarget(Commits.Find(control), label);
+        void Labelled(object control, string label)
+        {
+            Headless.CommitTarget target = Commits.Find(control);
+            LabelTarget(target, label);
+            // a widget named after it was built: its node takes the name
+            SpecNode n = NodeOfTarget(target);
+            if (n != null && string.IsNullOrEmpty(n.Text)) n.Text = target.Label;
+        }
 
         /// <summary>
         /// Names <paramref name="control"/> (a KodeKit widget on this window's commit path) for its description and an observer, as a
@@ -319,14 +360,22 @@ namespace KodeKit
         /// returns, remembered per window and title for the session. With the "Section headers" setting off there is no
         /// header, and the panel always shows.
         /// </summary>
-        public Layout Group(UIObject parent, string title, bool open = true) =>
-            ShowHeaders ? FoldSection(parent, title, open, Root.name + "/" + title, false) : Panel(parent);
+        [Obsolete("use the IPart overload; see USING Changes")]
+        public Layout Group(UIObject parent, string title, bool open = true)
+        {
+            if (ShowHeaders) return FoldSection(parent, title, open, Root.name + "/" + title, false, null, SpecKinds.Group);
+            Layout panel = Panel(parent);
+            // no header, so no fold model: a column that carries the group's title
+            UnrecordIn(parent, panel.gameObject);
+            Record(parent, panel.gameObject, SpecKinds.Column, text: title);
+            return panel;
+        }
 
         /// <summary>
         /// The look of <see cref="Section"/> and <see cref="Group"/>: a chevron (down: open, right: folded) and a header. With a
         /// <paramref name="summary"/>, the header ends in that line, cut with "…" where the header ends.
         /// </summary>
-        Layout FoldSection(UIObject parent, string title, bool open, string key, bool lazy, Func<string> summary = null)
+        Layout FoldSection(UIObject parent, string title, bool open, string key, bool lazy, Func<string> summary = null, string kind = SpecKinds.Section)
         {
             var fold = new Headless.FoldModel(sectionState, key, open) { Label = ShownLabel(title) };
             // a localized title follows a language switch in the model too (the header's text is relocalized by Header)
@@ -334,8 +383,6 @@ namespace KodeKit
             open = fold.IsOpen;
             Layout header = Row(parent);
             GameObject chevGo = Child(header.transform, "Chevron", typeof(Image), typeof(LayoutElement));
-            var chevron = chevGo.GetComponent<Image>();
-            chevron.sprite = Sprites.ChevronDown;
             var cle = chevGo.GetComponent<LayoutElement>();
             UIText label = Header(header, title, true);
             UIText summaryText = null;
@@ -349,31 +396,30 @@ namespace KodeKit
             Layout content = Panel(parent);
             content.gameObject.SetActive(open || !lazy);
 
-            void Look(Theme th)
-            {
-                cle.minWidth = cle.preferredWidth = cle.minHeight = cle.preferredHeight = Mathf.Round(th.FontSize * 0.75f);
-                chevron.color = th.Header;
-                chevGo.transform.localRotation = Quaternion.Euler(0, 0, fold.IsOpen ? 0 : 90);
-            }
+            // the chevron's size; its sprite (right: folded, down: open) and colour are its part's, painted from the header's Expanded
+            Styled(chevGo, th => cle.minWidth = cle.preferredWidth = cle.minHeight = cle.preferredHeight = Mathf.Round(th.FontSize * 0.75f));
+            StyledPart chevron = StyledPart.Add(chevGo, Headless.StyleParts.FoldHeader, chevGo.GetComponent<Image>());
+            new Headless.PartBinder(fold, expandedAs: Headless.StyleFlags.Highlighted).Bind(Headless.FoldModel.HeaderSlot, 0, chevron);
+            ExpectBound(fold, "FoldSection");
 
-            // the view follows the model: the panel and the chevron show what it says
+            // the view follows the model: the panel shows what it says
+            SpecNode node = null;
             fold.Changed += (o, source) =>
             {
-                content.gameObject.SetActive(o);
-                Look(Th);
+                // shown open, unless the section is hidden whole (Visible on its part)
+                content.gameObject.SetActive(o && (node == null || node.VisibleNow));
                 ReportFold(header, title, o, source);
             };
 
             void Flip() => fold.Toggle(Pointer);
 
-            Styled(chevGo, Look);
             // for a host that folds sections (the agent bridge): view state, no commit
             Disclosure d = header.gameObject.AddComponent<Disclosure>();
             d.Title = title;
             d.Content = content.gameObject;
             d.Model = fold;
             d.Flip = Flip;
-            if (!open && !lazy) FoldInFirstSync(content, fold, () => Look(Th));
+            if (!open && !lazy) FoldInFirstSync(content, fold, null);
             label.tmpText.raycastTarget = true;
             label.gameObject.AddComponent<ClickHandler>().Click = Flip;
             chevGo.AddComponent<ClickHandler>().Click = Flip;
@@ -382,6 +428,15 @@ namespace KodeKit
                 summaryText.tmpText.raycastTarget = true;
                 summaryText.gameObject.AddComponent<ClickHandler>().Click = Flip;
             }
+            // one node for the section, standing on its header (shown folded or not), with its summary line and its body inside: the
+            // body is where its children go, shown while the fold is open
+            UnrecordIn(parent, header.gameObject);
+            UnrecordIn(parent, content.gameObject);
+            node = Record(parent, header.gameObject, kind, fold, Headless.StyleParts.FoldHeader, title);
+            if (summaryText != null) Record(header, CellOf(summaryText), SpecKinds.Readout).ReadsValue(() => fold.IsOpen ? "" : summary()); // drawn folded only
+            SpecNode body = Record(header, content.gameObject, SpecKinds.Panel);
+            body.AddVisible(() => fold.IsOpen);
+            node.Body = body;
             return content;
         }
 
@@ -412,10 +467,12 @@ namespace KodeKit
         /// rest (modes, settings, values).
         /// </summary>
         /// <param name="label">The choice's name (a '#key' or a text; null: the label right before it in its row, <see cref="LabelBefore"/>).</param>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Layout Segmented(UIObject parent, string[] items, Func<int> get, Action<int> set, ChoiceStyle style = ChoiceStyle.Joined, string label = null) =>
             Segmented(parent, items, get, set, style, out _, label);
 
         /// <summary>A <see cref="Segmented"/> that also hands out the model it draws (Tabs shows its pages from it).</summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Layout Segmented(UIObject parent, string[] items, Func<int> get, Action<int> set, ChoiceStyle style, out Headless.ChoiceModel model,
             string label = null) => SegmentedCore(parent, items, get, set, style, out model, out _, label);
 
@@ -424,6 +481,7 @@ namespace KodeKit
         /// <paramref name="attention"/> is true for a tab, its text takes the warn tone (<see cref="Headless.StyleParts.TabAttention"/>),
         /// as a page with something to fix. Read at every sync. Tabs only: the other styles have no attention look.
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Layout Segmented(UIObject parent, string[] items, Func<int> get, Action<int> set, ChoiceStyle style, Func<int, bool> attention,
             string label = null)
         {
@@ -456,7 +514,7 @@ namespace KodeKit
                 box = Panel(parent);
                 box.Spacing(0);
                 Layout row = Row(box);
-                row.Spacing(14);
+                row.Spacing(Th.Metrics.TabGap);
                 Rule(box);
                 cells = row;
             }
@@ -473,7 +531,8 @@ namespace KodeKit
             commit = target;
             var choice = new Headless.ChoiceModel(items.Length, get, target.Set)
             {
-                ItemLabels = new string[items.Length], ItemRole = s == ChoiceStyle.Tabs ? Headless.PartRole.Tab : Headless.PartRole.Radio
+                ItemLabels = new string[items.Length], ItemRole = s == ChoiceStyle.Tabs ? Headless.PartRole.Tab : Headless.PartRole.Radio,
+                ItemStyle = s == ChoiceStyle.Joined ? Headless.StyleParts.Segment : s == ChoiceStyle.Tabs ? Headless.StyleParts.Tab : Headless.StyleParts.Pill
             };
             model = choice;
             void ItemLabels()
@@ -493,21 +552,25 @@ namespace KodeKit
             {
                 int k = i;
                 UIButton b = Button(cells, items[i], () => choice.Press(Headless.ChoiceModel.ItemSlot, k, Pointer));
-                if (s == ChoiceStyle.Pills) b.Content.Padding(9, 9, 1, 1);
+                if (s == ChoiceStyle.Pills) Pad(b.Content, Th.Metrics.PillPadding);
                 if (s == ChoiceStyle.Tabs)
                 {
-                    b.Content.Padding(1, 1, 2, 4);
+                    Pad(b.Content, Th.Metrics.TabPadding);
                     bars[i] = Overlay(b, "Underline", new Vector2(0, 0), new Vector2(1, 0), new Vector2(0, 2));
                 }
                 // a choice needs no flash: its new fill already says it happened
                 UnityEngine.Object.Destroy(b.GetComponent<ClickFlash>());
-                string part = s == ChoiceStyle.Joined ? Headless.StyleParts.Segment : s == ChoiceStyle.Tabs ? Headless.StyleParts.Tab : Headless.StyleParts.Pill;
-                StyledPart cell = Part(b.GetComponent<Button>(), b.GetComponent<Image>(), part, new[] { b.GetComponentInChildren<TMP_Text>() });
+                StyledPart cell = Part(b.GetComponent<Button>(), b.GetComponent<Image>(), choice.ItemStyle, new[] { b.GetComponentInChildren<TMP_Text>() });
                 if (bars[i] != null) cell.Follower(bars[i].gameObject, Headless.StyleParts.TabLine, bars[i]);
                 // the chosen cell is On: the skin's rules have its look (the selected role, the accent pill, the bold tab and its underline)
                 binder.Bind(Headless.ChoiceModel.ItemSlot, i, cell, b.GetComponent<Button>());
                 if (tabCells != null) tabCells[i] = cell;
+                // the cells are the choice's items, not buttons of their own
+                UnrecordIn(cells, b.gameObject);
             }
+            // one node for the control: what a style built in it (tab row, rule, flow) is its parts
+            UnrecordIn(parent, box.gameObject);
+            Record(parent, box.gameObject, target.Kind, choice, target: target);
 
             // a pick (which syncs the model itself) and a change from outside both repaint at once, through the binder
             syncs.Add(() => choice.Sync());
@@ -529,6 +592,7 @@ namespace KodeKit
         /// once (a <see cref="Segmented"/> "Step" row). <paramref name="label"/> names it (a '#key' or a text; null: the label right before
         /// it in its row, <see cref="LabelBefore"/>).
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Layout Stepper(UIObject parent, Func<string> text, Action<string> setText, Action<double> add, Func<double> step, float width,
             Func<bool> valid = null, bool repeat = false, string label = null) =>
             Stepper(parent, text, setText, add, step, width, valid, repeat, label, out _);
@@ -538,6 +602,7 @@ namespace KodeKit
         /// also gives the model it draws. The opt-in extras, <c>.Scrub()</c>, <c>.Wheel()</c> and <c>.Percent()</c>
         /// (<see cref="StepperViews"/>), are called on what this returns; none is on unless asked for.
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Layout Stepper(UIObject parent, Func<string> text, Action<string> setText, Action<double> add, Func<double> step, float width,
             Func<bool> valid, bool repeat, string label, out Headless.StepperModel model) =>
             Stepper(parent, text, setText, add, step, width, valid, repeat, label, null, null, out model);
@@ -567,9 +632,11 @@ namespace KodeKit
             model = made;
             target.Model = made;
             LabelTarget(target, rowLabel);
+            // the box is the stepper's node; its two buttons and its field are recorded inside it while built, and dropped at the end
+            SpecNode node = Record(parent, box.gameObject, target.Kind, made, target: target);
             // its parts' version follows a change from outside (the text no longer parses, an owner turned it off)
             syncs.Add(() => made.Sync());
-            UIButton dec = StepButton(box, "-", () => made.PressButton(-1, Modifiers(), Pointer), repeat, target);
+            UIButton dec = StepButton(box, "-", () => made.PressButton(-1, Modifiers(), Pointer), repeat, target, out StyledPart decPart);
             // its field is a text field written as typed, through the stepper's rules (Allow, the source); it shows the stepper's text,
             // which is the model's own unless the stepper shows a percentage
             Headless.TextFieldModel fieldModel = null;
@@ -581,7 +648,7 @@ namespace KodeKit
             // a number centred between - and + (FieldKind.Centred), in the middle of the stepper's box, which is taller than the text
             EditFields.SetAlignment(field.textComponent, TextAlignmentOptions.Center);
             EditFields.SetAlignment((TMP_Text)field.placeholder, TextAlignmentOptions.Center);
-            UIButton inc = StepButton(box, "+", () => made.PressButton(1, Modifiers(), Pointer), repeat, target);
+            UIButton inc = StepButton(box, "+", () => made.PressButton(1, Modifiers(), Pointer), repeat, target, out StyledPart incPart);
             // while the field has the keyboard (and KodeKit's keyboard lock: these keys don't reach KSP), Up/Down nudge
             field.gameObject.AddComponent<StepperKeys>().Init(made, field, () => made.Text);
             box.gameObject.AddComponent<StepperHandle>().Init(made, field);
@@ -589,13 +656,16 @@ namespace KodeKit
             Image fieldBg = field.GetComponent<Image>();
             Styled(box.gameObject, th => th.Field.ApplyImage(box.BackGround));
             // the field draws on the stepper's background
-            Part(field, fieldBg, Headless.StyleParts.StepperField);
-            // the buttons' and the field's interactable from the model's Disabled (an owner turned it off); each one's own part fades
-            // it from there, and the field's own model writes its Invalid
+            StyledPart fieldPart = Part(field, fieldBg, Headless.StyleParts.StepperField);
+            // each part's flags from the model, and the buttons' and the field's interactable from its Disabled (an owner turned it off);
+            // each part fades from there. The field's text takes its bad tone from the field's own model (EditFields.Field)
             var binder = new Headless.PartBinder(made);
-            binder.Bind(Headless.StepperModel.DecSlot, 0, (StyledPart)null, dec.GetComponent<Button>());
-            binder.Bind(Headless.StepperModel.FieldSlot, 0, (StyledPart)null, field);
-            binder.Bind(Headless.StepperModel.IncSlot, 0, (StyledPart)null, inc.GetComponent<Button>());
+            binder.Bind(Headless.StepperModel.DecSlot, 0, decPart, dec.GetComponent<Button>());
+            // the field's Focus and Invalid are its own model's (EditFields.Field binds them): this binder leaves those two alone
+            new Headless.PartBinder(made, Headless.StyleStates.FromModel & ~(Headless.StyleFlags.Focus | Headless.StyleFlags.Invalid))
+                .Bind(Headless.StepperModel.FieldSlot, 0, fieldPart, field);
+            binder.Bind(Headless.StepperModel.IncSlot, 0, incPart, inc.GetComponent<Button>());
+            ClearChildren(node);
             return box;
         }
 
@@ -661,7 +731,7 @@ namespace KodeKit
         }
 
         // a flat − or + at least a row high and wide: the 15 px "-" buttons of IMGUI are too small to hit
-        static UIButton StepButton(UIObject parent, string text, Action onClick, bool repeat, Headless.CommitTarget target)
+        static UIButton StepButton(UIObject parent, string text, Action onClick, bool repeat, Headless.CommitTarget target, out StyledPart part)
         {
             UIButton b = repeat ? RepeatButton(parent, text, onClick) : Button(parent, text, onClick);
             // a hold is one commit
@@ -670,7 +740,7 @@ namespace KodeKit
             var le = b.GetComponent<LayoutElement>();
             TMP_Text label = b.GetComponentInChildren<TMP_Text>();
             Styled(b.gameObject, th => le.minWidth = th.RowHeight);
-            Part(b.GetComponent<Button>(), b.GetComponent<Image>(), Headless.StyleParts.StepperButton, new[] { label });
+            part = Part(b.GetComponent<Button>(), b.GetComponent<Image>(), Headless.StyleParts.StepperButton, new[] { label });
             return b;
         }
 
@@ -680,6 +750,7 @@ namespace KodeKit
         /// An on/off chip: a pill with an optional colour dot and a label, filled when on, outlined and dim when off
         /// (recorder series, Delta-V options). Put several in a <see cref="FlowWrap"/>.
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public UIButton Chip(UIObject parent, string text, Func<bool> get, Action<bool> set, Color? dot = null)
         {
             Headless.CommitTarget<bool> target = Target("Chip", get, set, text);
@@ -689,7 +760,9 @@ namespace KodeKit
             LabelTarget(target, text);
             UIButton b = Button(parent, text, () => model.Flip(Pointer));
             target.Control = b;
-            b.Content.Padding(dot.HasValue ? 6 : 9, 9, 1, 1);
+            // a pill; with a dot, it starts 3 px closer to the round dot
+            Headless.Insets pill = Th.Metrics.PillPadding;
+            b.Content.Padding(dot.HasValue ? Mathf.Max(0, pill.Left - 3) : pill.Left, pill.Right, pill.Top, pill.Bottom);
             b.Content.Spacing(4);
             UnityEngine.Object.Destroy(b.GetComponent<ClickFlash>());
             Image dotImg = null;
@@ -700,20 +773,21 @@ namespace KodeKit
             }
             TMP_Text label = b.GetComponentInChildren<TMP_Text>();
             StyledPart part = Part(b.GetComponent<Button>(), b.GetComponent<Image>(), Headless.StyleParts.Chip, new[] { label });
-            // the pill's On from the model's part props; the dot is drawn here
-            new Headless.PartBinder(model).Bind(0, 0, part);
-
-            void Look(Theme th)
+            // the pill's On from the model's part props, and the dot's: its series colour is its own fill, the skin dims it while off
+            var binder = new Headless.PartBinder(model).Bind(0, 0, part);
+            if (dotImg != null)
             {
-                if (dotImg == null) return;
-                dotImg.color = Alpha(dot.Value, model.On ? 1 : 0.35f);
+                StyledPart dotPart = StyledPart.Add(dotImg.gameObject, Headless.StyleParts.ChipDot, dotImg);
+                dotPart.OwnFill = Alpha(dot.Value, 1);
+                binder.Bind(0, 0, dotPart);
                 var le = dotImg.GetComponent<LayoutElement>();
-                le.minWidth = le.preferredWidth = le.minHeight = le.preferredHeight = Mathf.Round(th.FontSize * 0.6f);
+                Styled(b.gameObject, th => le.minWidth = le.preferredWidth = le.minHeight = le.preferredHeight = Mathf.Round(th.FontSize * 0.6f));
             }
 
-            Styled(b.gameObject, Look);
-            model.ValueChanged += _ => Look(Th);
             syncs.Add(() => model.Sync());
+            // the button's own node (a plain button's) is replaced by the chip's
+            UnrecordIn(parent, b.gameObject);
+            Record(parent, b.gameObject, target.Kind, model, Headless.StyleParts.Chip, target: target);
             return b;
         }
 
@@ -726,16 +800,28 @@ namespace KodeKit
             // named by the text it colours, as shown; "Status" while that text is empty (in the function, so it follows a language
             // switch; the model's own label set is not used here)
             var model = new Headless.StatusModel((Headless.StatusTone)tone(), () => (t != null ? ShownLabel(t.text) : null) ?? ShownLabel(StatusLabelKey));
-            void Look(Theme th) => t.color = th.ToneColor((Tone)model.Tone, button ? th.Button.TextColor : th.Text);
-            Styled(t.gameObject, Look);
-            model.Changed += _ => Look(Th);
+            StyledPart part = TonePart(t, (Tone)model.Tone, button);
+            string kind = button ? Headless.StyleParts.ButtonToneText : Headless.StyleParts.ToneText;
+            model.Changed += tn => part.Part = Headless.StyleParts.Toned(kind, tn);
             syncs.Add(() => model.Sync((Headless.StatusTone)tone()));
         }
 
         public void ToneText(UIText t, Func<Tone> tone) => ToneText(t.tmpText, tone);
 
         /// <summary>A text in a fixed state colour (warnings, dim notes): restyled with the theme, no per-frame binding.</summary>
-        public static void ToneText(TMP_Text t, Tone tone) => Styled(t.gameObject, th => t.color = th.ToneColor(tone, th.Text));
+        public static void ToneText(TMP_Text t, Tone tone) => TonePart(t, tone);
+
+        /// <summary>
+        /// The part that paints <paramref name="t"/>'s colour in <paramref name="tone"/> (the skin's tone-text, or button-tone-text with
+        /// <paramref name="button"/>: Normal is then a button's text colour), on a holder under the text: a part on a raycast text
+        /// would take a press from the button or toggle around it. Its <see cref="StyledPart.OwnText"/> gives a colour of the text's own
+        /// (data) over the tone's.
+        /// </summary>
+        public static StyledPart TonePart(TMP_Text t, Tone tone, bool button = false)
+        {
+            string kind = button ? Headless.StyleParts.ButtonToneText : Headless.StyleParts.ToneText;
+            return StyledPart.Add(StyledPart.Holder(t.transform), Headless.StyleParts.Toned(kind, (Headless.StatusTone)tone), null, null, new[] { t });
+        }
 
         public static void ToneText(UIText t, Tone tone) => ToneText(t.tmpText, tone);
 
@@ -743,6 +829,7 @@ namespace KodeKit
         /// A small upper-case pill of text in a tone's colour ("LIMITING", "ON"), as tall as its text and a pixel above and below it,
         /// the text centred. Show it with <see cref="Visible"/>.
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public LayoutPanel Badge(UIObject parent, string text, Tone tone)
         {
             const float pad = 1;
@@ -753,16 +840,16 @@ namespace KodeKit
             LayoutElement size = p.GetComponent<LayoutElement>();
             if (size == null) size = p.gameObject.AddComponent<LayoutElement>();
             size.layoutPriority = 1;
+            // the pill is the badge's node; its text is a part of it
+            SpecNode node = Record(parent, p.gameObject, SpecKinds.Badge, text: text);
             UIText t = Label(p, text);
+            ClearChildren(node);
+            // the pill and the text's colour are the skin's (badge, its tone's variant); added first, so its sprite is there to measure
+            Image pill = p.BackGround;
+            StyledPart.Add(p.gameObject, Headless.StyleParts.Toned(Headless.StyleParts.Badge, (Headless.StatusTone)tone), pill, null, new[] { t.tmpText });
             Styled(p.gameObject, th =>
             {
-                Color c = th.ToneColor(tone, th.Accent);
-                Image pill = p.BackGround;
-                pill.sprite = Sprites.Pill;
-                pill.type = Image.Type.Sliced;
-                pill.color = Alpha(c, 0.2f);
-                pill.enabled = true;
-                th.ApplyText(t.tmpText, c);
+                if (th.Font != null && t.tmpText.font != th.Font) t.tmpText.font = th.Font;
                 float fontSize = Mathf.Round(th.FontSize * 0.8f);
                 t.tmpText.fontSize = fontSize;
                 t.tmpText.fontStyle = FontStyles.Bold | FontStyles.UpperCase;
@@ -786,6 +873,7 @@ namespace KodeKit
         /// rows added to it. At the bottom (added last) it says who is in control; at the top it lists what is wrong.
         /// The tone is read every frame.
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Layout StatusBar(UIObject parent, Func<Tone> tone)
         {
             LayoutPanel p = parent.Add<LayoutPanel>("StatusBar");
@@ -798,19 +886,16 @@ namespace KodeKit
             var model = new Headless.StatusModel((Headless.StatusTone)tone(), () => FirstText(p) ?? ShownLabel(StatusLabelKey));
             p.gameObject.AddComponent<StatusBarView>().Model = model;
 
-            void Look(Theme th)
+            // the tint and the edge are the skin's (status, status-edge), in the tone's variant
+            StyledPart back = StyledPart.Add(p.gameObject, Headless.StyleParts.Toned(Headless.StyleParts.Status, model.Tone), p.BackGround);
+            StyledPart edgePart = StyledPart.Add(edge.gameObject, Headless.StyleParts.Toned(Headless.StyleParts.StatusEdge, model.Tone), edge);
+            model.Changed += tn =>
             {
-                Color c = th.ToneColor((Tone)model.Tone, th.Accent);
-                p.BackGround.sprite = Sprites.Rounded;
-                p.BackGround.type = Image.Type.Sliced;
-                p.BackGround.color = Alpha(c, 0.14f);
-                p.BackGround.enabled = true;
-                edge.color = c;
-            }
-
-            Styled(p.gameObject, Look);
-            model.Changed += _ => Look(Th);
+                back.Part = Headless.StyleParts.Toned(Headless.StyleParts.Status, tn);
+                edgePart.Part = Headless.StyleParts.Toned(Headless.StyleParts.StatusEdge, tn);
+            };
             syncs.Add(() => model.Sync((Headless.StatusTone)tone()));
+            Record(parent, p.gameObject, SpecKinds.Status, model);
             return p;
         }
 
@@ -913,13 +998,18 @@ namespace KodeKit
         /// <paramref name="template"/> is the widest value text expected, which sizes its cell. Several meters one under the other
         /// line up their bars in a grid: <see cref="PropertyGrid.Meter"/>.
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public MeterHandle Meter(UIObject parent, string label, Headless.GaugeModel model, string template = "000 % high")
         {
             Layout row = parent.Add<Layout>("Meter");
             row.Horizontal().ControlChildSize(true, true).ChildForceExpand(false, false).Spacing(6).ChildAlignment(TextAnchor.MiddleLeft);
             row.FlexibleLayout(true, false);
             row.Finish();
-            return MeterIn(row, label, model, template);
+            // the row is the meter's node; its label, bar and value text are its parts
+            SpecNode node = Record(parent, row.gameObject, SpecKinds.Meter, model, text: label);
+            MeterHandle made = MeterIn(row, label, model, template);
+            ClearChildren(node);
+            return made;
         }
 
         // the meter's cells (label, bar, value) in a row of its own or a grid's
@@ -1038,10 +1128,36 @@ namespace KodeKit
             /// <summary>The bar's parts: its buttons with their emphasis, label, enabled state and visibility, read from the buttons.</summary>
             public readonly Headless.ToolbarModel Model = new Headless.ToolbarModel();
 
+            // the buttons in the order added, with their emphasis and the part each one is painted with (null: none)
+            readonly System.Collections.Generic.List<Headless.ToolbarEmphasis> emphases = new System.Collections.Generic.List<Headless.ToolbarEmphasis>();
+            readonly System.Collections.Generic.List<GameObject> buttons = new System.Collections.Generic.List<GameObject>();
+            readonly System.Collections.Generic.List<StyledPart> parts = new System.Collections.Generic.List<StyledPart>();
+            readonly Headless.PartBinder binder;
+
             internal ActionBarRow(Layout left, Layout right)
             {
                 Left = left;
                 Right = right;
+                // each button's part from the model's flags (Disabled, read from the button itself, so no control is bound): an item is
+                // a button among the shown ones of its emphasis, as the model counts them
+                binder = new Headless.PartBinder(Model);
+                for (int slot = 1; slot <= 3; slot++)
+                {
+                    var emphasis = (Headless.ToolbarEmphasis)(slot - 1);
+                    binder.BindRows(slot, k => PartAt(emphasis, k));
+                }
+            }
+
+            // the part of the shown button at a position among the shown ones of an emphasis (null: none)
+            StyledPart PartAt(Headless.ToolbarEmphasis emphasis, int item)
+            {
+                int n = 0;
+                for (int i = 0; i < buttons.Count; i++)
+                {
+                    if (emphases[i] != emphasis || buttons[i] == null || !buttons[i].activeInHierarchy) continue;
+                    if (n++ == item) return parts[i];
+                }
+                return null;
             }
 
             public UIButton Danger(string text, Action onClick) => Added(Button(Left, text, onClick, ButtonRole.Danger), Headless.ToolbarEmphasis.Danger);
@@ -1060,13 +1176,21 @@ namespace KodeKit
                     {
                         if (button != null) button.onClick.Invoke();
                     });
+                emphases.Add(emphasis);
+                buttons.Add(go);
+                parts.Add(go.GetComponent<StyledPart>());
+                // the model reads the bar now, so the window's next sync sees what changes after this (a button turned off once built);
+                // its first read only takes a stamp, and then the binder paints the button here
+                if (!Model.Sync()) binder.Repaint();
                 return b;
             }
         }
 
+        [Obsolete("use the IPart overload; see USING Changes")]
         public static ActionBarRow ActionBar(UIObject parent) => ActionBar(parent, null);
 
         /// <summary>The action bar of <paramref name="window"/>: its model follows the buttons from the window's sync.</summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public static ActionBarRow ActionBar(UIObject parent, KodeWindow window)
         {
             ActionBarRow bar = ActionBarLayout(parent);
@@ -1078,17 +1202,23 @@ namespace KodeKit
         {
             Rule(parent);
             Layout row = Row(parent);
+            // the row is the bar's node (its model is made below); its two button rows are inside it
+            UnrecordIn(parent, row.gameObject);
+            SpecNode node = RecordIn(parent, row.gameObject, SpecKinds.Bar);
             Layout left = Row(row), right = Row(row);
             left.FlexibleLayout(false, false);
             FlexibleSpace(row);
             right.transform.SetAsLastSibling();
             right.FlexibleLayout(false, false);
-            return new ActionBarRow(left, right);
+            var bar = new ActionBarRow(left, right);
+            if (node != null) node.Model = bar.Model;
+            return bar;
         }
 
         // ---- grids ----
 
         /// <summary>Rows of <paramref name="columns"/> cells, all the same size (<see cref="UniformGridLayout"/>).</summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public static Layout UniformGrid(UIObject parent, int columns, float spacing = 2)
         {
             Layout g = parent.Add<Layout>("UniformGrid");
@@ -1097,10 +1227,12 @@ namespace KodeKit
             lg.Spacing = spacing;
             g.FlexibleLayout(true, false);
             g.Finish();
+            RecordIn(parent, g.gameObject, SpecKinds.Grid);
             return g;
         }
 
         /// <summary>Children left to right, wrapping at the window's width (<see cref="FlowLayout"/>).</summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public static Layout FlowWrap(UIObject parent, float spacing = 4)
         {
             Layout g = parent.Add<Layout>("FlowWrap");
@@ -1109,6 +1241,7 @@ namespace KodeKit
             lg.LineSpacing = spacing;
             g.FlexibleLayout(true, false);
             g.Finish();
+            RecordIn(parent, g.gameObject, SpecKinds.Flow);
             return g;
         }
 
@@ -1131,6 +1264,7 @@ namespace KodeKit
         /// Up to eight cells around a centre, all the same size (the SmartASS navball cross, the landing nudge pad).
         /// <paramref name="cell"/>: the smallest cell size (0: the widgets' own).
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public static CompassGrid Compass(UIObject parent, float cell = 0)
         {
             Layout grid = UniformGrid(parent, 3);
@@ -1167,23 +1301,65 @@ namespace KodeKit
                 Table = table;
             }
 
+            // a headless window's grid: its rows are nodes in the grid's node, and its methods return no Layout (LastRow is the row's part)
+            readonly SpecNode grid;
+
+            internal PropertyGrid(KodeWindow w, SpecNode node)
+            {
+                this.w = w;
+                this.grid = node;
+            }
+
+            bool IsHeadless => grid != null;
+
+            /// <summary>The grid's own part (its node).</summary>
+            public IPart Part => grid ?? PartOf(Table);
+
+            /// <summary>The part of the row made last (a switch row to hide, a value row): the same in a drawn and a headless window.</summary>
+            public IPart LastRow { get; private set; }
+
+            IPart HeadlessRow()
+            {
+                LastRow = SpecRecorders.Container(grid, SpecKinds.Row);
+                return LastRow;
+            }
+
             /// <summary>The column that takes the extra width: 1, the label, for [switch] label [field] unit rows; 0 for rows without a switch.</summary>
             public int FlexibleColumn
             {
-                get => Table.GetComponent<TableLayout>().FlexibleColumn;
-                set => Table.GetComponent<TableLayout>().FlexibleColumn = value;
+                get => IsHeadless ? grid.FlexColumn : Table.GetComponent<TableLayout>().FlexibleColumn;
+                set
+                {
+                    if (IsHeadless)
+                    {
+                        grid.FlexColumn = value;
+                        return;
+                    }
+                    Table.GetComponent<TableLayout>().FlexibleColumn = value;
+                    SpecNode node = w.NodeOf(Table.gameObject);
+                    if (node != null) node.FlexColumn = value;
+                }
             }
 
             /// <summary>An empty row: add its cells in column order (switch, label, field, unit).</summary>
             public Layout Row()
             {
+                if (IsHeadless) throw SpecRecorders.Unsupported("PropertyGrid.Row");
                 Layout row = Table.Add<Layout>("GridRow");
                 row.gameObject.AddComponent<TableRow>();
                 row.Finish();
+                RecordIn(Table, row.gameObject, SpecKinds.Row);
+                LastRow = PartOf(row);
                 return row;
             }
 
-            static void Empty(UIObject row) => row.Add<UIEmpty>("Empty").Finish();
+            // an empty cell keeps its column: a node, so the row's cells are its nodes
+            static void Empty(UIObject row)
+            {
+                UIEmpty e = row.Add<UIEmpty>("Empty");
+                e.Finish();
+                RecordIn(row, e.gameObject, SpecKinds.Space);
+            }
 
             /// <summary>
             /// [switch] label [field] unit; without a field, [switch] label. <paramref name="tone"/> colours the label (a
@@ -1195,6 +1371,17 @@ namespace KodeKit
                 float width = 60, string unit = null, Func<bool> valid = null, Func<Tone> tone = null, FieldKind kind = FieldKind.Number,
                 string suffix = null, Headless.NumberRange range = null)
             {
+                if (IsHeadless)
+                {
+                    IPart r = HeadlessRow();
+                    SpecRecorders.Toggle(r, "Switch", label, get, set, Headless.StyleParts.Switch);
+                    SpecRecorders.Label(r, label);
+                    if (suffix != null) SpecRecorders.Label(r, suffix);
+                    if (text == null) return null;
+                    SpecRecorders.Field(r, text, setText, valid, label, range);
+                    SpecRecorders.Label(r, unit ?? "");
+                    return null;
+                }
                 Layout row = Row();
                 Toggle t = w.Switch(row, get, set);
                 UIText l;
@@ -1223,11 +1410,30 @@ namespace KodeKit
             /// label [bar] value: a meter (<see cref="KodeWindow.Meter"/>) in a grid of its own, so the bars of the meters under one
             /// another start at one column (make the grid with <see cref="FlexibleColumn"/> 1, the bar).
             /// </summary>
-            public MeterHandle Meter(string label, Headless.GaugeModel model, string template = "000 % high") => w.MeterIn(Row(), label, model, template);
+            public MeterHandle Meter(string label, Headless.GaugeModel model, string template = "000 % high")
+            {
+                if (IsHeadless)
+                {
+                    LastRow = SpecRecorders.Meter(grid, label, model);
+                    return null;
+                }
+                Layout row = Row();
+                // the row is the meter's node; its label, bar and value text are its parts
+                KodeWindow.UnrecordIn(Table, row.gameObject);
+                SpecNode node = w.Record(Table, row.gameObject, SpecKinds.Meter, model, text: label);
+                MeterHandle made = w.MeterIn(row, label, model, template);
+                ClearChildren(node);
+                return made;
+            }
 
             /// <summary>A row of one cell across the grid: a sub-heading, a note, a button.</summary>
             public UIText Note(string text)
             {
+                if (IsHeadless)
+                {
+                    SpecRecorders.Label(HeadlessRow(), text);
+                    return null;
+                }
                 Layout row = Row();
                 UIText t = Label(row, text);
                 Styled(t.gameObject, th => th.ApplyText(t.tmpText, th.Dim));
@@ -1241,6 +1447,15 @@ namespace KodeKit
             public Layout Field(string label, Func<string> text, Action<string> setText, float width = 60, string unit = null, Func<bool> valid = null,
                 FieldKind kind = FieldKind.Number, Headless.NumberRange range = null)
             {
+                if (IsHeadless)
+                {
+                    IPart r = HeadlessRow();
+                    SpecRecorders.Container(r, SpecKinds.Space);
+                    SpecRecorders.Label(r, label);
+                    SpecRecorders.Field(r, text, setText, valid, label, range);
+                    SpecRecorders.Label(r, unit ?? "");
+                    return null;
+                }
                 Layout row = Row();
                 Empty(row);
                 Label(row, label);
@@ -1257,6 +1472,7 @@ namespace KodeKit
                 Func<string, bool> parses = null, Func<bool> enabled = null, Func<Color?> readOutColor = null, Func<string, string> normalise = null,
                 FieldKind kind = FieldKind.Number)
             {
+                if (IsHeadless) throw SpecRecorders.Unsupported("PropertyGrid.InlineEdit");
                 Layout row = Row();
                 Empty(row);
                 Label(row, label);
@@ -1271,6 +1487,15 @@ namespace KodeKit
             /// </summary>
             public Layout Value(string label, Func<string> value, string unit = null, string template = null)
             {
+                if (IsHeadless)
+                {
+                    IPart r = HeadlessRow();
+                    SpecRecorders.Container(r, SpecKinds.Space);
+                    SpecRecorders.Label(r, label);
+                    SpecRecorders.Readout(r, template, value);
+                    if (unit != null) SpecRecorders.Label(r, unit);
+                    return null;
+                }
                 Layout row = Row();
                 Empty(row);
                 Label(row, label);
@@ -1286,6 +1511,8 @@ namespace KodeKit
             /// </summary>
             public void Dim(GameObject a, GameObject b, Func<bool> dim)
             {
+                // a fade is the drawn cells' look
+                if (IsHeadless || a == null) return;
                 Action<float> fa = Fader(a);
                 Action<float> fb = b == null ? null : Fader(b);
                 bool shown = !dim();
@@ -1315,6 +1542,7 @@ namespace KodeKit
             }
         }
 
+        [Obsolete("use the IPart overload; see USING Changes")]
         public PropertyGrid Properties(UIObject parent)
         {
             Layout table = parent.Add<Layout>("PropertyGrid");
@@ -1324,6 +1552,8 @@ namespace KodeKit
             table.FlexibleLayout(true, false);
             table.Finish();
             Styled(table.gameObject, th => lg.RowSpacing = Mathf.Max(1, th.Spacing));
+            SpecNode node = RecordIn(parent, table.gameObject, SpecKinds.Columns);
+            if (node != null) node.FlexColumn = lg.FlexibleColumn;
             return new PropertyGrid(this, table);
         }
 
@@ -1334,14 +1564,17 @@ namespace KodeKit
         /// pages. Without get/set the window keeps the selection itself. The tabs are a <see cref="Headless.ChoiceModel"/> (tab
         /// items); the pages follow its shown entry, so a pick shows its page in the same frame.
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Layout[] Tabs(UIObject parent, string[] titles, Func<int> get = null, Action<int> set = null, string label = null) =>
             Tabs(parent, titles, get, set, out _, label);
 
         /// <summary>A <see cref="Tabs"/> that also hands out its model.</summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Layout[] Tabs(UIObject parent, string[] titles, Func<int> get, Action<int> set, out Headless.ChoiceModel model, string label = null) =>
             Tabs(parent, titles, get, set, out _, out model, label);
 
         /// <summary>A <see cref="Tabs"/> that also hands out its <see cref="Headless.TabPanelModel"/> (the shown page and the parts).</summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Layout[] Tabs(UIObject parent, string[] titles, Func<int> get, Action<int> set, out Headless.TabPanelModel tabs, out Headless.ChoiceModel model,
             string label = null)
         {
@@ -1351,14 +1584,22 @@ namespace KodeKit
                 get = get ?? own.Get;
                 set = set ?? own.Set;
             }
-            SegmentedCore(parent, titles, get, set, ChoiceStyle.Tabs, out Headless.ChoiceModel choice, out Headless.CommitTarget<int> target, label);
+            Layout strip = SegmentedCore(parent, titles, get, set, ChoiceStyle.Tabs, out Headless.ChoiceModel choice, out Headless.CommitTarget<int> target, label);
             model = choice;
             // the tab list and the shown page are one model: the control's description (and the bridge's) has the page's panel
             var panels = new Headless.TabPanelModel(choice);
             target.Model = panels;
             tabs = panels;
+            SpecNode stripNode = NodeOf(strip.gameObject);
+            if (stripNode != null) stripNode.Model = panels;
             var pages = new Layout[titles.Length];
-            for (int i = 0; i < titles.Length; i++) pages[i] = Panel(parent);
+            for (int i = 0; i < titles.Length; i++)
+            {
+                pages[i] = Panel(parent);
+                // a page is a panel node shown while its tab is
+                int shownPage = i;
+                NodeOf(pages[i].gameObject)?.AddVisible(() => panels.IsShown(shownPage));
+            }
             void Pages()
             {
                 for (int i = 0; i < pages.Length; i++)
@@ -1378,10 +1619,12 @@ namespace KodeKit
         /// <see cref="Headless.ChoiceModel"/> of options (nothing selected is allowed): a click picks through it, and its shown
         /// entry marks the row.
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Layout MasterDetail(UIObject parent, float listWidth, float height, int count, Func<int, string> name, Func<int, string> group,
             Func<int> get, Action<int> set) => MasterDetail(parent, listWidth, height, count, name, group, get, set, out _);
 
         /// <summary>A <see cref="MasterDetail"/> that also hands out its list's model.</summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Layout MasterDetail(UIObject parent, float listWidth, float height, int count, Func<int, string> name, Func<int, string> group,
             Func<int> get, Action<int> set, out Headless.ChoiceModel model)
         {
@@ -1402,6 +1645,7 @@ namespace KodeKit
         /// <paramref name="load"/> gives saved sizes under <paramref name="id"/> (<paramref name="save"/> is told each drag). Hands out
         /// the list's model and the split's. Returns the details panel.
         /// </summary>
+        [Obsolete("use the IPart overload; see USING Changes")]
         public Layout MasterDetail(UIObject parent, float listWidth, float height, int count, Func<int, string> name, Func<int, string> group,
             Func<int> get, Action<int> set, out Headless.ChoiceModel model, out Headless.SplitModel split, float minList = 80, float minDetail = 120,
             string id = null, Func<string, float[]> load = null, Action<string, float[], Headless.ChangeSource, Headless.ChangeReason> save = null)
@@ -1440,10 +1684,15 @@ namespace KodeKit
             // a selection rather than a setting: a commit, but not an edit for the owner to save
             Headless.CommitTarget<int> target = Target("MasterDetail", get, set, null, false);
             target.Control = list;
-            var choice = new Headless.ChoiceModel(count, get, target.Set) { ItemLabels = new string[count], ItemRole = Headless.PartRole.Option };
+            var choice = new Headless.ChoiceModel(count, get, target.Set)
+            {
+                ItemLabels = new string[count], ItemRole = Headless.PartRole.Option, ItemStyle = Headless.StyleParts.ListRow
+            };
             target.Model = choice;
             LabelTarget(target, label);
             model = choice;
+            // the list is the choice's node, inside its scroll node; the group headers and rows made in it are its items
+            SpecNode choiceNode = Record(sv, list.gameObject, target.Kind, choice, target: target);
             var rows = new UIButton[count];
             string lastGroup = null;
             for (int i = 0; i < count; i++)
@@ -1468,6 +1717,7 @@ namespace KodeKit
             // a pick (which syncs the model itself) and a change from outside both mark the row, at once
             choice.ValueChanged += _ => Mark();
             syncs.Add(() => choice.Sync());
+            ClearChildren(choiceNode);
         }
 
         // ---- title bar ----
@@ -1481,6 +1731,7 @@ namespace KodeKit
             UIButton b = IconButton(TitleRow, icon, onClick);
             FlatIcon(b, false);
             b.transform.SetSiblingIndex(CloseButton.transform.GetSiblingIndex());
+            NodeOf(b.gameObject)?.MoveBefore(NodeOf(CloseButton.gameObject)); // the description in the same order
             if (!string.IsNullOrEmpty(tooltip)) Tooltips.Add(b.gameObject, tooltip); // a '#key' is localized when shown
             NameButtonByKey(b, tooltip);
             AddTitleMenuEntry(b, tooltip);
@@ -1505,8 +1756,10 @@ namespace KodeKit
                 ile.minWidth = ile.preferredWidth = ile.minHeight = ile.preferredHeight = Mathf.Round(th.FontSize * 0.75f);
             });
             // nothing at rest, a light box under the pointer (red for the close button); the icon or text dimmed, bold
-            Part(b.GetComponent<Button>(), b.GetComponent<Image>(), close ? Headless.StyleParts.TitleClose : Headless.StyleParts.TitleIcon,
-                text != null ? new[] { text } : null, icon != null ? new[] { icon } : null);
+            string part = close ? Headless.StyleParts.TitleClose : Headless.StyleParts.TitleIcon;
+            Part(b.GetComponent<Button>(), b.GetComponent<Image>(), part, text != null ? new[] { text } : null, icon != null ? new[] { icon } : null);
+            SpecNode n = WindowOf(b.transform)?.NodeOf(b.gameObject);
+            if (n != null) n.Part = part; // the node in step with the repaint, as the bridge reads its style from it
         }
     }
 }

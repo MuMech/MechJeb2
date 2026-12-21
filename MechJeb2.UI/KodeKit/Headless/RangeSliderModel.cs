@@ -63,8 +63,39 @@ namespace KodeKit.Headless
     /// <item>Read-only or disabled, it refuses every set, drag and key.</item>
     /// </list>
     /// </summary>
-    public sealed class RangeSliderModel : IPartProps
+    public sealed class RangeSliderModel : IPartProps, IAgentControl
     {
+        // ---- the agent bridge: a range, its value "low..high" (as set takes it back), its bounds as the range; set low..high (or
+        // "low,high", or two arguments) ----
+
+        readonly AgentControl.RangeText agentRange = new AgentControl.RangeText();
+
+        string IAgentControl.Kind(CommitTarget target) => "range";
+
+        void IAgentControl.Read(CommitTarget target, ControlInfo into)
+        {
+            into.Kind = "range";
+            into.Label = Label;
+            into.Value = Shown.Low.ToString("G4", System.Globalization.CultureInfo.InvariantCulture) + ".." +
+                         Shown.High.ToString("G4", System.Globalization.CultureInfo.InvariantCulture);
+            into.Range = agentRange.Of(Min, Max, null);
+            into.Actions = AgentControl.SetActions;
+        }
+
+        bool IAgentControl.Run(CommitTarget target, string action, string[] args, ChangeSource source, out string refusal)
+        {
+            refusal = null;
+            if (action != "set") return false;
+            const System.Globalization.NumberStyles Float = System.Globalization.NumberStyles.Float;
+            System.Globalization.CultureInfo invariant = System.Globalization.CultureInfo.InvariantCulture;
+            string both = string.Join(",", args);
+            string[] ends = both.Contains("..") ? both.Split(new[] { ".." }, StringSplitOptions.None) : both.Split(',');
+            if (ends.Length != 2 || !float.TryParse(ends[0].Trim(), Float, invariant, out float low) || !float.TryParse(ends[1].Trim(), Float, invariant, out float high))
+                refusal = "set takes low..high (two numbers)";
+            else refusal = AgentControl.Refused(Set(new FloatRange(low, high), source) || Shown == Constrain(new FloatRange(low, high)));
+            return true;
+        }
+
         readonly Action beginGroup, endGroup;
 
         /// <summary>
@@ -337,7 +368,8 @@ namespace KodeKit.Headless
 
         static readonly PartSlot[] Slots =
         {
-            new PartSlot("slider", PartRole.Group), new PartSlot("thumb", PartRole.Slider, true), new PartSlot("track", PartRole.Figure)
+            new PartSlot("slider", PartRole.Group, style: StyleParts.RangeSlider), new PartSlot("thumb", PartRole.Slider, true, style: StyleParts.RangeThumb),
+            new PartSlot("track", PartRole.Figure)
         };
 
         readonly PartsClock clock = new PartsClock();

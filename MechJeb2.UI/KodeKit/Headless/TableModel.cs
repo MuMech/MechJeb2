@@ -209,8 +209,109 @@ namespace KodeKit.Headless
     /// width the view measured.</item>
     /// </list>
     /// </summary>
-    public sealed class TableModel : IDescribeParts
+    public sealed class TableModel : IDescribeParts, IAgentControl
     {
+        // ---- the agent bridge: a table, its visible headers as the items, its rows (tab-separated, "(selected)" marked, the first 4000
+        // characters) as the value; select <row>, hide <header>, and sort <header> [asc|desc|none] and resize <header> <width> when a
+        // column opted in (resize fit is the grid's: it measures the cells as drawn) ----
+
+        string IAgentControl.Kind(CommitTarget target) => "table";
+
+        void IAgentControl.Read(CommitTarget target, ControlInfo into)
+        {
+            into.Kind = "table";
+            into.Label = Label;
+            var cols = new List<string>();
+            for (int i = 0; i < Columns.Count; i++)
+                if (Columns[i].Visible) cols.Add(Columns[i].Header ?? Columns[i].Name ?? "");
+            var rows = new StringBuilder();
+            for (int row = 0; row < RowCount && rows.Length < 4000; row++)
+            {
+                if (row > 0) rows.Append('\n');
+                bool first = true;
+                for (int col = 0; col < Columns.Count; col++)
+                {
+                    if (!Columns[col].Visible) continue;
+                    if (!first) rows.Append('\t');
+                    first = false;
+                    string cell = Cell(row, col).ToString();
+                    if (!string.IsNullOrEmpty(UnitMarkup)) cell = cell.Replace(UnitMarkup, " ");
+                    rows.Append(AgentControl.Clean(cell));
+                }
+                if (Selection.IsRowSelected(row)) rows.Append("\t(selected)");
+            }
+            into.Items = cols.ToArray();
+            into.Value = rows.ToString();
+            // select and hide, and sort and resize when a column opted in
+            bool sort = false;
+            for (int i = 0; i < Columns.Count; i++) sort |= Columns[i].Sortable;
+            if (sort && ColumnsResizable) into.Actions = new[] { "select", "hide", "sort", "resize" };
+            else if (sort) into.Actions = new[] { "select", "hide", "sort" };
+            else into.Actions = ColumnsResizable ? new[] { "select", "hide", "resize" } : new[] { "select", "hide" };
+        }
+
+        bool IAgentControl.Run(CommitTarget target, string action, string[] args, ChangeSource source, out string refusal)
+        {
+            refusal = AgentRun(action, args, source);
+            return true;
+        }
+
+        string AgentRun(string action, string[] args, ChangeSource source)
+        {
+            if (args.Length < 1)
+            {
+                if (action == "sort") return "sort takes a column's header, then asc, desc or none (omitted: the next in the press's cycle)";
+                if (action == "resize") return "resize takes a column's header, then a width in layout units or fit";
+                if (action == "hide") return "hide takes a column's header";
+                if (action == "select") return "select takes a row number";
+                return "a table takes select, hide, sort or resize";
+            }
+            if (action == "select")
+            {
+                if (!int.TryParse(args[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int row) || row < 0 || row >= RowCount)
+                    return "no row " + args[0] + " (" + RowCount + " rows)";
+                // selects (adds the row to the selection); a row already selected stays selected
+                Selection.SelectRows(row, row, source);
+                return null;
+            }
+            if (action == "hide")
+            {
+                for (int i = 0; i < Columns.Count; i++)
+                    if (Columns[i].Visible && string.Equals(Columns[i].Header ?? Columns[i].Name, args[0], StringComparison.OrdinalIgnoreCase))
+                        return Hide(i, source) ? null : "the column can't be hidden";
+                return "no visible column \"" + args[0] + "\"";
+            }
+            if (action == "sort")
+            {
+                // a header's text, then asc, desc or none (omitted: the next in the press's cycle)
+                int col = VisibleColumn(args[0]);
+                if (col < 0) return "no visible column \"" + args[0] + "\"";
+                string how = args.Length > 1 ? args[1].ToLowerInvariant() : null;
+                if (how == null) return SortBy(col, source) ? null : "the column is not sortable";
+                if (how == "none") return ClearSort(source) || !IsSorted ? null : "the sort stays";
+                if (how != "asc" && how != "desc") return "sort takes a header and asc, desc or none";
+                return SetSort(col, how == "desc", source) ? null : "the column is not sortable";
+            }
+            if (action == "resize")
+            {
+                // a header's text, then a width in layout units ("fit" is the grid's, which measures the header and cells as drawn)
+                int col = VisibleColumn(args[0]);
+                if (col < 0) return "no visible column \"" + args[0] + "\"";
+                if (args.Length > 1 && args[1] == "fit") return "the column can't be fitted here (fit needs the drawn grid)";
+                if (args.Length < 2 || !float.TryParse(args[1], NumberStyles.Float, CultureInfo.InvariantCulture, out float width)) return "resize takes a header and a width or fit";
+                return ResizeColumn(col, width, source) ? null : "the column can't be resized to " + args[1];
+            }
+            return "a table takes select, hide, sort or resize";
+        }
+
+        /// <summary>The visible column whose header (or name) is <paramref name="header"/>, case-insensitive; -1: none.</summary>
+        public int VisibleColumn(string header)
+        {
+            for (int i = 0; i < Columns.Count; i++)
+                if (Columns[i].Visible && string.Equals(Columns[i].Header ?? Columns[i].Name, header, StringComparison.OrdinalIgnoreCase)) return i;
+            return -1;
+        }
+
         readonly Func<int> rowCount;
         readonly TableCellFormat format;
         readonly List<TableColumn> columns = new List<TableColumn>();

@@ -34,7 +34,8 @@ namespace KodeKit
             {
                 KodeLog.Error($"the undo or redo of {e} threw; the entry stays:", x);
             };
-            Root.gameObject.AddComponent<UndoLifetime>().Stack = Undo;
+            // a headless window has no object to outlive: its Close detaches the stack
+            if (Root != null) Root.gameObject.AddComponent<UndoLifetime>().Stack = Undo;
         }
 
         /// <summary>Undoes (or redoes) this window's latest edit, of any source.</summary>

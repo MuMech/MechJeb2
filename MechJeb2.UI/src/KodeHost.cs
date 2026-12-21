@@ -227,19 +227,43 @@ namespace MuMech.UI
                 else openLastFrame.Remove(m);
                 views.TryGetValue(m, out KodeView v);
                 // in a web page only while the bridge serves one; otherwise on the game's screen as usual
-                bool web = pages && m.WebOnly && (v == null || v.CanBeWebOnly);
+                bool web = pages && m.WebOnly && KodeView.CanBeWebOnlyFor(m);
                 bool want = (web ? ours : show) && m.Enabled && m.ShowInCurrentScene;
-                if (want && (v == null || v.RebuildRequested))
+                // in the page only: a view that builds headless has no uGUI object at all; any other (or one whose headless build
+                // failed) is built as a uGUI window and kept hidden
+                bool headless = web && KodeView.BuildsHeadless(m.GetType()) && !headlessFailed.Contains(m.GetType());
+                // a headless window not wanted, or wanted on the game's screen now: let go (it has no state on screen to keep)
+                if (v != null && v.IsHeadless && (!want || !headless))
+                {
+                    v.Destroy(want);
+                    failedSync.Remove(v);
+                    views.Remove(m);
+                    v = null;
+                }
+                if (want && (v == null || v.RebuildRequested || headless && !v.IsHeadless))
                 {
                     // first shown, or its structure changed (e.g. items added to a custom window): build it (again, in place)
                     if (v != null)
                     {
                         v.Destroy(true);
                         failedSync.Remove(v);
+                        views.Remove(m);
                     }
-                    v = Build(m, factory);
+                    v = headless ? BuildHeadless(m, factory) : null;
+                    // a failed headless build closed the window, unless it falls back to a hidden uGUI one
+                    if (v == null && m.Enabled) v = Build(m, factory);
                 }
-                if (v == null) continue;
+                if (v == null)
+                {
+                    if (!m.Enabled) wasEnabled.Remove(m);
+                    continue;
+                }
+                if (v.IsHeadless)
+                {
+                    wasEnabled.Add(m);
+                    SyncView(v, m);
+                    continue;
+                }
                 // opened since it was last shown (the module turned on): above the other windows; shown again only, it keeps its place
                 bool opened = m.Enabled && !wasEnabled.Contains(m);
                 // seen only once shown: a window enabled while the UI is hidden is raised when the UI is shown
@@ -248,16 +272,57 @@ namespace MuMech.UI
                 v.SetVisible(want, opened);
                 v.SetWebOnly(web && v.CanBeWebOnly);
                 if (!want) continue;
-                try
-                {
-                    v.Sync();
-                }
-                catch (Exception e)
-                {
-                    if (!failedSync.Add(v)) continue;
-                    Debug.LogError($"[MechJeb2.UI] the update of the \"{m.GetName()}\" window threw (logged once, the other windows still update):");
-                    Debug.LogException(e);
-                }
+                SyncView(v, m);
+            }
+        }
+
+        void SyncView(KodeView v, DisplayModule m)
+        {
+            try
+            {
+                v.Sync();
+            }
+            catch (Exception e)
+            {
+                if (!failedSync.Add(v)) return;
+                Debug.LogError($"[MechJeb2.UI] the update of the \"{m.GetName()}\" window threw (logged once, the other windows still update):");
+                Debug.LogException(e);
+            }
+        }
+
+        // the module types whose view could not be built headless (a factory with no headless form): shown in the page as a hidden
+        // uGUI window instead, logged once
+        static readonly HashSet<Type> headlessFailed = new HashSet<Type>();
+
+        /// <summary>
+        /// Builds a module's view headless, for a web page only (<see cref="KodeView.BuildHeadless"/>). Null when a factory it calls has
+        /// no headless form: logged once, and the window is built as a hidden uGUI window from then on.
+        /// </summary>
+        KodeView BuildHeadless(DisplayModule m, Func<DisplayModule, KodeView> factory)
+        {
+            KodeView v = null;
+            try
+            {
+                v = factory(m);
+                v.BuildHeadless();
+                views[m] = v;
+                return v;
+            }
+            catch (NotSupportedException e)
+            {
+                headlessFailed.Add(m.GetType());
+                v?.Destroy(); // what its build subscribed to before the throw
+                Debug.LogWarning($"[MechJeb2.UI] the \"{m.GetName()}\" window can't be built headless, so it is kept hidden in the game instead: {e.Message}");
+                return null;
+            }
+            catch (Exception e)
+            {
+                v?.Destroy();
+                views.Remove(m);
+                m.Enabled = false;
+                Debug.LogError($"[MechJeb2.UI] the \"{m.GetName()}\" window could not be built for the web page:");
+                Debug.LogException(e);
+                return null;
             }
         }
 
@@ -409,10 +474,49 @@ namespace MuMech.UI
             t.Window.Tint = c;
         }
 
+        static readonly List<Action<KodeKit.Headless.StyleSheet>> rules = NewRules();
+
+        // a rule that threw in a theme's sheet is dropped here too, so the next themes don't run it again (Theme.RuleDropped)
+        static List<Action<KodeKit.Headless.StyleSheet>> NewRules()
+        {
+            var list = new List<Action<KodeKit.Headless.StyleSheet>>();
+            Theme.RuleDropped += r => list.Remove(r);
+            return list;
+        }
+
+        /// <summary>
+        /// The style rules MechJeb's themes take (a setting's, another mod's): <see cref="ThemeFor"/> copies them into every theme it
+        /// builds, so they survive a skin or Compact switch (<see cref="Theme.Rules"/>, USING "Restyle one part").
+        /// </summary>
+        public static IReadOnlyList<Action<KodeKit.Headless.StyleSheet>> Rules => rules;
+
+        /// <summary>
+        /// Adds a style rule to MechJeb's themes: kept for every theme <see cref="ThemeFor"/> builds from now on, and added to the
+        /// live theme (<see cref="Theme.AddRule"/>), which restyles the windows.
+        /// </summary>
+        public static void AddRule(Action<KodeKit.Headless.StyleSheet> rule)
+        {
+            if (rule == null) throw new ArgumentNullException(nameof(rule));
+            if (rules.Contains(rule)) return; // the same rule twice (a mod adding its rule at each scene) runs once
+            rules.Add(rule);
+            if (Theme.Current != null) Theme.Current.AddRule(rule);
+        }
+
+        /// <summary>Takes a rule out of MechJeb's themes: the next themes <see cref="ThemeFor"/> builds, and the live one, which
+        /// restyles. False when it wasn't there.</summary>
+        public static bool RemoveRule(Action<KodeKit.Headless.StyleSheet> rule)
+        {
+            if (!rules.Remove(rule)) return false;
+            Theme.Current?.RemoveRule(rule);
+            return true;
+        }
+
         /// <summary>The theme of a new UI skin, at MechJeb's COMPACT or normal spacing and a window opacity (also for tests).</summary>
         public static Theme ThemeFor(MechJebModuleSettings.UiSkinType skin, bool compact, float opacity)
         {
             Theme t = Theme.KspStock();
+            // MechJeb's rules (AddRule): the skin made from this theme copies them, Compact shares them
+            t.Rules.AddRange(rules);
             // MechJeb's skins are Unity's built-in IMGUI skin: near-white Arial 13 px. LiberationSans is metric-compatible
             // with Arial (same advance widths), so at 13 px the text has the same size as MechJeb's IMGUI text.
             t.Text = new Color(0.9f, 0.9f, 0.9f);

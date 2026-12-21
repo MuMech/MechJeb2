@@ -26,8 +26,27 @@ namespace KodeKit.Headless
     /// nothing did. The sentence is made when something did (<see cref="PartsVersion"/> moves with it).</item>
     /// </list>
     /// </summary>
-    public sealed class PipsModel : IPartProps
+    public sealed class PipsModel : IPartProps, IAgentControl
     {
+        // ---- the agent bridge: pips, the sentence ("3.5 of 5") as the value, 0..count as the range, read-only ----
+
+        string IAgentControl.Kind(CommitTarget target) => "pips";
+
+        void IAgentControl.Read(CommitTarget target, ControlInfo into)
+        {
+            into.Kind = "pips";
+            into.Label = AgentControl.Clean(Label);
+            into.Value = AgentControl.Clean(Text);
+            into.Range = "0.." + Count;
+            into.Actions = AgentControl.NoActions;
+        }
+
+        bool IAgentControl.Run(CommitTarget target, string action, string[] args, ChangeSource source, out string refusal)
+        {
+            refusal = "pips have no action";
+            return true;
+        }
+
         const string DefaultTemplate = "<<1>> of <<2>>";
         const string DefaultLabelledTemplate = "<<3>>: <<1>> of <<2>>";
 
@@ -37,7 +56,7 @@ namespace KodeKit.Headless
         /// <summary>The repeated slot of the icons, one per pip.</summary>
         public const int PipSlot = 1;
 
-        static readonly PartSlot[] Slots = { new PartSlot("pips", PartRole.Meter), new PartSlot("pip", PartRole.Figure, true) };
+        static readonly PartSlot[] Slots = { new PartSlot("pips", PartRole.Meter), new PartSlot("pip", PartRole.Figure, true, style: StyleParts.PipFill) };
 
         readonly Func<double> value;
         readonly Func<int> count;

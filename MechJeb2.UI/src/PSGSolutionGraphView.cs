@@ -446,7 +446,7 @@ namespace MuMech.UI
 
         protected override void BuildContents(KodeWindow w)
         {
-            UIObject r = w.Root;
+            IPart r = KodeWindow.PartOf(w.Root);
             g.ClampSettings();
             lastSampled = lastPadSampled = lastMask = lastZoom = lastScaleIdx = lastFlownCount = -1;
             lastRightIdx = -2;
@@ -461,30 +461,30 @@ namespace MuMech.UI
                 Summarize();
             });
 
-            Layout top = KodeWindow.Row(r);
+            IPart top = KodeWindow.Row(r);
             w.BoundLabel(top, SolutionText("999", "9999", "9999", "99", "#MechJeb_NewUI_PsgGraphHeld"), StatusText, true);
             KodeWindow.Button(top, "#MechJeb_NewUI_PsgGraphCsv", () => g.ExportCsv()); //CSV
 
-            Layout options = KodeWindow.Row(r);
+            IPart options = KodeWindow.Row(r);
             KodeWindow.Label(options, "#MechJeb_NewUI_PsgGraphZoom"); //Zoom
             Nudge(w, options, "×256.0", ZoomText, () => ZoomStep(-1), () => ZoomStep(1));
             w.BoundLabel(options, Localizer.Format("#MechJeb_NewUI_PsgGraphView", "9999", "9999"), ViewText);
             KodeWindow.FlexibleSpace(options);
             w.Toggle(options, "#MechJeb_NewUI_PsgGraphHold", () => g.Hold, v => g.Hold = v); //Hold
 
-            Layout chips = KodeWindow.FlowWrap(KodeWindow.Row(r), 4);
+            IPart chips = KodeWindow.FlowWrap(KodeWindow.Row(r), 4);
             for (int i = 0; i < Infos.Length; i++)
             {
                 int k = i;
-                UIButton chip = w.Chip(chips, Infos[i].Label, () => g.Displayed(k), v => g.SetDisplayed(k, v), Infos[i].Color);
+                IPart chip = w.Chip(chips, Infos[i].Label, () => g.Displayed(k), v => g.SetDisplayed(k, v), Infos[i].Color);
                 // Qα only with a limit to be a percentage of
-                w.Visible(chip.gameObject, () => g.Available(k));
+                w.Visible(chip, () => g.Available(k));
             }
 
             BuildPlot(w, r);
             BuildLegend(w, r);
 
-            UIText summary = w.Wrap(w.BoundLabel(r, () => summaryText, true));
+            IPart summary = w.Wrap(w.BoundLabel(r, () => summaryText, true));
             KodeWindow.ToneText(summary, KodeWindow.Tone.Dim);
 
             rootSize = w.Root.GetComponent<LayoutElement>() ?? w.Root.gameObject.AddComponent<LayoutElement>();
@@ -492,16 +492,18 @@ namespace MuMech.UI
             ApplySize();
         }
 
-        void BuildPlot(KodeWindow w, UIObject r)
+        void BuildPlot(KodeWindow w, IPart r)
         {
             int height = g.PlotHeight;
             builtLabels = LabelsFor(height);
             BuildScaleCombo(w, r);
-            Layout plotRow = KodeWindow.Row(r);
-            plotRow.Padding(0, 0, 5, 5);
-            Layout left = plotRow.Add<Layout>("Plot");
+            IPart plotRow = KodeWindow.Row(r);
+            KodeWindow.ObjectOf(plotRow).GetComponent<Layout>().Padding(0, 0, 5, 5);
+            // the plot's column, not a factory's: the graph builds in it
+            Layout left = KodeWindow.UI(plotRow).Add<Layout>("Plot");
             left.Vertical().ControlChildSize(true, true).ChildForceExpand(false, false);
             left.Finish();
+            KodeWindow.RecordIn(KodeWindow.UI(plotRow), left.gameObject, KodeKit.Headless.SpecKinds.Column); // the column in the description too
             // the view outlives this window, so a rebuild (a new plot height, a language) keeps the zoom
             if (keptViews.TryGetValue(g, out ViewportModel view)) lastZoom = g.Zoom;
             else
@@ -511,7 +513,7 @@ namespace MuMech.UI
                 keptViews.Add(g, view);
             }
 
-            graph = new LineGraph(w, left, 512, height, builtLabels, r, view) { LabelFormat = LineGraph.StepLabel };
+            graph = new LineGraph(w, left, 512, height, builtLabels, KodeWindow.UI(r), view) { LabelFormat = LineGraph.StepLabel };
             plotSize = graph.Plot.GetComponent<LayoutElement>();
             plotSize.flexibleWidth = 1;
             labelsSize = graph.Plot.parent.Find("YLabels").GetComponent<LayoutElement>();
@@ -622,17 +624,17 @@ namespace MuMech.UI
         }
 
         // what each line and mark is, drawn as on the plot; the marks that can be hidden carry their switch
-        void BuildLegend(KodeWindow w, UIObject r)
+        void BuildLegend(KodeWindow w, IPart r)
         {
             var white = new Color(0.95f, 0.95f, 0.95f);
 
-            Layout lines = KodeWindow.FlowWrap(KodeWindow.Row(r), 10);
+            IPart lines = KodeWindow.FlowWrap(KodeWindow.Row(r), 10);
             w.Toggle(LegendCell(lines, white, PlanThickness, false), "#MechJeb_NewUI_PsgGraphCurrent", () => g.ShowCurrent, v => g.ShowCurrent = v); //Current solution
             w.Toggle(LegendCell(lines, PadShade(white), PadThickness, false, true), "#MechJeb_NewUI_PsgGraphPad", //Pad solution (the one it lifted off with)
                 () => g.ShowPad, v => g.ShowPad = v);
             w.Toggle(LegendCell(lines, FlownShade(white), FlownThickness, false), "#MechJeb_NewUI_PsgGraphFlown", () => g.ShowFlown, v => g.ShowFlown = v); //Flown
 
-            Layout marks = KodeWindow.FlowWrap(KodeWindow.Row(r), 10);
+            IPart marks = KodeWindow.FlowWrap(KodeWindow.Row(r), 10);
             w.Toggle(LegendCell(marks, PhaseColor, 1, true), "#MechJeb_NewUI_PsgGraphPhases", () => g.ShowPhases, v => g.ShowPhases = v); //Phase start/end
             w.Toggle(LegendCell(marks, NodeColor, 1, true), "#MechJeb_NewUI_PsgGraphNodes", () => g.ShowNodes, v => g.ShowNodes = v); //Node edge
             w.Toggle(LegendCell(marks, KnotColor, 1, true), "#MechJeb_NewUI_PsgGraphKnots", () => g.ShowKnots, v => g.ShowKnots = v); //Collocation point
@@ -640,15 +642,15 @@ namespace MuMech.UI
         }
 
         // a swatch then a label, kept together when the row wraps
-        static void LegendItem(UIObject parent, Color color, float thickness, bool vertical, string text) =>
+        static void LegendItem(IPart parent, Color color, float thickness, bool vertical, string text) =>
             KodeWindow.Label(LegendCell(parent, color, thickness, vertical), text);
 
-        static Layout LegendCell(UIObject parent, Color color, float thickness, bool vertical, bool dashed = false)
+        static IPart LegendCell(IPart parent, Color color, float thickness, bool vertical, bool dashed = false)
         {
-            Layout cell = KodeWindow.Row(parent);
-            cell.FlexibleLayout(0f, 0f);
-            cell.Spacing(4);
-            RectTransform swatch = Graphs.Surface(cell, 18, 14, "Swatch");
+            IPart cell = KodeWindow.Row(parent);
+            KodeWindow.UI(cell).FlexibleLayout(0f, 0f);
+            KodeWindow.ObjectOf(cell).GetComponent<Layout>().Spacing(4);
+            RectTransform swatch = Graphs.Surface(KodeWindow.UI(cell), 18, 14, "Swatch");
             if (dashed)
             {
                 // three dashes, as the plot draws them
@@ -698,14 +700,14 @@ namespace MuMech.UI
         }
 
         /// <summary>[−] value [+] on a value the window computes: a stepper without a field.</summary>
-        static void Nudge(KodeWindow w, UIObject parent, string template, Func<string> value, Action minus, Action plus)
+        static void Nudge(KodeWindow w, IPart parent, string template, Func<string> value, Action minus, Action plus)
         {
-            Layout row = KodeWindow.Row(parent);
-            row.FlexibleLayout(0f, 0f);
-            row.Spacing(1);
+            IPart row = KodeWindow.Row(parent);
+            KodeWindow.UI(row).FlexibleLayout(0f, 0f);
+            KodeWindow.ObjectOf(row).GetComponent<Layout>().Spacing(1);
             KodeWindow.Button(row, "-", minus);
-            UIText t = w.BoundLabel(row, template, value);
-            t.tmpText.alignment = TextAlignmentOptions.Center;
+            IPart t = w.BoundLabel(row, template, value);
+            KodeWindow.TextOf(t).alignment = TextAlignmentOptions.Center;
             KodeWindow.Button(row, "+", plus);
         }
 
@@ -758,32 +760,33 @@ namespace MuMech.UI
         // a row of its own above the plot, as the Flight Recorder's: the left Y labels' drop-down on the left, the right labels'
         // one on the right, the Shared scales switch in the middle. The two sides take equal shares of the row (no preferred
         // width of their own), so the switch is centred
-        void BuildScaleCombo(KodeWindow w, UIObject r)
+        void BuildScaleCombo(KodeWindow w, IPart r)
         {
-            Layout axisRow = KodeWindow.Row(r);
-            axisRow.gameObject.name = "AxisRow";
-            Layout leftSide = KodeWindow.Row(axisRow);
-            leftSide.gameObject.name = "LeftAxis";
-            leftSide.PreferredWidth(0);
-            Layout leftPick = KodeWindow.Row(leftSide);
-            leftPick.FlexibleLayout(0f, 0f);
-            new ComboBox(w, leftPick, ScalePosition, i => g.ScaleIdx = scaleSeries[i], ScaleNames, false, i => Infos[scaleSeries[i]].Color,
+            IPart axisRow = KodeWindow.Row(r);
+            KodeWindow.ObjectOf(axisRow).name = "AxisRow";
+            IPart leftSide = KodeWindow.Row(axisRow);
+            KodeWindow.ObjectOf(leftSide).name = "LeftAxis";
+            KodeWindow.UI(leftSide).PreferredWidth(0);
+            IPart leftPick = KodeWindow.Row(leftSide);
+            KodeWindow.UI(leftPick).FlexibleLayout(0f, 0f);
+            new ComboBox(w, KodeWindow.UI(leftPick), ScalePosition, i => g.ScaleIdx = scaleSeries[i], ScaleNames, false, i => Infos[scaleSeries[i]].Color,
                 "#MechJeb_NewUI_Label_LeftScale"); //Left scale
-            w.Visible(leftPick.gameObject, () => ScaleNames().Length > 0);
+            w.Visible(leftPick, () => ScaleNames().Length > 0);
 
-            KodeWindow.RowOf(w.SwitchRow(axisRow, "#MechJeb_Flightrecord_checkbox32", () => g.SharedScales, v => g.SharedScales = v)) //Shared scales
+            // the switch's row (its part)
+            KodeWindow.ObjectOf(w.SwitchRow(axisRow, "#MechJeb_Flightrecord_checkbox32", () => g.SharedScales, v => g.SharedScales = v)) //Shared scales
                 .GetComponent<LayoutElement>().flexibleWidth = 0;
 
             // the right labels: none, or one of the displayed series
-            Layout rightSide = KodeWindow.Row(axisRow);
-            rightSide.gameObject.name = "RightAxis";
-            rightSide.PreferredWidth(0);
-            rightSide.ChildAlignment(TextAnchor.MiddleRight);
-            Layout rightPick = KodeWindow.Row(rightSide);
-            rightPick.FlexibleLayout(0f, 0f);
-            new ComboBox(w, rightPick, RightPosition, i => g.RightScaleIdx = i == 0 ? -1 : scaleSeries[i - 1], RightNames, false,
+            IPart rightSide = KodeWindow.Row(axisRow);
+            KodeWindow.ObjectOf(rightSide).name = "RightAxis";
+            KodeWindow.UI(rightSide).PreferredWidth(0);
+            KodeWindow.ObjectOf(rightSide).GetComponent<Layout>().ChildAlignment(TextAnchor.MiddleRight);
+            IPart rightPick = KodeWindow.Row(rightSide);
+            KodeWindow.UI(rightPick).FlexibleLayout(0f, 0f);
+            new ComboBox(w, KodeWindow.UI(rightPick), RightPosition, i => g.RightScaleIdx = i == 0 ? -1 : scaleSeries[i - 1], RightNames, false,
                 i => i == 0 ? Color.clear : Infos[scaleSeries[i - 1]].Color, "#MechJeb_NewUI_Label_RightScale"); //Right scale
-            w.Visible(rightPick.gameObject, () => ScaleNames().Length > 0);
+            w.Visible(rightPick, () => ScaleNames().Length > 0);
             w.Behaviour.AddRelocalize(() => scaleNamesMask = -1);
         }
     }

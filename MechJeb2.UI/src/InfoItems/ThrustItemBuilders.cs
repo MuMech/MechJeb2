@@ -1,5 +1,6 @@
 using System;
 using KodeKit;
+using KodeKit.Headless;
 using KodeUI;
 using static MuMech.MechJebModuleThrustController;
 
@@ -12,44 +13,46 @@ namespace MuMech.UI
     public static partial class GeneralItemBuilders
     {
         // [x] label [field] unit, with a toggle label coloured by the limiter state
-        static void ToggledField(KodeWindow w, UIObject parent, string key, Func<bool> get, Action<bool> set, EditableDoubleMult ed, string unit, float width,
+        static void ToggledField(KodeWindow w, IPart parent, string key, Func<bool> get, Action<bool> set, EditableDoubleMult ed, string unit, float width,
             Func<KodeWindow.Tone> tone, string tooltipKey = null)
         {
-            Layout row = KodeWindow.Row(parent);
-            Tooltips.Add(KodeWindow.LabelOf(w.Toggle(row, key, get, set, tone)).gameObject, tooltipKey);
+            IPart row = KodeWindow.Row(parent);
+            // the toggle's part is its row: the tooltip goes on its label, found from the toggle
+            IPart toggle = w.Toggle(row, key, get, set, tone);
+            Tooltips.Add(KodeWindow.LabelOf(KodeWindow.ObjectOf(toggle).GetComponentInChildren<UnityEngine.UI.Toggle>(true)).gameObject, tooltipKey);
             EditUi.Field(w, row, () => ed, width, label: key);
             KodeWindow.Label(row, unit);
         }
 
-        static void LimitToMaxDynamicPressure(KodeWindow w, UIObject p, MechJebModuleThrustController t) =>
+        static void LimitToMaxDynamicPressure(KodeWindow w, IPart p, MechJebModuleThrustController t) =>
             ToggledField(w, p, "#MechJeb_Ascent_checkbox11", () => t.LimitDynamicPressure, v => t.LimitDynamicPressure = v,
                 t.MaxDynamicPressure, "Pa", 80, LimiterTones.For(t, LimitMode.DYNAMIC_PRESSURE)); //Limit to Max Q
 
-        static void LimitToPreventOverheats(KodeWindow w, UIObject p, MechJebModuleThrustController t) =>
+        static void LimitToPreventOverheats(KodeWindow w, IPart p, MechJebModuleThrustController t) =>
             w.Toggle(p, "#MechJeb_Ascent_checkbox12", () => t.LimitToPreventOverheats, v => t.LimitToPreventOverheats = v,
                 LimiterTones.For(t, LimitMode.TEMPERATURE, OptionRows.GeneralLimitsApply(t))); //"Prevent engine overheats"
 
-        static void LimitToPreventFlameout(KodeWindow w, UIObject p, MechJebModuleThrustController t) =>
+        static void LimitToPreventFlameout(KodeWindow w, IPart p, MechJebModuleThrustController t) =>
             w.Toggle(p, "#MechJeb_Ascent_checkbox13", () => t.LimitToPreventFlameout, v => t.LimitToPreventFlameout = v,
                 LimiterTones.For(t, LimitMode.FLAMEOUT)); //"Prevent jet flameout"
 
-        static void LimitToPreventUnstableIgnition(KodeWindow w, UIObject p, MechJebModuleThrustController t) =>
+        static void LimitToPreventUnstableIgnition(KodeWindow w, IPart p, MechJebModuleThrustController t) =>
             w.Toggle(p, "#MechJeb_Ascent_checkbox14", () => t.LimitToPreventUnstableIgnition, v => t.LimitToPreventUnstableIgnition = v,
                 LimiterTones.For(t, LimitMode.UNSTABLE_IGNITION, OptionRows.GeneralLimitsApply(t))); //"Prevent unstable ignition"
 
-        static void AutoRcsUllage(KodeWindow w, UIObject p, MechJebModuleThrustController t) =>
+        static void AutoRcsUllage(KodeWindow w, IPart p, MechJebModuleThrustController t) =>
             w.Toggle(p, "#MechJeb_Ascent_checkbox15", () => t.AutoRCSUllaging, v => t.AutoRCSUllaging = v,
                 LimiterTones.For(t, LimitMode.AUTO_RCS_ULLAGE, OptionRows.GeneralLimitsApply(t))); //"Use RCS to ullage"
 
-        static void LimitAcceleration(KodeWindow w, UIObject p, MechJebModuleThrustController t) =>
+        static void LimitAcceleration(KodeWindow w, IPart p, MechJebModuleThrustController t) =>
             ToggledField(w, p, "#MechJeb_Ascent_checkbox16", () => t.LimitAcceleration, v => t.LimitAcceleration = v,
                 t.MaxAcceleration, "m/s²", 30, LimiterTones.For(t, LimitMode.ACCELERATION, OptionRows.GeneralLimitsApply(t))); //"Limit acceleration to"
 
-        static void LimitThrottle(KodeWindow w, UIObject p, MechJebModuleThrustController t) =>
+        static void LimitThrottle(KodeWindow w, IPart p, MechJebModuleThrustController t) =>
             ToggledField(w, p, "#MechJeb_Ascent_checkbox17", () => t.LimitThrottle, v => t.LimitThrottle = v,
                 t.MaxThrottle, "%", 30, GeneralTone(t, LimiterTones.Throttle)); //"Limit throttle to"
 
-        static void LimiterMinThrottle(KodeWindow w, UIObject p, MechJebModuleThrustController t) =>
+        static void LimiterMinThrottle(KodeWindow w, IPart p, MechJebModuleThrustController t) =>
             ToggledField(w, p, "#MechJeb_Ascent_checkbox18", () => t.LimiterMinThrottle, v => t.LimiterMinThrottle = v,
                 t.MinThrottle, "%", 30, GeneralTone(t, LimiterTones.MinThrottle), "#MechJeb_Ascent_checkbox18_tooltip"); //"Keep limited throttle over"
 
@@ -61,29 +64,29 @@ namespace MuMech.UI
             return () => tone(t, t, general);
         }
 
-        static void DifferentialThrottle(KodeWindow w, UIObject p, MechJebModuleThrustController t) =>
+        static void DifferentialThrottle(KodeWindow w, IPart p, MechJebModuleThrustController t) =>
             w.Toggle(p, "#MechJeb_Ascent_checkbox19", () => t.DifferentialThrottle, LimiterTones.SetDifferential(t),
                 () => LimiterTones.Differential(t)); //"Differential throttle"
 
         // the electric limit as in Utilities: two rows of a grid of its own, "Lo" and "Hi" next to their fields,
         // red/yellow while limiting, green while an electric engine runs
-        static void LimitElectric(KodeWindow w, UIObject p, MechJebModuleThrustController t) =>
+        static void LimitElectric(KodeWindow w, IPart p, MechJebModuleThrustController t) =>
             OptionRows.ElectricLimit(w, w.Properties(p), t, t, OptionRows.GeneralLimitsApply(t), 30, out _);
 
         /// <summary>MechJebModuleThrustWindow.Autostage: the "Autostage" toggle, the staging controller's switch.</summary>
-        static void Autostage(KodeWindow w, UIObject p, MechJebModuleThrustWindow window)
+        static void Autostage(KodeWindow w, IPart p, MechJebModuleThrustWindow window)
         {
             MechJebModuleStagingController s = window.Core.Staging;
             w.Toggle(p, "#MechJeb_Utilities_checkbox1", () => s.Autostage, v => s.Autostage = v);
         }
 
         /// <summary>MechJebModuleWarpController.ControlWarpButton: "Resume MJ Warp" while paused, "Pause MJ Warp" otherwise.</summary>
-        static void ControlWarpButton(KodeWindow w, UIObject p, MechJebModuleWarpController warp)
+        static void ControlWarpButton(KodeWindow w, IPart p, MechJebModuleWarpController warp)
         {
-            UIButton resume = KodeWindow.Button(p, "#MechJeb_WarpHelper_button3", () => warp.ResumeWarp(), true); //"Resume MJ Warp"
-            w.Visible(resume.gameObject, () => warp.WarpPaused);
-            UIButton pause = KodeWindow.Button(p, "#MechJeb_WarpHelper_button4", () => warp.PauseWarp(), true); //"Pause MJ Warp"
-            w.Visible(pause.gameObject, () => !warp.WarpPaused);
+            IPart resume = KodeWindow.Button(p, "#MechJeb_WarpHelper_button3", () => warp.ResumeWarp(), true); //"Resume MJ Warp"
+            w.Visible(resume, () => warp.WarpPaused);
+            IPart pause = KodeWindow.Button(p, "#MechJeb_WarpHelper_button4", () => warp.PauseWarp(), true); //"Pause MJ Warp"
+            w.Visible(pause, () => !warp.WarpPaused);
         }
     }
 }

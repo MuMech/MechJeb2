@@ -80,10 +80,63 @@ namespace KodeKit
         /// <summary>Hairlines: the tabs' base line, separators.</summary>
         public Color Rule = new Color(1, 1, 1, 0.14f);
 
-        // the skin's rule sheet over this theme's colours and the sprites it names (Styling.SheetOf), made at the first use; a
-        // Compact copy shares them (the same look at another spacing), a new skin made from this theme (Copy) makes its own
-        internal Headless.StyleSheet styles;
+        /// <summary>
+        /// The widgets' paddings and proportions (<see cref="Headless.ThemeMetrics"/>): button, pill, tab, drop-down and list-row
+        /// paddings, the tabs' gap, the switches' width over height, the drop-down caret's size. A new theme has
+        /// <see cref="Headless.ThemeMetrics.Default"/>; set one with <c>th.Metrics.PillPadding = new Headless.Insets(6, 6, 0, 0)</c>
+        /// before the windows are built: paddings are read when a widget is built, proportions at each restyle.
+        /// </summary>
+        public Headless.ThemeMetrics Metrics = Headless.ThemeMetrics.Default;
+
+        // the theme's own rules and the sheet built from the skin's rules over this theme's colours and them (Styling.SheetOf), made
+        // at the first use; a Compact copy shares them (the same look at another spacing), a new skin made from this theme (Copy)
+        // takes the same rules and makes its own sheet. The sprites the sheet names are kept with the sheet they were read from.
+        internal Headless.AuthorRules authored = new Headless.AuthorRules(RuleFailed);
+
+        static void RuleFailed(Action<Headless.StyleSheet> rule, Exception e)
+        {
+            KodeLog.Error("a theme style rule threw and was dropped:", e);
+            if (rule != null) RuleDropped?.Invoke(rule);
+        }
+
+        /// <summary>
+        /// A style rule threw while a theme's sheet was built, and that theme dropped it: a host that keeps rules to copy into the themes
+        /// it builds (MechJeb's <c>KodeHost.AddRule</c>) drops it too, so it isn't run and logged again with each new theme.
+        /// </summary>
+        public static event Action<Action<Headless.StyleSheet>> RuleDropped;
         internal Sprite[] styleSprites;
+        internal Headless.StyleSheet styleSpritesOf;
+
+        /// <summary>
+        /// The theme's own style rules (the author layer): each adds rules to the skin's sheet after the library's
+        /// (<see cref="Headless.Skins.Common"/>), as <c>th.Rules.Add(s => s.Rule(StyleParts.ListRow, StyleFlags.On).Fill(gold))</c>. Of two
+        /// rules equally specific (part depth, then flag count), the theme's wins; a theme rule that should beat a library state rule
+        /// names the state. Fill it before the theme is used (<see cref="Set"/>); on a live theme use <see cref="AddRule"/>. They
+        /// travel with <see cref="Compact"/> (shared) and the skins made from this theme (copied).
+        /// </summary>
+        public System.Collections.Generic.List<Action<Headless.StyleSheet>> Rules => authored.Rules;
+
+        /// <summary>
+        /// Adds a rule to a live theme: drops its sheet (and its Compact copies', which share it) and restyles every window, which
+        /// paint from the sheet made again with the rule. Nothing else rebuilds the sheet. Main thread only (it restyles at once). A rule
+        /// that throws is logged and dropped; a rule must not add or remove rules.
+        /// </summary>
+        public void AddRule(Action<Headless.StyleSheet> rule)
+        {
+            authored.Add(rule);
+            Version++;
+            Changed?.Invoke();
+        }
+
+        /// <summary>Takes a rule out of a live theme (and its Compact copies) and restyles every window; false when it wasn't there.
+        /// Main thread only, as <see cref="AddRule"/>.</summary>
+        public bool RemoveRule(Action<Headless.StyleSheet> rule)
+        {
+            if (!authored.Remove(rule)) return false;
+            Version++;
+            Changed?.Invoke();
+            return true;
+        }
 
         // the tinted role looks, made once per role and Button (Role is called on every restyle of every role button)
         ElementStyle[] tinted;
@@ -140,7 +193,7 @@ namespace KodeKit
         /// <summary>KodeUI's own sprites (GameData/KodeUI/UI), white text, 14 pt LiberationSans: the look used in the tests.</summary>
         public static Theme KodeDefault()
         {
-            var t = new Theme { Name = "Default" };
+            var t = new Theme { Name = "Default", Metrics = Headless.ThemeMetrics.Default };
             t.Window.Normal = KodeSprite("KodeUI/Default/window");
             t.Button.Normal = KodeSprite("KodeUI/Default/button_on");
             t.Toggle.Normal = KodeSprite("KodeUI/Default/toggle");
@@ -173,6 +226,7 @@ namespace KodeKit
                 Name = "KSP",
                 Font = UISkinManager.TMPFont,
                 FontSize = 13,
+                Metrics = Headless.ThemeMetrics.Default,
                 Window = From(s.window),
                 Button = From(s.button),
                 Toggle = From(s.toggle),
@@ -187,7 +241,8 @@ namespace KodeKit
         }
 
         /// <summary>
-        /// MechJeb's COMPACT skin: same sprites and font size, tighter margins and padding.
+        /// MechJeb's COMPACT skin: same sprites and font size, tighter margins and padding. It shares <paramref name="from"/>'s
+        /// <see cref="Rules"/> and sheet: a rule added to either restyles both.
         /// </summary>
         public static Theme Compact(Theme from)
         {
@@ -197,6 +252,7 @@ namespace KodeKit
             if (from.LineHeight > 0) t.LineHeight = from.LineHeight - 2;
             t.Padding = 3;
             t.Spacing = 0;
+            t.Metrics = Headless.ThemeMetrics.Compact(from.Metrics);
             return t;
         }
 
@@ -211,12 +267,14 @@ namespace KodeKit
                 TextColor = text
             };
 
+        // a skin made from a base theme: its font, sizes and metric tokens (Metrics, a struct: copied) are the base's
         Theme Copy(string name)
         {
             var t = (Theme)MemberwiseClone();
             t.Name = name;
-            t.styles = null;
+            t.authored = authored.Copy();
             t.styleSprites = null;
+            t.styleSpritesOf = null;
             return t;
         }
 

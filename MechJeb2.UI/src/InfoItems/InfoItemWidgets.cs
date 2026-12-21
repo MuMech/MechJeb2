@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using System.Reflection.Emit;
 using KodeKit;
+using KodeKit.Headless;
 using KodeUI;
 using TMPro;
 using UnityEngine;
@@ -48,9 +49,9 @@ namespace MuMech.UI
 
         // each run of toggles and fields goes in one property grid, so their labels and fields line up
         KodeWindow.PropertyGrid grid;
-        UIObject gridParent;
+        IPart gridParent;
 
-        public void Add(UIObject parent, InfoItem item)
+        public void Add(IPart parent, InfoItem item)
         {
             if (item is ToggleInfoItem || item is EditableInfoItem)
             {
@@ -68,7 +69,7 @@ namespace MuMech.UI
                     AddValue(parent, v);
                     break;
                 case ActionInfoItem a:
-                    UIButton b = KodeWindow.Button(parent, item.localizedName, a.Invoke, true);
+                    UIButton b = KodeWindow.ObjectOf(KodeWindow.Button(parent, item.localizedName, a.Invoke, true)).GetComponent<UIButton>();
                     Tooltip(b.gameObject, item);
                     if (a.EngagedModule != null) EngageForm(b, a);
                     else ApplyColor(b.GetComponentInChildren<TMP_Text>(), true);
@@ -85,7 +86,7 @@ namespace MuMech.UI
         }
 
         /// <summary>An item this scene can't show: its name only, like IMGUI. It ends a run of options (the next ones go below it).</summary>
-        public void AddUnavailable(UIObject parent, InfoItem item)
+        public void AddUnavailable(IPart parent, InfoItem item)
         {
             grid = null;
             KodeWindow.Label(parent, item.localizedName);
@@ -110,24 +111,24 @@ namespace MuMech.UI
         }
 
         /// <summary>A header item: its text (the header style) over a hairline, or the line alone.</summary>
-        void AddHeader(UIObject parent, HeaderInfoItem h)
+        void AddHeader(IPart parent, HeaderInfoItem h)
         {
-            UIText text = KodeWindow.Header(parent, h.Text, true);
-            text.gameObject.SetActive(h.Text.Length > 0);
-            // the editor changes the text in place (the header drops a trailing colon, as when it was built)
+            IPart header = KodeWindow.Header(parent, h.Text, true);
+            TMP_Text text = KodeWindow.TextOf(header);
+            // the editor changes the text in place (the header drops a trailing colon, as when it was built); no text, no header
             string shown = h.Text;
             w.AddSync(() =>
             {
                 if (ReferenceEquals(h.Text, shown)) return;
                 shown = h.Text;
-                text.tmpText.text = shown.TrimEnd(':', ' ', ' ');
-                text.gameObject.SetActive(shown.Length > 0);
+                text.text = shown.TrimEnd(':', ' ', ' ');
             });
+            w.Visible(header, () => shown.Length > 0);
             KodeWindow.Rule(parent);
         }
 
         /// <summary>The option row of a toggle ([switch] label) or an editable value (label [read-out, edited in place] unit).</summary>
-        void AddOption(UIObject parent, InfoItem item)
+        void AddOption(IPart parent, InfoItem item)
         {
             if (grid == null || gridParent != parent)
             {
@@ -158,10 +159,10 @@ namespace MuMech.UI
 
         // ---- values ----
 
-        void AddValue(UIObject parent, ValueInfoItem item)
+        void AddValue(IPart parent, ValueInfoItem item)
         {
-            Layout row = KodeWindow.Row(parent);
-            UIText label = KodeWindow.Label(row, item.localizedName, true);
+            IPart row = KodeWindow.Row(parent);
+            UIText label = KodeWindow.ObjectOf(KodeWindow.Label(row, item.localizedName, true)).GetComponent<UIText>();
             Tooltip(label.gameObject, item);
 
             Func<CharText, int> native = NativeString(item);
@@ -169,7 +170,7 @@ namespace MuMech.UI
             bool chars = native != null || number != null && Formattable(item, out _);
             // the cell's height is measured from its first text: native items start from MechJeb's string (Coordinates has two lines)
             string first = chars && native == null ? null : item.StringValue;
-            UIText value = KodeWindow.LiveLabel(row, first ?? "0", false);
+            UIText value = KodeWindow.TextOf(KodeWindow.LiveLabel(row, first ?? "0", false)).GetComponent<UIText>();
             value.tmpText.alignment = TextAlignmentOptions.Right;
             var size = value.transform.parent.GetComponent<LayoutElement>();
             if (item.Width > 0) size.preferredWidth = item.Width;
@@ -296,7 +297,7 @@ namespace MuMech.UI
             if (ValueMenu != null)
             {
                 Func<ValueInfoItem, Func<string>, List<KodeKit.Headless.MenuEntry>> menu = ValueMenu;
-                KodeWindow.ContextMenu(row.gameObject, () => item.localizedName, () => menu(item, fullText));
+                KodeWindow.ContextMenu(KodeWindow.ObjectOf(row), () => item.localizedName, () => menu(item, fullText));
             }
         }
 
@@ -329,24 +330,10 @@ namespace MuMech.UI
         void ApplyColor(TMP_Text t, bool button = false)
         {
             if (TextColor == null) return;
-            Color? shown = null;
-            // a restyle puts the theme colour back: re-apply the window's own colour at the next sync
-            w.Behaviour.AddRestyle(() => shown = null);
-            w.AddSync(() =>
-            {
-                Color? c = TextColor();
-                if (c == shown) return;
-                shown = c;
-                if (c.HasValue)
-                {
-                    t.color = c.Value;
-                    return;
-                }
-
-                // no colour of its own any more: the one the theme gives this text
-                Theme th = KodeWindow.ThemeOf(t.gameObject);
-                t.color = button ? th.Button.TextColor : th.Text;
-            });
+            // the window's own colour (data) over the skin's text, or a button's text; the skin's again when it has none
+            StyledPart part = KodeWindow.TonePart(t, KodeWindow.Tone.Normal, button);
+            part.OwnText = TextColor();
+            w.AddSync(() => part.OwnText = TextColor());
         }
 
         /// <summary>

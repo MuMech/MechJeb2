@@ -27,7 +27,7 @@ namespace MechJebLibTest.KodeKitTests
             Assert.Equal(Skins.Names.Length * 2, sheets.Count);
             var missing = new List<string>();
             foreach (StyleSheet s in sheets)
-            foreach (string part in StyleParts.All)
+            foreach (string part in StyleParts.All.Concat(StyleParts.Variants))
             {
                 StyleTable t = s.Table(part);
                 StyleLook rest = t[StyleFlags.None];
@@ -38,6 +38,35 @@ namespace MechJebLibTest.KodeKitTests
                 if (t.Rules == 0 || !says) missing.Add(s.Name + ": " + part);
             }
             Assert.True(missing.Count == 0, "parts no rule styles: " + string.Join(", ", missing));
+        }
+
+        [Fact]
+        public void EachToneVariantPaintsItsTonesColourAndNormalIsThePartItself()
+        {
+            Assert.Equal(StyleParts.Status, StyleParts.Toned(StyleParts.Status, StatusTone.Normal));
+            Assert.Equal("tone-text.caution", StyleParts.Toned(StyleParts.ToneText, StatusTone.Caution));
+            Assert.Same(StyleParts.Toned(StyleParts.Badge, StatusTone.Warn), StyleParts.Toned(StyleParts.Badge, StatusTone.Warn));
+            Assert.Equal(StyleParts.TonedParts.Length * 5, StyleParts.Variants.Length);
+            foreach (string name in Skins.Names)
+            {
+                SkinPalette p = Skins.PaletteFor(name);
+                StyleSheet s = Skins.For(name);
+                foreach (StatusTone tone in StyleParts.Tones)
+                {
+                    StyleColor accent = p.ToneColor(tone, p.Accent);
+                    StyleLook bar = s.Resolve(StyleParts.Toned(StyleParts.Status, tone), StyleFlags.None);
+                    Assert.Equal(accent.WithAlpha(0.14f), bar.Fill);
+                    Assert.True(bar.SetsHidden && !bar.Hidden, name + " " + tone);
+                    Assert.Equal(accent, s.Resolve(StyleParts.Toned(StyleParts.StatusEdge, tone), StyleFlags.None).Fill);
+                    StyleLook badge = s.Resolve(StyleParts.Toned(StyleParts.Badge, tone), StyleFlags.None);
+                    Assert.Equal(accent.WithAlpha(0.2f), badge.Fill);
+                    Assert.Equal(accent, badge.Text);
+                    Assert.Equal(p.ToneColor(tone, p.Text), s.Resolve(StyleParts.Toned(StyleParts.ToneText, tone), StyleFlags.None).Text);
+                    Assert.Equal(p.ToneColor(tone, p.NormalText), s.Resolve(StyleParts.Toned(StyleParts.ButtonToneText, tone), StyleFlags.None).Text);
+                }
+                Assert.Equal(p.Good, s.Resolve("tone-text.good", StyleFlags.None).Text);
+                Assert.Equal(p.Dim, s.Resolve("status-edge.dim", StyleFlags.None).Fill);
+            }
         }
 
         [Fact]
@@ -101,7 +130,7 @@ namespace MechJebLibTest.KodeKitTests
             var stray = new List<string>();
             foreach (StyleSheet s in Skins.All())
             foreach (StyleRule r in s.Rules)
-                if (!StyleParts.All.Any(r.AppliesTo))
+                if (!StyleParts.All.Concat(StyleParts.Variants).Any(r.AppliesTo))
                     stray.Add(s.Name + ": " + r.Part);
             Assert.True(stray.Count == 0, "rules for parts no widget draws (a typo?): " + string.Join(", ", stray.Distinct()));
         }
@@ -120,7 +149,7 @@ namespace MechJebLibTest.KodeKitTests
             {
                 StyleSheet normal = Skins.For(name), compact = Skins.Compact(name);
                 Assert.Equal("Compact (" + name + ")", compact.Name);
-                foreach (string part in StyleParts.All)
+                foreach (string part in StyleParts.All.Concat(StyleParts.Variants))
                 foreach (StyleFlags f in States())
                     Assert.True(normal.Resolve(part, f).SameAs(compact.Resolve(part, f)), $"{name} {part} {f}");
             }
@@ -133,7 +162,7 @@ namespace MechJebLibTest.KodeKitTests
             foreach (string name in Skins.Names.Skip(1))
             {
                 StyleSheet s = Skins.For(name);
-                foreach (string part in StyleParts.All)
+                foreach (string part in StyleParts.All.Concat(StyleParts.Variants))
                 foreach (StyleFlags f in States())
                 {
                     StyleLook a = first.Resolve(part, f), b = s.Resolve(part, f);
