@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!--
+      MechJeb's windows in a web browser, on the agent bridge (MechJeb2.UI's KodeKit.Agent): a page served by the bridge, at
+      http://127.0.0.1:<port>/ui/, that shows the windows from its snapshots. Ships as GameData/MechJeb2/Plugins/MechJeb2.WebUI.dll,
+      and does nothing unless KSP is launched with the bridge on (-mechjeb-ui-agent <port>). Without this DLL, MechJeb is unchanged.
+      The page's files (web/) are compiled in as resources, ui-sdk's web components among them (web/uisdk/, copied from its
+      npm package by vendor-uisdk.py; Apache-2.0, uisdk-LICENSE.md).
+    -->
+
+    <PropertyGroup>
+        <TargetFramework>net48</TargetFramework>
+        <RootNamespace>MuMech.WebUI</RootNamespace>
+        <AssemblyName>MechJeb2.WebUI</AssemblyName>
+        <LangVersion>8</LangVersion>
+        <Nullable>disable</Nullable>
+        <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+        <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+        <EnableDefaultEmbeddedResourceItems>false</EnableDefaultEmbeddedResourceItems>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <Compile Include="src\**\*.cs" />
+        <!-- named web/<path>, the path the page asks for (RecursiveDir's backslashes are made slashes when the DLL reads them) -->
+        <EmbeddedResource Include="web\**\*" LogicalName="web/%(RecursiveDir)%(Filename)%(Extension)" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\MechJeb2.UI\MechJeb2.UI.csproj" Private="false" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <Reference Include="Assembly-CSharp"><HintPath>$(KspData)/Managed/Assembly-CSharp.dll</HintPath><Private>False</Private></Reference>
+        <Reference Include="UnityEngine"><HintPath>$(KspData)/Managed/UnityEngine.dll</HintPath><Private>False</Private></Reference>
+        <Reference Include="UnityEngine.CoreModule"><HintPath>$(KspData)/Managed/UnityEngine.CoreModule.dll</HintPath><Private>False</Private></Reference>
+    </ItemGroup>
+
+    <!-- as MechJeb2.UI: copy into KSP only when KSPDIR is set -->
+    <Target Name="MechJebWebUICopyBuild" AfterTargets="Build" Condition="'$(KSPDIR)' != '' And Exists('$(KSPDIR)')">
+        <Copy SourceFiles="$(TargetPath);$(TargetDir)$(TargetName).pdb" DestinationFolder="$(KSPDIR)\GameData\MechJeb2\Plugins" ContinueOnError="true" />
+    </Target>
+
+</Project>

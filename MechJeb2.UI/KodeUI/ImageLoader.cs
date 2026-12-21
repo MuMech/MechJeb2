@@ -16,6 +16,7 @@ namespace KodeUI
 
 		public static void SetupImage(Image image, string name)
 		{
+			ResourceLoader.EnsureLoaded ();
 			ImageData id = null;
 			if (images.TryGetValue (name, out id)) {
 				Sprite sprite = SpriteLoader.GetSprite (id.sprite);

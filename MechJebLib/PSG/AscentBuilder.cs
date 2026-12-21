@@ -28,8 +28,7 @@ namespace MechJebLib.PSG
             private double    _rbody            { get; set; } = 1.0;
             private double    _h0               { get; set; }
             private double    _rho0CdAref       { get; set; }
-            private double    _rho0QAlphaMaxInv { get; set; }
-            private double    _rho0QMaxInv      { get; set; }
+            private double    _rho0             { get; set; }
             private V3        _w                { get; set; } = V3.zero;
             private double    _apR              { get; set; }
             private double    _peR              { get; set; }
@@ -43,6 +42,10 @@ namespace MechJebLib.PSG
             private bool      _argpflag         { get; set; }
             private bool      _fixedBurnTime    { get; set; }
             private int       _optimizerTimeout { get; set; } = Optimizer.DEFAULT_TIMEOUT;
+            private bool      _padStart         { get; set; }
+            private double    _riseHeight       { get; set; }
+            private bool?     _zeroLift         { get; set; }
+            private double    _qGuidance        { get; set; } = -1;
             private Solution? _solution         { get; set; }
 
             private FlightPlan? _flightPlan;
@@ -80,13 +83,12 @@ namespace MechJebLib.PSG
                 return this;
             }
 
-            public AscentBuilder AerodynamicConstants(double cd, double aRef, double rho0, double qAlphaMax, double qMax, double h0, V3 w)
+            public AscentBuilder AerodynamicConstants(double cd, double aRef, double rho0, double h0, V3 w)
             {
-                PrintDebug($"[MechJebLib.AscentBuilder] AerodynamicConstants({cd}, {aRef}, {rho0}, {qAlphaMax}, {qMax}, {h0}, new V3({w}))");
+                PrintDebug($"[MechJebLib.AscentBuilder] AerodynamicConstants({cd}, {aRef}, {rho0}, {h0}, new V3({w}))");
                 _h0 = h0;
                 _rho0CdAref = cd * aRef * rho0;
-                _rho0QAlphaMaxInv = qAlphaMax > 0 ? rho0 / qAlphaMax : 0;
-                _rho0QMaxInv = qMax > 0 ? rho0 / qMax : 0;
+                _rho0 = rho0;
                 _w = w;
                 return this;
             }
@@ -169,19 +171,10 @@ namespace MechJebLib.PSG
                     Check.Finite(_apR, "apR");
                     Check.True(_apR > 0 || _apR < -_peR, "hyperbolic target apR must be less than -peR");
 
-                    (double smaT, double eccT) = Astro.SmaEccFromApsides(_peR, _apR);
-
-                    // for nearly circular orbits, force periapsis attachment
-                    if (!_attachAltFlag && eccT < 1e-4)
-                    {
-                        _attachAltFlag = true;
-                        _attR = _peR;
-                    }
-
-                    (double vT, double gammaT) = Astro.FPATargetFromApsides(_peR, _apR, _attR, _mu);
-
                     if (_attachAltFlag)
                     {
+                        (double vT, double gammaT) = Astro.FPATargetFromApsides(_peR, _apR, _attR, _mu);
+
                         if (_lanflag)
                             terminal = new FlightPathAngle5(gammaT, _attR, vT, _incT, _lanT);
                         else
@@ -189,6 +182,13 @@ namespace MechJebLib.PSG
                     }
                     else
                     {
+                        // nearly circular targets insert at the periapsis, the Kepler terminals decide that (CircularTargets)
+                        (double smaT, double eccT) = Astro.SmaEccFromApsides(_peR, _apR);
+
+                        // Kepler5 is the only terminal with an argument of periapsis, and it fixes the LAN as well: there
+                        // is none for a fixed argument of periapsis with a free LAN (such as a Molniya orbit)
+                        Check.True(!_argpflag || _lanflag, "an argument of periapsis target needs a LAN target too");
+
                         if (_argpflag)
                             terminal = new Kepler5(smaT, eccT, _incT, _lanT, _argpT);
                         else if (_lanflag)
@@ -198,11 +198,24 @@ namespace MechJebLib.PSG
                     }
                 }
 
-                var problem = new Problem(_r0, _v0, _u0, m0, _t0, _mu, _rbody, _h0, _rho0CdAref, _rho0QAlphaMaxInv, _rho0QMaxInv, _w, terminal);
+                bool zeroLift = _padStart && ZeroLift(_zeroLift, _rho0CdAref, _h0);
+
+                // the gravity turn hands over to guidance at qGuidance, which has no default
+                Check.True(!zeroLift || _qGuidance >= 0,
+                    "qGuidance, the dynamic pressure guidance takes over from the zero-lift gravity turn at, must be given for a pad start with one");
+                if (_padStart && !zeroLift && _qGuidance >= 0)
+                    PrintDebug($"[MechJebLib.AscentBuilder] [WARNING] qGuidance {_qGuidance} is unused: the pad start has no zero-lift gravity turn");
+
+                var problem = new Problem(_r0, _v0, _u0, m0, _t0, _mu, _rbody, _h0, _rho0CdAref, _w, terminal, _padStart, zeroLift, _rho0,
+                    zeroLift ? _qGuidance : -1);
 
                 var normalizedPhases = new PhaseCollection();
 
                 normalizedPhases.AddRange(_phases.Select(phase => phase.Rescale(problem.Scale)));
+
+                // on the ground the problem starts at the top of the vertical rise, from the first phase's rest
+                if (_padStart)
+                    problem = VerticalRise.Presolve(problem, normalizedPhases, _riseHeight / problem.Scale.LengthScale);
 
                 normalizedPhases.FixLastShutdownStage();
 
@@ -270,6 +283,39 @@ namespace MechJebLib.PSG
                 _optimizerTimeout = milliseconds;
                 return this;
             }
+
+            /// <summary>
+            ///     The rocket starts on the ground.  Guidance flies straight up at full throttle for rise meters, so the problem
+            ///     is solved from the top of that rise (PSG.VerticalRise), with the rise kept in front of the Solution; a rise of
+            ///     zero starts from the ground.  The first stage then flies the pitchover, a fixed ramp from straight up to one
+            ///     kick (Ascent.SplitForPitchover), and with zeroLift the rest of that stage flies the zero-lift gravity turn.
+            ///     A null zeroLift picks the gravity turn when the aerodynamic constants describe an atmosphere (ZeroLift); true
+            ///     or false forces it.  The gravity turn flies until the dynamic pressure has fallen past max Q to qGuidance Pa,
+            ///     through as many whole stages as that takes (Ascent.CarryGravityTurn), and guidance steers the rest of the
+            ///     stage it falls in (Ascent.SplitForGuidance), or of the last stage that can steer to the target: qGuidance
+            ///     must be given, zero or more, for the gravity turn, and is unused without it.  Without PadStart the problem is
+            ///     solved from its initial state with every stage steered: no rise, no pitchover and no gravity turn.
+            /// </summary>
+            public AscentBuilder PadStart(double rise, bool? zeroLift = null, double qGuidance = -1)
+            {
+                PrintDebug($"[MechJebLib.AscentBuilder] PadStart({rise}, {(zeroLift == null ? "null" : zeroLift.Value ? "true" : "false")}, {qGuidance})");
+
+                Check.NonNegativeFinite(rise, nameof(rise));
+                Check.Finite(qGuidance, nameof(qGuidance));
+
+                _padStart = true;
+                _riseHeight = rise;
+                _zeroLift = zeroLift;
+                _qGuidance = qGuidance;
+                return this;
+            }
+
+            /// <summary>
+            ///     Whether a pad start flies the zero-lift gravity turn: zeroLift if it is given, otherwise when there is an
+            ///     atmosphere (non-zero cd, aRef, rho0 and h0, as AscentProblem.HasAtmosphere).  Guidance takes over from it in
+            ///     the last stage that can steer to the target at the latest, so a single stage flies it too.
+            /// </summary>
+            internal static bool ZeroLift(bool? zeroLift, double rho0CdAref, double h0) => zeroLift ?? (rho0CdAref > 0 && h0 > 0);
 
             public AscentBuilder OldSolution(Solution solution)
             {

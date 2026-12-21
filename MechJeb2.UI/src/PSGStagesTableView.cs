@@ -4,6 +4,7 @@ using System.Text;
 using KodeKit;
 using KodeKit.Headless;
 using KodeUI;
+using KSP.Localization;
 using MechJebLib.PSG;
 using UnityEngine;
 using Tone = KodeKit.KodeWindow.Tone;
@@ -13,12 +14,13 @@ namespace MuMech.UI
     /// <summary>
     /// The PSG Stages window, mockup A: the stage table. The vessel's stages top-down like KSP's staging list (the first burn at
     /// the bottom), one row per stage stats row, in fixed-width columns: ΔV, burn time and TWR, then a checkbox column for each
-    /// option (Guided, Full burn, and the coast's Spin), then the row's button: "End here" on a planned burn, "Plan up to here"
-    /// on one above the plan's end (dimmed). A stage under Min ΔV is a dimmed line. The coast is a row of its own where it
-    /// falls, its Guided in the Guided column and its spin-up in the Spin column, with up and down arrows to move it through
-    /// the places a coast can go and a cross to remove it; without one, "Add coast". Every plan change goes through PlanEditor.
+    /// option (Guided, a plain "yes" on the first burn, which is always guided; Full burn; and the coast's Spin), then the
+    /// row's button: "End here" on a planned burn, "Plan up to here" on one above the plan's end (dimmed). A stage under Min
+    /// ΔV is a dimmed line. The coast is a row of its own where it falls, its Guided in the Guided column and its spin-up in
+    /// the Spin column, with up and down arrows to move it through the places a coast can go and a cross to remove it; without
+    /// one, "Add coast". Every plan change goes through PlanEditor.
     /// </summary>
-    [KodeViewFor(typeof(MechJebModuleAscentPSGStagesMenu))]
+    [KodeViewFor(typeof(MechJebModuleAscentPSGStagesMenu), Headless = true)]
     public class PSGStagesTableView : KodeView
     {
         readonly MechJebModuleAscentPSGStagesMenu m;
@@ -60,38 +62,35 @@ namespace MuMech.UI
 
         protected override void BuildContents(KodeWindow w)
         {
-            UIObject r = w.Root;
+            IPart r = w.RootPart;
             ed = m.Read();
             builtShape = Shape(ed, m.CanEdit, m.PlanEdited);
 
-            Layout top = KodeWindow.Row(r);
-            UIText state = KodeWindow.Label(top,
-                !m.CanEdit ? (m.VacStats.Count == 0 ? "No stages yet" : "The plan is locked for the flight (the ascent is engaged, or the vessel has left the ground)")
-                : m.PlanEdited ? "Plan edited here" : "The default plan: every burn guided, no coast", true);
+            IPart top = KodeWindow.Row(r);
+            IPart state = KodeWindow.Label(top,
+                !m.CanEdit ? (m.VacStats.Count == 0 ? "#MechJeb_NewUI_PsgNoStages" : "#MechJeb_NewUI_PsgPlanLocked") //No stages yet / The plan is locked…
+                : m.PlanEdited ? "#MechJeb_NewUI_PsgPlanEdited" : "#MechJeb_NewUI_PsgPlanDefault", true); //Plan edited here / The default plan…
             KodeWindow.ToneText(state, m.PlanEdited || !m.CanEdit ? Tone.Normal : Tone.Dim);
             if (m.PlanEdited && m.CanEdit)
-            {
-                UIButton reset = KodeWindow.Button(top, "Reset plan", () => { m.ResetPlan(); nextRead = 0; });
-                Tooltips.Add(reset.gameObject, ResetTooltip);
-            }
+                KodeWindow.Button(top, "#MechJeb_NewUI_PsgResetPlan", () => { m.ResetPlan(); nextRead = 0; }); //Reset plan
 
             // only while the plan can be edited, on the ground: in flight the stages already flown are gone from the stage stats,
             // so the locked plan stops mapping onto them
             if (!ed.Fits && m.CanEdit)
             {
-                UIText fit = KodeWindow.Label(r, "The saved plan doesn't fit this vessel any more: pick where it ends to re-fit it.", true);
+                IPart fit = KodeWindow.Label(r, "#MechJeb_NewUI_PsgPlanDoesntFit", true); //The saved plan doesn't fit this vessel any more…
                 KodeWindow.ToneText(fit, Tone.Caution);
             }
 
             // the table as text or Markdown: its rows top-down as shown, every row, the option
             // columns as yes or no, the buttons left out, the coast as its own line where it is drawn
-            Layout copy = KodeWindow.Row(r);
+            IPart copy = KodeWindow.Row(r);
             StageStatsTable.CopyButtons(copy, () => columns);
             PsgTableRows.TopDown(ed, lines);
             columns = Columns(ed);
 
-            Layout table = KodeWindow.Panel(r);
-            Layout head = KodeWindow.Row(table);
+            IPart table = KodeWindow.Panel(r);
+            IPart head = KodeWindow.Row(table);
             // the Spin column is the coast's only: without a coast (the default plan) it would stand empty
             spinColumn = ed.Coast.HasValue;
             columns.Sync();
@@ -114,7 +113,7 @@ namespace MuMech.UI
             }
 
             if (!ed.Coast.HasValue && m.CanEdit && ed.Slots.Count > 0)
-                KodeWindow.Button(KodeWindow.Row(r), "Add coast", () => Edit(e => e.AddCoast()));
+                KodeWindow.Button(KodeWindow.Row(r), "#MechJeb_NewUI_PsgAddCoast", () => Edit(e => e.AddCoast())); //Add coast
 
             BuildPlanOptions(w, r);
         }
@@ -131,17 +130,13 @@ namespace MuMech.UI
         {
             var t = new TableModel(() => lines.Count, FormatCell) { Label = "PSG Stages" }
                .WithColumnState(key => key != (int)Col.Spin || spinColumn, null);
-            Add(t, Col.Stage, "Stage", NameWidth, null, "The KSP stage, top-down like the staging list: the first burn is at the bottom. A stage " +
-                "that burns in two parts (boosters with the core, then the core alone) has a row for each part.");
-            Add(t, Col.DeltaV, "ΔV", NumberWidth, " m/s", "The burn's vacuum Δv, as the stage stats count it.");
-            Add(t, Col.Time, "Time", NumberWidth, " s", "How long the burn lasts at full thrust.");
-            Add(t, Col.Twr, "TWR", NumberWidth, null, "Thrust-to-weight ratio at the start of the burn, at 1 g (9.81 m/s²).");
-            Add(t, Col.Guided, "Guided", OptionWidth, null, "PSG steers the burn. Off (unguided): the burn holds one fixed inertial attitude, " +
-                "which PSG picks, e.g. for a spin-stabilised stage. The coast row has its own: off, the coast holds its attitude too.");
-            Add(t, Col.Full, "Full", OptionWidth, null, "Full burn: the stage burns until it's empty, a fixed burn time, for solids or engines " +
-                "that can't be shut down. Off: PSG may cut it off early to reach the orbit.");
-            Add(t, Col.Spin, "Spin", OptionWidth, null, "On the coast: spin the vessel up while it coasts, at the spin-up rate (ω under Plan " +
-                "options), and wait for the spin before staging, for spin-stabilised upper stages. Only on a guided coast.");
+            Add(t, Col.Stage, L("#MechJeb_NewUI_PsgColStage"), NameWidth, null, L("#MechJeb_NewUI_PsgColStage_tooltip")); //Stage
+            Add(t, Col.DeltaV, "ΔV", NumberWidth, " m/s", L("#MechJeb_NewUI_PsgColDv_tooltip"));
+            Add(t, Col.Time, L("#MechJeb_NewUI_PsgColTime"), NumberWidth, " s", L("#MechJeb_NewUI_PsgColTime_tooltip")); //Time
+            Add(t, Col.Twr, "TWR", NumberWidth, null, L("#MechJeb_NewUI_PsgColTwr_tooltip"));
+            Add(t, Col.Guided, L("#MechJeb_NewUI_PsgColGuided"), OptionWidth, null, L("#MechJeb_NewUI_PsgColGuided_tooltip")); //Guided
+            Add(t, Col.Full, L("#MechJeb_NewUI_PsgColFull"), OptionWidth, null, L("#MechJeb_NewUI_PsgColFull_tooltip")); //Full
+            Add(t, Col.Spin, L("#MechJeb_NewUI_PsgColSpin"), OptionWidth, null, L("#MechJeb_NewUI_PsgColSpin_tooltip")); //Spin
             TableColumn actions = Add(t, Col.Action, "", ActionWidth, null, null);
             actions.Name = "Actions"; // no header text: its description's label
             actions.Copied = false;
@@ -169,9 +164,9 @@ namespace MuMech.UI
             {
                 unit = null;
                 if (!(ed.Coast is { } c)) return;
-                if ((Col)key == Col.Stage) into.Append(PsgTableRows.CoastText(c.Kind, r.KSPStage));
-                else if ((Col)key == Col.Guided) into.Append(ed.CoastGuided ? "yes" : "no");
-                else if ((Col)key == Col.Spin) into.Append(ed.CoastSpinup ? "yes" : "no");
+                if ((Col)key == Col.Stage) into.Append(L(PsgTableRows.CoastKey(c.Kind), r.KSPStage));
+                else if ((Col)key == Col.Guided) into.Append(YesNo(ed.CoastGuided));
+                else if ((Col)key == Col.Spin) into.Append(YesNo(ed.CoastSpinup));
                 return;
             }
             // a stage that doesn't burn is drawn as one dim line (StageRow): for the copies, its name says why, and only a skipped
@@ -179,7 +174,8 @@ namespace MuMech.UI
             if (r.Kind != PlanEditor.RowKind.BURN)
             {
                 bool noEngine = r.Kind == PlanEditor.RowKind.NO_ENGINE;
-                if ((Col)key == Col.Stage) into.Append("Stage ").AppendInt(r.KSPStage).Append(noEngine ? " (no engines)" : " (under Min ΔV: skipped)");
+                if ((Col)key == Col.Stage)
+                    into.Append(L(noEngine ? "#MechJeb_NewUI_PsgStageNoEngines" : "#MechJeb_NewUI_PsgStageSkipped", r.KSPStage)); //Stage <<1>> (no engines) / (under Min ΔV: skipped)
                 else if ((Col)key == Col.DeltaV && !noEngine) into.Append(r.Stats.DeltaV, 0);
                 else unit = null;
                 return;
@@ -187,8 +183,9 @@ namespace MuMech.UI
             switch ((Col)key)
             {
                 case Col.Stage:
-                    into.Append("Stage ").AppendInt(r.KSPStage);
-                    if (r.Kind == PlanEditor.RowKind.BURN && Twin(r)) into.Append(" (").Append(Part(r)).Append(')');
+                    into.Append(r.Kind == PlanEditor.RowKind.BURN && Twin(r)
+                        ? L(FirstPart(r) ? "#MechJeb_NewUI_PsgStageFirstPart" : "#MechJeb_NewUI_PsgStageSecondPart", r.KSPStage) //Stage <<1>> (first part)
+                        : L("#MechJeb_NewUI_PsgStage", r.KSPStage)); //Stage <<1>>
                     break;
                 case Col.DeltaV:
                     into.Append(r.Stats.DeltaV, 0);
@@ -201,10 +198,10 @@ namespace MuMech.UI
                     break;
                 // the options as the copies write them (the table draws switches)
                 case Col.Guided:
-                    if (r.Kind == PlanEditor.RowKind.BURN && r.Planned) into.Append(r.Guided ? "yes" : "no");
+                    if (r.Kind == PlanEditor.RowKind.BURN && r.Planned) into.Append(YesNo(r.Guided));
                     break;
                 case Col.Full:
-                    if (r.Kind == PlanEditor.RowKind.BURN && r.Planned) into.Append(r.FullBurn ? "yes" : "no");
+                    if (r.Kind == PlanEditor.RowKind.BURN && r.Planned) into.Append(YesNo(r.FullBurn));
                     break;
             }
         }
@@ -220,93 +217,94 @@ namespace MuMech.UI
             return -1;
         }
 
-        static Layout Tip(Layout row, string key)
+        static IPart Tip(IPart row, string key)
         {
-            Tooltips.Add(row.gameObject, key);
+            KodeWindow.Tooltip(row, key);
             return row;
         }
 
-        public const string ResetTooltip = "Forget the edits: the default plan, every burn guided, with no coast.";
+        static string L(string key) => Localizer.Format(key);
+        static string L(string key, int n) => Localizer.Format(key, n.ToString());
 
-        const string RelightNote = "An engine of the coast stage can't light again after the coast (no restart, or no ignitions left).";
+        static string YesNo(bool b) => L(b ? "#MechJeb_NewUI_PsgYes" : "#MechJeb_NewUI_PsgNo"); //yes / no
 
         // a property grid at its own width: its label column doesn't take the row's extra width
-        static KodeWindow.PropertyGrid Block(KodeWindow w, UIObject parent)
+        static KodeWindow.PropertyGrid Block(KodeWindow w, IPart parent)
         {
             KodeWindow.PropertyGrid g = w.Properties(parent);
             g.FlexibleColumn = -1;
-            g.Table.FlexibleLayout(false, false);
+            if (!KodeWindow.InHeadless(parent)) g.Table.FlexibleLayout(false, false);
             return g;
         }
 
         // the numbers that belong with the table: which burns it keeps, the coast's bounds and ullage, the spin rate
-        void BuildPlanOptions(KodeWindow w, UIObject r)
+        void BuildPlanOptions(KodeWindow w, IPart r)
         {
             MechJebCore core = m.Core;
             MechJebModulePSGSimulation psgs = core.PSGSimulation;
             KodeWindow.Header(r, "#MechJeb_NewUI_PlanOptions"); //Plan options
             // two blocks side by side, each field next to its label: the burns and coasts on the left, ullage and spin on the right
-            Layout blocks = KodeWindow.Row(r);
-            blocks.ChildAlignment(TextAnchor.UpperLeft).Spacing(24);
+            IPart blocks = KodeWindow.Row(r);
+            if (!KodeWindow.InHeadless(blocks)) KodeWindow.ObjectOf(blocks).GetComponent<Layout>().ChildAlignment(TextAnchor.UpperLeft).Spacing(24);
             KodeWindow.PropertyGrid left = Block(w, blocks), right = Block(w, blocks);
             KodeWindow.FlexibleSpace(blocks);
             Tip(OptionRows.Field(left, "#MechJeb_NewUI_PsgMinDv", psgs.MinDeltaV, "m/s", 50), "#MechJeb_NewUI_PsgMinDv_tooltip"); //Min ΔV
-            w.Attention(Tip(OptionRows.Field(left, "#MechJeb_NewUI_PsgMinCoast", psgs.MinCoast, "s", 50), "#MechJeb_NewUI_PsgCoast_tooltip"), //Min coast
-                () => PsgAttention.CoastTimesInverted(core));
-            w.Attention(Tip(OptionRows.Field(left, "#MechJeb_NewUI_PsgMaxCoast", psgs.MaxCoast, "s", 50), "#MechJeb_NewUI_PsgCoast_tooltip"), //Max coast
-                () => PsgAttention.CoastTimesInverted(core));
+            IPart minCoast = Tip(OptionRows.Field(left, "#MechJeb_NewUI_PsgMinCoast", psgs.MinCoast, "s", 50), "#MechJeb_NewUI_PsgCoast_tooltip"); //Min coast
+            w.Attention(minCoast, () => PsgAttention.CoastTimesInverted(core));
+            IPart maxCoast = Tip(OptionRows.Field(left, "#MechJeb_NewUI_PsgMaxCoast", psgs.MaxCoast, "s", 50), "#MechJeb_NewUI_PsgCoast_tooltip"); //Max coast
+            w.Attention(maxCoast, () => PsgAttention.CoastTimesInverted(core));
             Tip(OptionRows.Field(right, "#MechJeb_NewUI_PsgUllageLead", core.PSGAutopilot.UllageLeadTime, "s", 50), "#MechJeb_NewUI_PsgUllageLead_tooltip"); //Ullage lead time
             Tip(OptionRows.Field(right, "ω", core.AscentSettings.SpinupAngularVelocity, "rpm", 50), "#MechJeb_NewUI_PsgSpin_tooltip");
             // the note under both blocks, across the window
             KodeWindow.PropertyGrid g = w.Properties(r);
-            UIText relight = g.Note(RelightNote);
+            IPart relight = g.NotePart("#MechJeb_NewUI_PsgRelightNote"); //An engine of the coast stage can't light again…
             KodeWindow.ToneText(relight, Tone.Caution);
             KodeWindow.WrapToWidth(relight);
-            w.Visible(relight.transform.parent.gameObject, () => PsgAttention.CoastNoRelight(core));
+            // the note's row, which holds the note across the grid
+            w.Visible(g.LastRow, () => PsgAttention.CoastNoRelight(core));
         }
 
         // a coast flown after this burn (AFTER, or DURING it) is drawn above its row; one flown before it (BEFORE) below
-        void CoastAbove(KodeWindow w, UIObject parent, PlanEditor.Row row)
+        void CoastAbove(KodeWindow w, IPart parent, PlanEditor.Row row)
         {
             if (ed.Coast is { } c && c.VacIndex == row.VacIndex && (c.Kind == PlanEditor.CoastKind.AFTER || c.Kind == PlanEditor.CoastKind.DURING))
                 CoastRow(w, parent, c, row);
         }
 
-        void CoastBelow(KodeWindow w, UIObject parent, PlanEditor.Row row)
+        void CoastBelow(KodeWindow w, IPart parent, PlanEditor.Row row)
         {
             if (ed.Coast is { } c && c.VacIndex == row.VacIndex && c.Kind == PlanEditor.CoastKind.BEFORE)
                 CoastRow(w, parent, c, row);
         }
 
-        void StageRow(KodeWindow w, UIObject parent, PlanEditor.Row row)
+        void StageRow(KodeWindow w, IPart parent, PlanEditor.Row row)
         {
-            Layout line = KodeWindow.Row(parent);
             int burn = row.BurnIndex;
 
             // a dedicated coast takes the place of its engine-less row
             if (ed.Coast is { Kind: PlanEditor.CoastKind.DEDICATED } d && d.VacIndex == row.VacIndex)
             {
-                UnityEngine.Object.Destroy(line.gameObject);
                 CoastRow(w, parent, d, row);
                 return;
             }
 
             // an engine-less stage is only a place for a dedicated coast: listed only when the coast is there
-            if (row.Kind == PlanEditor.RowKind.NO_ENGINE)
-            {
-                UnityEngine.Object.Destroy(line.gameObject);
-                return;
-            }
+            if (row.Kind == PlanEditor.RowKind.NO_ENGINE) return;
+
+            IPart line = KodeWindow.Row(parent);
 
             if (row.Kind != PlanEditor.RowKind.BURN)
             {
-                string why = row.Kind == PlanEditor.RowKind.NO_ENGINE ? "no engines" : $"{row.Stats.DeltaV:F0} m/s, under Min ΔV: skipped";
-                KodeWindow.ToneText(KodeWindow.Label(line, $"Stage {row.KSPStage}   {why}", true), Tone.Dim);
+                string text = row.Kind == PlanEditor.RowKind.NO_ENGINE
+                    ? L("#MechJeb_NewUI_PsgStageNoEngines", row.KSPStage) //Stage <<1>> (no engines)
+                    : L("#MechJeb_NewUI_PsgStage", row.KSPStage) + "   " + // the gap in code: the cfg loader collapses spaces
+                      Localizer.Format("#MechJeb_NewUI_PsgStageSkippedDv", row.Stats.DeltaV.ToString("F0")); //<<1>> m/s, under Min ΔV: skipped
+                KodeWindow.ToneText(KodeWindow.Label(line, text, true), Tone.Dim);
                 return;
             }
 
             int at = LineOf(row);
-            UIText name = Cell(line, Shown(at, Col.Stage), NameWidth);
+            IPart name = Cell(line, Shown(at, Col.Stage), NameWidth);
             Cell(line, Shown(at, Col.DeltaV), NumberWidth);
             Cell(line, Shown(at, Col.Time), NumberWidth);
             Cell(line, Shown(at, Col.Twr), NumberWidth);
@@ -314,91 +312,129 @@ namespace MuMech.UI
             if (!row.Planned)
             {
                 Blank(line, spinColumn ? 3 : 2);
-                foreach (UIText t in line.GetComponentsInChildren<UIText>()) KodeWindow.ToneText(t, Tone.Dim);
-                Layout planHere = Action(line);
-                if (m.CanEdit) KodeWindow.Button(planHere, "Plan up to here", () => Edit(e => e.EndAt(burn)));
+                if (!KodeWindow.InHeadless(line))
+                    foreach (UIText t in KodeWindow.ObjectOf(line).GetComponentsInChildren<UIText>()) KodeWindow.ToneText(t, Tone.Dim);
+                IPart planHere = Action(line);
+                if (m.CanEdit) KodeWindow.Button(planHere, "#MechJeb_NewUI_PsgPlanUpToHere", () => Edit(e => e.EndAt(burn))); //Plan up to here
                 KodeWindow.FlexibleSpace(line);
                 return;
             }
 
-            // a twin stage's two rows have one KSP stage: the part tells their options apart ("Guided (stage 3, boosters)")
-            string where = row.Kind == PlanEditor.RowKind.BURN && Twin(row) ? $"stage {row.KSPStage}, {Part(row)}" : $"stage {row.KSPStage}";
-            Option(w, line, Col.Guided, where, () => ed.BurnRows.Count > burn && ed.BurnRows[burn].Guided, v => Edit(e => e.SetGuided(burn, v)));
+            // a twin stage's two rows have one KSP stage: the part tells their options apart ("Guided (stage 3, first part)"); in
+            // English in every language, as an agent's name for the control
+            string where = row.Kind == PlanEditor.RowKind.BURN && Twin(row)
+                ? $"stage {row.KSPStage}, {(FirstPart(row) ? "first part" : "second part")}"
+                : $"stage {row.KSPStage}";
+            // the first burn is always guided: its cell says so, with no check box to turn it off
+            if (PlanEditor.CanUnguide(burn))
+                Option(w, line, Col.Guided, where, () => ed.BurnRows.Count > burn && ed.BurnRows[burn].Guided, v => Edit(e => e.SetGuided(burn, v)));
+            else
+            {
+                IPart always = Cell(line, Shown(at, Col.Guided), OptionWidth);
+                KodeWindow.ToneText(always, Tone.Dim);
+                KodeWindow.Tooltip(always, "#MechJeb_NewUI_PsgFirstBurnGuided_tooltip"); //The first burn is always guided…
+            }
             Option(w, line, Col.Full, where, () => ed.BurnRows.Count > burn && ed.BurnRows[burn].FullBurn, v => Edit(e => e.SetFullBurn(burn, v)));
             if (spinColumn) Blank(line, 1);
 
             // the plan's last burn says so in plain text; the others can become the last
             if (burn == ed.PlannedCount - 1)
-                KodeWindow.ToneText(KodeWindow.Label(Action(line), "last burn"), Tone.Dim);
+                KodeWindow.ToneText(KodeWindow.Label(Action(line), "#MechJeb_NewUI_PsgLastBurn"), Tone.Dim); //last burn
             else
-                KodeWindow.Button(Action(line), "End here", () => Edit(e => e.EndAt(burn)));
+                KodeWindow.Button(Action(line), "#MechJeb_NewUI_PsgEndHere", () => Edit(e => e.EndAt(burn))); //End here
             KodeWindow.FlexibleSpace(line);
             KodeWindow.ToneText(name, Tone.Normal);
         }
 
         // empty option cells, so the next columns stay in place
-        static void Blank(UIObject line, int n)
+        static void Blank(IPart line, int n)
         {
             for (int i = 0; i < n; i++) Cell(line, "", OptionWidth);
         }
 
         // the last column: the row's buttons, left-aligned in a cell of a fixed width
-        static Layout Action(UIObject line)
+        static IPart Action(IPart line)
         {
-            Layout cell = KodeWindow.Row(line);
-            FixWidth(cell.transform, line, ActionWidth);
+            IPart cell = KodeWindow.Row(line);
+            FixWidth(cell, line, ActionWidth);
             return cell;
         }
 
         const float OptionWidth = 52, ActionWidth = 116;
 
         // a column's header: its name, dimmed, with what the column means as a tooltip
-        static void Header(UIObject head, string text, float width, string tooltip)
+        static void Header(IPart head, string text, float width, string tooltip)
         {
-            UIText t = Cell(head, text, width);
+            IPart t = Cell(head, text, width);
             KodeWindow.ToneText(t, Tone.Dim);
-            Tooltips.Add(t.gameObject, tooltip);
+            KodeWindow.Tooltip(t, tooltip);
         }
 
         // a bare checkbox in an option column: the header and the row name it, the column's tooltip describes it (unless the row's own does)
-        UnityEngine.UI.Toggle Option(KodeWindow w, UIObject line, Col col, string where, Func<bool> get, Action<bool> set, bool describe = true)
+        IPart Option(KodeWindow w, IPart line, Col col, string where, Func<bool> get, Action<bool> set, bool describe = true)
         {
             TableColumn c = columns?.ColumnOf((int)col);
-            UnityEngine.UI.Toggle t = w.CheckBox(line, "", get, set, name: $"{c?.Header ?? col.ToString()} ({where})");
-            if (describe && c?.Tooltip != null && w.Commits.Find(t) is CommitTarget target) target.Description = c.Tooltip;
-            FixWidth(KodeWindow.RowOf(t).transform, line, OptionWidth);
-            return t;
+            // named by the column's English name (Guided, Full, Spin): an agent's name is the same in every language
+            IPart box = w.CheckBox(line, "", get, set, name: $"{col} ({where})");
+            // the check box's commit target, which the column describes: a headless node's, or found from the drawn toggle (the part is its row)
+            CommitTarget target = KodeWindow.InHeadless(box) ? box.Node.Target
+                : w.Commits.Find(KodeWindow.ObjectOf(box).GetComponentInChildren<UnityEngine.UI.Toggle>(true));
+            if (describe && c?.Tooltip != null && target != null) target.Description = c.Tooltip;
+            FixWidth(box, line, OptionWidth);
+            return box;
         }
 
-        void CoastRow(KodeWindow w, UIObject parent, PlanEditor.CoastSlot c, PlanEditor.Row row)
+        void CoastRow(KodeWindow w, IPart parent, PlanEditor.CoastSlot c, PlanEditor.Row row)
         {
-            Layout line = KodeWindow.Row(parent);
-            string where = PsgTableRows.CoastText(c.Kind, row.KSPStage);
+            IPart line = KodeWindow.Row(parent);
+            string where = L(PsgTableRows.CoastKey(c.Kind), row.KSPStage);
             // the description runs over the Stage to TWR cells (the same four cells as a stage row, so the next columns line up),
             // and the coast's Guided sits in the Guided column
-            UIText label = Cell(line, "   " + where, NameWidth);
-            label.tmpText.overflowMode = TMPro.TextOverflowModes.Overflow;
+            IPart label = Cell(line, "   " + where, NameWidth);
+            if (!KodeWindow.InHeadless(label)) KodeWindow.TextOf(label).overflowMode = TMPro.TextOverflowModes.Overflow;
             KodeWindow.ToneText(label, Tone.Caution);
             for (int i = 0; i < 3; i++) Cell(line, "", NumberWidth);
+
+            // shown in flight too, as the stage rows' options are: the plan is locked then, and Edit takes no change
+            Option(w, line, Col.Guided, "coast", () => ed.CoastGuided, v => Edit(e => e.SetCoastGuided(v)));
+            Blank(line, 1);
+            // a coast during a stage can't spin up: its cell says so, with no check box
+            if (ed.CanSpinup)
+            {
+                IPart spin = Option(w, line, Col.Spin, "coast", () => ed.CoastSpinup, v => Edit(e => e.SetCoastSpinup(v)), false);
+                int stage = row.KSPStage;
+                KodeWindow.Tooltip(spin, () => L("#MechJeb_NewUI_PsgCoastSpin_tooltip", stage)); //Spin the vessel up at the end of the coast, in stage <<1>>…
+            }
+            else
+            {
+                IPart never = Cell(line, "#MechJeb_NewUI_PsgNo", OptionWidth); //no
+                KodeWindow.ToneText(never, Tone.Dim);
+                KodeWindow.Tooltip(never, "#MechJeb_NewUI_PsgCoastDuringSpin_tooltip"); //A coast during a stage can't spin up…
+            }
+
             if (!m.CanEdit)
             {
                 KodeWindow.FlexibleSpace(line);
                 return;
             }
 
-            Option(w, line, Col.Guided, "coast", () => ed.CoastGuided, v => Edit(e => e.SetCoastGuided(v)));
-            Blank(line, 1);
-            UnityEngine.UI.Toggle spin = Option(w, line, Col.Spin, "coast", () => ed.CoastSpinup, v => Edit(e => e.SetCoastSpinup(v)), false);
-            Tooltips.Add(KodeWindow.RowOf(spin), $"Spin the vessel up during the coast, in stage {row.KSPStage}: staging waits until it " +
-                "spins at the spin-up rate (ω under Plan options). Turning it on makes the coast guided.");
-
             int at = ed.SlotIndex(c);
-            Layout buttons = Action(line);
+            IPart buttons = Action(line);
+            if (KodeWindow.InHeadless(buttons))
+            {
+                // the arrow and cross icons are a look: named buttons, off where the coast can't move
+                IPart moveUp = KodeWindow.Button(buttons, "#MechJeb_NewUI_WpUp", () => Edit(e => e.MoveCoast(+1))); //Up
+                moveUp.Node.EnableWhen(() => at < ed.Slots.Count - 1);
+                IPart moveDown = KodeWindow.Button(buttons, "#MechJeb_NewUI_WpDown", () => Edit(e => e.MoveCoast(-1))); //Down
+                moveDown.Node.EnableWhen(() => at > 0);
+                KodeWindow.Button(buttons, "#MechJeb_NewUI_WpRemove", () => Edit(e => e.RemoveCoast())); //Remove
+                return;
+            }
             // the table is top-down: up is later in the flight
-            UIButton up = KodeWindow.IconButton(buttons, Sprites.Arrow(Sprites.Direction.Up), () => Edit(e => e.MoveCoast(+1)));
-            up.GetComponent<UnityEngine.UI.Button>().interactable = at < ed.Slots.Count - 1;
-            UIButton down = KodeWindow.IconButton(buttons, Sprites.Arrow(Sprites.Direction.Down), () => Edit(e => e.MoveCoast(-1)));
-            down.GetComponent<UnityEngine.UI.Button>().interactable = at > 0;
+            IPart up = KodeWindow.IconButton(buttons, Sprites.Arrow(Sprites.Direction.Up), () => Edit(e => e.MoveCoast(+1)));
+            KodeWindow.ObjectOf(up).GetComponent<UnityEngine.UI.Button>().interactable = at < ed.Slots.Count - 1;
+            IPart down = KodeWindow.IconButton(buttons, Sprites.Arrow(Sprites.Direction.Down), () => Edit(e => e.MoveCoast(-1)));
+            KodeWindow.ObjectOf(down).GetComponent<UnityEngine.UI.Button>().interactable = at > 0;
             KodeWindow.IconButton(buttons, Sprites.Cross, () => Edit(e => e.RemoveCoast()));
             KodeWindow.FlexibleSpace(line);
         }
@@ -406,18 +442,19 @@ namespace MuMech.UI
         const float NameWidth = 120, NumberWidth = 64;
 
         // a label of a fixed width, so the rows' numbers line up in columns
-        static UIText Cell(UIObject parent, string text, float width)
+        static IPart Cell(IPart parent, string text, float width)
         {
-            UIText t = KodeWindow.Label(parent, text);
-            FixWidth(t.transform, parent, width);
+            IPart t = KodeWindow.Label(parent, text);
+            FixWidth(t, parent, width);
             return t;
         }
 
-        // the width goes on the element's ancestor that is the row's own child: the one the row's layout sizes
-        static void FixWidth(Transform t, UIObject parent, float width)
+        // the width goes on the element's ancestor that is the row's own child: the one the row's layout sizes; a look only
+        static void FixWidth(IPart element, IPart parent, float width)
         {
-            Transform cell = t;
-            while (cell.parent != null && cell.parent != parent.transform) cell = cell.parent;
+            if (KodeWindow.InHeadless(element)) return;
+            Transform cell = KodeWindow.ObjectOf(element).transform;
+            while (cell.parent != null && cell.parent != KodeWindow.UI(parent).transform) cell = cell.parent;
             var le = cell.GetComponent<UnityEngine.UI.LayoutElement>() ?? cell.gameObject.AddComponent<UnityEngine.UI.LayoutElement>();
             le.minWidth = le.preferredWidth = width;
             le.flexibleWidth = 0;
@@ -432,7 +469,8 @@ namespace MuMech.UI
             return n > 1;
         }
 
-        string Part(PlanEditor.Row row)
+        // the first of a twin stage's two burn rows
+        bool FirstPart(PlanEditor.Row row)
         {
             int k = 0;
             foreach (PlanEditor.Row x in ed.BurnRows)
@@ -442,7 +480,7 @@ namespace MuMech.UI
                 if (x == row) break;
             }
 
-            return k == 1 ? "first part" : "second part";
+            return k == 1;
         }
     }
 }

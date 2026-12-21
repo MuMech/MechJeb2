@@ -27,15 +27,16 @@ namespace KodeKit
         {
             if (!Left(e)) return;
             Target.BringToFront();
-            if (Active) Target.BeginMove(e.pressPosition, e.pressEventCamera);
+            if (Active) Target.BeginMove(Displays.Pointer(e.pressPosition), e.pressEventCamera);
         }
 
         public void OnDrag(PointerEventData e)
         {
-            if (!Left(e) || !Active) return;
+            if (!Left(e) || !Active || !Displays.SameDisplay(e)) return;
+            Vector2 at = Displays.Pointer(e.position);
             // the handle turned on during the drag: the move starts from this event's previous point
-            if (!Target.Frame.Dragging) Target.BeginMove(e.position - e.delta, e.pressEventCamera);
-            Target.MoveToScreen(e.position, e.pressEventCamera);
+            if (!Target.Frame.Dragging) Target.BeginMove(at - e.delta, e.pressEventCamera);
+            Target.MoveToScreen(at, e.pressEventCamera);
         }
 
         public void OnEndDrag(PointerEventData e)
@@ -132,6 +133,16 @@ namespace KodeKit
             PartCount++;
         }
 
+        /// <summary>
+        /// Moves a registered part's repaint to the end of the restyles, as if added now: a plain button's fade part made whole later
+        /// (a role, a title icon) repaints after the restyles added since the button was made (its icon's), as when it was added then.
+        /// </summary>
+        public void MovePartLast(StyledPart p)
+        {
+            Action a = p.Restyle;
+            if (restyles.Remove(a)) restyles.Add(a);
+        }
+
         /// <summary>How many styled parts the window has registered.</summary>
         public int PartCount { get; private set; }
 
@@ -222,12 +233,13 @@ namespace KodeKit
                 var corners = new Vector3[4];
                 Rect.GetWorldCorners(corners); // 1 = top-left
                 Vector2 s = RectTransformUtility.WorldToScreenPoint(Cam, corners[1]);
-                return new Vector2(s.x, Screen.height - s.y);
+                // the screen is the display the window is on
+                return new Vector2(s.x, Displays.HeightOf(this) - s.y);
             }
             set
             {
                 var parent = (RectTransform)Rect.parent;
-                RectTransformUtility.ScreenPointToLocalPointInRectangle(parent, new Vector2(value.x, Screen.height - value.y), Cam, out Vector2 local);
+                RectTransformUtility.ScreenPointToLocalPointInRectangle(parent, new Vector2(value.x, Displays.HeightOf(this) - value.y), Cam, out Vector2 local);
                 // pivot is top-left, so the local position is the top-left corner
                 Rect.localPosition = new Vector3(local.x, local.y, Rect.localPosition.z);
                 Clamp();
@@ -403,10 +415,10 @@ namespace KodeKit
         void Update()
         {
             // Buttons and fields consume pointer-down, so focus is handled here once per click for all windows.
-            if (lastFocusFrame != Time.frameCount && (Input.GetMouseButtonDown(0) || Input.GetMouseButtonDown(1)))
+            if (lastFocusFrame != Time.frameCount && (PointerInput.ButtonDown(0) || PointerInput.ButtonDown(1)))
             {
                 lastFocusFrame = Time.frameCount;
-                BringToFrontAt(Input.mousePosition);
+                BringToFrontAt(PointerInput.Position);
             }
 
             // the resolution or KSP's UI scale (the canvas size) changed, or the window grew: keep it on screen, as IMGUI's
@@ -417,6 +429,7 @@ namespace KodeKit
             // (camera rotation) starts over the window. Off when the host application owns the lock (MechJeb).
             // the lock part is named like the window (the title, and its translation after a language switch)
             if ((object)InputLock.Label != Frame.Label) InputLock.Label = Frame.Label;
+            // the right button from the global Input on purpose, not PointerInput: the lock is about KSP's camera, which reads Input
             ApplyLock(InputLock.Step(ManageLocks, InputLock.NeedsRightButton(ManageLocks) && Input.GetMouseButton(1)));
         }
 

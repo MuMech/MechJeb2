@@ -68,6 +68,8 @@ namespace MuMech
 
             private CelestialBody _body;
 
+            public CelestialBody Body => _body;
+
             private FloatCurve _liftCurve                        { get; set; }
             public  FloatCurve LiftMachCurve                     { get; private set; }
             private FloatCurve _dragCurve                        { get; set; }

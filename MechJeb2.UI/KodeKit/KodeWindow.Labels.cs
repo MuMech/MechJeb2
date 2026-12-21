@@ -108,7 +108,24 @@ namespace KodeKit
         /// </summary>
         public static string TooltipNear(Headless.CommitTarget t)
         {
-            if (t == null || !(t.Control is Component c) || c == null) return null;
+            TooltipsNear(t, nearTriggers);
+            string s = FirstTooltip(nearTriggers);
+            nearTriggers.Clear();
+            return s;
+        }
+
+        static readonly List<TooltipTrigger> nearTriggers = new List<TooltipTrigger>();
+
+        /// <summary>
+        /// The tooltips <see cref="TooltipNear"/> looks through for <paramref name="t"/>, in its order, each once, into
+        /// <paramref name="into"/> (cleared first). Where they are depends only on the window's widgets, so a reader that asks often
+        /// keeps the list until those change (<see cref="AnyContentsChanged"/>) and reads it with <see cref="FirstTooltip"/>: their
+        /// texts may change at any time.
+        /// </summary>
+        public static void TooltipsNear(Headless.CommitTarget t, List<TooltipTrigger> into)
+        {
+            into.Clear();
+            if (t == null || !(t.Control is Component c) || c == null) return;
             Transform own = c.transform;
             WindowBehaviour wb = own.GetComponentInParent<WindowBehaviour>();
             Transform stop = wb != null ? wb.transform : null;
@@ -121,16 +138,42 @@ namespace KodeKit
                 {
                     TooltipTrigger tr = triggers[i];
                     if (tr.transform.IsChildOf(own) ? OnAnItem(tr.transform, own) : OnAnotherButton(tr.transform, at, own)) continue;
-                    string s = tr.Text?.Invoke();
-                    if (!string.IsNullOrEmpty(s))
-                    {
-                        triggers.Clear();
-                        return Loc(s);
-                    }
+                    if (!into.Contains(tr)) into.Add(tr);
                 }
                 triggers.Clear();
             }
+        }
+
+        /// <summary>The first of <paramref name="near"/> (<see cref="TooltipsNear"/>) whose text is not empty, localized; null: none.</summary>
+        public static string FirstTooltip(List<TooltipTrigger> near)
+        {
+            for (int i = 0; i < near.Count; i++)
+            {
+                TooltipTrigger tr = near[i];
+                if (tr == null) continue;
+                string s = tr.Text?.Invoke();
+                if (!string.IsNullOrEmpty(s)) return Loc(s);
+            }
             return null;
+        }
+
+        /// <summary>
+        /// Whether <paramref name="t"/>'s description is the one this window's path looks up (<see cref="DescribeTarget"/>), so a reader
+        /// can look it up itself with <see cref="DescribeTarget(Headless.CommitTarget, List{TooltipTrigger})"/>.
+        /// </summary>
+        public static bool DescribedByTooltips(Headless.CommitTarget t) => t != null && !t.HasOwnDescription && t.Path.Describer == describeTarget;
+
+        /// <summary><see cref="DescribeTarget(Headless.CommitTarget)"/> with the tooltips near the control already found (<see cref="TooltipsNear"/>).</summary>
+        public static string DescribeTarget(Headless.CommitTarget t, List<TooltipTrigger> near)
+        {
+            if (t == null) return null;
+            string l = t.Label;
+            if (l != null && l.Length > 1 && l[0] == '#')
+            {
+                string d = TooltipFor?.Invoke(l);
+                if (!string.IsNullOrEmpty(d)) return d;
+            }
+            return FirstTooltip(near);
         }
 
         // another control of the path is under row (not the target's own parts)

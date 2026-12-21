@@ -238,19 +238,27 @@ namespace MechJebLibTest.KodeKitTests
         [Fact]
         public void ATokenKeepsEverySegmentAfterThePrefix()
         {
-            Assert.Equal("Altitude_ASL", FuzzyKeys.FromToken("#MechJeb_Altitude_ASL"));
-            Assert.Equal("TimeToApoapsis", FuzzyKeys.FromToken("#MechJeb_TimeToApoapsis"));
-            Assert.Equal("Other_Token", FuzzyKeys.FromToken("Other_Token"));
-            Assert.Null(FuzzyKeys.FromToken(null));
+            Assert.Equal("Altitude_ASL", FuzzyKeys.FromToken("#MechJeb_Altitude_ASL", "MechJeb_"));
+            Assert.Equal("TimeToApoapsis", FuzzyKeys.FromToken("#MechJeb_TimeToApoapsis", "MechJeb_"));
+            Assert.Equal("Other_Token", FuzzyKeys.FromToken("Other_Token", "MechJeb_"));
+            Assert.Null(FuzzyKeys.FromToken(null, "MechJeb_"));
+        }
+
+        [Fact]
+        public void TheCallerPicksThePrefix()
+        {
+            Assert.Equal("Altitude_ASL", FuzzyKeys.FromToken("#OtherMod_Altitude_ASL", "OtherMod_"));
+            Assert.Equal("MechJeb_Altitude_ASL", FuzzyKeys.FromToken("#MechJeb_Altitude_ASL", "OtherMod_"));
+            Assert.Equal("MechJeb_Altitude_ASL", FuzzyKeys.FromToken("#MechJeb_Altitude_ASL", null));
         }
 
         [Fact]
         public void AnItemIsFoundByAnInnerSegmentOfItsToken()
         {
-            var f = new FuzzyFilter(new[] { "Altitude (ASL)", "Speed" }, new[] { FuzzyKeys.FromToken("#MechJeb_Altitude_ASL"), FuzzyKeys.FromToken("#MechJeb_Speed") });
+            var f = new FuzzyFilter(new[] { "Altitude (ASL)", "Speed" }, new[] { FuzzyKeys.FromToken("#MechJeb_Altitude_ASL", "MechJeb_"), FuzzyKeys.FromToken("#MechJeb_Speed", "MechJeb_") });
             f.Apply("asl");
             Assert.Equal(new[] { 0 }, f.Results.Select(r => r.Index).ToArray());
-            var g = new FuzzyFilter(new[] { "海拔" }, new[] { FuzzyKeys.FromToken("#MechJeb_Altitude_ASL") });
+            var g = new FuzzyFilter(new[] { "海拔" }, new[] { FuzzyKeys.FromToken("#MechJeb_Altitude_ASL", "MechJeb_") });
             g.Apply("asl");
             Assert.Equal(0, g.Results[0].Index);
             Assert.True(g.Results[0].ByKey);

@@ -90,6 +90,17 @@ namespace MechJebLibTest.KodeKitTests
         }
 
         [Fact]
+        public void EveryHeadlessFileOpensWithNullableDisable()
+        {
+            string folder = Path.Combine(UiFolder(), "KodeKit", "Headless");
+            if (!Directory.Exists(folder)) return; // the sources are not next to this build
+            string[] missing = Directory.GetFiles(folder, "*.cs")
+                .Where(f => File.ReadLines(f).FirstOrDefault()?.TrimStart('\uFEFF').Trim() != "#nullable disable")
+                .Select(Path.GetFileName).ToArray();
+            Assert.True(missing.Length == 0, "a headless file opens with #nullable disable (LAYOUTS, the headless pattern): " + string.Join(", ", missing));
+        }
+
+        [Fact]
         public void TwoSubscribersBothHearTheDropDownClose()
         {
             int v = 0, a = 0, b = 0;

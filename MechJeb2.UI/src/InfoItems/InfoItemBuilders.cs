@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using KodeKit;
+using KodeKit.Headless;
 using KodeUI;
 using Smooth.Pools;
 using TMPro;
@@ -20,19 +21,19 @@ namespace MuMech.UI
         /// A "(N/A)" label while unavailable, otherwise a header and three live lines "X: +1.23 m/s  [L/J]".
         /// <paramref name="compute"/> fills the three values and runs only while <paramref name="available"/>.
         /// </summary>
-        static void ThreeAxes(KodeWindow w, UIObject parent, List<Action> refresh, string naKey, string headerKey, string[] prefixes, string[] suffixes,
+        static void ThreeAxes(KodeWindow w, IPart parent, List<Action> refresh, string naKey, string headerKey, string[] prefixes, string[] suffixes,
             string template, Func<bool> available, Action<double[]> compute)
         {
-            UIText na = KodeWindow.Label(parent, naKey);
-            w.Visible(na.gameObject, () => !available());
+            IPart na = KodeWindow.Label(parent, naKey);
+            w.Visible(na, () => !available());
 
-            Layout panel = KodeWindow.Panel(parent);
-            w.Visible(panel.gameObject, available);
+            IPart panel = KodeWindow.Panel(parent);
+            w.Visible(panel, available);
             KodeWindow.Label(panel, headerKey);
 
             var chars = new CharText[3];
             for (int i = 0; i < 3; i++)
-                chars[i] = new CharText(KodeWindow.LiveLabel(panel, prefixes[i] + template + suffixes[i], false).tmpText);
+                chars[i] = KodeWindow.LiveText(panel, prefixes[i] + template + suffixes[i], false);
 
             var values = new double[3];
 
@@ -60,7 +61,7 @@ namespace MuMech.UI
             });
         }
 
-        static void DockingVelocity(KodeWindow w, UIObject p, List<Action> refresh, MechJebModuleInfoItems items)
+        static void DockingVelocity(KodeWindow w, IPart p, List<Action> refresh, MechJebModuleInfoItems items)
         {
             MechJebCore core = items.Core;
             ThreeAxes(w, p, refresh, "#MechJeb_InfoItems_velocityNA", "#MechJeb_InfoItems_velocity", //"Target-relative velocity: (N/A)" "Target-relative velocity:"
@@ -76,7 +77,7 @@ namespace MuMech.UI
                 });
         }
 
-        static void DockingAngularVelocity(KodeWindow w, UIObject p, List<Action> refresh, MechJebModuleInfoItems items)
+        static void DockingAngularVelocity(KodeWindow w, IPart p, List<Action> refresh, MechJebModuleInfoItems items)
         {
             MechJebCore core = items.Core;
             ThreeAxes(w, p, refresh, "#MechJeb_InfoItems_label2", "#MechJeb_InfoItems_label3", //"Target-relative Angular velocity: (N/A)" "Target-relative angular velocity:"
@@ -93,7 +94,7 @@ namespace MuMech.UI
                 });
         }
 
-        static void DockingPosition(KodeWindow w, UIObject p, List<Action> refresh, MechJebModuleInfoItems items)
+        static void DockingPosition(KodeWindow w, IPart p, List<Action> refresh, MechJebModuleInfoItems items)
         {
             MechJebCore core = items.Core;
             ThreeAxes(w, p, refresh, "#MechJeb_InfoItems_label4", "#MechJeb_InfoItems_label5", //"Separation from target: (N/A)" "Separation from target:"
@@ -111,11 +112,11 @@ namespace MuMech.UI
 
         // ---- phase angles: one row per body, the list depends on where the vessel is ----
 
-        static void PhaseAngles(KodeWindow w, UIObject parent, List<Action> refresh, MechJebModuleInfoItems items, bool planets)
+        static void PhaseAngles(KodeWindow w, IPart parent, List<Action> refresh, MechJebModuleInfoItems items, bool planets)
         {
-            Layout panel = KodeWindow.Panel(parent);
-            UIText title = KodeWindow.Label(panel, planets ? "#MechJeb_InfoItems_label6" : "#MechJeb_InfoItems_label7", true); //"Planet phase angles" "Moon phase angles"
-            title.tmpText.alignment = TextAlignmentOptions.Center;
+            IPart panel = KodeWindow.Panel(parent);
+            IPart title = KodeWindow.Label(panel, planets ? "#MechJeb_InfoItems_label6" : "#MechJeb_InfoItems_label7", true); //"Planet phase angles" "Moon phase angles"
+            KodeWindow.AlignCenter(title);
 
             var rows = new LabelValueRows(panel, "-360.00°");
             MechJebCore core = items.Core;
@@ -170,9 +171,9 @@ namespace MuMech.UI
 
         // ---- pools status ----
 
-        static void PoolsStatusRows(KodeWindow w, UIObject parent)
+        static void PoolsStatusRows(KodeWindow w, IPart parent)
         {
-            Layout panel = KodeWindow.Panel(parent);
+            IPart panel = KodeWindow.Panel(parent);
             var rows = new LabelValueRows(panel, "00000/00000");
             var names = new Dictionary<Type, string>();
             w.AddSync(() =>
@@ -198,31 +199,35 @@ namespace MuMech.UI
 
         // ---- VesselState ----
 
-        static void VesselDebugString(KodeWindow w, UIObject parent) =>
+        static void VesselDebugString(KodeWindow w, IPart parent) =>
             InfoText.WrappedLive(w, parent, () => VesselState.Message);
 
-        static void RcsVector(KodeWindow w, UIObject parent, string headerKey, Func<Vector6> source)
+        static void RcsVector(KodeWindow w, IPart parent, string headerKey, Func<Vector6> source)
         {
-            Layout panel = KodeWindow.Panel(parent);
+            IPart panel = KodeWindow.Panel(parent);
             KodeWindow.Label(panel, headerKey);
-            GuidanceUi.Pair(w, panel, "Pos", "[ -99999.999, -99999.999, -99999.999 ]", ct => ct.PrettyPrint(source().Positive));
-            GuidanceUi.Pair(w, panel, "Neg", "[ -99999.999, -99999.999, -99999.999 ]", ct => ct.PrettyPrint(source().Negative));
+            GuidanceUi.Pair(w, panel, "#MechJeb_NewUI_RcsVectorPos", "[ -99999.999, -99999.999, -99999.999 ]", ct => ct.PrettyPrint(source().Positive)); //Pos
+            GuidanceUi.Pair(w, panel, "#MechJeb_NewUI_RcsVectorNeg", "[ -99999.999, -99999.999, -99999.999 ]", ct => ct.PrettyPrint(source().Negative)); //Neg
         }
 
         // "Torque sources": names on the left, the largest component-wise torque of each source on the right
-        static void TorqueCompare(KodeWindow w, UIObject parent, List<Action> refresh, VesselState vs)
+        static void TorqueCompare(KodeWindow w, IPart parent, List<Action> refresh, VesselState vs)
         {
-            Layout panel = KodeWindow.Panel(parent);
-            KodeWindow.Label(panel, "Torque sources");
-            Layout row = KodeWindow.Row(panel);
-            Layout names = InfoText.Column(row, true);
-            Layout values = InfoText.Column(row, false);
-            string[] labels = { "ReactionWheel", "RCS", "ControlSurface", "Gimbal", "Diff Throttle", "Others (FAR)" };
+            IPart panel = KodeWindow.Panel(parent);
+            KodeWindow.Label(panel, "#MechJeb_NewUI_TorqueSources"); //Torque sources
+            IPart row = KodeWindow.Row(panel);
+            IPart names = InfoText.Column(row, true);
+            IPart values = InfoText.Column(row, false);
+            string[] labels =
+            {
+                "#MechJeb_NewUI_TorqueWheels", "RCS", "#MechJeb_NewUI_TorqueSurfaces", "#MechJeb_NewUI_TorqueGimbal", //Reaction wheels, Control surfaces, Gimbal
+                "#MechJeb_NewUI_TorqueDiffThrottle", "#MechJeb_NewUI_TorqueOthers" //Differential throttle, Others (FAR)
+            };
             var chars = new CharText[labels.Length];
             for (int i = 0; i < labels.Length; i++)
             {
                 KodeWindow.Label(names, labels[i]);
-                chars[i] = new CharText(KodeWindow.LiveLabel(values, "[ -99999.999, -99999.999, -99999.999 ]", false).tmpText);
+                chars[i] = KodeWindow.LiveText(values, "[ -99999.999, -99999.999, -99999.999 ]", false);
             }
 
             refresh.Add(() =>
@@ -242,9 +247,9 @@ namespace MuMech.UI
 
         // ---- RCS balancer ----
 
-        static void RcsBalancerInfo(KodeWindow w, UIObject parent, MechJebModuleRCSBalancer b)
+        static void RcsBalancerInfo(KodeWindow w, IPart parent, MechJebModuleRCSBalancer b)
         {
-            Layout panel = KodeWindow.Panel(parent);
+            IPart panel = KodeWindow.Panel(parent);
             RCSSolverThread solver = b.SolverThread;
             GuidanceUi.Pair(w, panel, "#MechJeb_RCSBalancerInfo_Label1", "99999 ms", ct => ct.Append(solver.CalculationTime * 1000, 0).Append(" ms")); //"Calculation time"
             GuidanceUi.Pair(w, panel, "#MechJeb_RCSBalancerInfo_Label2", "99999", ct => ct.AppendInt(solver.TaskCount)); //"Pending tasks"
@@ -258,14 +263,14 @@ namespace MuMech.UI
 
             GuidanceUi.Pair(w, panel, "#MechJeb_RCSBalancerInfo_Label9", "working idle", ct => ct.Append(solver.StatusString)); //"Status"
 
-            UIText error = InfoText.WrappedLive(w, panel, () => solver.ErrorString);
-            w.Visible(error.gameObject, () => !string.IsNullOrEmpty(solver.ErrorString));
+            IPart error = InfoText.WrappedLive(w, panel, () => solver.ErrorString);
+            w.Visible(error, () => !string.IsNullOrEmpty(solver.ErrorString));
         }
 
         // "(power:f0,f1,...) (power:...)": the thrusters of every RCS part, scaled to 0-9
-        static void RcsThrusterStates(KodeWindow w, UIObject parent, List<Action> refresh, MechJebModuleRCSBalancer b)
+        static void RcsThrusterStates(KodeWindow w, IPart parent, List<Action> refresh, MechJebModuleRCSBalancer b)
         {
-            Layout panel = KodeWindow.Panel(parent);
+            IPart panel = KodeWindow.Panel(parent);
             KodeWindow.Label(panel, "#MechJeb_RCSThrusterStates_Label1"); //"RCS thrusters states (scaled to 0-9)"
             CharText states = InfoText.WrappedChars(panel, out _);
             MechJebCore core = b.Core;
@@ -303,9 +308,9 @@ namespace MuMech.UI
             });
         }
 
-        static void RcsPartThrottles(KodeWindow w, UIObject parent, List<Action> refresh, MechJebModuleRCSBalancer b)
+        static void RcsPartThrottles(KodeWindow w, IPart parent, List<Action> refresh, MechJebModuleRCSBalancer b)
         {
-            Layout panel = KodeWindow.Panel(parent);
+            IPart panel = KodeWindow.Panel(parent);
             CharText throttles = InfoText.WrappedChars(panel, out _);
             MechJebCore core = b.Core;
             refresh.Add(() =>
@@ -334,9 +339,9 @@ namespace MuMech.UI
             });
         }
 
-        static void ControlVector(KodeWindow w, UIObject parent)
+        static void ControlVector(KodeWindow w, IPart parent)
         {
-            Layout panel = KodeWindow.Panel(parent);
+            IPart panel = KodeWindow.Panel(parent);
             Func<bool> have = () => FlightInputHandler.state != null;
             GuidanceUi.Pair(w, panel, "X/Y/Z", "-1.00 -1.00 -1.00", ct =>
             {
@@ -352,29 +357,29 @@ namespace MuMech.UI
 
         // ---- RCS controller PID ----
 
-        static void RcsPid(KodeWindow w, UIObject parent, MechJebModuleRCSController c)
+        static void RcsPid(KodeWindow w, IPart parent, MechJebModuleRCSController c)
         {
-            Layout panel = KodeWindow.Panel(parent);
-            w.Toggle(panel, "RCS Manual Pid", () => c.rcsManualPID, v => c.rcsManualPID = v);
+            IPart panel = KodeWindow.Panel(parent);
+            w.Toggle(panel, "#MechJeb_NewUI_RcsManualPid", () => c.rcsManualPID, v => c.rcsManualPID = v); //RCS manual PID
 
             // manual: P and I are fields
-            Layout manual = KodeWindow.Row(panel);
-            w.Visible(manual.gameObject, () => c.rcsManualPID);
-            KodeWindow.Label(manual, "P");
+            IPart manual = KodeWindow.Row(panel);
+            w.Visible(manual, () => c.rcsManualPID);
+            KodeWindow.Label(manual, "#MechJeb_NewUI_RcsPidP"); //P
             EditUi.Field(w, manual, () => c.Kp, 60);
-            KodeWindow.Label(manual, "I");
+            KodeWindow.Label(manual, "#MechJeb_NewUI_RcsPidI"); //I
             EditUi.Field(w, manual, () => c.Ki, 60);
 
             // automatic: Tf is a field, P and I are computed
-            Layout auto = KodeWindow.Panel(panel);
-            w.Visible(auto.gameObject, () => !c.rcsManualPID);
-            Layout tf = KodeWindow.Row(auto);
-            KodeWindow.Label(tf, "Tf");
+            IPart auto = KodeWindow.Panel(panel);
+            w.Visible(auto, () => !c.rcsManualPID);
+            IPart tf = KodeWindow.Row(auto);
+            KodeWindow.Label(tf, "#MechJeb_NewUI_RcsPidTf"); //Tf
             EditUi.Field(w, tf, () => c.Tf, 40);
-            Layout pid = KodeWindow.Row(auto);
-            KodeWindow.Label(pid, "P");
+            IPart pid = KodeWindow.Row(auto);
+            KodeWindow.Label(pid, "#MechJeb_NewUI_RcsPidP"); //P
             GuidanceUi.Live(w, pid, "0.0000", true, ct => ct.Append(c.Kp.Val, 4));
-            KodeWindow.Label(pid, "I");
+            KodeWindow.Label(pid, "#MechJeb_NewUI_RcsPidI"); //I
             GuidanceUi.Live(w, pid, "0.0000", true, ct => ct.Append(c.Ki.Val, 4));
 
             // the IMGUI item pushed the parameters into the PID controller on every draw. Manual mode only copies two
@@ -382,9 +387,10 @@ namespace MuMech.UI
             // runs when the item comes into view, the mode changes or Tf changes (Equals: a NaN Tf is not a change)
             bool pushed = false, pushedManual = false;
             double pushedTf = 0;
+            Func<bool> panelShown = KodeWindow.ShownOf(panel);
             w.AddSync(() =>
             {
-                if (!panel.gameObject.activeInHierarchy)
+                if (!panelShown())
                 {
                     pushed = false;
                     return;

@@ -1,6 +1,4 @@
-#if !CSHARP_7_3
 #nullable disable
-#endif
 using System;
 
 // The vocabulary every model shares (ui-sdk's option shape): why a value changed, why something closed, and the details an event

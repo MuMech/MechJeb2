@@ -28,8 +28,10 @@ namespace MechJebLibTest.PSGTests
     ///     fairings.
     ///     The vessel rides the synthetic trajectory of SolutionTests (r x v grows strictly with time) while it thrusts or
     ///     coasts, so terminal guidance meets the target's angular momentum at the end of the Solution.  The flight starts at
-    ///     MET 4096 s, where those Solutions start, in a vacuum and high above the pad, so the first tick takes PRELAUNCH to
-    ///     PITCH_PROGRAM and the second hands over to guidance.
+    ///     MET 4096 s, where those Solutions start, high above the pad, so with no path to fly (PadPath) the first tick takes
+    ///     PRELAUNCH to guidance.  A Solution shaped like one computed on the ground has its path legs (Pitchover, ZeroLift),
+    ///     whose thrust turns from straight out along R to a heading of 60°, so their pitch falls as the vessel speeds up along
+    ///     the trajectory.  The vessel moves along it at TrajectoryRate while it thrusts, so below 1 it lags the plan's clock.
     /// </summary>
     internal sealed class AscentFlight
     {
@@ -106,8 +108,12 @@ namespace MechJebLibTest.PSGTests
             public readonly int           Stage;
             public readonly AscentCommand Command;
 
-            public Tick(double met, PSGState from, PSGState state, int stage, AscentCommand command)
+            // where the vessel was on the trajectory, which its inputs were made from
+            public readonly double TrajectoryT;
+
+            public Tick(double met, PSGState from, PSGState state, int stage, AscentCommand command, double trajectoryT)
             {
+                TrajectoryT = trajectoryT;
                 Met = met;
                 From = from;
                 State = state;
@@ -169,14 +175,16 @@ namespace MechJebLibTest.PSGTests
         // the rest of the inputs
         public bool   Grounded;
         public bool   LiftedOff = true;
-        public bool   HasAtmosphere;
-        public double AltitudeBottom   = 100000;
         public bool   PrelaunchDone    = true;
-        public bool   AllowThrottle    = true;
-        public double PitchStartHeight = 100;
-        public double PitchRate        = 1;
+        public bool   CountdownActive;
         public double UllageLeadTime   = 2;
         public int    SpinupStage      = -1;
+        public double SpinupLeadTime   = 5;
+
+        // the dynamic pressure in Pa at a point of the trajectory (an MET of it), none without one, and the closed loop threshold
+        // guidance takes over from the gravity turn at past max Q, 0 for none (AscentInputs.DynamicPressure, QGuidance)
+        public Func<double, double>? DynamicPressureAt;
+        public double                QGuidance;
 
         public int    Ticks;
         public double Met  => MET0 + Ticks * DT;
@@ -185,6 +193,9 @@ namespace MechJebLibTest.PSGTests
         // where the vessel is on the synthetic trajectory (an MET of it), and whether it moved along it in the last tick
         public  double TrajectoryT = MET0;
         private bool   _moving;
+
+        // how fast the vessel moves along the trajectory while its engines thrust, relative to the clock
+        public double TrajectoryRate = 1;
 
         public readonly List<Tick>    Log      = new List<Tick>();
         public readonly List<Staging> Stagings = new List<Staging>();
@@ -300,39 +311,58 @@ namespace MechJebLibTest.PSGTests
 
         /// <summary>
         ///     The stage editor's plan over the stage stats now: the bottom planned burn rows (all of them by default), and the
-        ///     coast in the slot of its kind at the stats row coastRow.
+        ///     coast in the slot of its kind at the stats row coastRow, with the spin-up if spinup; the last unguided burn rows
+        ///     unguided and full.
         /// </summary>
-        public FlightPlan Plan(PlanEditor.CoastKind? coast = null, int coastRow = -1, int planned = 0)
+        public FlightPlan Plan(PlanEditor.CoastKind? coast = null, int coastRow = -1, int planned = 0, int unguided = 0, bool spinup = false)
         {
             List<FuelStats> rows = Stats();
             var editor = new PlanEditor(new LogicalPlan(), rows, MIN_DV);
             if (planned > 0)
                 editor.EndAt(planned - 1);
+            for (int i = editor.BurnRows.Count - unguided; i < editor.BurnRows.Count; i++)
+            {
+                editor.SetGuided(i, false);
+                editor.SetFullBurn(i, true);
+            }
+
             if (coast.HasValue)
                 Assert.True(editor.SetCoast(new PlanEditor.CoastSlot(coast.Value, coastRow)));
+            if (spinup)
+                editor.SetCoastSpinup(true);
 
             FlightPlan? plan = FlightPlan.FromLogicalPlan(editor.Plan(), rows, rows, MIN_DV);
             Assert.NotNull(plan);
             return plan!;
         }
 
+        // the path of a Solution computed on the ground (Solution.PathPhase)
+        public enum PathKind { NONE, PITCHOVER, ZERO_LIFT }
+
         public readonly struct Leg
         {
-            public readonly double Seconds;
-            public readonly bool   Coast;
-            public readonly bool   AllowShutdown;
-            public readonly bool   PropellantLeft;
+            public readonly double   Seconds;
+            public readonly bool     Coast;
+            public readonly bool     AllowShutdown;
+            public readonly bool     PropellantLeft;
+            public readonly PathKind Path;
 
-            public Leg(double seconds, bool coast, bool allowShutdown, bool propellantLeft)
+            // the next leg is the rest of this leg's stage (Ascent.SplitForPitchover, SplitForGuidance)
+            public readonly bool Continues;
+
+            public Leg(double seconds, bool coast, bool allowShutdown, bool propellantLeft, PathKind path = PathKind.NONE,
+                bool continues = false)
             {
                 Seconds = seconds;
                 Coast = coast;
                 AllowShutdown = allowShutdown;
                 PropellantLeft = propellantLeft;
+                Path = path;
+                Continues = continues;
             }
         }
 
-        // a fixed burn time stage
+        // a fixed burn time stage, or the guided rest of one the path hands over in
         public static Leg Fixed(double seconds) => new Leg(seconds, false, false, false);
 
         // an optimized burn the optimizer ends with propellant left
@@ -343,29 +373,82 @@ namespace MechJebLibTest.PSGTests
 
         public static Leg Coast(double seconds) => new Leg(seconds, true, true, false);
 
+        // the pitchover, the start of its stage
+        public static Leg Pitchover(double seconds) => new Leg(seconds, false, false, false, PathKind.PITCHOVER, true);
+
+        // the zero-lift gravity turn: the rest of its stage, or the part of it before guidance takes over the rest (continues)
+        public static Leg ZeroLift(double seconds, bool continues = false) =>
+            new Leg(seconds, false, false, false, PathKind.ZERO_LIFT, continues);
+
+        // the horizontal the path turns towards: heading 60°, as x is on the equator, with y east and z north
+        private static readonly V3 _pathHorizontal = new V3(0, Math.Sin(Math.PI / 3), Math.Cos(Math.PI / 3));
+
+        // the path's thrust turns 85° from straight out along x towards _pathHorizontal, a fraction f of the way along it
+        private static V3 PathU(double f)
+        {
+            double theta = 85 * Math.PI / 180 * f;
+            return _xHat * Math.Cos(theta) + _pathHorizontal * Math.Sin(theta);
+        }
+
         /// <summary>
-        ///     A Solution over the flight plan's stages that aren't done, from startIndex (the bottom by default) up, one leg each,
-        ///     starting at MET start.  As SolutionBuilder.AnalyzeStages does, the last leg is the terminal stage, the last
+        ///     A Solution over the flight plan's stages that aren't done, from startIndex (the bottom by default) up, one leg
+        ///     each, starting at MET start.  As SolutionBuilder.AnalyzeStages does, the last leg is the terminal stage, the last
         ///     optimized burn has the precise shutdown, and the legs before it too short to fly (a zero-length coast or burn) are
-        ///     skipped.  Guidance flies its own copy of the flight plan.
+        ///     skipped.  Guidance flies its own copy of the flight plan.  A leg that Continues shares its stage with the next
+        ///     one, as the pitchover and the gravity turn do, which takes it on with mass continuity.
         /// </summary>
-        public static Solution Solve(FlightPlan plan, double start, int startIndex, params Leg[] legs)
+        public static Solution Solve(FlightPlan plan, double start, int startIndex, params Leg[] legs) =>
+            Solve(plan, start, startIndex, double.NaN, 1, legs);
+
+        /// <summary>
+        ///     Like Solve, with the vertical rise of a solution computed on the ground in front of it, from MET riseStart to
+        ///     start, and every burn planned at the given throttle (which is also its MinThrottle).
+        /// </summary>
+        public static Solution SolveWithRise(FlightPlan plan, double riseStart, double start, double throttle, params Leg[] legs) =>
+            Solve(plan, start, plan.Stages.Count - 1, riseStart, throttle, legs);
+
+        private static Solution Solve(FlightPlan plan, double start, int startIndex, double riseStart, double throttle, Leg[] legs)
         {
             var indices = new List<int>();
             for (int i = startIndex; i >= 0; i--)
                 if (!plan.Stages[i].Done)
                     indices.Add(i);
-            Assert.Equal(indices.Count, legs.Length);
+
+            // the stage of each leg, and the seconds each stage burns or coasts
+            var legStage = new int[legs.Length];
+            int stages = 0;
+            for (int k = 0; k < legs.Length; k++)
+            {
+                legStage[k] = stages;
+                if (!legs[k].Continues)
+                    stages++;
+            }
+
+            Assert.Equal(indices.Count, stages);
+
+            var stageSeconds = new double[stages];
+            for (int k = 0; k < legs.Length; k++)
+                stageSeconds[legStage[k]] += legs[k].Seconds;
 
             int precise = Array.FindLastIndex(legs, l => l.AllowShutdown && !l.Coast);
+
+            // the path, from the start of its first leg to the end of its last
+            double pathStart = (start - T0) / TIME_SCALE;
+            int lastPath = Array.FindLastIndex(legs, l => l.Path != PathKind.NONE);
+            double pathEnd = pathStart;
+            for (int k = 0; k <= lastPath; k++)
+                pathEnd += legs[k].Seconds / TIME_SCALE;
 
             var segs = new Seg[legs.Length];
             double tbar = (start - T0) / TIME_SCALE;
             double m = 64 * Math.Pow(4, legs.Length);
+            double riseM0 = 2 * m;
+            double burned = 0; // the seconds of its stage the legs before this one burned
 
             for (int k = 0; k < legs.Length; k++)
             {
-                FlightPlanStage stage = plan.Stages[indices[k]];
+                int s = legStage[k];
+                FlightPlanStage stage = plan.Stages[indices[s]];
                 Leg leg = legs[k];
                 double tbar1 = tbar + leg.Seconds / TIME_SCALE;
 
@@ -377,21 +460,49 @@ namespace MechJebLibTest.PSGTests
                 }
                 else
                 {
-                    // a zero-length burn burns nothing, though its stage's thrust needs a burn time
-                    phase = NewBurn(stage.KSPStage, stage.MJStage, m, m / 2, 300, leg.Seconds > 0 ? leg.Seconds : 1, leg.AllowShutdown);
+                    // the stage burns from m to m / 2, each of its legs its share; a zero-length burn burns nothing, though its
+                    // stage's thrust needs a burn time
+                    double total = stageSeconds[s];
+                    phase = NewBurn(stage.KSPStage, stage.MJStage, m, m / 2, 300, total > 0 ? total : 1, leg.AllowShutdown,
+                        minThrottle: throttle);
                     phase.PropellantLeft = leg.PropellantLeft;
-                    segs[k] = new Seg(phase, tbar, tbar1, m, leg.Seconds > 0 ? m / 2 : m, _yHat, _yHat, 1, 1);
-                    m /= 4;
+
+                    double m0 = total > 0 ? m * (1 - 0.5 * burned / total) : m;
+                    double mf = total > 0 ? m * (1 - 0.5 * (burned + leg.Seconds) / total) : m;
+
+                    // the pitchover starts straight up, where the vertical rise ends
+                    V3 u0 = _yHat, u1 = _yHat;
+                    if (leg.Path != PathKind.NONE)
+                    {
+                        u0 = leg.Path == PathKind.PITCHOVER ? RBarAt(tbar).normalized : PathU((tbar - pathStart) / (pathEnd - pathStart));
+                        u1 = PathU((tbar1 - pathStart) / (pathEnd - pathStart));
+                    }
+
+                    segs[k] = new Seg(phase, tbar, tbar1, m0, mf, u0, u1, throttle, throttle);
                 }
 
-                phase.FlightPlanIndex = indices[k];
+                phase.Pitchover = leg.Path == PathKind.PITCHOVER;
+                phase.ZeroLift = leg.Path == PathKind.ZERO_LIFT;
+                phase.MassContinuity = k > 0 && legs[k - 1].Continues;
+                phase.Unguided        = stage.Unguided && leg.Path == PathKind.NONE;
+                phase.FlightPlanIndex = indices[s];
                 phase.PreciseShutdown = k == precise;
                 phase.TerminalStage = k == legs.Length - 1;
                 phase.Skip = !phase.TerminalStage && leg.Seconds / TIME_SCALE < SolutionBuilder.SKIP_TIME;
                 tbar = tbar1;
+
+                if (leg.Continues)
+                {
+                    burned += leg.Seconds;
+                    continue;
+                }
+
+                burned = 0;
+                if (!leg.Coast)
+                    m /= 4;
             }
 
-            return Build(plan, segs);
+            return double.IsNaN(riseStart) ? Build(plan, segs) : BuildWithRise(plan, (riseStart - T0) / TIME_SCALE, riseM0, segs);
         }
 
         public static Solution Solve(FlightPlan plan, double start, params Leg[] legs) => Solve(plan, start, plan.Stages.Count - 1, legs);
@@ -417,7 +528,7 @@ namespace MechJebLibTest.PSGTests
 
             PSGState from = Machine.State;
             AscentCommand cmd = Machine.Step(Inputs());
-            Log.Add(new Tick(Met, from, Machine.State, Stage, cmd));
+            Log.Add(new Tick(Met, from, Machine.State, Stage, cmd, TrajectoryT));
 
             Apply(cmd);
             Autostaging();
@@ -459,8 +570,6 @@ namespace MechJebLibTest.PSGTests
                 CurrentStage = Stage,
                 Grounded = Grounded,
                 LiftedOff = LiftedOff,
-                AltitudeBottom = AltitudeBottom,
-                HasAtmosphere = HasAtmosphere,
                 Mass = 1,
                 ThrustAvailable = Engines.Count(Available),
                 MinThrottle = 0,
@@ -475,11 +584,12 @@ namespace MechJebLibTest.PSGTests
                 VacT = _statsTime,
                 PartIds = PartIds(),
                 PrelaunchDone = PrelaunchDone,
-                AllowThrottle = AllowThrottle,
-                PitchStartHeight = PitchStartHeight,
-                PitchRate = PitchRate,
+                CountdownActive = CountdownActive,
                 UllageLeadTime = UllageLeadTime,
-                SpinupStage = SpinupStage
+                SpinupStage = SpinupStage,
+                SpinupLeadTime = SpinupLeadTime,
+                DynamicPressure = DynamicPressureAt?.Invoke(TrajectoryT) ?? 0,
+                QGuidance = QGuidance
             };
 
         // as MechJebModulePSGAutopilot.Apply, with no countdown holding for liftoff
@@ -614,7 +724,8 @@ namespace MechJebLibTest.PSGTests
             if (rcs)
                 RcsFuel = Math.Max(RcsFuel - DT, 0);
 
-            double rate = thrusting || Machine.IsCoasting ? 1 : rcs ? RcsTrajectoryRate : 0;
+            // held on the ground (the clamps) it goes nowhere, however much it thrusts
+            double rate = Grounded ? 0 : thrusting ? TrajectoryRate : Machine.IsCoasting ? 1 : rcs ? RcsTrajectoryRate : 0;
             TrajectoryT += rate * DT;
             _moving = rate > 0;
 
@@ -628,7 +739,7 @@ namespace MechJebLibTest.PSGTests
          * What happened
          */
 
-        // the states it went through, e.g. "PRELAUNCH PITCH_PROGRAM BURNING FINISHED"
+        // the states it went through, e.g. "PRELAUNCH BURNING FINISHED"
         public string Sequence()
         {
             var states = new List<PSGState> { PSGState.PRELAUNCH };

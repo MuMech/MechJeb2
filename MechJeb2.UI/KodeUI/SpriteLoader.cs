@@ -14,13 +14,14 @@ namespace KodeUI
 			if (String.IsNullOrEmpty (name)) {
 				return null;
 			}
+			ResourceLoader.EnsureLoaded ();
 			Sprite s;
 			sprites.TryGetValue (name, out s);
-			Debug.Log ($"[SpriteLoader] GetSprite {name} {s}");
 			if (s == null) {
 				return null;
 			}
-			return Sprite.Instantiate(s);
+			// the shared sprite: callers must not change or destroy it
+			return s;
 		}
 
 		public static IEnumerator LoadSprites()

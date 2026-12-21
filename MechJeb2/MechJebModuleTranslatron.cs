@@ -35,6 +35,19 @@ namespace MuMech
 
         public MechJebModuleTranslatron(MechJebCore core) : base(core) => Enabled = true;
 
+        /// <summary>True while another module drives the thrust controller and the Translatron is not one of its users.</summary>
+        internal bool AutoMode => Core.Thrust != null && Core.Thrust.Users.Count > 1 && !Core.Thrust.Users.Contains(this);
+
+        /// <summary>Makes the speed typed in <see cref="trans_spd" /> the speed the thrust controller holds.</summary>
+        internal void ApplySpeed() => Core.Thrust.TransSpdAct = (float)trans_spd.Val;
+
+        /// <summary>Adds <paramref name="delta" /> to the speed setting and applies it at once.</summary>
+        internal void StepSpeed(double delta)
+        {
+            trans_spd += delta;
+            ApplySpeed();
+        }
+
         public void SetMode(MechJebModuleThrustController.TMode newMode)
         {
             MechJebModuleThrustController.TMode oldMode = Core.Thrust.Tmode;
@@ -156,14 +169,19 @@ namespace MuMech
 
         public override void Drive(FlightCtrlState s)
         {
-            // Fix the Translatron behavior which kill HS.
+            // Kill H/S sets an attitude target only in KEEP_VERTICAL, and in the DIRECT mode it switches to itself when high and fast:
+            // the Translatron holds the attitude controller only there, so the other modes don't steer to a stale target
             // TODO : proper fix that register the attitude controler outside of Drive
-            if (!Core.Attitude.Users.Contains(this) && Core.Thrust.TransKillH && Core.Thrust.Tmode != MechJebModuleThrustController.TMode.OFF)
+            bool killHAttitude = Core.Thrust.TransKillH &&
+                (Core.Thrust.Tmode == MechJebModuleThrustController.TMode.KEEP_VERTICAL ||
+                    (Core.Thrust.Tmode == MechJebModuleThrustController.TMode.DIRECT && Core.Attitude.Users.Contains(this)));
+
+            if (!Core.Attitude.Users.Contains(this) && killHAttitude)
             {
                 Core.Attitude.Users.Add(this);
             }
 
-            if (Core.Attitude.Users.Contains(this) && (!Core.Thrust.TransKillH || Core.Thrust.Tmode == MechJebModuleThrustController.TMode.OFF))
+            if (Core.Attitude.Users.Contains(this) && !killHAttitude)
             {
                 Core.Attitude.Users.Remove(this);
             }

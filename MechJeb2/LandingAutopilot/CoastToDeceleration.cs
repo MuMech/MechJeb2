@@ -1,5 +1,4 @@
 using System;
-using System.Linq;
 using KSP.Localization;
 using UnityEngine;
 
@@ -13,24 +12,33 @@ namespace MuMech
             {
             }
 
+            // the course correction Drive computed last, which the status shows: each computation solves three perturbed orbits
+            private Vector3d _courseCorrection;
+
             public override AutopilotStep Drive(FlightCtrlState s)
             {
                 if (!Core.Landing.PredictionReady)
                     return this;
 
                 Vector3d deltaV = Core.Landing.ComputeCourseCorrection(true);
+                _courseCorrection = deltaV;
 
                 // it can stop the landing
                 if (!Core.Landing.Enabled) return null;
 
-                if (!Core.Landing.RCSAdjustment) return this;
+                // the landing is one of the RCS controller's users while it corrects with RCS, and leaves it on for the others
+                if (!Core.Landing.RCSAdjustment)
+                {
+                    Core.RCS.VelocityUsers.Remove(Core.Landing);
+                    return this;
+                }
 
                 if (deltaV.magnitude > 3)
-                    Core.RCS.Enabled = true;
+                    Core.RCS.VelocityUsers.Add(Core.Landing);
                 else if (deltaV.magnitude < 0.01)
-                    Core.RCS.Enabled = false;
+                    Core.RCS.VelocityUsers.Remove(Core.Landing);
 
-                if (Core.RCS.Enabled)
+                if (Core.RCS.VelocityUsers.Contains(Core.Landing))
                     Core.RCS.SetWorldVelocityError(deltaV);
 
                 return this;
@@ -51,16 +59,26 @@ namespace MuMech
                     }
                 }
 
-                double maxAllowedSpeed = Core.Landing.MaxAllowedSpeed();
-                if (VesselState.SpeedSurface > 0.9 * maxAllowedSpeed)
+                // the hoverslam starts braking much later than the landing's own burn: the course corrections go on until it takes over
+                bool brakingDue = Core.Landing.HoverslamReady
+                    ? Core.Landing.HoverslamHandoverDue
+                    : VesselState.SpeedSurface > 0.9 * Core.Landing.MaxAllowedSpeed();
+                if (brakingDue)
                 {
                     Core.Warp.MinimumWarp();
-                    if (Core.Landing.RCSAdjustment)
-                        Core.RCS.Enabled = false;
+                    Core.RCS.VelocityUsers.Remove(Core.Landing);
                     return new DecelerationBurn(Core);
                 }
 
                 Status = Localizer.Format("#MechJeb_LandingGuidance_Status1"); //"Coasting toward deceleration burn"
+                // in vacuum the prediction's first point is the braking burn's start; in the air it is now
+                if (!MainBody.atmosphere && Core.Landing.PredictionReady && Core.Landing.Prediction.Trajectory.Count > 0)
+                    Detail = Localizer.Format("#MechJeb_NewUI_LandingBrakingIn", //Braking starts in <<1>>
+                        GuiUtils.TimeToDHMS(Math.Max(Core.Landing.Prediction.Trajectory[0].UT - VesselState.Time, 0)));
+                else
+                    Detail = Localizer.Format(VesselState.DragAcceleration >= 0.01
+                        ? "#MechJeb_NewUI_LandingInTheAir" //Slowing down in the air
+                        : "#MechJeb_NewUI_LandingCoasting"); //Coasting toward the landing
 
                 // without a landing prediction there is nothing to correct towards
                 if (Core.Landing.LandAtTarget && Core.Landing.PredictionReady)
@@ -73,16 +91,14 @@ namespace MuMech
                             0.1) // However if there is already a parachute deployed or drag is high, then do not bother trying to correct the course as we will not have any attitude control anyway.
                         {
                             Core.Warp.MinimumWarp();
-                            if (Core.Landing.RCSAdjustment)
-                                Core.RCS.Enabled = false;
+                            Core.RCS.VelocityUsers.Remove(Core.Landing);
                             return new CourseCorrection(Core);
                         }
                     }
                     else
                     {
-                        Vector3d deltaV = Core.Landing.ComputeCourseCorrection(true);
                         Status += "\n" + Localizer.Format("#MechJeb_LandingGuidance_Status2",
-                            deltaV.magnitude.ToString("F3")); //"Course correction DV: " +  + " m/s"
+                            _courseCorrection.magnitude.ToString("F3")); //"Course correction DV: " +  + " m/s"
                     }
                 }
 
@@ -90,8 +106,7 @@ namespace MuMech
                 if (VesselState.AltitudeASL < Core.Landing.DecelerationEndAltitude() + 5)
                 {
                     Core.Warp.MinimumWarp();
-                    if (Core.Landing.RCSAdjustment)
-                        Core.RCS.Enabled = false;
+                    Core.RCS.VelocityUsers.Remove(Core.Landing);
                     return new DecelerationBurn(Core);
                 }
 
@@ -104,13 +119,9 @@ namespace MuMech
                 {
                     if (VesselState.DragAcceleration < 0.01)
                     {
-                        double decelerationStartTime = Core.Landing.Prediction.Trajectory.Any()
-                            ? Core.Landing.Prediction.Trajectory.First().UT
-                            : VesselState.Time;
+                        double decelerationStartTime = Core.Landing.DecelerationStartTime();
                         Vector3d entryPosition = Orbit.WorldPositionAtUT(decelerationStartTime);
-                        Vector3d decelerationStartAttitude = -Orbit.WorldOrbitalVelocityAtUT(decelerationStartTime);
-                        decelerationStartAttitude += MainBody.getRFrmVel(entryPosition);
-                        decelerationStartAttitude = decelerationStartAttitude.normalized;
+                        Vector3d decelerationStartAttitude = Core.Landing.SurfaceRetrogradeAtUT(decelerationStartTime);
                         // turned in vacuum to the attitude it will meet the air with
                         if (Core.Landing.EntryAttitudeIsDefault)
                             Core.Attitude.AttitudeTo(decelerationStartAttitude, AttitudeReference.INERTIAL, Core.Landing);
@@ -134,7 +145,8 @@ namespace MuMech
                     // Make sure if we're hovering that we don't go straight into too fast of a warp
                     // (g * 5 is average velocity falling for 10 seconds from a hover)
                     double velocityGuess = Math.Max(Math.Abs(VesselState.SpeedVertical), VesselState.LocalGravity * 5);
-                    Core.Warp.WarpRegularAtRate((float)(VesselState.AltitudeASL / (10 * velocityGuess)));
+                    double heightAboveSite = VesselState.AltitudeASL - Core.Landing.LandingAltitude;
+                    Core.Warp.WarpRegularAtRate((float)(heightAboveSite / (10 * velocityGuess)));
                 }
                 else if (Core.Warp.MechJebWarping)
                 {

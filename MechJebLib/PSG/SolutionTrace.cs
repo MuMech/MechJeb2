@@ -18,8 +18,9 @@ namespace MechJebLib.PSG
     ///     A SI Solution sampled for plotting and export: a row per sample, phase by phase, with SamplesPerNode samples across
     ///     each interpolant node so that what the cubic pieces do between their collocation points shows.  Each phase is sampled
     ///     on its own interpolant from its start to its end, so a jump at a phase boundary shows as two rows at the same MET.
-    ///     It also keeps the phase boundaries, the node boundaries and the collocation points.  Sampling evaluates the solution,
-    ///     which updates its lookup caches: sample on the thread that owns it.
+    ///     It also keeps the phase boundaries, the node boundaries and the collocation points of the phases (the vertical rise
+    ///     of a solution computed on the ground, its first phase, is integrated and has none).  Sampling evaluates the
+    ///     solution, which updates its lookup caches: sample on the thread that owns it.
     /// </summary>
     public sealed class SolutionTrace
     {
@@ -41,8 +42,8 @@ namespace MechJebLib.PSG
             DELTA_V,
             DELTA_V_LEFT,
             AOA,
-            Q_ALPHA_FRACTION,
-            Q_FRACTION
+            Q,
+            Q_ALPHA
         }
 
         public static readonly int ColumnCount = Enum.GetValues(typeof(Column)).Length;
@@ -53,6 +54,9 @@ namespace MechJebLib.PSG
 
         // the MET where each phase starts, and the end of the last one
         public readonly List<double> PhaseBoundaries = new List<double>();
+
+        // the number of phases, the rise included
+        public int PhaseCount { get; private set; }
 
         // the bounds between interpolant nodes, of every phase
         public readonly List<double> NodeBoundaries = new List<double>();
@@ -83,13 +87,15 @@ namespace MechJebLib.PSG
             NodeBoundaries.Clear();
             Knots.Clear();
             T0 = Tf = 0;
+            PhaseCount = 0;
         }
 
         /// <summary>
         ///     Replaces the trace with solution's.  Pitch and heading are those of the thrust direction at the solution's own
-        ///     position, the angles are in degrees, the throttle is the fraction of full thrust, and the Qα and Q columns are the
-        ///     fractions of their limits (AeroModel), zero without one.  DELTA_V is the delta-v used since the solution's start,
-        ///     DELTA_V_LEFT what is left to its end, which compares across solutions computed at different times.
+        ///     position, the angles are in degrees, and the throttle is the fraction of full thrust.  DELTA_V is the delta-v used
+        ///     since the solution's start, DELTA_V_LEFT what is left to its end, which compares across solutions computed at
+        ///     different times.  Q is the dynamic pressure in Pa, from the solution's own model atmosphere (AeroModel, not the
+        ///     game's), and Q_ALPHA that times the angle of attack in radians (Pa-rad), both zero without an atmosphere.
         /// </summary>
         public void Sample(Solution solution, int samplesPerNode = DEFAULT_SAMPLES_PER_NODE)
         {
@@ -100,6 +106,7 @@ namespace MechJebLib.PSG
             Aero = solution.Aero;
             T0 = solution.T0;
             Tf = solution.Tf;
+            PhaseCount = solution.Segments;
 
             var bounds = new List<double>();
 
@@ -137,30 +144,37 @@ namespace MechJebLib.PSG
 
         private void AddRow(Solution solution, int p, double t)
         {
-            InterpolantLayout x = solution.State(p, t);
             Phase phase = solution.Phases[p];
+            double dv = solution.DV(Math.Min(Math.Max(t, solution.StartTime(p)), solution.EndTime(p)));
+            AddRow(solution, solution.State(p, t), t, p, phase.KSPStage, phase.MJPhase, phase.Coast, phase.Unguided, dv);
+        }
+
+        private void AddRow(Solution solution, InterpolantLayout x, double t, int p, int kspStage, int mjPhase, bool coast, bool unguided,
+            double dv)
+        {
             AeroModel aero = solution.Aero;
             (double pitch, double heading) = Astro.ECIToPitchHeading(x.R, x.U);
+            double aoa = aero.AngleOfAttack(x.R, x.V, x.U);
+            double q = aero.DynamicPressure(x.R, x.V);
 
             Add(Column.MET, t);
             Add(Column.PHASE, p);
-            Add(Column.KSP_STAGE, phase.KSPStage);
-            Add(Column.MJ_PHASE, phase.MJPhase);
-            Add(Column.COAST, phase.Coast ? 1 : 0);
-            Add(Column.UNGUIDED, phase.Unguided ? 1 : 0);
+            Add(Column.KSP_STAGE, kspStage);
+            Add(Column.MJ_PHASE, mjPhase);
+            Add(Column.COAST, coast ? 1 : 0);
+            Add(Column.UNGUIDED, unguided ? 1 : 0);
             Add(Column.ALTITUDE, x.R.magnitude - aero.RBody);
             Add(Column.SPEED, x.V.magnitude);
             Add(Column.SURFACE_SPEED, aero.SurfaceVelocity(x.R, x.V).magnitude);
             Add(Column.PITCH, Rad2Deg(pitch));
             Add(Column.HEADING, Rad2Deg(heading));
-            Add(Column.THROTTLE, phase.Coast ? 0 : x.T);
+            Add(Column.THROTTLE, coast ? 0 : x.T);
             Add(Column.MASS, x.M);
-            double dv = solution.DV(Math.Min(Math.Max(t, solution.StartTime(p)), solution.EndTime(p)));
             Add(Column.DELTA_V, dv);
             Add(Column.DELTA_V_LEFT, solution.DV(solution.Tf) - dv);
-            Add(Column.AOA, Rad2Deg(aero.AngleOfAttack(x.R, x.V, x.U)));
-            Add(Column.Q_ALPHA_FRACTION, aero.QAlphaFraction(x.R, x.V, x.U));
-            Add(Column.Q_FRACTION, aero.QFraction(x.R, x.V));
+            Add(Column.AOA, Rad2Deg(aoa));
+            Add(Column.Q, q);
+            Add(Column.Q_ALPHA, q * aoa);
         }
 
         private void Add(Column c, double v) => _columns[(int)c].Add(v);

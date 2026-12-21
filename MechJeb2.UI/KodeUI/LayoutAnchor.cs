@@ -6,23 +6,10 @@ namespace KodeUI
     public class LayoutAnchor : UIObject
     {
         AnchorLayoutGroup anchor;
-    
-		protected override string GetStylePath(bool isParent=false)
-		{
-			if (isParent) {
-				return GetParentStylePath ();
-			} else {
-				return base.GetStylePath(isParent);
-			}
-		}
 
         public override void CreateUI()
         {
 			anchor = gameObject.AddComponent<AnchorLayoutGroup> ();
-        }
-
-        public override void Style()
-        {
         }
 
 		public LayoutAnchor DoMinWidth (bool enable)

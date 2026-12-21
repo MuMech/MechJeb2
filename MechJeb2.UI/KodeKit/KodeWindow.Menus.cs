@@ -27,7 +27,16 @@ namespace KodeKit
         /// </summary>
         public void AddTitleMenuItem(MenuEntry entry)
         {
-            if (entry != null) titleItems.Add(entry);
+            if (entry == null) return;
+            // a headless window has no title bar: an action entry is a button where it is called in the root, refused while the entry is off
+            if (IsHeadlessWindow)
+            {
+                if (entry.Kind != MenuEntryKind.Action) return;
+                IPart b = Button(RootPart, entry.Label, () => entry.Run(Pointer));
+                b.Node.EnableWhen(entry.IsEnabled);
+                return;
+            }
+            titleItems.Add(entry);
         }
         Action closeAction;
 
@@ -65,7 +74,7 @@ namespace KodeKit
             if (CloseButton != null && CloseButton.gameObject.activeSelf)
             {
                 if (entries.Count > 0) entries.Add(MenuEntry.Separator());
-                MenuEntry close = MenuEntry.Item("#MechJeb_NewUI_Menu_Close", s => closeAction()); //Close
+                MenuEntry close = MenuEntry.Item(KodeKitHost.LocPrefix + "Menu_Close", s => closeAction()); //Close
                 close.Name = "close";
                 entries.Add(close);
             }

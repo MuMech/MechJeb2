@@ -238,6 +238,21 @@ namespace KodeKit
         /// the right; a text alone can't tell). <paramref name="range"/>: a number field's range; the field then draws a
         /// <see cref="Headless.NumberModel"/>, which writes only a number in the range (null: any text goes to the value).
         /// </summary>
+        public static TMP_InputField Field(KodeWindow w, Headless.IPart parent, Func<string> get, Action<string> set, float width,
+            Func<bool> valid = null, float fontSize = 14, string label = null, FieldKind kind = FieldKind.Number, Headless.NumberRange range = null)
+        {
+            // a headless window: the field's node, its model and target (Headless.SpecRecorders.Field); no input field to return
+            if (KodeWindow.InHeadless(parent))
+            {
+                Headless.SpecRecorders.Field(parent, get, set, valid, label, range);
+                return null;
+            }
+            return Field(w, KodeWindow.UI(parent), get, set, width, valid, fontSize, label, kind, range);
+        }
+
+        /// <summary>
+        /// The same field in a uGUI object (<see cref="Field(KodeWindow, Headless.IPart, Func{string}, Action{string}, float, Func{bool}, float, string, FieldKind, Headless.NumberRange)"/>).
+        /// </summary>
         public static TMP_InputField Field(KodeWindow w, UIObject parent, Func<string> get, Action<string> set, float width,
             Func<bool> valid = null, float fontSize = 14, string label = null, FieldKind kind = FieldKind.Number, Headless.NumberRange range = null)
         {
@@ -248,6 +263,9 @@ namespace KodeKit
                 : Field(w, parent, target, width, kind, (begin, end) =>
                     new Headless.TextFieldModel(get, target.Set, Headless.TextCommit.AsTyped, null, valid, null, null, begin, end));
             w.LabelTarget(target, label);
+            // named after it was built: its node takes the name
+            KodeKit.Headless.SpecNode node = w.NodeOf(f.gameObject);
+            if (node != null && string.IsNullOrEmpty(node.Text)) node.Text = target.Label;
             return f;
         }
 
@@ -321,7 +339,6 @@ namespace KodeKit
             ((TextMeshProUGUI)input.placeholder).text = "";
             Align(input, kind);
             TMP_Text[] texts = f.GetComponentsInChildren<TextMeshProUGUI>(true);
-            bool shownValid = true;
             // the field only grows, like the value cells: a value that doesn't fit widens it once (IMGUI's field shows
             // "0.562" in 35 px; this one, with its rounded inner margins, would cut the last digit)
             float fieldWidth = width;
@@ -353,24 +370,13 @@ namespace KodeKit
                 theme = th;
                 th.Field.ApplySelectable(input, bg);
                 foreach (var t in texts) th.ApplyText(t, th.Field.TextColor);
-                if (!shownValid) input.textComponent.color = th.Bad;
                 fieldWidth = width; // a theme change measures again, in the new font size
                 f.PreferredSize(width, th.RowHeight * rows);
                 Fit(input.text);
             });
-
-            // a frame in the accent while the field has the keyboard. Made on the first focus: most fields never get one. Not a sprite of
-            // the field's states: TMP_InputField shows a focused field as highlighted, its hover look
-            StyledPart frame = null;
-            void ShowFocus(bool on)
-            {
-                if (frame == null)
-                {
-                    if (!on) return;
-                    frame = StyledPart.FocusFrame(f.transform, 0);
-                }
-                frame.Set(Headless.StyleFlags.Focus, on);
-            }
+            // its look is the theme's (above); the skin's "field" rules fade it with its text while it is disabled (a refused value's bad
+            // tone shows under the fade). A widget that draws the field as a part of its own (a stepper) makes this part whole
+            StyledPart fieldPart = StyledPart.Fade(f.gameObject, Headless.StyleParts.Field, input);
 
             if (target.Control == null) target.Control = input;
 
@@ -393,6 +399,9 @@ namespace KodeKit
             focus.Valid = model.ParsesNow;
             var shown = f.gameObject.AddComponent<FieldText>();
             shown.Model = model;
+            BindField(w, f, input, model, target.Model, fieldPart);
+            // the field's node: its target's kind and model (a number field's is the number model, set by now)
+            w.Record(parent, f.gameObject, target.Kind, target.Model, Headless.StyleParts.Field, target: target);
 
             bool pushing = false;
             // shows a text the model holds without handing it back to the model
@@ -508,18 +517,13 @@ namespace KodeKit
                 input.caretPosition = caret;
             });
 
-            TMP_Text text = input.textComponent;
             bool wasFocused = false;
             w.AddSync(() =>
             {
                 // select the whole value when the field gains focus, so typing replaces it
                 // (KSP's TMP ignores onFocusSelectAll; this runs after the click has placed the caret)
                 bool focused = input.isFocused;
-                if (focused != wasFocused)
-                {
-                    ShowFocus(focused);
-                    if (overflowing) AlignShown();
-                }
+                if (focused != wasFocused && overflowing) AlignShown();
                 // focus lost with neither an end of edit nor a deselect: the edit is over
                 if (wasFocused && !focused && model.Editing && !Selected(f.gameObject))
                 {
@@ -554,12 +558,46 @@ namespace KodeKit
                 }
                 // not focused: the field shows the model (the value; the draft of an edit opened or taken over, not yet focused)
                 if (!focused) Show(model.Shown);
-                bool v = model.Valid;
-                if (v == shownValid) return;
-                shownValid = v;
-                text.color = v ? theme.Field.TextColor : theme.Bad;
             });
             return input;
+        }
+
+        /// <summary>
+        /// Paints a field from its model's part flags (the field slot's Focus and Invalid): the field's part, its text (the bad tone
+        /// while Invalid), and its keyboard-focus frame (shown while Focus), made the first time the field is focused (most fields never
+        /// are). The model painted is the one its commit target hands out when the field draws a number or a time model, else the text
+        /// field's own. An inline edit colours its own text (its read-out has a colour of its own), so its text gets no part. Disabled
+        /// stays the field's: its fade follows the input and the CanvasGroups above it.
+        /// </summary>
+        static void BindField(KodeWindow w, UIInputField f, TMP_InputField input, Headless.TextFieldModel model, object targetModel, StyledPart fieldPart)
+        {
+            Headless.IPartProps painted = targetModel is Headless.NumberModel || targetModel is Headless.TimeFieldModel ? (Headless.IPartProps)targetModel : model;
+            int slot = FieldSlotOf(painted);
+            var binder = new Headless.PartBinder(painted, Headless.StyleFlags.Focus | Headless.StyleFlags.Invalid);
+            binder.Bind(slot, 0, fieldPart);
+            if (!(model is Headless.InlineEditModel))
+            {
+                // the text takes no raycast: a StyledPart handles pointer-down and select, so a press on the text would stop there and
+                // never reach the input field (no focus, no caret); the field's own image takes the press
+                input.textComponent.raycastTarget = false;
+                binder.Bind(slot, 0, StyledPart.Add(input.textComponent.gameObject, Headless.StyleParts.FieldText, null, null, new[] { input.textComponent }));
+            }
+            StyledPart frame = null;
+            painted.PartsChanged += () =>
+            {
+                if (frame != null || f == null || painted.ItemCount(slot) == 0 || (painted.Flags(slot, 0) & Headless.PartFlags.Focus) == 0) return;
+                frame = StyledPart.FocusFrame(f.transform, 0);
+                binder.Bind(slot, 0, frame);
+            };
+            w.ExpectBound(painted, "Field");
+        }
+
+        // the slot that declares the field's style part (a text field's, a number's and a time field's first; an inline edit's second)
+        static int FieldSlotOf(Headless.IPartProps m)
+        {
+            for (int i = 0; i < m.SlotCount; i++)
+                if (m.Slot(i).Style == Headless.StyleParts.Field) return i;
+            return 0;
         }
 
         /// <summary>

@@ -90,10 +90,12 @@ namespace MechJebLibTest.KodeKitTests
         }
 
         [Fact]
-        public void TheCoastTextIsTheOneTheTableDraws()
+        public void EachCoastKindHasItsOwnText()
         {
-            Assert.Equal("Coast, then burn stage 2", PsgTableRows.CoastText(PlanEditor.CoastKind.BEFORE, 2));
-            Assert.Equal("Coast at stage 1 (no engines)", PsgTableRows.CoastText(PlanEditor.CoastKind.DEDICATED, 1));
+            Assert.Equal("#MechJeb_NewUI_PsgCoastBefore", PsgTableRows.CoastKey(PlanEditor.CoastKind.BEFORE));
+            Assert.Equal("#MechJeb_NewUI_PsgCoastDuring", PsgTableRows.CoastKey(PlanEditor.CoastKind.DURING));
+            Assert.Equal("#MechJeb_NewUI_PsgCoastAfter", PsgTableRows.CoastKey(PlanEditor.CoastKind.AFTER));
+            Assert.Equal("#MechJeb_NewUI_PsgCoastDedicated", PsgTableRows.CoastKey(PlanEditor.CoastKind.DEDICATED));
         }
     }
 }

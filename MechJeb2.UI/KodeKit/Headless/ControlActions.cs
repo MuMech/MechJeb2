@@ -1,6 +1,4 @@
-#if !CSHARP_7_3
 #nullable disable
-#endif
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -12,8 +10,69 @@ namespace KodeKit.Headless
     /// row selected (what the view's buttons act on), its reorder, and its transfer from another list with that list's labels.
     /// </summary>
     [NotAWidget("a holder of a list's rows, selection, reorder and transfer for a host (the agent bridge); the list's rows are the widgets")]
-    public sealed class ListEdits
+    public sealed class ListEdits : IAgentControl
     {
+        string IAgentControl.Kind(CommitTarget target) => "items";
+
+        // its rows as the items, the row selected as the value, its add's rows as the sources
+        void IAgentControl.Read(CommitTarget target, ControlInfo into)
+        {
+            into.Kind = "items";
+            into.Items = Rows();
+            into.Sources = SourceRows();
+            int sel = Selected?.Invoke() ?? -1;
+            into.Value = into.Items != null && sel >= 0 && sel < into.Items.Length ? into.Items[sel] : "";
+            into.Actions = AgentControl.ListActions;
+        }
+
+        // select row (no commit: the selection is view state), move row to, add source-row [at]
+        bool IAgentControl.Run(CommitTarget target, string action, string[] args, ChangeSource source, out string refusal)
+        {
+            string error;
+            refusal = null;
+            switch (action)
+            {
+                case "select":
+                    if (Select == null) refusal = "the list has no selection";
+                    else if (args.Length < 1) refusal = "select takes a row";
+                    else
+                    {
+                        int k = ControlActions.Row(Rows(), args[0], out error);
+                        if (k >= 0) Select(k);
+                        refusal = error;
+                    }
+                    return true;
+                case "move":
+                    if (Reorder == null) return false;
+                    if (args.Length < 2)
+                    {
+                        refusal = "move takes a row and its new place";
+                        return true;
+                    }
+                    int from = ControlActions.Row(Rows(), args[0], out error);
+                    if (from < 0) refusal = error;
+                    else if (!int.TryParse(args[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int to) && !AgentControl.TryIndex(args[1], out to))
+                        refusal = "move's place is a number";
+                    else refusal = Reorder.Move(from, to, source) ? null : "nothing moved";
+                    return true;
+                case "add":
+                    if (Transfer == null) return false;
+                    if (args.Length < 1)
+                    {
+                        refusal = "add takes a source row (its label or #n) and a place";
+                        return true;
+                    }
+                    int src = ControlActions.Row(SourceRows(), args[0], out error);
+                    int at = int.MaxValue;
+                    if (src < 0) refusal = error;
+                    else if (args.Length > 1 && !int.TryParse(args[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out at)) refusal = "add's place is a number";
+                    else refusal = AgentControl.Refused(Transfer.Transfer(src, at, source).Done);
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
         /// <summary>The rows' count and labels (null: not listed).</summary>
         public Func<int> Count;
         public Func<int, string> Label;
@@ -47,21 +106,6 @@ namespace KodeKit.Headless
         public TransferModel Transfer;
     }
 
-    /// <summary>
-    /// The number of entries of a choice a host draws without a model of its own, on its commit target
-    /// (<see cref="CommitTarget.Model"/>): a host's select by "#n" is refused past it. KodeKit's arrow selector and selection
-    /// grid are <see cref="ChoiceModel"/>s now and no longer use it.
-    /// </summary>
-    [NotAWidget("the entry count of a model-less choice (arrow selector, selection grid) for a host; the widget's buttons are the parts")]
-    public sealed class IndexChoice
-    {
-        readonly Func<int> count;
-
-        public IndexChoice(Func<int> count) => this.count = count;
-
-        /// <summary>The entries now.</summary>
-        public int Count => count?.Invoke() ?? 0;
-    }
 
     /// <summary>
     /// What an agent does to a control, through the model that draws it, as the agent (<see cref="ChangeSource.Agent"/>, also as the
@@ -92,10 +136,13 @@ namespace KodeKit.Headless
     /// </summary>
     public static class ControlActions
     {
-        /// <summary>Runs <paramref name="action"/> on <paramref name="t"/>. Null on success, else what went wrong.</summary>
         /// <summary>The most steps one nudge takes.</summary>
         public const int MaxNudges = 1000;
 
+        /// <summary>
+        /// Runs <paramref name="action"/> on <paramref name="t"/>: through the model it draws (<see cref="IAgentControl.Run"/>), else as
+        /// a plain value (a flip or a set of a bool). Null on success, else what went wrong.
+        /// </summary>
         public static string Run(CommitTarget t, string action, string[] args)
         {
             if (t == null) return "no control";
@@ -103,183 +150,65 @@ namespace KodeKit.Headless
             args = args ?? new string[0];
             ControlInfo info = ControlInfo.Of(t);
             if (!info.Enabled) return "the control is disabled";
-            using (CommitPath.As(ChangeSource.Agent))
+            using (CommitPath.As(Agent))
             {
-                switch (action)
-                {
-                    case "flip":
-                    case "toggle":
-                        return Flip(t);
-                    case "set":
-                        return Set(t, info, args);
-                    case "select":
-                        if (t.Model is ListEdits le) return SelectRow(le, args);
-                        // a ref skips the bridge's action filter: a kind with no select (a chip, a field) refuses it here
-                        if (Array.IndexOf(info.Actions, "select") < 0) return $"no action \"select\" on {info.Kind} \"{info.Label}\"; it has {string.Join(", ", info.Actions)}";
-                        return Select(t, info, args);
-                    case "channel":
-                        return Channel(t, args);
-                    case "apply":
-                    case "revert":
-                    case "defaults":
-                        return Form(t, action);
-                    case "nudge" when t.Model is TimeFieldModel:
-                    case "increment" when t.Model is TimeFieldModel:
-                    case "decrement" when t.Model is TimeFieldModel:
-                        return NudgeTime((TimeFieldModel)t.Model, action, args);
-                    case "nudge":
-                    case "increment":
-                    case "decrement":
-                        return Nudge(t, action, args);
-                    case "move":
-                    case "add":
-                        return ListEdit(t, action, args);
-                    default:
-                        return $"no action \"{action}\" on {info.Kind} \"{info.Label}\"; it has {string.Join(", ", info.Actions)}";
-                }
+                // what every control refuses the same way, before its model is asked
+                if (action == "set" && args.Length < 1) return "set takes a value";
+                // a ref skips the bridge's action filter: a kind with no select (a chip, a field) refuses it here
+                if (action == "select" && Array.IndexOf(info.Actions, "select") < 0) return NoAction(info, action);
+                IAgentControl model = ControlInfo.AgentOf(t);
+                if (model != null && model.Run(t, action, args, Agent, out string refusal)) return refusal;
+                return Plain(t, info, action, args);
             }
         }
 
         const ChangeSource Agent = ChangeSource.Agent;
 
-        static string Form(CommitTarget t, string action)
+        /// <summary>
+        /// Runs <paramref name="action"/> on a model with no commit target (a node kind's, <see cref="AgentKinds.Register(string, SpecNeeds)"/>,
+        /// or a control the bridge lists from its model), after the refusal <see cref="Run"/> gives every control first: a set
+        /// with no value (a model's set reads its first argument). False: the model doesn't take the action, and the caller answers.
+        /// </summary>
+        public static bool RunModel(IAgentControl model, string action, string[] args, out string refusal)
         {
-            if (!(t.Model is FormModel m)) return NotFor(t, action);
+            args = args ?? new string[0];
+            if (action == "set" && args.Length < 1)
+            {
+                refusal = "set takes a value";
+                return true;
+            }
+            using (CommitPath.As(Agent))
+                return model.Run(null, action, args, Agent, out refusal);
+        }
+
+        // an action the model doesn't take (or a target with no model): a plain bool's flip and set, else the refusal
+        static string Plain(CommitTarget t, ControlInfo info, string action, string[] args)
+        {
             switch (action)
             {
-                case "apply":
-                    if (m.Apply(Agent)) return null;
-                    if (!m.Valid) return "the form is not valid" + (m.FormErrorShown != null ? ": " + m.FormErrorShown : "");
-                    if (!m.Dirty) return "nothing to apply";
-                    string blocked = m.BlockedField;
-                    return blocked != null ? "the field " + blocked + " can't be written now (disabled or read-only)" : "refused";
-                case "revert":
-                    return m.Revert(Agent) ? null : "nothing to revert";
-                default:
-                    return m.Defaults(Agent) ? null : "no default changes anything";
-            }
-        }
-
-        static string Flip(CommitTarget t)
-        {
-            switch (t.Model)
-            {
-                case ToggleModel m:
-                    // the toggle's press, as a click
-                    return m.Press(0, 0, Agent) ? null : "refused";
-                default:
-                    return t.Read() is bool b ? Written(t.Write(!b, Agent)) : NotFor(t, "flip");
-            }
-        }
-
-        static string Set(CommitTarget t, ControlInfo info, string[] args)
-        {
-            if (args.Length < 1) return "set takes a value";
-            string a = args[0] ?? "";
-            switch (t.Model)
-            {
-                case ToggleModel m:
-                    if (!bool.TryParse(a, out bool on)) return "set takes true or false";
-                    // a chip's state is read live (a program may have changed it since the last sync)
-                    bool now = m.Kind == ToggleKind.Chip && t.Read() is bool live ? live : m.On;
-                    return now == on || m.Set(on, Agent) ? null : "refused";
-                case StepperModel m:
-                    m.Type(a, Agent);
-                    return m.Valid ? null : $"the field does not accept \"{a}\"";
-                case NumberModel m:
-                    return m.SetText(a, Agent) ? null : NumberRefusal(m, a);
-                case TextFieldModel m:
-                    return SetText(m, a);
-                // the items that are on, by name or "#n", separated by commas
-                case ToggleGroupModel m:
-                    return m.SetNames(string.Join(",", args), Agent) ? null : $"set takes item names or \"#n\" of this group, separated by commas";
-                case ComboModel m when m.FreeText:
-                    return m.SetText(string.Join(" ", args), Agent) ? null : "refused";
-                case TimeFieldModel m:
-                    // the whole text, as one edit: "1y 23d 4:05:06", "4:05:06", "3600" (seconds), "-" for none
-                    return m.SetText(string.Join(" ", args), Agent) ? null : $"the field does not accept \"{string.Join(" ", args)}\"";
-                case SliderModel m:
-                    if (!double.TryParse(a, NumberStyles.Float, CultureInfo.InvariantCulture, out double d)) return "set takes a number";
-                    return m.Set((float)d, Agent) || Math.Abs(m.Shown - m.Constrain((float)d)) < 1e-6f ? null : "refused";
-                case RangeSliderModel m:
-                    // "low..high", or "low,high" or two arguments
-                    string both = string.Join(",", args);
-                    string[] ends = both.Contains("..") ? both.Split(new[] { ".." }, StringSplitOptions.None) : both.Split(',');
-                    if (ends.Length != 2 || !float.TryParse(ends[0].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out float low) ||
-                        !float.TryParse(ends[1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out float high))
-                        return "set takes low..high (two numbers)";
-                    return m.Set(new FloatRange(low, high), Agent) || m.Shown == m.Constrain(new FloatRange(low, high)) ? null : "refused";
-                case ColorModel m:
-                    // "r,g,b" given as several arguments is one text
-                    string text = string.Join(",", args);
-                    if (!ColorModel.TryParse(text, m.Value.Value.A, out _)) return "set takes #rrggbb, #rrggbbaa or r,g,b[,a] from 0 to 1";
-                    return m.SetText(text, Agent) ? null : "refused";
-                default:
-                    if (t.Read() is bool && bool.TryParse(a, out bool b)) return Equals(t.Read(), b) ? null : Written(t.Write(b, Agent));
+                case "flip":
+                case "toggle":
+                    return t.Read() is bool b ? AgentControl.Written(t.Write(!b, Agent)) : NotFor(t, "flip");
+                case "set":
+                    if (t.Read() is bool && bool.TryParse(args[0] ?? "", out bool on)) return Equals(t.Read(), on) ? null : AgentControl.Written(t.Write(on, Agent));
                     return NotFor(t, "set");
-            }
-        }
-
-        // one edit: open, the text, Enter; a text it doesn't take ends the edit as Escape would
-        static string SetText(TextFieldModel m, string s)
-        {
-            // more lines than a multi-line field takes: refused before any edit, as the field refuses that text when typed
-            if (m.TooManyLines(s)) return $"the field takes at most {m.MaxLines} lines";
-            bool opened = m.Begin();
-            m.Type(s, Agent);
-            TextEditEnd end = m.Submit(Agent);
-            if (m.Editing)
-            {
-                m.Cancel(Agent);
-                return $"the field does not accept \"{s}\"";
-            }
-            if (!opened && end == TextEditEnd.None && (!m.Enabled || m.ReadOnly)) return "the field is read-only";
-            return m.ParsesNow() ? null : $"the field does not accept \"{s}\"";
-        }
-
-        static string Select(CommitTarget t, ControlInfo info, string[] args)
-        {
-            if (args.Length < 1) return "select takes an item";
-            string[] items = info.Items;
-            int k;
-            string error;
-            if (items == null)
-            {
-                // no entries known (an arrow selector): only "#n", within the count it has
-                if (!TryIndex(args[0], out k)) return "select takes \"#n\" here (the entries are not known)";
-                if (t.Model is IndexChoice ic && k >= ic.Count) return "no item " + args[0] + " (" + ic.Count + " items)";
-                if (ControlInfo.Drawn(t) is ChoiceModel cm && k >= cm.Count) return "no item " + args[0] + " (" + cm.Count + " items)";
-            }
-            else if ((k = IndexOf(items, args[0], out error)) < 0) return error;
-            switch (ControlInfo.Drawn(t))
-            {
-                // the item's press, as a click on it
-                case ChoiceModel m:
-                    return m.Press(ChoiceModel.ItemSlot, k, Agent) ? null : "refused";
-                case Switch3Model m:
-                    return m.Shown == k || m.Press(Switch3Model.PositionSlot, k, Agent) ? null : "refused";
-                // a toggle group's item turns over, as a press on it
-                case ToggleGroupModel m:
-                    return m.Press(ToggleGroupModel.ItemSlot, k, Agent) ? null : "refused";
-                // chips: the entry turns over; a free text: the entry's text is the text
-                case ComboModel m when m.MultiSelect:
-                    return m.ToggleItem(k, Agent) ? null : "refused";
-                case ComboModel m when m.FreeText:
-                    return m.SetText(items[k], Agent) ? null : "refused";
+                case "select":
+                case "channel":
+                case "apply":
+                case "revert":
+                case "defaults":
+                case "nudge":
+                case "increment":
+                case "decrement":
+                case "move":
+                case "add":
+                    return NotFor(t, action);
                 default:
-                    return Written(t.Write(k, Agent));
+                    return NoAction(info, action);
             }
         }
 
-        // channel name value: one channel of a colour, 0 to 1 (r, g, b, a; h, s, v)
-        static string Channel(CommitTarget t, string[] args)
-        {
-            if (!(t.Model is ColorModel m)) return NotFor(t, "channel");
-            if (args.Length != 2) return "channel takes a name (r, g, b, a, h, s, v) and a number from 0 to 1, and nothing else";
-            if (!ColorModel.TryChannel(args[0], out ColorChannel ch)) return $"no channel \"{args[0]}\" (r, g, b, a, h, s, v)";
-            if (!double.TryParse(args[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double d) || double.IsNaN(d) || double.IsInfinity(d) || d < 0 || d > 1) return "channel takes a number from 0 to 1";
-            return m.SetChannel(ch, (float)d, Agent) ? null : "refused";
-        }
+        static string NoAction(ControlInfo info, string action) => $"no action \"{action}\" on {info.Kind} \"{info.Label}\"; it has {string.Join(", ", info.Actions)}";
 
         /// <summary>Why a number field refuses <paramref name="s"/>.</summary>
         public static string NumberRefusal(NumberModel m, string s)
@@ -292,100 +221,13 @@ namespace KodeKit.Headless
             }
         }
 
-        static string Nudge(CommitTarget t, string action, string[] args)
-        {
-            if (t.Model is NumberModel nm) return NudgeNumber(nm, action, args);
-            if (!(t.Model is StepperModel m)) return NotFor(t, action);
-            int n = action == "decrement" ? -1 : 1;
-            bool big = false;
-            foreach (string a in args)
-            {
-                if (a == "big") big = true;
-                else if (int.TryParse(a, NumberStyles.Integer, CultureInfo.InvariantCulture, out int c)) n = action == "decrement" ? -Math.Abs(c) : c;
-                else if (a == "up" || a == "+") n = Math.Abs(n);
-                else if (a == "down" || a == "-") n = -Math.Abs(n);
-                else return "nudge takes a count (+3, -1) and \"big\"";
-            }
-            if (n == 0) return "nudge by 0";
-            if (Math.Abs((long)n) > MaxNudges) return "nudge takes at most " + MaxNudges + " steps";
-            for (int i = 0; i < Math.Abs(n); i++)
-                if (!m.Nudge(Math.Sign(n), big, Agent)) return "refused";
-            return null;
-        }
-
-        // nudge [+n|-n]: a number field's step, n times, each a commit; it stops at the range's end
-        static string NudgeNumber(NumberModel m, string action, string[] args)
-        {
-            if (m.Step <= 0) return "the field has no step";
-            int n = action == "decrement" ? -1 : 1;
-            foreach (string a in args)
-            {
-                if (int.TryParse(a, NumberStyles.Integer, CultureInfo.InvariantCulture, out int c)) n = action == "decrement" ? -Math.Abs(c) : c;
-                else if (a == "up" || a == "+") n = Math.Abs(n);
-                else if (a == "down" || a == "-") n = -Math.Abs(n);
-                else return "nudge takes a count (+3, -1)";
-            }
-            if (n == 0) return "nudge by 0";
-            if (Math.Abs((long)n) > MaxNudges) return "nudge takes at most " + MaxNudges + " steps";
-            for (int i = 0; i < Math.Abs(n); i++)
-                if (!m.Nudge(Math.Sign(n), Agent)) return i > 0 ? null : "refused";
-            return null;
-        }
-
-        // nudge [+n|-n] [year|day|hour|minute|second]: a time field's segment (the seconds when none is named), n times, each a commit
-        static string NudgeTime(TimeFieldModel m, string action, string[] args)
-        {
-            int n = action == "decrement" ? -1 : 1;
-            TimeSegment segment = TimeSegment.Second;
-            foreach (string a in args)
-            {
-                string word = (a ?? "").ToLowerInvariant();
-                if (word == "year" || word == "y") segment = TimeSegment.Year;
-                else if (word == "day" || word == "d") segment = TimeSegment.Day;
-                else if (word == "hour" || word == "h") segment = TimeSegment.Hour;
-                else if (word == "minute" || word == "m") segment = TimeSegment.Minute;
-                else if (word == "second" || word == "s") segment = TimeSegment.Second;
-                else if (int.TryParse(a, NumberStyles.Integer, CultureInfo.InvariantCulture, out int c)) n = action == "decrement" ? -Math.Abs(c) : c;
-                else if (word == "up" || word == "+") n = Math.Abs(n);
-                else if (word == "down" || word == "-") n = -Math.Abs(n);
-                else return "nudge takes a count (+3, -1) and a segment (year, day, hour, minute, second)";
-            }
-            if (n == 0) return "nudge by 0";
-            if (Math.Abs((long)n) > MaxNudges) return "nudge takes at most " + MaxNudges + " steps";
-            for (int i = 0; i < Math.Abs(n); i++)
-                if (!m.Step(segment, Math.Sign(n), Agent)) return "refused";
-            return null;
-        }
-
-        static string ListEdit(CommitTarget t, string action, string[] args)
-        {
-            if (!(t.Model is ListEdits e)) return NotFor(t, action);
-            if (action == "move")
-            {
-                if (e.Reorder == null) return NotFor(t, action);
-                if (args.Length < 2) return "move takes a row and its new place";
-                int from = Row(e.Rows(), args[0], out string error);
-                if (from < 0) return error;
-                if (!int.TryParse(args[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int to) && !TryIndex(args[1], out to))
-                    return "move's place is a number";
-                return e.Reorder.Move(from, to, Agent) ? null : "nothing moved";
-            }
-            if (e.Transfer == null) return NotFor(t, action);
-            if (args.Length < 1) return "add takes a source row (its label or #n) and a place";
-            int src = Row(e.SourceRows(), args[0], out string err);
-            if (src < 0) return err;
-            int at = int.MaxValue;
-            if (args.Length > 1 && !int.TryParse(args[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out at)) return "add's place is a number";
-            return e.Transfer.Transfer(src, at, Agent).Done ? null : "refused";
-        }
-
-        // a list's row: its label, "#n", or a plain number
-        static int Row(string[] rows, string s, out string error)
+        /// <summary>A list's row (<see cref="ListEdits"/>): its label, "#n", or a plain number; -1 with the error.</summary>
+        internal static int Row(string[] rows, string s, out string error)
         {
             error = null;
             if (rows == null)
             {
-                if (int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) || TryIndex(s, out n)) return n;
+                if (int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) || AgentControl.TryIndex(s, out n)) return n;
                 error = "the rows are not known: give #n";
                 return -1;
             }
@@ -396,16 +238,6 @@ namespace KodeKit.Headless
                 return -1;
             }
             return IndexOf(rows, s, out error);
-        }
-
-        static string SelectRow(ListEdits e, string[] args)
-        {
-            if (e.Select == null) return "the list has no selection";
-            if (args.Length < 1) return "select takes a row";
-            int k = Row(e.Rows(), args[0], out string error);
-            if (k < 0) return error;
-            e.Select(k);
-            return null;
         }
 
         // ---- a file picker in a dialog (no commit target) ----
@@ -688,45 +520,12 @@ namespace KodeKit.Headless
         static bool Number(string s, out float v) =>
             float.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out v) && !float.IsNaN(v) && !float.IsInfinity(v);
 
-        static string Written(bool ok) => ok ? null : "the value is not of the control's type";
-
         static string NotFor(CommitTarget t, string action) => $"{ControlInfo.Of(t).Kind} has no action \"{action}\"";
-
-        static bool TryIndex(string s, out int k)
-        {
-            k = -1;
-            return s != null && s.Length > 1 && s[0] == '#' && int.TryParse(s.Substring(1), NumberStyles.Integer, CultureInfo.InvariantCulture, out k) && k >= 0;
-        }
 
         /// <summary>
         /// The item by its text: exact (case-insensitive), else the one item it begins; "#n" picks the n-th item (0-based). A text that
-        /// begins several items is an error listing them: "10" in [100, 1000] picks neither.
+        /// begins several items is an error listing them: "10" in [100, 1000] picks neither (<see cref="AgentControl.IndexOf"/>).
         /// </summary>
-        public static int IndexOf(string[] items, string s, out string error)
-        {
-            error = null;
-            s = s ?? "";
-            if (TryIndex(s, out int k))
-            {
-                if (k < items.Length) return k;
-                error = "no item " + s + " (" + items.Length + " items)";
-                return -1;
-            }
-            for (int i = 0; i < items.Length; i++)
-                if (string.Equals(items[i], s, StringComparison.OrdinalIgnoreCase)) return i;
-            int found = -1;
-            var begun = new List<string>();
-            for (int i = 0; i < items.Length; i++)
-                if (items[i] != null && items[i].StartsWith(s, StringComparison.OrdinalIgnoreCase))
-                {
-                    found = i;
-                    begun.Add(items[i]);
-                }
-            if (begun.Count == 1) return found;
-            error = begun.Count == 0
-                ? "no item \"" + s + "\" (items: " + string.Join(", ", items) + ")"
-                : "\"" + s + "\" begins several items: " + string.Join(", ", begun);
-            return -1;
-        }
+        public static int IndexOf(string[] items, string s, out string error) => AgentControl.IndexOf(items, s, out error);
     }
 }

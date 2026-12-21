@@ -499,5 +499,110 @@ namespace MechJebLibTest.KodeKitTests
             Assert.Same(c, t.ColumnOf(3));
             Assert.Null(t.ColumnOf(4));
         }
+
+        // ---- emphasised rows ----
+
+        [Fact]
+        public void ARowIsEmphasisedAsTheOwnerSays()
+        {
+            var s = new Stats();
+            TableModel t = s.Make().WithEmphasis(r => r == 2);
+            t.Sync();
+            Assert.True(t.HasEmphasis);
+            Assert.False(t.IsEmphasised(0));
+            Assert.True(t.IsEmphasised(2));
+            Assert.False(t.IsEmphasised(3));
+            Assert.False(t.IsEmphasised(-1));
+        }
+
+        [Fact]
+        public void ATableWithoutAnEmphasisSourceEmphasisesNoRow()
+        {
+            var s = new Stats();
+            TableModel t = s.Make();
+            t.Sync();
+            Assert.False(t.HasEmphasis);
+            for (int r = 0; r < t.RowCount; r++) Assert.False(t.IsEmphasised(r));
+        }
+
+        [Fact]
+        public void AChangedEmphasisIsReportedOnce()
+        {
+            var s = new Stats();
+            int bold = 0;
+            TableModel t = s.Make().WithEmphasis(r => r == bold);
+            Assert.True(t.Sync().HasFlag(TableChange.Emphasis));
+            Assert.False(t.Sync().HasFlag(TableChange.Emphasis));
+            bold = 1;
+            Assert.True(t.Sync().HasFlag(TableChange.Emphasis));
+            Assert.True(t.IsEmphasised(1));
+            Assert.False(t.IsEmphasised(0));
+        }
+
+        [Fact]
+        public void EmphasisIsReadWithTheCells()
+        {
+            var s = new Stats();
+            int bold = 0;
+            TableModel t = s.Make(true).WithEmphasis(r => r == bold);
+            t.Sync();
+            bold = 1;
+            t.Sync(); // same source version: the cells and their emphasis stay as they were
+            Assert.True(t.IsEmphasised(0));
+            s.Version++;
+            t.Sync();
+            Assert.True(t.IsEmphasised(1));
+            Assert.False(t.IsEmphasised(0));
+        }
+
+        [Fact]
+        public void ARemovedRowIsNoLongerEmphasised()
+        {
+            var s = new Stats();
+            TableModel t = s.Make().WithEmphasis(r => r == 2);
+            t.Sync();
+            s.Mass.RemoveAt(2);
+            t.Sync();
+            Assert.False(t.IsEmphasised(2));
+            s.Mass.Add(7);
+            t.Sync();
+            Assert.True(t.IsEmphasised(2));
+        }
+
+        [Fact]
+        public void EmphasisFollowsItsRowWhenSorted()
+        {
+            var s = new Stats();
+            TableModel t = s.Make().WithEmphasis(r => r == 0); // the owner's first row: mass 10.5
+            t.Columns[1].SortWithKey(r => s.Mass[r]);
+            t.SortBy(1, ChangeSource.Pointer); // ascending: 1, 4.25, 10.5
+            t.Sync();
+            Assert.Equal(0, t.SourceRow(2));
+            Assert.True(t.IsEmphasised(2));
+            Assert.False(t.IsEmphasised(0));
+        }
+
+        [Fact]
+        public void EmphasisedRowsAreCopiedAsPlainText()
+        {
+            var s = new Stats();
+            TableModel t = s.Make().WithEmphasis(r => true);
+            t.Sync();
+            var sb = new StringBuilder();
+            t.CopyRows(sb);
+            Assert.Equal("Stage\tMass\tΔV\n2\t10.500 t\t1050 m/s\n1\t4.250 t\t425 m/s\n0\t1.000 t\t100 m/s\n", sb.ToString());
+        }
+
+        [Fact]
+        public void SyncWithEmphasisAllocatesNothing()
+        {
+            var s = new Stats();
+            TableModel t = s.Make().WithEmphasis(r => r == 1);
+            for (int i = 0; i < 10; i++) t.Sync();
+            AssertionExtensions.ShouldNotAllocate(() =>
+            {
+                for (int i = 0; i < 1000; i++) t.Sync();
+            });
+        }
     }
 }

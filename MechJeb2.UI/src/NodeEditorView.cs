@@ -11,10 +11,17 @@ namespace MuMech.UI
     /// MechJebModuleNodeEditor ("Maneuver Node Editor") in KodeKit.
     /// The module keeps the state (selected node, edited components, deltas, snap); both UIs use its helpers.
     /// </summary>
-    [KodeViewFor(typeof(MechJebModuleNodeEditor))]
+    [KodeViewFor(typeof(MechJebModuleNodeEditor), Headless = true)]
     public class NodeEditorView : KodeView
     {
         readonly MechJebModuleNodeEditor ed;
+
+        // what each "Snap node to" point is, in the order of MechJebModuleNodeEditor.Snap
+        static readonly string[] SnapTooltips =
+        {
+            "#MechJeb_NodeEd_Snap1_tooltip", "#MechJeb_NodeEd_Snap2_tooltip", "#MechJeb_NodeEd_Snap3_tooltip", "#MechJeb_NodeEd_Snap4_tooltip",
+            "#MechJeb_NodeEd_Snap5_tooltip", "#MechJeb_NodeEd_Snap6_tooltip"
+        };
 
         public NodeEditorView(MechJebModuleNodeEditor ed) : base(ed) => this.ed = ed;
 
@@ -51,12 +58,12 @@ namespace MuMech.UI
         }
 
         // the node executor: Execute next node / Execute all nodes (with more than one node) / Abort, Auto-warp
-        void ExecuteRows(KodeWindow w, UIObject parent, bool flexible)
+        void ExecuteRows(KodeWindow w, IPart parent, bool flexible)
         {
             MechJebCore core = ed.Core;
             NodeUi.ExecuteButtons(w, parent, core, ed, "#MechJeb_NodeEd_button4", "#MechJeb_NodeEd_button5", "#MechJeb_NodeEd_button6",
                 () => true, () => Count > 1, flexible); //"Execute next node", "Execute all nodes", "Abort node execution"
-            UnityEngine.UI.Toggle autowarp = NodeUi.AutowarpToggle(w, parent, core, "#MechJeb_NodeEd_checkbox1"); //"Auto-warp"
+            IPart autowarp = NodeUi.AutowarpToggle(w, parent, core, "#MechJeb_NodeEd_checkbox1"); //"Auto-warp"
             w.Visible(autowarp, () => core.Node != null);
         }
 
@@ -146,30 +153,30 @@ namespace MuMech.UI
         NodeState nodeState;
 
         // an edit of the node: its undo restores the node's burn and time
-        void UndoesTheNode(KodeWindow w, UIObject control)
+        void UndoesTheNode(KodeWindow w, IPart control)
         {
-            CommitTarget t = w.Commits.Find(control);
+            CommitTarget t = w.TargetOf(control);
             if (t != null) t.State = nodeState ??= new NodeState(this);
         }
 
         protected override void BuildContents(KodeWindow w)
         {
-            UIObject r = w.Root;
+            IPart r = w.RootPart;
             nodeState = null;
 
-            Layout none = KodeWindow.Panel(r);
+            IPart none = KodeWindow.Panel(r);
             KodeWindow.ToneText(KodeWindow.Paragraph(none, "#MechJeb_NodeEd_Label1"), KodeWindow.Tone.Dim); //"No maneuver node: create one in the Maneuver Planner."
             Relativity(w, none);
-            w.Visible(none.gameObject, () => Count == 0);
+            w.Visible(none, () => Count == 0);
 
-            Layout edit = KodeWindow.Panel(r);
-            w.Visible(edit.gameObject, () => Count > 0);
+            IPart edit = KodeWindow.Panel(r);
+            w.Visible(edit, () => Count > 0);
 
-            Layout selector = KodeWindow.Row(edit);
-            new ComboBox(w, selector, () => NodeIndex, i => ed.SelectNode(Nodes[i]), NodeEntries, name: "#MechJeb_NewUI_Label_Node"); //Node
-            UIButton merge = KodeWindow.Button(selector, "#MechJeb_NodeEd_button1", () => ed.MergeNext(NodeIndex)); //"Merge next node"
-            w.Visible(merge.gameObject, () => Count > 1 && NodeIndex < Count - 1);
-            w.Visible(selector.gameObject, () => Count > 1);
+            IPart selector = KodeWindow.Row(edit);
+            w.Combo(selector, () => NodeIndex, i => ed.SelectNode(Nodes[i]), NodeEntries, out _, "#MechJeb_NewUI_Label_Node"); //Node
+            IPart merge = KodeWindow.Button(selector, "#MechJeb_NodeEd_button1", () => ed.MergeNext(NodeIndex)); //"Merge next node"
+            w.Visible(merge, () => Count > 1 && NodeIndex < Count - 1);
+            w.Visible(selector, () => Count > 1);
 
             KodeWindow.Header(edit, "#MechJeb_NewUI_Burn"); //Burn
             KodeWindow.PropertyGrid grid = w.Properties(edit);
@@ -179,29 +186,33 @@ namespace MuMech.UI
             StepperRow(w, grid, "#MechJeb_NewUI_Normal", () => ed.normalPlus, v => ed.normalPlus = v); //Normal
 
             // one step for the three axes, chosen once
-            Layout steps = KodeWindow.Row(edit);
+            IPart steps = KodeWindow.Row(edit);
             KodeWindow.Label(steps, "#MechJeb_NewUI_Step"); //Step
             w.Segmented(steps, stepLabels, StepIndex, i => ed.progradeDelta.Val = ed.radialPlusDelta.Val = ed.normalPlusDelta.Val = stepValues[i]);
             KodeWindow.Label(steps, "m/s");
 
             KodeWindow.Header(edit, "#MechJeb_NewUI_Time"); //Time
-            Layout shift = KodeWindow.Row(edit);
+            IPart shift = KodeWindow.Row(edit);
             KodeWindow.Label(shift, "#MechJeb_NodeEd_Label6", true); //"Shift time"
             CommitTarget<string> time = null;
-            UIButton earlier = KodeWindow.Button(shift, "-o", () => time.Apply(-1, ed.ShiftNodeOrbits, KodeWindow.Pointer));
-            Tooltips.Add(earlier.gameObject, "#MechJeb_NewUI_OrbitEarlier_tooltip"); //Move the node one orbit earlier.
+            IPart earlier = KodeWindow.Button(shift, "-o", () => time.Apply(-1, ed.ShiftNodeOrbits, KodeWindow.Pointer));
+            KodeWindow.Tooltip(earlier, "#MechJeb_NewUI_OrbitEarlier_tooltip"); //Move the node one orbit earlier.
             // the field is the shift; − and + move the node by it
-            Layout shiftStepper = w.Stepper(shift, () => ed.timeOffset.Text, s => ed.timeOffset.Text = s, ed.ShiftNode,
+            IPart shiftStepper = w.Stepper(shift, () => ed.timeOffset.Text, s => ed.timeOffset.Text = s, ed.ShiftNode,
                 () => ed.timeOffset, 90, label: "#MechJeb_NodeEd_Label6"); //"Shift time"
             UndoesTheNode(w, shiftStepper);
             // the orbit shifts and the snap are edits of the node's time too: commits of the shift's target, undone with it
-            time = (CommitTarget<string>)w.Commits.Find(shiftStepper);
-            UIButton later = KodeWindow.Button(shift, "+o", () => time.Apply(1, ed.ShiftNodeOrbits, KodeWindow.Pointer));
-            Tooltips.Add(later.gameObject, "#MechJeb_NewUI_OrbitLater_tooltip"); //Move the node one orbit later.
+            time = (CommitTarget<string>)w.TargetOf(shiftStepper);
+            IPart later = KodeWindow.Button(shift, "+o", () => time.Apply(1, ed.ShiftNodeOrbits, KodeWindow.Pointer));
+            KodeWindow.Tooltip(later, "#MechJeb_NewUI_OrbitLater_tooltip"); //Move the node one orbit later.
 
-            Layout snap = KodeWindow.Row(edit);
+            IPart snap = KodeWindow.Row(edit);
             KodeWindow.Button(snap, "#MechJeb_NodeEd_button3", () => time.Apply(0, _ => ed.SnapNode(), KodeWindow.Pointer)); //"Snap node to"
-            new ComboBox(w, snap, () => (int)ed.snap, i => ed.snap = (MechJebModuleNodeEditor.Snap)i, () => ed.snapStrings, name: "#MechJeb_NodeEd_button3"); //"Snap node to"
+            IPart snapPart = w.Combo(snap, () => (int)ed.snap, i => ed.snap = (MechJebModuleNodeEditor.Snap)i, () => ed.snapStrings, out ComboBox snapTo,
+                "#MechJeb_NodeEd_button3"); //"Snap node to"
+            // each point's card in the open list (a drawn box's), and the chosen one's on the closed box (the Snap enum's order: Snap1..Snap6)
+            if (snapTo != null) snapTo.EntryCard = (i, card) => card.Text(SnapTooltips[i]);
+            KodeWindow.Tooltip(snapPart, () => SnapTooltips[(int)ed.snap]);
 
             KodeWindow.Header(edit, "#MechJeb_NewUI_Display"); //Display
             Relativity(w, edit);
@@ -221,33 +232,42 @@ namespace MuMech.UI
         void StepperRow(KodeWindow w, KodeWindow.PropertyGrid grid, string label, System.Func<EditableDouble> value,
             System.Action<EditableDouble> setValue)
         {
-            Layout row = grid.Row();
+            IPart row = grid.RowPart();
             KodeWindow.Label(row, label);
-            Layout stepper = w.Stepper(row, () => value().Text, s => value().Text = s, d =>
+            // a headless stepper's typed text (the bridge's set) is the whole edit: it reaches the node in the same commit
+            bool headless = w.IsHeadlessWindow;
+            IPart stepper = w.Stepper(row, () => value().Text, s =>
+            {
+                value().Text = s;
+                if (headless && Count > 0 && ed.node != null && value().IsParsed) ed.UpdateNodeFromFields();
+            }, d =>
             {
                 setValue(value() + d);
                 ed.UpdateNodeFromFields();
             }, Step, 70, () => value().IsParsed, true);
             UndoesTheNode(w, stepper);
-            // the typed value reaches the node when the edit ends: a commit of the stepper's target, so the undo stack sees the node's
-            // state before and after it (the typing itself changed only the field's text, and is no undo step)
-            var target = (CommitTarget<string>)w.Commits.Find(stepper);
-            stepper.GetComponentInChildren<TMPro.TMP_InputField>().onEndEdit.AddListener(_ =>
+            if (!headless)
             {
-                if (Count > 0 && ed.node != null && value().IsParsed)
-                    target.Apply(value().Text, typed => ed.UpdateNodeFromFields(), KodeWindow.Source(ChangeSource.Keyboard));
-            });
+                // the typed value reaches the node when the edit ends: a commit of the stepper's target, so the undo stack sees the
+                // node's state before and after it (the typing itself changed only the field's text, and is no undo step)
+                var target = (CommitTarget<string>)w.TargetOf(stepper);
+                KodeWindow.ObjectOf(stepper).GetComponentInChildren<TMPro.TMP_InputField>().onEndEdit.AddListener(_ =>
+                {
+                    if (Count > 0 && ed.node != null && value().IsParsed)
+                        target.Apply(value().Text, typed => ed.UpdateNodeFromFields(), KodeWindow.Source(ChangeSource.Keyboard));
+                });
+            }
             KodeWindow.Label(row, "m/s");
         }
 
-        void Relativity(KodeWindow w, UIObject parent)
+        void Relativity(KodeWindow w, IPart parent)
         {
-            Layout row = KodeWindow.Row(parent);
+            IPart row = KodeWindow.Row(parent);
             KodeWindow.Label(row, "#MechJeb_NewUI_ConicsMode", true); //Conics mode
             var names = new string[relativityModeKeys.Length];
             for (int i = 0; i < names.Length; i++) names[i] = Localizer.Format(relativityModeKeys[i]);
-            new ComboBox(w, row, () => (int)ed.Vessel.patchedConicRenderer.relativityMode,
-                i => ed.Vessel.patchedConicRenderer.relativityMode = (PatchRendering.RelativityMode)i, () => names);
+            w.Combo(row, () => (int)ed.Vessel.patchedConicRenderer.relativityMode,
+                i => ed.Vessel.patchedConicRenderer.relativityMode = (PatchRendering.RelativityMode)i, () => names, out _);
         }
 
     }

@@ -92,7 +92,10 @@ namespace KodeKit
 
         static Driver driver;
         static EventSystem navigationOn; // the event system whose navigation the scopes turned off
-        static bool navigationWas;
+
+        // Another mod's copy of KodeKit turns the same event system's navigation off for its own scopes: the copies share the
+        // value to put back through marker objects under the event system (NavigationClaims), and the last one out restores it.
+        static readonly Headless.SharedOff navigation = new Headless.SharedOff(typeof(KeyboardScope).Assembly.GetName().Name);
 
         static void Apply()
         {
@@ -106,18 +109,99 @@ namespace KodeKit
             if (driver != null && driver.enabled != busy) driver.enabled = busy;
 
             bool off = Scopes.NavigationOff;
+            if (navigationOn == null && navigation.Claimed) navigation.Forget(); // its event system is gone with its scene, and the markers with it
             if (off && navigationOn == null && EventSystem.current != null)
             {
                 navigationOn = EventSystem.current;
-                navigationWas = navigationOn.sendNavigationEvents;
-                navigationOn.sendNavigationEvents = false;
+                bool? write = navigation.Want(true, new NavigationClaims(navigationOn), navigationOn.sendNavigationEvents);
+                if (write.HasValue) navigationOn.sendNavigationEvents = write.Value;
             }
             else if (!off && navigationOn != null)
             {
-                navigationOn.sendNavigationEvents = navigationWas;
+                bool? write = navigation.Want(false, new NavigationClaims(navigationOn), navigationOn.sendNavigationEvents);
+                if (write.HasValue) navigationOn.sendNavigationEvents = write.Value;
                 navigationOn = null;
             }
-            else if (!off) navigationOn = null; // its event system is gone with its scene
+            else if (!off) navigationOn = null;
+        }
+
+        /// <summary>
+        /// The shared record of who turned the event system's navigation off: an inactive object under the event system, found by its
+        /// name by every copy of KodeKit, which holds the value to put back and a child per copy that wants it off.
+        /// </summary>
+        sealed class NavigationClaims : Headless.ISharedClaims
+        {
+            const string RecordName = "KodeKit.NavigationOff", SavedPrefix = "saved:", ClaimPrefix = "claim:";
+            readonly Transform holder;
+
+            public NavigationClaims(EventSystem events) => holder = events.transform;
+
+            Transform Record => holder.Find(RecordName);
+
+            static Transform Child(Transform parent, string name)
+            {
+                var go = new GameObject(name);
+                go.SetActive(false);
+                go.transform.SetParent(parent, false);
+                return go.transform;
+            }
+
+            public bool TryGetSaved(out bool saved)
+            {
+                saved = false;
+                Transform r = Record;
+                if (r == null) return false;
+                for (int i = 0; i < r.childCount; i++)
+                {
+                    string n = r.GetChild(i).name;
+                    if (n.StartsWith(SavedPrefix, StringComparison.Ordinal)) return bool.TryParse(n.Substring(SavedPrefix.Length), out saved);
+                }
+                return false;
+            }
+
+            public void Save(bool value)
+            {
+                Transform r = Record ?? Child(holder, RecordName);
+                Child(r, SavedPrefix + value);
+            }
+
+            public void Claim(string owner)
+            {
+                Transform r = Record ?? Child(holder, RecordName);
+                if (r.Find(ClaimPrefix + owner) == null) Child(r, ClaimPrefix + owner);
+            }
+
+            public void Release(string owner)
+            {
+                Transform c = Record?.Find(ClaimPrefix + owner);
+                if (c != null) DestroyNow(c);
+            }
+
+            public int Claims
+            {
+                get
+                {
+                    Transform r = Record;
+                    if (r == null) return 0;
+                    int n = 0;
+                    for (int i = 0; i < r.childCount; i++)
+                        if (r.GetChild(i).name.StartsWith(ClaimPrefix, StringComparison.Ordinal)) n++;
+                    return n;
+                }
+            }
+
+            public void Clear()
+            {
+                Transform r = Record;
+                if (r != null) DestroyNow(r);
+            }
+
+            // at once, not at the frame's end: another copy may look for the record in the same frame
+            static void DestroyNow(Transform t)
+            {
+                t.SetParent(null, false);
+                Destroy(t.gameObject);
+            }
         }
 
         /// <summary>Gives the keys to the top scope each frame, and lets the closed scopes' locks go after every update.</summary>

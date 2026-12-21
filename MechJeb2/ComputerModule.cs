@@ -85,6 +85,9 @@ namespace MuMech
         //entirely through users, and that the two not be mixed.
         public readonly UserPool Users;
 
+        // Whether a pool still keeps the module enabled: a module with a second pool (the RCS controller's VelocityUsers) counts it too
+        public virtual bool HasUsers => Users.Count > 0;
+
         protected ComputerModule(MechJebCore core)
         {
             Core = core;
@@ -367,13 +370,22 @@ namespace MuMech
             if (user != null && Contains(user))
                 base.Remove(user);
 
-            if (Count == 0) _controlledModule.Enabled = false;
+            if (!_controlledModule.HasUsers) _controlledModule.Enabled = false;
         }
 
+        // disables the module unless another of its pools still has a user
         public new void Clear()
         {
             base.Clear();
-            _controlledModule.Enabled = false;
+            if (!_controlledModule.HasUsers) _controlledModule.Enabled = false;
+        }
+
+        /// <summary>A user of the pool other than <paramref name="self"/> (the first one), or null when there is none.</summary>
+        internal object OtherThan(object self)
+        {
+            for (int i = 0; i < Count; i++)
+                if (!ReferenceEquals(this[i], self)) return this[i];
+            return null;
         }
 
         // reused by every call: the menu asks every frame, for each of its entries

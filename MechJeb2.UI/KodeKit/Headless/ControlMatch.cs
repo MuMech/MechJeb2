@@ -1,6 +1,4 @@
-#if !CSHARP_7_3
 #nullable disable
-#endif
 using System;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
@@ -94,7 +92,7 @@ namespace KodeKit.Headless
         /// <list type="bullet">
         /// <item>null: every window;</item>
         /// <item>its session ref ("w3"), exactly;</item>
-        /// <item>its module (<paramref name="module"/>: a display module's type name, "MechJebModuleManeuverPlanner", or
+        /// <item>its module (<paramref name="module"/>: a display module's type name, "MechJebModuleManeuverPlannerWindow", or
         /// "CustomInfoWindow:&lt;its saved id&gt;"), whole and case-insensitive: "MechJebModuleAscent" does not name
         /// "MechJebModuleAscentSettingsMenu". The same in every language;</item>
         /// <item>a part of its shown title, case-insensitive (the title is in the language now).</item>

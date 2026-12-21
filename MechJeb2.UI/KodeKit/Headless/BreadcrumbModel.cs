@@ -1,6 +1,4 @@
-#if !CSHARP_7_3
 #nullable disable
-#endif
 using System;
 using System.Collections.Generic;
 
@@ -213,8 +211,8 @@ namespace KodeKit.Headless
             (slots ?? (slots = new[]
             {
                 new PartSlot("breadcrumb", PartRole.Navigation),
-                new PartSlot("crumb", PartRole.Link, true, nameOf: i => "crumb." + PathIndexOf(i)),
-                new PartSlot("more", PartRole.Button)
+                new PartSlot("crumb", PartRole.Link, true, nameOf: i => "crumb." + PathIndexOf(i), style: StyleParts.Crumb),
+                new PartSlot("more", PartRole.Button, style: StyleParts.Crumb)
             }))[slot];
 
         public int ItemCount(int slot) => slot == NavSlot ? 1 : slot == CrumbSlot ? ShownCount : slot == MoreSlot && IsFolded ? 1 : 0;

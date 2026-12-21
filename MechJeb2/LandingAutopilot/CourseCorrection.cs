@@ -14,6 +14,14 @@ namespace MuMech
 
             public override AutopilotStep Drive(FlightCtrlState s)
             {
+                // An orbit that reaches neither the atmosphere nor the ground (a flyby, or a capture the player did after the engage)
+                // never gives a landing prediction: it needs a deorbit burn first
+                if (Orbit.PeA > MainBody.RealMaxAtmosphereAltitude())
+                {
+                    Core.Thrust.ThrustOff();
+                    return new DeorbitBurn(Core);
+                }
+
                 // the deorbit burn hands over at full throttle: without a prediction nothing else would close it, and the burn runs on
                 if (!Core.Landing.PredictionReady)
                 {
@@ -21,6 +29,8 @@ namespace MuMech
                     // in the air or under parachutes there is nothing to correct: coast, in the entry attitude, until a landing is predicted
                     if (VesselState.DragAcceleration > 0.1 || VesselState.ParachuteDeployed)
                         return new CoastToDeceleration(Core);
+                    Status = Localizer.Format("#MechJeb_LandingGuidance_Status17"); //"Waiting for a landing prediction"
+                    Detail = null;
                     return this;
                 }
 
@@ -39,8 +49,15 @@ namespace MuMech
                 {
                     Core.Thrust.ThrustOff();
                     if (Core.Landing.RCSAdjustment)
-                        Core.RCS.Enabled = true;
+                        Core.RCS.VelocityUsers.Add(Core.Landing);
                     return new CoastToDeceleration(Core);
+                }
+
+                // Off course, but the hoverslam's ignition is near: it has to turn to its attitude
+                if (Core.Landing.HoverslamHandoverDue)
+                {
+                    Core.Thrust.ThrustOff();
+                    return new HoverslamDescent(Core);
                 }
 
                 // If we're off course, but already too low, skip the course correction
@@ -77,6 +94,7 @@ namespace MuMech
 
                 Status = Localizer.Format("#MechJeb_LandingGuidance_Status3",
                     deltaV.magnitude.ToString("F1")); //"Performing course correction of about " +  + " m/s"
+                Detail = Localizer.Format("#MechJeb_NewUI_LandingCorrecting", deltaV.magnitude.ToString("F1")); //Correcting the course, <<1>> m/s
 
                 Core.Attitude.AttitudeTo(deltaV.normalized, AttitudeReference.INERTIAL, Core.Landing);
 

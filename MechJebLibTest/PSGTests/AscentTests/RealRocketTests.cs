@@ -17,7 +17,14 @@ namespace MechJebLibTest.PSGTests.AscentTests
     [ParallelTestMethods]
     public class RealRocketTests
     {
-        // This is the classic test from Betts.
+        // guidance's default pitch start height, which the PSG simulation rises to straight up from the pad before it solves
+        private const double RISE = 100;
+
+        // the dynamic pressure guidance takes over the first stage at from the zero-lift gravity turn, past max Q, in Pa
+        private const double Q_GUIDANCE = 2500;
+
+        // This is the classic test from Betts.  It is his problem, solved from the pad itself with every stage steered: no
+        // PadStart, so no vertical rise, pitchover or gravity turn, and the pins are his.
         [Fact]
         public void Delta3GeoSynchronous()
         {
@@ -35,8 +42,6 @@ namespace MechJebLibTest.PSGTests.AscentTests
             double cd = 0.5;
             double rho0 = 1.225;
             double h0 = 7200;
-            const double Q_ALPHA_MAX = 0;
-            const double Q_MAX = 0;
             V3 w = 7.29211585e-5 * V3.northpole;
 
             double PeR = Astro.PeriapsisFromKeplerian(smaT, eccT);
@@ -48,7 +53,7 @@ namespace MechJebLibTest.PSGTests.AscentTests
             double isp4 = Astro.IspFromMassesThrustBurntime(23464.000000, 6644.000000, 110094.000000, 700.000000);
 
             Ascent ascent = Ascent.Builder()
-               .AerodynamicConstants(cd, aref, rho0, Q_ALPHA_MAX, Q_MAX, h0, w)
+               .AerodynamicConstants(cd, aref, rho0, h0, w)
                .AddStage(301454.000000, 171863.885057, 4854100.000000, isp1, 4, 4)
                .AddStage(158183.885057, 79623.770115, 2968600.000000, isp2, 3, 3)
                .AddStage(72783.770115, 32294.000000, 1083100.000000, isp3, 2, 2)
@@ -79,6 +84,11 @@ namespace MechJebLibTest.PSGTests.AscentTests
             solution.Tgo(0).ShouldEqual(924.139, 1e-3);
             psg.PrimalFeasibility.ShouldBeZero(1e-5);
 
+            solution.HasRise.ShouldBeFalse();
+            solution.Segments.ShouldEqual(4);
+            foreach (Phase phase in solution.Phases)
+                Assert.False(phase.Pitchover || phase.ZeroLift);
+
             solution.OptimizeKSPStage().ShouldEqual(1);
             solution.TerminalKSPStage().ShouldEqual(1);
             solution.TerminalMJPhase().ShouldEqual(1);
@@ -89,7 +99,7 @@ namespace MechJebLibTest.PSGTests.AscentTests
             solution.IndexForKSPStage(1, false).ShouldEqual(3);
             solution.IndexForKSPStage(1, true).ShouldEqual(-1);
 
-            //solution.U(0).normalized.ShouldEqual(new V3(0.69734975209707417, 0.6074944955387559, 0.38033374967291772), 1e-2);
+            //solution.U(solution.T0).normalized.ShouldEqual(new V3(0.69734975209707417, 0.6074944955387559, 0.38033374967291772), 1e-2);
 
             double aprf = Astro.ApoapsisFromKeplerian(smaf, eccf);
             double perf = Astro.PeriapsisFromKeplerian(smaf, eccf);
@@ -120,8 +130,6 @@ namespace MechJebLibTest.PSGTests.AscentTests
             const double CD = 0.5;
             const double RHO0 = 1.225;
             const double H0 = 7200;
-            const double Q_ALPHA_MAX = 2000;
-            const double Q_MAX = 35000;
             V3 w = 7.29211585e-5 * V3.northpole;
 
             const double FIRST_STAGE_DRY = 22200;
@@ -145,12 +153,13 @@ namespace MechJebLibTest.PSGTests.AscentTests
             const double SECOND_BT = (SECOND_STAGE_M0 - SECOND_STAGE_MF) / SECOND_MDOT;
 
             Ascent ascent = Ascent.Builder()
-               .AerodynamicConstants(CD, aref, RHO0, Q_ALPHA_MAX, Q_MAX, H0, w)
+               .AerodynamicConstants(CD, aref, RHO0, H0, w)
                .AddStage(FIRST_STAGE_M0, FIRST_STAGE_MF, FIRST_THRUST, FIRST_ISP, 2, 2, minThrottle: 0.361002936935094, allowShutdown: false)
                .AddStage(SECOND_STAGE_M0, SECOND_STAGE_MF, SECOND_THRUST, SECOND_ISP, 1, 1, minThrottle: 0.385389461457581)
                .AddCoast(SECOND_STAGE_M0, SECOND_STAGE_MF, 0, 1300, 1, 1, massContinuity: true)
                .AddStage(SECOND_STAGE_M0, SECOND_STAGE_MF, SECOND_THRUST, SECOND_ISP, 1, 1, minThrottle: 0.385389461457581, massContinuity: true)
                .Initial(r0, v0, r0.normalized, T0, MU, R_BODY)
+               .PadStart(RISE, qGuidance: Q_GUIDANCE)
                .SetTarget(PER_T, APR_T, PER_T, INC_T, LAN_T, ARGP_T, 0, false, true, true)
                .Build();
 
@@ -165,34 +174,40 @@ namespace MechJebLibTest.PSGTests.AscentTests
             solution.V(0).ShouldEqual(v0, 1e-6);
             solution.M(0).ShouldEqual(FIRST_STAGE_M0, 1e-6);
 
-            solution.Tgo(solution.T0, 0).ShouldEqual(FIRST_BT, 1e-3);
-            solution.Tgo(solution.T0, 1).ShouldBeLessThanOrEqual(SECOND_BT);
+            // the first stage burns out: the rise (phase 0), the pitchover (phase 1), the gravity turn (phase 2) and guidance
+            // after max Q (phase 3)
+            (solution.Tgo(solution.T0, 0) + solution.Tgo(solution.T0, 1) + solution.Tgo(solution.T0, 2) + solution.Tgo(solution.T0, 3))
+               .ShouldEqual(FIRST_BT, 1e-3);
+            solution.Tgo(solution.T0, 4).ShouldBeLessThanOrEqual(SECOND_BT);
             // NOTE: this GTO case sits at the edge of what the SQP solver can handle (ultimately wants a
             // convex SCvx formulation), so the optimizer converges to slightly different feasible solutions
             // across runtimes/platforms. The soft outputs below carry loose tolerances; the terminal orbit
             // (per/apr/inc/lan/argp) is still pinned tightly. See TODO: convert to SCvx.
-            solution.Tgo(solution.T0, 2).ShouldEqual(1055.0665736765161, 5e-2);
-            (solution.Tgo(solution.T0, 1) + solution.Tgo(solution.T0, 3)).ShouldEqual(381.26954084989723, 5e-2);
+            solution.Tgo(solution.T0, 5).ShouldEqual(1058.1268308446322, 5e-2);
+            (solution.Tgo(solution.T0, 4) + solution.Tgo(solution.T0, 6)).ShouldEqual(382.50427375898499, 5e-2);
 
             psg.PrimalFeasibility.ShouldBeZero(1e-5);
-            solution.Tgo(0).ShouldEqual(1600.5671186447382, 5e-2);
-            solution.Vgo(0).ShouldEqual(11121.768749617131, 1e-3);
+            solution.Tgo(0).ShouldEqual(1604.843184392658, 5e-2);
+            solution.Vgo(0).ShouldEqual(11197.224621039455, 1e-3);
 
             solution.OptimizeKSPStage().ShouldEqual(1);
             solution.TerminalKSPStage().ShouldEqual(1);
             solution.TerminalMJPhase().ShouldEqual(1);
             solution.CoastKSPStage().ShouldEqual(1);
             solution.IndexForKSPStage(2, false).ShouldEqual(0);
-            solution.IndexForKSPStage(1, false).ShouldEqual(1);
-            solution.IndexForKSPStage(1, true).ShouldEqual(2);
+            solution.IndexForKSPStage(1, false).ShouldEqual(4);
+            solution.IndexForKSPStage(1, true).ShouldEqual(5);
 
-            (double pitch, double heading) = Astro.ECIToPitchHeading(r0, solution.U(0));
-            Rad2Deg(pitch).ShouldEqual(83.373269308213963, 5e-2);
-            Rad2Deg(heading).ShouldEqual(89.53966801098629, 1e-1);
+            // the steering the pitchover ramps to from straight up, at its end, where the gravity turn takes over
+            InterpolantLayout kick = solution.State(1, solution.EndTime(1));
+            (double pitch, double heading) = Astro.ECIToPitchHeading(kick.R, kick.U);
+            Rad2Deg(pitch).ShouldEqual(86.784378986036046, 5e-2);
+            Rad2Deg(heading).ShouldEqual(82.941623894326767, 1e-1);
 
-            (V3 rf1, _) = solution.StateVectors(solution.EndTime(1));
+            // the end of the second stage's first burn, before the coast
+            (V3 rf1, _) = solution.StateVectors(solution.EndTime(4));
 
-            (rf1.magnitude - R_BODY).ShouldEqual(101459.38840901759, 2.5e-1);
+            (rf1.magnitude - R_BODY).ShouldEqual(102210.4022663198, 2.5e-1);
 
             (V3 rf, V3 vf) = solution.TerminalStateVectors();
 
@@ -238,8 +253,9 @@ namespace MechJebLibTest.PSGTests.AscentTests
 
             Ascent ascent = Ascent.Builder()
                .Initial(r0, v0, u0, T0, MU, R_BODY)
+               .PadStart(RISE, qGuidance: Q_GUIDANCE)
                .SetTarget(PER_T, APR_T, PER_T, INC_T, 3.7873644768277, 3.14159265358979, 0, false, false, false)
-               .AerodynamicConstants(0.5, 10.7, 1.2494765593625, 2000, 0, 7566.61914736748, new V3(0, 0, 7.2921151467069236E-05))
+               .AerodynamicConstants(0.5, 10.7, 1.2494765593625, 7566.61914736748, new V3(0, 0, 7.2921151467069236E-05))
                .AddStage(FIRST_STAGE_M0, FIRST_STAGE_MF, FIRST_THRUST, FIRST_ISP, 3, 3, allowShutdown: false,
                     ispCurrent: 288.80801494309, minThrottle: 0.361002936935094)
                .AddStage(120917.292904749, 14247.8429972215, 934119.886237161, 348.000851803864, 1, 1,

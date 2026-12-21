@@ -1,5 +1,6 @@
 using System;
 using KodeKit;
+using KodeKit.Headless;
 using KodeUI;
 using KSP.Localization;
 using TMPro;
@@ -14,7 +15,7 @@ namespace MuMech.UI
     internal static class GuidanceUi
     {
         /// <summary>A static text that wraps to the window width instead of widening the window.</summary>
-        public static UIText Wrapped(UIObject parent, string textOrKey) => KodeWindow.Paragraph(parent, textOrKey);
+        public static IPart Wrapped(IPart parent, string textOrKey) => KodeWindow.Paragraph(parent, textOrKey);
 
         /// <summary>
         /// The target's name, read again only when the target or its vessel's name changes: a docking port localizes its name
@@ -52,25 +53,25 @@ namespace MuMech.UI
         }
 
         /// <summary>The rendezvous windows' notes for modes 0 (no target) and 1 (other sphere of influence); returns the panel shown in mode 2.</summary>
-        public static Layout RendezvousGate(KodeWindow w, UIObject r, Func<int> mode, string noneKey, string otherKey)
+        public static IPart RendezvousGate(KodeWindow w, IPart r, Func<int> mode, string noneKey, string otherKey)
         {
-            Layout none = KodeWindow.Panel(r);
+            IPart none = KodeWindow.Panel(r);
             KodeWindow.ToneText(Wrapped(none, noneKey), KodeWindow.Tone.Dim); // the empty state: "No target: ..."
-            w.Visible(none.gameObject, () => mode() == 0);
+            w.Visible(none, () => mode() == 0);
 
-            Layout other = KodeWindow.Panel(r);
+            IPart other = KodeWindow.Panel(r);
             Wrapped(other, otherKey);
-            w.Visible(other.gameObject, () => mode() == 1);
+            w.Visible(other, () => mode() == 1);
 
-            Layout main = KodeWindow.Panel(r);
-            w.Visible(main.gameObject, () => mode() == 2);
+            IPart main = KodeWindow.Panel(r);
+            w.Visible(main, () => mode() == 2);
             return main;
         }
 
         /// <summary>A wrapping text in the theme's warning colour.</summary>
-        public static UIText Warning(KodeWindow w, UIObject parent, string textOrKey)
+        public static IPart Warning(KodeWindow w, IPart parent, string textOrKey)
         {
-            UIText t = Wrapped(parent, textOrKey);
+            IPart t = Wrapped(parent, textOrKey);
             KodeWindow.ToneText(t, KodeWindow.Tone.Warn);
             return t;
         }
@@ -79,10 +80,17 @@ namespace MuMech.UI
         /// A fixed-size label sized from <paramref name="template"/>, refilled every frame by <paramref name="fill"/> without
         /// allocating (CharText). Nothing runs while <paramref name="active"/> is false, and a throwing fill keeps the last text.
         /// </summary>
-        public static UIText Live(KodeWindow w, UIObject parent, string template, bool flexible, Action<CharText> fill, Func<bool> active = null)
+        public static UIText Live(KodeWindow w, IPart parent, string template, bool flexible, Action<CharText> fill, Func<bool> active = null)
         {
-            UIText t = KodeWindow.LiveLabel(parent, template, flexible);
-            var text = new CharText(t.tmpText);
+            IPart cell = LivePart(w, parent, template, flexible, fill, active);
+            // a headless window's read-out has no text object: its node reads the characters
+            return KodeWindow.InHeadless(parent) ? null : KodeWindow.TextOf(cell).GetComponent<UIText>();
+        }
+
+        /// <summary><see cref="Live"/>, returning the read-out's part (its cell) in a drawn or a headless window.</summary>
+        public static IPart LivePart(KodeWindow w, IPart parent, string template, bool flexible, Action<CharText> fill, Func<bool> active = null)
+        {
+            CharText text = KodeWindow.LiveText(parent, template, flexible, out IPart cell);
             w.AddSync(() =>
             {
                 if (active != null && !active()) return;
@@ -92,17 +100,17 @@ namespace MuMech.UI
                 fill(text);
                 text.Commit();
             });
-            return t;
+            return cell;
         }
 
         /// <summary>A label on the left, a live value on the right.</summary>
-        public static UIText Pair(KodeWindow w, UIObject parent, string key, string template, Action<CharText> fill, Func<bool> active = null)
+        public static UIText Pair(KodeWindow w, IPart parent, string key, string template, Action<CharText> fill, Func<bool> active = null)
         {
-            Layout row = KodeWindow.Row(parent);
+            IPart row = KodeWindow.Row(parent);
             KodeWindow.Label(row, key, true);
             // the value flush right (the cell is as wide as the template, often wider than the value)
             UIText value = Live(w, row, template, false, fill, active);
-            value.tmpText.alignment = TextAlignmentOptions.Right;
+            if (value != null) value.tmpText.alignment = TextAlignmentOptions.Right;
             return value;
         }
 
@@ -171,6 +179,9 @@ namespace MuMech.UI
             });
         }
 
+        /// <summary>Enable or disable a button part following a condition, in a drawn or a headless window.</summary>
+        public static void Enable(KodeWindow w, IPart button, Func<bool> enabled) => w.Interactable(button, enabled);
+
         /// <summary>Make a button at least this wide (GUILayout.Width on a button).</summary>
         public static void MinWidth(UIButton b, float width)
         {
@@ -179,13 +190,13 @@ namespace MuMech.UI
         }
 
         /// <summary>
-        /// The "AUTO" state: while <paramref name="auto"/> holds, <paramref name="body"/> stays in view but greyed
-        /// and inert, and a status bar under it says which module is in control (<paramref name="controller"/>).
+        /// The "AUTO" state: while <paramref name="auto"/> holds, <paramref name="body"/> stays in view but inert, its controls each in
+        /// their skin's disabled look, and a status bar under it says which module is in control (<paramref name="controller"/>).
         /// </summary>
-        public static Layout AutoBar(KodeWindow w, UIObject parent, GameObject body, string autoKey, Func<bool> auto, Func<object> controller)
+        public static IPart AutoBar(KodeWindow w, IPart parent, IPart body, string autoKey, Func<bool> auto, Func<object> controller)
         {
-            Layout bar = w.StatusBar(parent, () => KodeWindow.Tone.Warn);
-            Layout row = KodeWindow.Row(bar);
+            IPart bar = w.StatusBar(parent, () => KodeWindow.Tone.Warn);
+            IPart row = KodeWindow.Row(bar);
             w.Badge(row, autoKey, KodeWindow.Tone.Warn);
             object shownUser = null;
             string text = Localizer.Format("#MechJeb_NewUI_OtherInControl"); //Another autopilot is in control
@@ -198,31 +209,28 @@ namespace MuMech.UI
                 text = name != null ? Localizer.Format("#MechJeb_NewUI_InControl", name) : Localizer.Format("#MechJeb_NewUI_OtherInControl"); //<<1>> is in control
                 return text;
             }, true));
-            w.Visible(bar.gameObject, auto);
+            w.Visible(bar, auto);
 
-            CanvasGroup group = body.GetComponent<CanvasGroup>() ?? body.AddComponent<CanvasGroup>();
-            bool shown = false;
-            w.AddSync(() =>
-            {
-                bool a = auto();
-                if (a == shown) return;
-                shown = a;
-                group.alpha = a ? 0.45f : 1;
-                group.interactable = !a;
-                group.blocksRaycasts = !a;
-            });
+            // the body's interaction off (a headless body's models refuse input), and its controls fade themselves (their skin's
+            // disabled look), as the ascent's type bar does: no alpha of the body's own on top of theirs
+            w.EnableWhen(body, () => !auto());
             return bar;
         }
 
         /// <summary>
-        /// A module's name for the player: its window title, or its type name in words ("Node Executor"). An acronym
-        /// stays whole and is split from the word after it ("Ascent PSG Autopilot").
+        /// A module's name for the player: its window title (for a logic module split from its window, as the Maneuver Planner's,
+        /// that window's), or its type name in words ("Node Executor"). An acronym stays whole and is split from the word after it
+        /// ("Ascent PSG Autopilot").
         /// </summary>
         public static string UserName(object user)
         {
             if (user is DisplayModule d) return d.GetName();
-            if (!(user is ComputerModule)) return null;
-            return SplitWords(user.GetType().Name.Replace("MechJebModule", ""));
+            if (!(user is ComputerModule c)) return null;
+            string type = c.GetType().Name;
+            foreach (ComputerModule m in c.Core.GetComputerModules<DisplayModule>())
+                if (m is DisplayModule window && window.LogicModuleName == type)
+                    return window.GetName();
+            return SplitWords(type.Replace("MechJebModule", ""));
         }
 
         /// <summary>A PascalCase name in words: "AscentPSGAutopilot" → "Ascent PSG Autopilot".</summary>
@@ -237,15 +245,6 @@ namespace MuMech.UI
                 sb.Append(type[i]);
             }
             return sb.ToString();
-        }
-
-        /// <summary>The first user of a controller other than <paramref name="self"/> (null: none).</summary>
-        public static object OtherUser(UserPool users, object self)
-        {
-            if (users == null) return null;
-            foreach (object u in users)
-                if (!ReferenceEquals(u, self)) return u;
-            return null;
         }
 
         /// <summary>GuiUtils.TimeToDHMS(seconds, decimalPlaces) without allocations, with the game's day and year lengths.</summary>

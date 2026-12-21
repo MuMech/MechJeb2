@@ -23,7 +23,7 @@ namespace KodeKit
             img.sprite = Normal;
             img.type = Normal != null && Normal.border != Vector4.zero ? Type : Image.Type.Simple;
             img.color = Tint;
-            img.enabled = true; // a LayoutPanel turns its background off when it finishes without a sprite
+            img.enabled = true; // a LayoutPanel's background starts off
         }
 
         public void ApplySelectable(Selectable s, Image img)
@@ -80,10 +80,63 @@ namespace KodeKit
         /// <summary>Hairlines: the tabs' base line, separators.</summary>
         public Color Rule = new Color(1, 1, 1, 0.14f);
 
-        // the skin's rule sheet over this theme's colours and the sprites it names (Styling.SheetOf), made at the first use; a
-        // Compact copy shares them (the same look at another spacing), a new skin made from this theme (Copy) makes its own
-        internal Headless.StyleSheet styles;
+        /// <summary>
+        /// The widgets' paddings and proportions (<see cref="Headless.ThemeMetrics"/>): button, pill, tab, drop-down and list-row
+        /// paddings, the tabs' gap, the switches' width over height, the drop-down caret's size. A new theme has
+        /// <see cref="Headless.ThemeMetrics.Default"/>; set one with <c>th.Metrics.PillPadding = new Headless.Insets(6, 6, 0, 0)</c>
+        /// before the windows are built: paddings are read when a widget is built, proportions at each restyle.
+        /// </summary>
+        public Headless.ThemeMetrics Metrics = Headless.ThemeMetrics.Default;
+
+        // the theme's own rules and the sheet built from the skin's rules over this theme's colours and them (Styling.SheetOf), made
+        // at the first use; a Compact copy shares them (the same look at another spacing), a new skin made from this theme (Copy)
+        // takes the same rules and makes its own sheet. The sprites the sheet names are kept with the sheet they were read from.
+        internal Headless.AuthorRules authored = new Headless.AuthorRules(RuleFailed);
+
+        static void RuleFailed(Action<Headless.StyleSheet> rule, Exception e)
+        {
+            KodeLog.Error("a theme style rule threw and was dropped:", e);
+            if (rule != null) RuleDropped?.Invoke(rule);
+        }
+
+        /// <summary>
+        /// A style rule threw while a theme's sheet was built, and that theme dropped it: a host that keeps rules to copy into the themes
+        /// it builds (MechJeb's <c>KodeHost.AddRule</c>) drops it too, so it isn't run and logged again with each new theme.
+        /// </summary>
+        public static event Action<Action<Headless.StyleSheet>> RuleDropped;
         internal Sprite[] styleSprites;
+        internal Headless.StyleSheet styleSpritesOf;
+
+        /// <summary>
+        /// The theme's own style rules (the author layer): each adds rules to the skin's sheet after the library's
+        /// (<see cref="Headless.Skins.Common"/>), as <c>th.Rules.Add(s => s.Rule(StyleParts.ListRow, StyleFlags.On).Fill(gold))</c>. Of two
+        /// rules equally specific (part depth, then flag count), the theme's wins; a theme rule that should beat a library state rule
+        /// names the state. Fill it before the theme is used (<see cref="Set"/>); on a live theme use <see cref="AddRule"/>. They
+        /// travel with <see cref="Compact"/> (shared) and the skins made from this theme (copied).
+        /// </summary>
+        public System.Collections.Generic.List<Action<Headless.StyleSheet>> Rules => authored.Rules;
+
+        /// <summary>
+        /// Adds a rule to a live theme: drops its sheet (and its Compact copies', which share it) and restyles every window, which
+        /// paint from the sheet made again with the rule. Nothing else rebuilds the sheet. Main thread only (it restyles at once). A rule
+        /// that throws is logged and dropped; a rule must not add or remove rules.
+        /// </summary>
+        public void AddRule(Action<Headless.StyleSheet> rule)
+        {
+            authored.Add(rule);
+            Version++;
+            Changed?.Invoke();
+        }
+
+        /// <summary>Takes a rule out of a live theme (and its Compact copies) and restyles every window; false when it wasn't there.
+        /// Main thread only, as <see cref="AddRule"/>.</summary>
+        public bool RemoveRule(Action<Headless.StyleSheet> rule)
+        {
+            if (!authored.Remove(rule)) return false;
+            Version++;
+            Changed?.Invoke();
+            return true;
+        }
 
         // the tinted role looks, made once per role and Button (Role is called on every restyle of every role button)
         ElementStyle[] tinted;
@@ -140,7 +193,7 @@ namespace KodeKit
         /// <summary>KodeUI's own sprites (GameData/KodeUI/UI), white text, 14 pt LiberationSans: the look used in the tests.</summary>
         public static Theme KodeDefault()
         {
-            var t = new Theme { Name = "Default" };
+            var t = new Theme { Name = "Default", Metrics = Headless.ThemeMetrics.Default };
             t.Window.Normal = KodeSprite("KodeUI/Default/window");
             t.Button.Normal = KodeSprite("KodeUI/Default/button_on");
             t.Toggle.Normal = KodeSprite("KodeUI/Default/toggle");
@@ -173,6 +226,7 @@ namespace KodeKit
                 Name = "KSP",
                 Font = UISkinManager.TMPFont,
                 FontSize = 13,
+                Metrics = Headless.ThemeMetrics.Default,
                 Window = From(s.window),
                 Button = From(s.button),
                 Toggle = From(s.toggle),
@@ -187,7 +241,8 @@ namespace KodeKit
         }
 
         /// <summary>
-        /// MechJeb's COMPACT skin: same sprites and font size, tighter margins and padding.
+        /// MechJeb's COMPACT skin: same sprites and font size, tighter margins and padding. It shares <paramref name="from"/>'s
+        /// <see cref="Rules"/> and sheet: a rule added to either restyles both.
         /// </summary>
         public static Theme Compact(Theme from)
         {
@@ -197,6 +252,7 @@ namespace KodeKit
             if (from.LineHeight > 0) t.LineHeight = from.LineHeight - 2;
             t.Padding = 3;
             t.Spacing = 0;
+            t.Metrics = Headless.ThemeMetrics.Compact(from.Metrics);
             return t;
         }
 
@@ -211,18 +267,21 @@ namespace KodeKit
                 TextColor = text
             };
 
+        // a skin made from a base theme: its font, sizes and metric tokens (Metrics, a struct: copied) are the base's
         Theme Copy(string name)
         {
             var t = (Theme)MemberwiseClone();
             t.Name = name;
-            t.styles = null;
+            t.authored = authored.Copy();
             t.styleSprites = null;
+            t.styleSpritesOf = null;
             return t;
         }
 
         /// <summary>Skin A, "Classic": KSP's stock sprites, with an accent and button roles (tinted).</summary>
         public static Theme Classic(Theme from)
         {
+            // the Field stays KSP's stock text-field sprite set (its own hover and press looks), as the base theme has it
             Theme t = from.Copy("Classic");
             t.Accent = new Color(0.31f, 0.66f, 0.39f);
             t.AccentText = Color.white;
@@ -244,15 +303,18 @@ namespace KodeKit
             t.Window = Rounded(7, new Color(0.086f, 0.102f, 0.122f), new Color(0.17f, 0.2f, 0.23f), text);
             t.Button = Rounded(4, new Color(0.15f, 0.18f, 0.216f), new Color(0.2f, 0.243f, 0.286f), text,
                 new Color(0.19f, 0.23f, 0.27f), new Color(0.12f, 0.15f, 0.18f), new Color(0.3f, 0.36f, 0.42f));
-            t.Field = Rounded(3, new Color(0.059f, 0.075f, 0.09f), new Color(0.176f, 0.208f, 0.243f), text);
-            t.Toggle = Rounded(3, new Color(0.059f, 0.075f, 0.09f), new Color(0.33f, 0.38f, 0.43f), text, null, null, new Color(0.5f, 0.56f, 0.62f));
+            // a text field and a drop-down's button: the edge lights to the dim text colour under the pointer, the fill rises to the button's while pressed
+            t.Field = Rounded(3, new Color(0.059f, 0.075f, 0.09f), new Color(0.176f, 0.208f, 0.243f), text, null, new Color(0.15f, 0.18f, 0.216f), t.Dim);
+            // a check box's box: its edge lighter under the pointer, its fill lighter too while pressed
+            t.Toggle = Rounded(3, new Color(0.059f, 0.075f, 0.09f), new Color(0.33f, 0.38f, 0.43f), text, null, new Color(0.15f, 0.18f, 0.216f),
+                new Color(0.5f, 0.56f, 0.62f));
             t.Check = new ElementStyle { Normal = Sprites.Tick, Tint = t.Accent };
             t.Box = Rounded(5, new Color(1, 1, 1, 0.03f), new Color(0.17f, 0.2f, 0.235f), text);
             t.Tooltip = Rounded(4, new Color(0.07f, 0.085f, 0.1f, 0.97f), new Color(0.2f, 0.24f, 0.28f), text);
             t.Primary = Rounded(4, t.Accent, t.Accent, t.AccentText, t.Accent * 1.12f, t.Accent * 0.85f);
             t.Selected = t.Primary;
             t.Danger = Rounded(4, new Color(0.71f, 0.28f, 0.23f, 0.12f), new Color(0.71f, 0.28f, 0.23f), new Color(1f, 0.54f, 0.48f),
-                new Color(0.71f, 0.28f, 0.23f, 0.25f));
+                new Color(0.71f, 0.28f, 0.23f, 0.25f), new Color(0.71f, 0.28f, 0.23f, 0.38f));
             return t;
         }
 
@@ -272,14 +334,14 @@ namespace KodeKit
             t.Button = Rounded(3, new Color(cyan.r, cyan.g, cyan.b, 0.09f), new Color(cyan.r, cyan.g, cyan.b, 0.42f), new Color(0.8f, 0.95f, 0.98f),
                 new Color(cyan.r, cyan.g, cyan.b, 0.2f), new Color(cyan.r, cyan.g, cyan.b, 0.3f));
             t.Field = Rounded(3, new Color(0, 0, 0, 0.35f), new Color(0.59f, 0.84f, 1f, 0.3f), text);
-            t.Toggle = Rounded(3, new Color(0, 0, 0, 0.2f), new Color(0.59f, 0.84f, 1f, 0.6f), text, null, null, cyan);
+            t.Toggle = Rounded(3, new Color(0, 0, 0, 0.2f), new Color(0.59f, 0.84f, 1f, 0.6f), text, null, new Color(cyan.r, cyan.g, cyan.b, 0.25f), cyan);
             t.Check = new ElementStyle { Normal = Sprites.Tick, Tint = cyan };
             t.Box = Rounded(6, new Color(cyan.r, cyan.g, cyan.b, 0.04f), new Color(0.59f, 0.84f, 1f, 0.18f), text);
             t.Tooltip = Rounded(5, new Color(0.04f, 0.07f, 0.1f, 0.95f), new Color(0.59f, 0.84f, 1f, 0.4f), text);
             t.Primary = Rounded(3, new Color(cyan.r, cyan.g, cyan.b, 0.85f), cyan, t.AccentText, cyan, cyan * 0.85f);
             t.Selected = t.Primary;
             t.Danger = Rounded(3, new Color(1f, 0.43f, 0.35f, 0.1f), new Color(1f, 0.43f, 0.35f, 0.6f), new Color(1f, 0.76f, 0.72f),
-                new Color(1f, 0.43f, 0.35f, 0.22f));
+                new Color(1f, 0.43f, 0.35f, 0.22f), new Color(1f, 0.43f, 0.35f, 0.34f));
             return t;
         }
 
@@ -300,15 +362,16 @@ namespace KodeKit
             t.Rule = Rgb(0x302C34);
             t.Window = Rounded(5, panel, edge, text);
             t.Button = Rounded(4, Rgb(0x4C4C50), edge, text, Rgb(0x686870), Rgb(0x2C2C34), Rgb(0x545458));
-            t.Field = Rounded(3, deep, Rgb(0x302C34), text);
-            t.Toggle = Rounded(3, deep, Rgb(0x5C5C64), text, null, null, Rgb(0x9C9C9C));
+            // a text field and a drop-down's button: the edge lights to the dim text colour under the pointer, the fill rises to the check box's while pressed
+            t.Field = Rounded(3, deep, Rgb(0x302C34), text, null, Rgb(0x38343C), t.Dim);
+            t.Toggle = Rounded(3, deep, Rgb(0x5C5C64), text, null, Rgb(0x38343C), Rgb(0x9C9C9C));
             t.Check = new ElementStyle { Normal = Sprites.Tick, Tint = t.Accent };
             t.Box = Rounded(4, Rgb(0x28242C), Rgb(0x302C34), text);
             t.Tooltip = Rounded(4, Rgb(0x18181C, 0.97f), edge, text);
             t.Primary = Rounded(4, t.Accent, t.Accent, t.AccentText, t.Accent * 1.12f, t.Accent * 0.85f);
             t.Selected = t.Primary;
             t.Danger = Rounded(4, new Color(0.71f, 0.28f, 0.23f, 0.15f), new Color(0.71f, 0.28f, 0.23f), new Color(1f, 0.54f, 0.48f),
-                new Color(0.71f, 0.28f, 0.23f, 0.28f));
+                new Color(0.71f, 0.28f, 0.23f, 0.28f), new Color(0.71f, 0.28f, 0.23f, 0.41f));
             return t;
         }
 

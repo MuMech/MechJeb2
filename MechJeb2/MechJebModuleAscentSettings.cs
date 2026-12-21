@@ -83,6 +83,10 @@ namespace MuMech
         [Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
         public readonly EditableDouble TurnRoll = new EditableDouble(0);
 
+        // The roll held straight up (VerticalRoll) from RollAltitude on applies to Classic only: PSG leaves the roll free up its
+        // vertical rise, to its own height (PitchStartHeight), and holds TurnRoll from the pitchover on.
+        internal bool VerticalRollShown => ForceRoll && AscentType != AscentType.PSG;
+
         /// <summary>
         ///     The ascent's own throttle limits: the thrust controller reads them instead of the general ones (Utilities) while an
         ///     ascent autopilot is engaged.
