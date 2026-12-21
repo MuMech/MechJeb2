@@ -327,7 +327,7 @@ namespace MuMech.UI
         // through the air (nose first or heat shield first, at an angle of attack)
         void EntryRows(KodeWindow w, KodeWindow.PropertyGrid g, MechJebModuleLandingAutopilot l)
         {
-            Func<bool> atmosphere = () => Core.vessel != null && Core.vessel.mainBody != null && Core.vessel.mainBody.atmosphere;
+            Func<bool> atmosphere = () => l.BodyHasAtmosphere;
 
             IPart pe = OptionRows.Switch(g, "#MechJeb_NewUI_EntryPeriapsis", () => l.CustomEntryPeriapsis, v => l.CustomEntryPeriapsis = v, //Entry periapsis
                 l.EntryPeriapsis, "km", 60);
