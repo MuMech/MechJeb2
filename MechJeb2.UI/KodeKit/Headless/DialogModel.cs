@@ -554,7 +554,8 @@ namespace KodeKit.Headless
     /// skipped.</item>
     /// <item><see cref="Tick"/> dismisses the dialogs, shown or waiting, whose owner went; <see cref="DismissAll"/> ends every one (a scene
     /// change), and refuses any dialog shown while it runs (from a <see cref="DialogModel.Closed"/> callback).</item>
-    /// <item><see cref="Opened"/> is called when a dialog is shown, <see cref="Hidden"/> when the shown one ended (before the next opens).</item>
+    /// <item><see cref="Opened"/> is called when a dialog is shown, <see cref="Hidden"/> when the shown one ended (before the next opens),
+    /// <see cref="Dropped"/> when a waiting one ended.</item>
     /// </list>
     /// </summary>
     [NotAWidget("a queue that shows one DialogModel (which describes its parts) at a time")]
@@ -572,6 +573,9 @@ namespace KodeKit.Headless
 
         public event Action<DialogModel> Opened;
         public event Action<DialogModel> Hidden;
+
+        /// <summary>A dialog ended while it waited (dismissed, its owner gone): it was never shown, and <see cref="Hidden"/> is not called for it.</summary>
+        public event Action<DialogModel> Dropped;
 
         /// <summary>Shows <paramref name="d"/> now or after the dialogs before it. False: refused (see the rules).</summary>
         public bool Show(DialogModel d)
@@ -600,6 +604,7 @@ namespace KodeKit.Headless
             if (d != Current)
             {
                 pending.Remove(d);
+                Dropped?.Invoke(d);
                 return;
             }
             d.IsShown = false;

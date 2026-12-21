@@ -56,6 +56,8 @@ namespace KodeKit
             var q = new DialogQueue();
             q.Opened += Open;
             q.Hidden += Hide;
+            // a page-only dialog that ended while it waited was never shown, so Hide never runs for it
+            q.Dropped += d => inPage.Remove(d);
             return q;
         }
 

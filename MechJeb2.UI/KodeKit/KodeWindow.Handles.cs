@@ -31,9 +31,23 @@ namespace KodeKit
         {
             KodeWindow w = go != null ? WindowOf(go.transform) : null;
             if (w == null) return null;
-            SpecNode n = w.NodeOf(go) ?? w.NodeAt(go.transform);
+            SpecNode own = w.NodeOf(go);
+            SpecNode n = own ?? w.NodeAt(go.transform);
+            if (own == null) WarnInsideOwner(n, go);
             return n.Parent != null && n.Parent.Body == n ? n.Parent : n;
         }
+
+        // an object inside a canvas, a list or a table has no node of its own (its owner's model describes it): its part is the owner's,
+        // so Visible, Tooltip or SetText on it act on the whole owner. Debug builds say so, once per object name
+        [System.Diagnostics.Conditional("DEBUG")]
+        static void WarnInsideOwner(SpecNode n, GameObject go)
+        {
+            if (!OwnsContent(n) || !warnedInsideOwner.Add(n.Kind + "/" + go.name)) return;
+            KodeLog.Warning("PartOf(" + go.name + "): it is inside a " + n.Kind + ", which describes its own content; the part given is the " +
+                            n.Kind + "'s, and acts on all of it");
+        }
+
+        static readonly HashSet<string> warnedInsideOwner = new HashSet<string>();
 
         /// <summary>The parts of several objects (a factory that returns one per cell).</summary>
         public static IPart[] PartsOf<T>(T[] objects) where T : Component

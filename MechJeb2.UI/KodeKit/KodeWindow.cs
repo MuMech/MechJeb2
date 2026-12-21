@@ -398,17 +398,28 @@ namespace KodeKit
         }
 
         // how many of the window's commit targets were looked at: the model of each widget made on one (most of them) is expected to be
-        // painted, with the target's kind as the factory
+        // painted, with the target's kind as the factory. New targets are added at the end and a removal keeps the order, so the ones
+        // looked at are the first checkedTargets; a removed one that was looked at takes one off (CountRemovedTarget)
         int checkedTargets;
+        HashSet<Headless.CommitTarget> checkedSet;
 
         void ExpectTargetsBound()
         {
             IReadOnlyList<Headless.CommitTarget> all = Commits.Targets;
+            if (checkedSet == null) checkedSet = new HashSet<Headless.CommitTarget>();
             for (int i = checkedTargets; i < all.Count; i++)
+            {
+                checkedSet.Add(all[i]);
                 if (all[i].Model is Headless.IPartProps m)
                     // a tab panel has no flags of its own: its tabs are its choice's, bound with it
                     ExpectBound(m is Headless.TabPanelModel panel ? panel.Tabs : m, all[i].Kind);
+            }
             checkedTargets = all.Count;
+        }
+
+        void CountRemovedTarget(Headless.CommitTarget t)
+        {
+            if (checkedSet != null && checkedSet.Remove(t)) checkedTargets--;
         }
 
         /// <summary>The prefix of the line <see cref="ExpectBound"/> logs.</summary>
@@ -455,6 +466,9 @@ namespace KodeKit
             Root = UIKit.CreateUI<KodeRootWindow>(canvas, title);
             Commits = new Headless.CommitPath(title, () => Time.frameCount) { Edited = () => Edited?.Invoke(), Describer = describeTarget, ShowLabel = showLabel };
             Commits.ObserverFailed += ObserverFailed;
+#if DEBUG
+            Commits.TargetRemoved += CountRemovedTarget;
+#endif
             Root.Vertical().ControlChildSize(true, true).ChildForceExpand(false, false);
             Root.PreferredSizeFitter(true, true).Anchor(AnchorPresets.TopLeft).Pivot(PivotPresets.TopLeft);
             Root.Finish();
