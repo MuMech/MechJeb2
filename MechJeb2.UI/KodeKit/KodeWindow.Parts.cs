@@ -25,10 +25,26 @@ namespace KodeKit
         // ---- KodeWindow.Choices.cs ----
 
         /// <summary>ToggleGroup on a part: see the <see cref="UIObject"/> overload.</summary>
-        public IPart ToggleGroup(IPart parent, string[] items, out Headless.ToggleGroupModel model, bool multiple = false, bool deselectable = false, ToggleGroupStyle style = ToggleGroupStyle.Joined, int columns = 0, bool loop = false, string label = null) => PartOf(ToggleGroup(UIOf(parent, "ToggleGroup"), items, out model, multiple, deselectable, style, columns, loop, label));
+        public IPart ToggleGroup(IPart parent, string[] items, out Headless.ToggleGroupModel model, bool multiple = false, bool deselectable = false, ToggleGroupStyle style = ToggleGroupStyle.Joined, int columns = 0, bool loop = false, string label = null)
+        {
+            if (SpecRenderers.Replaced("ToggleGroup") && DrawnBy(parent, "ToggleGroup", new SpecArgs { Items = items, Multiple = multiple, Deselectable = deselectable, GroupStyle = style, Columns = columns, Loop = loop }, label, out IPart d))
+            {
+                model = ModelOf<Headless.ToggleGroupModel>(d, "ToggleGroup");
+                return d;
+            }
+            return PartOf(ToggleGroup(UIOf(parent, "ToggleGroup"), items, out model, multiple, deselectable, style, columns, loop, label));
+        }
 
         /// <summary>SelectionGrid on a part: see the <see cref="UIObject"/> overload.</summary>
-        public IPart SelectionGrid(IPart parent, string[] items, Func<int> get, Action<int> set, int columns, out Headless.ChoiceModel model, int padding = 0, string label = null) => PartOf(SelectionGrid(UIOf(parent, "SelectionGrid"), items, get, set, columns, out model, padding, label));
+        public IPart SelectionGrid(IPart parent, string[] items, Func<int> get, Action<int> set, int columns, out Headless.ChoiceModel model, int padding = 0, string label = null)
+        {
+            if (SpecRenderers.Replaced("SelectionGrid") && DrawnBy(parent, "SelectionGrid", new SpecArgs { Items = items, Int = ValueBinding.Of(get, set), Columns = Math.Max(1, columns), Padding = padding }, label, out IPart d))
+            {
+                model = ModelOf<Headless.ChoiceModel>(d, "SelectionGrid");
+                return d;
+            }
+            return PartOf(SelectionGrid(UIOf(parent, "SelectionGrid"), items, get, set, columns, out model, padding, label));
+        }
 
         // ---- KodeWindow.Feedback.cs ----
 
@@ -36,10 +52,17 @@ namespace KodeKit
         public static SpinnerView Spinner(IPart parent) => Spinner(UIOf(parent, "Spinner"));
 
         /// <summary>Pips on a part: see the <see cref="UIObject"/> overload.</summary>
-        public IPart Pips(IPart parent, Headless.PipsModel model) => PartOf(Pips(UIOf(parent, "Pips"), model));
+        public IPart Pips(IPart parent, Headless.PipsModel model) =>
+            SpecRenderers.Replaced(SpecKinds.Pips) && DrawnBy(parent, SpecKinds.Pips, new SpecArgs { Pips = model }, null, out IPart d) ? d
+            : PartOf(Pips(UIOf(parent, "Pips"), model));
 
         /// <summary>Pips on a part: see the <see cref="UIObject"/> overload.</summary>
-        public IPart Pips(IPart parent, Func<double> value, int count, out Headless.PipsModel model, bool halves = false, string label = null) => PartOf(Pips(UIOf(parent, "Pips"), value, count, out model, halves, label));
+        public IPart Pips(IPart parent, Func<double> value, int count, out Headless.PipsModel model, bool halves = false, string label = null)
+        {
+            if (!SpecRenderers.Replaced(SpecKinds.Pips)) return PartOf(Pips(UIOf(parent, "Pips"), value, count, out model, halves, label));
+            model = PipsModelOf(value, count, halves, label);
+            return Pips(parent, model);
+        }
 
         // ---- KodeWindow.Forms.cs ----
 
@@ -50,61 +73,106 @@ namespace KodeKit
 
         /// <summary>Header on a part: see the <see cref="UIObject"/> overload.</summary>
         public static IPart Header(IPart parent, string text, bool always = false) =>
-            InHeadless(parent) ? HeaderHeadless(parent, text, always) : PartOf(Header(UI(parent), text, always));
+            InHeadless(parent) ? HeaderHeadless(parent, text, always)
+            : SpecRenderers.Replaced(SpecKinds.Header) && DrawnBy(parent, SpecKinds.Header, new SpecArgs { Always = always }, text, out IPart d) ? d
+            : PartOf(Header(UI(parent), text, always));
 
         /// <summary>Rule on a part: see the <see cref="UIObject"/> overload.</summary>
         public static IPart Rule(IPart parent) =>
-            InHeadless(parent) ? RuleHeadless(parent) : PartOf(Rule(UI(parent)));
+            InHeadless(parent) ? RuleHeadless(parent)
+            : SpecRenderers.Replaced(SpecKinds.Rule) && DrawnBy(parent, SpecKinds.Rule, new SpecArgs(), null, out IPart d) ? d
+            : PartOf(Rule(UI(parent)));
 
         /// <summary>Button on a part: see the <see cref="UIObject"/> overload.</summary>
         public static IPart Button(IPart parent, string text, Action onClick, ButtonRole role, bool flexible = false) =>
-            InHeadless(parent) ? ButtonHeadless(parent, text, onClick, role, flexible) : PartOf(Button(UI(parent), text, onClick, role, flexible));
+            InHeadless(parent) ? ButtonHeadless(parent, text, onClick, role, flexible)
+            : SpecRenderers.Replaced(SpecKinds.Button) && DrawnBy(parent, SpecKinds.Button, new SpecArgs { Click = onClick, Role = role, Flexible = flexible }, text, out IPart d, StyleParts.Button) ? d
+            : PartOf(Button(UI(parent), text, onClick, role, flexible));
 
         /// <summary>Switch on a part: see the <see cref="UIObject"/> overload.</summary>
         public IPart Switch(IPart parent, Func<bool> get, Action<bool> set, string label = null) =>
-            InHeadless(parent) ? SwitchHeadless(parent, get, set, label) : PartOf(Switch(UI(parent), get, set, label));
+            InHeadless(parent) ? SwitchHeadless(parent, get, set, label)
+            : SpecRenderers.Replaced("Switch") && DrawnBy(parent, "Switch", new SpecArgs { Bool = ValueBinding.Of(get, set) }, label ?? LabelBefore(UI(parent)), out IPart d) ? d
+            : PartOf(Switch(UI(parent), get, set, label));
 
         /// <summary>Switch3 on a part: see the <see cref="UIObject"/> overload.</summary>
-        public IPart Switch3(IPart parent, string[] names, Func<int> get, Action<int> set, string label = null) => PartOf(Switch3(UIOf(parent, "Switch3"), names, get, set, label));
+        public IPart Switch3(IPart parent, string[] names, Func<int> get, Action<int> set, string label = null) =>
+            SpecRenderers.Replaced("Switch3") && DrawnBy(parent, "Switch3", new SpecArgs { Items = names, Int = ValueBinding.Of(get, set) }, label ?? LabelBefore(UI(parent)), out IPart d) ? d
+            : PartOf(Switch3(UIOf(parent, "Switch3"), names, get, set, label));
 
         /// <summary>SwitchRow on a part: see the <see cref="UIObject"/> overload.</summary>
         public IPart SwitchRow(IPart parent, string text, Func<bool> get, Action<bool> set) =>
-            InHeadless(parent) ? SwitchRowHeadless(parent, text, get, set) : PartOf(SwitchRow(UI(parent), text, get, set));
+            InHeadless(parent) ? SwitchRowHeadless(parent, text, get, set)
+            : SpecRenderers.Replaced("Switch") && DrawnBy(parent, "Switch", new SpecArgs { Bool = ValueBinding.Of(get, set), Row = true }, text, out IPart d, StyleParts.Switch) ? d
+            : PartOf(SwitchRow(UI(parent), text, get, set));
 
         /// <summary>Group on a part: see the <see cref="UIObject"/> overload.</summary>
         public IPart Group(IPart parent, string title, bool open = true) =>
-            InHeadless(parent) ? GroupHeadless(parent, title, open) : PartOf(Group(UI(parent), title, open));
+            InHeadless(parent) ? GroupHeadless(parent, title, open)
+            : SpecRenderers.Replaced(SpecKinds.Group) && DrawnBy(parent, SpecKinds.Group, new SpecArgs { Open = open }, title, out IPart d) ? d
+            : PartOf(Group(UI(parent), title, open));
 
         /// <summary>Segmented on a part: see the <see cref="UIObject"/> overload.</summary>
         public IPart Segmented(IPart parent, string[] items, Func<int> get, Action<int> set, ChoiceStyle style = ChoiceStyle.Joined, string label = null) =>
-            InHeadless(parent) ? SegmentedHeadless(parent, items, get, set, style, label) : PartOf(Segmented(UI(parent), items, get, set, style, label));
+            InHeadless(parent) ? SegmentedHeadless(parent, items, get, set, style, label)
+            : SpecRenderers.Replaced("Segmented") && DrawnBy(parent, "Segmented", new SpecArgs { Items = items, Int = ValueBinding.Of(get, set), Style = style }, label ?? LabelBefore(UI(parent)), out IPart d) ? d
+            : PartOf(Segmented(UI(parent), items, get, set, style, label));
 
         /// <summary>Segmented on a part: see the <see cref="UIObject"/> overload.</summary>
-        public IPart Segmented(IPart parent, string[] items, Func<int> get, Action<int> set, ChoiceStyle style, out Headless.ChoiceModel model, string label = null) =>
-            InHeadless(parent) ? SegmentedHeadless(parent, items, get, set, style, out model, label) : PartOf(Segmented(UI(parent), items, get, set, style, out model, label));
+        public IPart Segmented(IPart parent, string[] items, Func<int> get, Action<int> set, ChoiceStyle style, out Headless.ChoiceModel model, string label = null)
+        {
+            if (InHeadless(parent)) return SegmentedHeadless(parent, items, get, set, style, out model, label);
+            if (SpecRenderers.Replaced("Segmented") && DrawnBy(parent, "Segmented", new SpecArgs { Items = items, Int = ValueBinding.Of(get, set), Style = style }, label ?? LabelBefore(UI(parent)), out IPart d))
+            {
+                model = ModelOf<Headless.ChoiceModel>(d, "Segmented");
+                return d;
+            }
+            return PartOf(Segmented(UI(parent), items, get, set, style, out model, label));
+        }
 
         /// <summary>Segmented on a part: see the <see cref="UIObject"/> overload.</summary>
         public IPart Segmented(IPart parent, string[] items, Func<int> get, Action<int> set, ChoiceStyle style, Func<int, bool> attention, string label = null) =>
-            InHeadless(parent) ? SegmentedHeadless(parent, items, get, set, style, attention, label) : PartOf(Segmented(UI(parent), items, get, set, style, attention, label));
+            InHeadless(parent) ? SegmentedHeadless(parent, items, get, set, style, attention, label)
+            : SpecRenderers.Replaced("Segmented") && DrawnBy(parent, "Segmented", new SpecArgs { Items = items, Int = ValueBinding.Of(get, set), Style = style, Attention = attention }, label ?? LabelBefore(UI(parent)), out IPart d) ? d
+            : PartOf(Segmented(UI(parent), items, get, set, style, attention, label));
 
         /// <summary>Stepper on a part: see the <see cref="UIObject"/> overload.</summary>
         public IPart Stepper(IPart parent, Func<string> text, Action<string> setText, Action<double> add, Func<double> step, float width, Func<bool> valid = null, bool repeat = false, string label = null) =>
-            InHeadless(parent) ? StepperHeadless(parent, text, setText, add, step, width, valid, repeat, label) : PartOf(Stepper(UI(parent), text, setText, add, step, width, valid, repeat, label));
+            InHeadless(parent) ? StepperHeadless(parent, text, setText, add, step, width, valid, repeat, label)
+            : SpecRenderers.Replaced("Stepper") && DrawnBy(parent, "Stepper", StepperArgs(text, setText, add, step, width, valid, repeat), label ?? LabelBefore(UI(parent)), out IPart d) ? d
+            : PartOf(Stepper(UI(parent), text, setText, add, step, width, valid, repeat, label));
 
         /// <summary>Stepper on a part: see the <see cref="UIObject"/> overload.</summary>
-        public IPart Stepper(IPart parent, Func<string> text, Action<string> setText, Action<double> add, Func<double> step, float width, Func<bool> valid, bool repeat, string label, out Headless.StepperModel model) =>
-            InHeadless(parent) ? StepperHeadless(parent, text, setText, add, step, width, valid, repeat, label, out model) : PartOf(Stepper(UI(parent), text, setText, add, step, width, valid, repeat, label, out model));
+        public IPart Stepper(IPart parent, Func<string> text, Action<string> setText, Action<double> add, Func<double> step, float width, Func<bool> valid, bool repeat, string label, out Headless.StepperModel model)
+        {
+            if (InHeadless(parent)) return StepperHeadless(parent, text, setText, add, step, width, valid, repeat, label, out model);
+            if (SpecRenderers.Replaced("Stepper") && DrawnBy(parent, "Stepper", StepperArgs(text, setText, add, step, width, valid, repeat), label ?? LabelBefore(UI(parent)), out IPart d))
+            {
+                model = ModelOf<Headless.StepperModel>(d, "Stepper");
+                return d;
+            }
+            return PartOf(Stepper(UI(parent), text, setText, add, step, width, valid, repeat, label, out model));
+        }
+
+        static SpecArgs StepperArgs(Func<string> text, Action<string> setText, Action<double> add, Func<double> step, float width, Func<bool> valid, bool repeat) =>
+            new SpecArgs { Text = ValueBinding.Of(text, setText), Add = add, Step = step, Width = width, Valid = valid, Repeat = repeat };
 
         /// <summary>Chip on a part: see the <see cref="UIObject"/> overload.</summary>
-        public IPart Chip(IPart parent, string text, Func<bool> get, Action<bool> set, Color? dot = null) => PartOf(Chip(UIOf(parent, "Chip"), text, get, set, dot));
+        public IPart Chip(IPart parent, string text, Func<bool> get, Action<bool> set, Color? dot = null) =>
+            SpecRenderers.Replaced("Chip") && DrawnBy(parent, "Chip", new SpecArgs { Bool = ValueBinding.Of(get, set), Dot = dot }, text, out IPart d, StyleParts.Chip) ? d
+            : PartOf(Chip(UIOf(parent, "Chip"), text, get, set, dot));
 
         /// <summary>Badge on a part: see the <see cref="UIObject"/> overload.</summary>
         public IPart Badge(IPart parent, string text, Tone tone) =>
-            InHeadless(parent) ? BadgeHeadless(parent, text, tone) : PartOf(Badge(UI(parent), text, tone));
+            InHeadless(parent) ? BadgeHeadless(parent, text, tone)
+            : SpecRenderers.Replaced(SpecKinds.Badge) && DrawnBy(parent, SpecKinds.Badge, new SpecArgs { FixedTone = tone }, text, out IPart d) ? d
+            : PartOf(Badge(UI(parent), text, tone));
 
         /// <summary>StatusBar on a part: see the <see cref="UIObject"/> overload.</summary>
         public IPart StatusBar(IPart parent, Func<Tone> tone) =>
-            InHeadless(parent) ? StatusBarHeadless(parent, tone) : PartOf(StatusBar(UI(parent), tone));
+            InHeadless(parent) ? StatusBarHeadless(parent, tone)
+            : SpecRenderers.Replaced(SpecKinds.Status) && DrawnBy(parent, SpecKinds.Status, new SpecArgs { Tone = tone }, null, out IPart d) ? d
+            : PartOf(StatusBar(UI(parent), tone));
 
         /// <summary>Meter on a part: see the <see cref="UIObject"/> overload.</summary>
         public MeterHandle Meter(IPart parent, string label, Headless.GaugeModel model, string template = "000 % high") =>
@@ -118,11 +186,15 @@ namespace KodeKit
 
         /// <summary>UniformGrid on a part: see the <see cref="UIObject"/> overload.</summary>
         public static IPart UniformGrid(IPart parent, int columns, float spacing = 2) =>
-            InHeadless(parent) ? UniformGridHeadless(parent, columns, spacing) : PartOf(UniformGrid(UI(parent), columns, spacing));
+            InHeadless(parent) ? UniformGridHeadless(parent, columns, spacing)
+            : SpecRenderers.Replaced(SpecKinds.Grid) && DrawnBy(parent, SpecKinds.Grid, new SpecArgs { Columns = columns, Spacing = spacing }, null, out IPart d) ? d
+            : PartOf(UniformGrid(UI(parent), columns, spacing));
 
         /// <summary>FlowWrap on a part: see the <see cref="UIObject"/> overload.</summary>
         public static IPart FlowWrap(IPart parent, float spacing = 4) =>
-            InHeadless(parent) ? FlowWrapHeadless(parent, spacing) : PartOf(FlowWrap(UI(parent), spacing));
+            InHeadless(parent) ? FlowWrapHeadless(parent, spacing)
+            : SpecRenderers.Replaced(SpecKinds.Flow) && DrawnBy(parent, SpecKinds.Flow, new SpecArgs { Spacing = spacing }, null, out IPart d) ? d
+            : PartOf(FlowWrap(UI(parent), spacing));
 
         /// <summary>Compass on a part: see the <see cref="UIObject"/> overload.</summary>
         public static CompassGrid Compass(IPart parent, float cell = 0) => Compass(UIOf(parent, "Compass"), cell);
@@ -180,35 +252,63 @@ namespace KodeKit
 
         /// <summary>Slider on a part: see the <see cref="UIObject"/> overload.</summary>
         public IPart Slider(IPart parent, Func<float> get, Action<float> set, float min = 0, float max = 1, string label = null) =>
-            InHeadless(parent) ? SliderHeadless(parent, get, set, min, max, label) : PartOf(Slider(UI(parent), get, set, min, max, label));
+            InHeadless(parent) ? SliderHeadless(parent, get, set, min, max, label)
+            : SpecRenderers.Replaced("Slider") && DrawnBy(parent, "Slider", new SpecArgs { Float = ValueBinding.Of(get, set), Min = min, Max = max }, label ?? LabelBefore(UI(parent)), out IPart d, StyleParts.Slider) ? d
+            : PartOf(Slider(UI(parent), get, set, min, max, label));
 
         /// <summary>Slider on a part: see the <see cref="UIObject"/> overload.</summary>
         public IPart Slider(IPart parent, Func<float> get, Action<float> set, float min, float max, string label, Headless.ScaleKind scale) =>
-            InHeadless(parent) ? SliderHeadless(parent, get, set, min, max, label, scale) : PartOf(Slider(UI(parent), get, set, min, max, label, scale));
+            InHeadless(parent) ? SliderHeadless(parent, get, set, min, max, label, scale)
+            : SpecRenderers.Replaced("Slider") && DrawnBy(parent, "Slider", new SpecArgs { Float = ValueBinding.Of(get, set), Min = min, Max = max, Scale = scale }, label ?? LabelBefore(UI(parent)), out IPart d, StyleParts.Slider) ? d
+            : PartOf(Slider(UI(parent), get, set, min, max, label, scale));
 
         /// <summary>Slider on a part: see the <see cref="UIObject"/> overload.</summary>
-        public IPart Slider(IPart parent, Func<float> get, Action<float> set, float min, float max, string label, Headless.ScaleKind scale, out Headless.SliderModel model) =>
-            InHeadless(parent) ? SliderHeadless(parent, get, set, min, max, label, scale, out model) : PartOf(Slider(UI(parent), get, set, min, max, label, scale, out model));
+        public IPart Slider(IPart parent, Func<float> get, Action<float> set, float min, float max, string label, Headless.ScaleKind scale, out Headless.SliderModel model)
+        {
+            if (InHeadless(parent)) return SliderHeadless(parent, get, set, min, max, label, scale, out model);
+            if (SpecRenderers.Replaced("Slider") && DrawnBy(parent, "Slider", new SpecArgs { Float = ValueBinding.Of(get, set), Min = min, Max = max, Scale = scale }, label ?? LabelBefore(UI(parent)), out IPart d, StyleParts.Slider))
+            {
+                model = ModelOf<Headless.SliderModel>(d, "Slider");
+                return d;
+            }
+            return PartOf(Slider(UI(parent), get, set, min, max, label, scale, out model));
+        }
 
         /// <summary>Panel on a part: see the <see cref="UIObject"/> overload.</summary>
         public static IPart Panel(IPart parent) =>
-            InHeadless(parent) ? PanelHeadless(parent) : PartOf(Panel(UI(parent)));
+            InHeadless(parent) ? PanelHeadless(parent)
+            : SpecRenderers.Replaced(SpecKinds.Panel) && DrawnBy(parent, SpecKinds.Panel, new SpecArgs(), null, out IPart d) ? d
+            : PartOf(Panel(UI(parent)));
 
         /// <summary>ScrollList on a part: see the <see cref="UIObject"/> overload.</summary>
         public static ScrollView ScrollList(IPart parent, float height, out Layout content, int spacing = 0, bool fitWidth = false) => ScrollList(UIOf(parent, "ScrollList"), height, out content, spacing, fitWidth);
 
         /// <summary>ListBox on a part: see the <see cref="UIObject"/> overload.</summary>
         public static IPart ListBox(IPart parent) =>
-            InHeadless(parent) ? ListBoxHeadless(parent) : PartOf(ListBox(UI(parent)));
+            InHeadless(parent) ? ListBoxHeadless(parent)
+            : SpecRenderers.Replaced(SpecKinds.Column) && DrawnBy(parent, SpecKinds.Column, new SpecArgs(), null, out IPart d) ? d
+            : PartOf(ListBox(UI(parent)));
 
         /// <summary>ListRow on a part: see the <see cref="UIObject"/> overload.</summary>
-        public static IPart ListRow(IPart parent, string text, Action onClick) => PartOf(ListRow(UIOf(parent, "ListRow"), text, onClick));
+        public static IPart ListRow(IPart parent, string text, Action onClick) =>
+            SpecRenderers.Replaced(SpecKinds.Button) && DrawnBy(parent, SpecKinds.Button, new SpecArgs { Click = onClick }, text, out IPart d, StyleParts.ListRow) ? d
+            : PartOf(ListRow(UIOf(parent, "ListRow"), text, onClick));
 
         /// <summary>ListRow on a part: see the <see cref="UIObject"/> overload.</summary>
-        public static IPart ListRow(IPart parent, string text, Action onClick, out Headless.ButtonModel model) => PartOf(ListRow(UIOf(parent, "ListRow"), text, onClick, out model));
+        public static IPart ListRow(IPart parent, string text, Action onClick, out Headless.ButtonModel model)
+        {
+            if (SpecRenderers.Replaced(SpecKinds.Button) && DrawnBy(parent, SpecKinds.Button, new SpecArgs { Click = onClick }, text, out IPart d, StyleParts.ListRow))
+            {
+                model = ModelOf<Headless.ButtonModel>(d, SpecKinds.Button);
+                return d;
+            }
+            return PartOf(ListRow(UIOf(parent, "ListRow"), text, onClick, out model));
+        }
 
         /// <summary>HeaderButton on a part: see the <see cref="UIObject"/> overload.</summary>
-        public static IPart HeaderButton(IPart parent, string text, Action onClick) => PartOf(HeaderButton(UIOf(parent, "HeaderButton"), text, onClick));
+        public static IPart HeaderButton(IPart parent, string text, Action onClick) =>
+            SpecRenderers.Replaced(SpecKinds.Button) && DrawnBy(parent, SpecKinds.Button, new SpecArgs { Click = onClick }, text, out IPart d, StyleParts.HeaderButton) ? d
+            : PartOf(HeaderButton(UIOf(parent, "HeaderButton"), text, onClick));
 
         /// <summary>LazyPanel on a part: see the <see cref="UIObject"/> overload.</summary>
         public IPart LazyPanel(IPart parent, Func<bool> visible, Action<Layout> build) => PartOf(LazyPanel(UIOf(parent, "LazyPanel"), visible, build));
@@ -221,37 +321,47 @@ namespace KodeKit
 
         /// <summary>Section on a part: see the <see cref="UIObject"/> overload.</summary>
         public IPart Section(IPart parent, string title, bool open = true, string key = null) =>
-            InHeadless(parent) ? SectionHeadless(parent, title, open, key) : PartOf(Section(UI(parent), title, open, key));
+            InHeadless(parent) ? SectionHeadless(parent, title, open, key)
+            : SpecRenderers.Replaced(SpecKinds.Section) && DrawnBy(parent, SpecKinds.Section, new SpecArgs { Open = open, Key = key }, title, out IPart d, StyleParts.FoldHeader) ? d
+            : PartOf(Section(UI(parent), title, open, key));
 
         /// <summary>Paragraph on a part: see the <see cref="UIObject"/> overload.</summary>
         public static IPart Paragraph(IPart parent, string text) =>
-            InHeadless(parent) ? ParagraphHeadless(parent, text) : PartOf(Paragraph(UI(parent), text));
+            InHeadless(parent) ? ParagraphHeadless(parent, text)
+            : SpecRenderers.Replaced(SpecKinds.Paragraph) && DrawnBy(parent, SpecKinds.Paragraph, new SpecArgs(), text, out IPart d) ? d
+            : PartOf(Paragraph(UI(parent), text));
 
         /// <summary>Row on a part: see the <see cref="UIObject"/> overload.</summary>
         public static IPart Row(IPart parent) =>
-            InHeadless(parent) ? RowHeadless(parent) : PartOf(Row(UI(parent)));
+            InHeadless(parent) ? RowHeadless(parent)
+            : SpecRenderers.Replaced(SpecKinds.Row) && DrawnBy(parent, SpecKinds.Row, new SpecArgs(), null, out IPart d) ? d
+            : PartOf(Row(UI(parent)));
 
         /// <summary>Box on a part: see the <see cref="UIObject"/> overload.</summary>
         public static IPart Box(IPart parent) =>
-            InHeadless(parent) ? BoxHeadless(parent) : PartOf(Box(UI(parent)));
+            InHeadless(parent) ? BoxHeadless(parent)
+            : SpecRenderers.Replaced(SpecKinds.Box) && DrawnBy(parent, SpecKinds.Box, new SpecArgs(), null, out IPart d) ? d
+            : PartOf(Box(UI(parent)));
 
         /// <summary>FlexibleSpace on a part: see the <see cref="UIObject"/> overload.</summary>
         public static void FlexibleSpace(IPart parent)
         {
             if (InHeadless(parent)) FlexibleSpaceHeadless(parent);
-            else FlexibleSpace(UI(parent));
+            else if (!(SpecRenderers.Replaced(SpecKinds.Space) && DrawnBy(parent, SpecKinds.Space, new SpecArgs(), null, out _))) FlexibleSpace(UI(parent));
         }
 
         /// <summary>Space on a part: see the <see cref="UIObject"/> overload.</summary>
         public static void Space(IPart parent, float w)
         {
             if (InHeadless(parent)) SpaceHeadless(parent, w);
-            else Space(UI(parent), w);
+            else if (!(SpecRenderers.Replaced(SpecKinds.Space) && DrawnBy(parent, SpecKinds.Space, new SpecArgs { Width = w }, null, out _))) Space(UI(parent), w);
         }
 
         /// <summary>Label on a part: see the <see cref="UIObject"/> overload.</summary>
         public static IPart Label(IPart parent, string text, bool flexible = false) =>
-            InHeadless(parent) ? LabelHeadless(parent, text, flexible) : PartOf(Label(UI(parent), text, flexible));
+            InHeadless(parent) ? LabelHeadless(parent, text, flexible)
+            : SpecRenderers.Replaced(SpecKinds.Label) && DrawnBy(parent, SpecKinds.Label, new SpecArgs { Flexible = flexible }, text, out IPart d) ? d
+            : PartOf(Label(UI(parent), text, flexible));
 
         /// <summary>LiveLabel on a part: see the <see cref="UIObject"/> overload.</summary>
         public static IPart LiveLabel(IPart parent, string template, bool flexible) =>
@@ -259,59 +369,118 @@ namespace KodeKit
 
         /// <summary>BoundLabel on a part: see the <see cref="UIObject"/> overload.</summary>
         public IPart BoundLabel(IPart parent, string template, Func<string> value, bool flexible = false) =>
-            InHeadless(parent) ? BoundLabelHeadless(parent, template, value, flexible) : PartOf(BoundLabel(UI(parent), template, value, flexible));
+            InHeadless(parent) ? BoundLabelHeadless(parent, template, value, flexible)
+            : SpecRenderers.Replaced(SpecKinds.Readout) && DrawnBy(parent, SpecKinds.Readout, new SpecArgs { Flexible = flexible }, template, out IPart d, value: value) ? d
+            : PartOf(BoundLabel(UI(parent), template, value, flexible));
 
         /// <summary>BoundLabel on a part: see the <see cref="UIObject"/> overload.</summary>
         public IPart BoundLabel(IPart parent, Func<string> value, bool flexible = false) =>
-            InHeadless(parent) ? BoundLabelHeadless(parent, value, flexible) : PartOf(BoundLabel(UI(parent), value, flexible));
+            InHeadless(parent) ? BoundLabelHeadless(parent, value, flexible)
+            : SpecRenderers.Replaced(SpecKinds.Readout) && DrawnBy(parent, SpecKinds.Readout, new SpecArgs { Flexible = flexible }, null, out IPart d, value: value) ? d
+            : PartOf(BoundLabel(UI(parent), value, flexible));
 
         /// <summary>Button on a part: see the <see cref="UIObject"/> overload.</summary>
         public static IPart Button(IPart parent, string text, Action onClick, bool flexible = false) =>
-            InHeadless(parent) ? ButtonHeadless(parent, text, onClick, flexible) : PartOf(Button(UI(parent), text, onClick, flexible));
+            InHeadless(parent) ? ButtonHeadless(parent, text, onClick, flexible)
+            : SpecRenderers.Replaced(SpecKinds.Button) && DrawnBy(parent, SpecKinds.Button, new SpecArgs { Click = onClick, Flexible = flexible }, text, out IPart d, StyleParts.Button) ? d
+            : PartOf(Button(UI(parent), text, onClick, flexible));
 
         /// <summary>Button on a part: see the <see cref="UIObject"/> overload.</summary>
-        public static IPart Button(IPart parent, string text, Action onClick, bool flexible, out Headless.ButtonModel model) =>
-            InHeadless(parent) ? ButtonHeadless(parent, text, onClick, flexible, out model) : PartOf(Button(UI(parent), text, onClick, flexible, out model));
+        public static IPart Button(IPart parent, string text, Action onClick, bool flexible, out Headless.ButtonModel model)
+        {
+            if (InHeadless(parent)) return ButtonHeadless(parent, text, onClick, flexible, out model);
+            if (SpecRenderers.Replaced(SpecKinds.Button) && DrawnBy(parent, SpecKinds.Button, new SpecArgs { Click = onClick, Flexible = flexible }, text, out IPart d, StyleParts.Button))
+            {
+                model = ModelOf<Headless.ButtonModel>(d, SpecKinds.Button);
+                return d;
+            }
+            return PartOf(Button(UI(parent), text, onClick, flexible, out model));
+        }
 
         /// <summary>IconButton on a part: see the <see cref="UIObject"/> overload.</summary>
-        public static IPart IconButton(IPart parent, Sprite icon, Action onClick) => PartOf(IconButton(UIOf(parent, "IconButton"), icon, onClick));
+        public static IPart IconButton(IPart parent, Sprite icon, Action onClick) =>
+            SpecRenderers.Replaced(SpecKinds.Button) && DrawnBy(parent, SpecKinds.Button, new SpecArgs { Click = onClick, Icon = icon }, null, out IPart d, StyleParts.Button) ? d
+            : PartOf(IconButton(UIOf(parent, "IconButton"), icon, onClick));
 
         /// <summary>RepeatButton on a part: see the <see cref="UIObject"/> overload.</summary>
-        public static IPart RepeatButton(IPart parent, string text, Action action) => PartOf(RepeatButton(UIOf(parent, "RepeatButton"), text, action));
+        public static IPart RepeatButton(IPart parent, string text, Action action) =>
+            SpecRenderers.Replaced(SpecKinds.Button) && DrawnBy(parent, SpecKinds.Button, new SpecArgs { Click = action, Repeat = true }, text, out IPart d, StyleParts.Button) ? d
+            : PartOf(RepeatButton(UIOf(parent, "RepeatButton"), text, action));
 
         /// <summary>RepeatButton on a part: see the <see cref="UIObject"/> overload.</summary>
-        public static IPart RepeatButton(IPart parent, string text, Action action, out Headless.ButtonModel model) => PartOf(RepeatButton(UIOf(parent, "RepeatButton"), text, action, out model));
+        public static IPart RepeatButton(IPart parent, string text, Action action, out Headless.ButtonModel model)
+        {
+            if (SpecRenderers.Replaced(SpecKinds.Button) && DrawnBy(parent, SpecKinds.Button, new SpecArgs { Click = action, Repeat = true }, text, out IPart d, StyleParts.Button))
+            {
+                model = ModelOf<Headless.ButtonModel>(d, SpecKinds.Button);
+                return d;
+            }
+            return PartOf(RepeatButton(UIOf(parent, "RepeatButton"), text, action, out model));
+        }
 
         /// <summary>Toggle on a part: see the <see cref="UIObject"/> overload.</summary>
         public IPart Toggle(IPart parent, string text, Func<bool> get, Action<bool> set, Func<Tone> tone) =>
-            InHeadless(parent) ? ToggleHeadless(parent, text, get, set, tone) : PartOf(Toggle(UI(parent), text, get, set, tone));
+            InHeadless(parent) ? ToggleHeadless(parent, text, get, set, tone)
+            : SpecRenderers.Replaced("Switch") && DrawnBy(parent, "Switch", new SpecArgs { Bool = ValueBinding.Of(get, set), Row = true, Tone = tone }, text, out IPart d, StyleParts.Switch) ? d
+            : PartOf(Toggle(UI(parent), text, get, set, tone));
 
         /// <summary>CheckBox on a part: see the <see cref="UIObject"/> overload.</summary>
         public IPart CheckBox(IPart parent, string text, Func<bool> get, Action<bool> set, Func<Tone> tone) =>
-            InHeadless(parent) ? CheckBoxHeadless(parent, text, get, set, tone) : PartOf(CheckBox(UI(parent), text, get, set, tone));
+            InHeadless(parent) ? CheckBoxHeadless(parent, text, get, set, tone)
+            : SpecRenderers.Replaced("CheckBox") && DrawnBy(parent, "CheckBox", new SpecArgs { Bool = ValueBinding.Of(get, set), Tone = tone, Name = CheckName(parent, text, null) }, text, out IPart d, StyleParts.CheckBox) ? d
+            : PartOf(CheckBox(UI(parent), text, get, set, tone));
 
         /// <summary>Toggle on a part: see the <see cref="UIObject"/> overload.</summary>
         public IPart Toggle(IPart parent, string text, Func<bool> get, Action<bool> set, Func<bool> green = null) =>
-            InHeadless(parent) ? ToggleHeadless(parent, text, get, set, green) : PartOf(Toggle(UI(parent), text, get, set, green));
+            InHeadless(parent) ? ToggleHeadless(parent, text, get, set, green)
+            : SpecRenderers.Replaced("Switch") && DrawnBy(parent, "Switch", new SpecArgs { Bool = ValueBinding.Of(get, set), Row = true, Green = green }, text, out IPart d, StyleParts.Switch) ? d
+            : PartOf(Toggle(UI(parent), text, get, set, green));
 
         /// <summary>CheckBox on a part: see the <see cref="UIObject"/> overload.</summary>
         public IPart CheckBox(IPart parent, string text, Func<bool> get, Action<bool> set, Func<bool> green = null, string name = null) =>
-            InHeadless(parent) ? CheckBoxHeadless(parent, text, get, set, green, name) : PartOf(CheckBox(UI(parent), text, get, set, green, name));
+            InHeadless(parent) ? CheckBoxHeadless(parent, text, get, set, green, name)
+            : SpecRenderers.Replaced("CheckBox") && DrawnBy(parent, "CheckBox", new SpecArgs { Bool = ValueBinding.Of(get, set), Green = green, Name = CheckName(parent, text, name) }, text, out IPart d, StyleParts.CheckBox) ? d
+            : PartOf(CheckBox(UI(parent), text, get, set, green, name));
 
         /// <summary>SelectBox on a part: see the <see cref="UIObject"/> overload.</summary>
-        public IPart SelectBox(IPart parent, Func<bool> get, Action<bool> set, string name, string text = null) => PartOf(SelectBox(UIOf(parent, "SelectBox"), get, set, name, text));
+        public IPart SelectBox(IPart parent, Func<bool> get, Action<bool> set, string name, string text = null) =>
+            SpecRenderers.Replaced("CheckBox") && DrawnBy(parent, "CheckBox", new SpecArgs { Bool = ValueBinding.Of(get, set), Name = CheckName(parent, text, name), Select = true }, text, out IPart d, StyleParts.CheckBox) ? d
+            : PartOf(SelectBox(UIOf(parent, "SelectBox"), get, set, name, text));
+
+        // a check box's name when it has no text: the one given, or the label right before it (as its factory names it)
+        static string CheckName(IPart parent, string text, string name) => string.IsNullOrEmpty(text) ? name ?? LabelBefore(UI(parent)) : name;
 
         /// <summary>ArrowSelector on a part: see the <see cref="UIObject"/> overload.</summary>
-        public void ArrowSelector(IPart parent, Func<int> get, Action<int> set, int count, Func<string> label, string name = null) => ArrowSelector(UIOf(parent, "ArrowSelector"), get, set, count, label, name);
+        public void ArrowSelector(IPart parent, Func<int> get, Action<int> set, int count, Func<string> label, string name = null)
+        {
+            if (!(SpecRenderers.Replaced("ArrowSelector") && DrawnBy(parent, "ArrowSelector", new SpecArgs { Int = ValueBinding.Of(get, set), Count = count, Shown = label, Name = name ?? LabelBefore(UI(parent)) }, null, out _)))
+                ArrowSelector(UIOf(parent, "ArrowSelector"), get, set, count, label, name);
+        }
 
         /// <summary>ArrowSelector on a part: see the <see cref="UIObject"/> overload.</summary>
-        public void ArrowSelector(IPart parent, Func<int> get, Action<int> set, Func<int> count, Func<string> label, string name = null) => ArrowSelector(UIOf(parent, "ArrowSelector"), get, set, count, label, name);
+        public void ArrowSelector(IPart parent, Func<int> get, Action<int> set, Func<int> count, Func<string> label, string name = null)
+        {
+            if (!(SpecRenderers.Replaced("ArrowSelector") && DrawnBy(parent, "ArrowSelector", new SpecArgs { Int = ValueBinding.Of(get, set), CountOf = count ?? throw new ArgumentNullException(nameof(count)), Shown = label, Name = name ?? LabelBefore(UI(parent)) }, null, out _)))
+                ArrowSelector(UIOf(parent, "ArrowSelector"), get, set, count, label, name);
+        }
 
         /// <summary>SelectionGrid on a part: see the <see cref="UIObject"/> overload.</summary>
-        public void SelectionGrid(IPart parent, string[] items, Func<int> get, Action<int> set, int padding = 0, string label = null) => SelectionGrid(UIOf(parent, "SelectionGrid"), items, get, set, padding, label);
+        public void SelectionGrid(IPart parent, string[] items, Func<int> get, Action<int> set, int padding = 0, string label = null)
+        {
+            if (!(SpecRenderers.Replaced("SelectionGrid") && DrawnBy(parent, "SelectionGrid", new SpecArgs { Items = items, Int = ValueBinding.Of(get, set), Padding = padding }, label ?? LabelBefore(UI(parent)), out _)))
+                SelectionGrid(UIOf(parent, "SelectionGrid"), items, get, set, padding, label);
+        }
 
         /// <summary>SelectionGrid on a part: see the <see cref="UIObject"/> overload.</summary>
-        public void SelectionGrid(IPart parent, string[] items, Func<int> get, Action<int> set, out Headless.ChoiceModel model, int padding = 0, string label = null) => SelectionGrid(UIOf(parent, "SelectionGrid"), items, get, set, out model, padding, label);
+        public void SelectionGrid(IPart parent, string[] items, Func<int> get, Action<int> set, out Headless.ChoiceModel model, int padding = 0, string label = null)
+        {
+            if (SpecRenderers.Replaced("SelectionGrid") && DrawnBy(parent, "SelectionGrid", new SpecArgs { Items = items, Int = ValueBinding.Of(get, set), Padding = padding }, label ?? LabelBefore(UI(parent)), out IPart d))
+            {
+                model = ModelOf<Headless.ChoiceModel>(d, "SelectionGrid");
+                return;
+            }
+            SelectionGrid(UIOf(parent, "SelectionGrid"), items, get, set, out model, padding, label);
+        }
 
         // ---- NodeCanvas.cs ----
 

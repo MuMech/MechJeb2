@@ -245,13 +245,20 @@ namespace KodeKit
         [Obsolete("use the IPart overload; see USING Changes")]
         public Layout Pips(UIObject parent, Func<double> value, int count, out Headless.PipsModel model, bool halves = false, string label = null)
         {
-            var m = model = new Headless.PipsModel(value, count, halves);
+            model = PipsModelOf(value, count, halves, label);
+            return Pips(parent, model);
+        }
+
+        // the pips' model, named by its label as shown (it follows a language switch)
+        Headless.PipsModel PipsModelOf(Func<double> value, int count, bool halves, string label)
+        {
+            var m = new Headless.PipsModel(value, count, halves);
             if (label != null)
             {
                 m.Label = ShownLabel(label);
                 Behaviour.AddRelocalize(() => m.Label = ShownLabel(label));
             }
-            return Pips(parent, m);
+            return m;
         }
     }
 

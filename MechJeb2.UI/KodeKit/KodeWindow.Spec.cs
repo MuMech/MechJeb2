@@ -109,9 +109,11 @@ namespace KodeKit
                 throw new System.InvalidOperationException("the renderer of \"" + kind + "\" built nothing");
             }
             SpecNode made = NodeOf(go);
-            if (SpecRenderers.IsOwn(kind))
+            bool replaced = SpecRenderers.IsReplaced(kind);
+            if (SpecRenderers.IsOwn(kind) && (!replaced || made != null && made.Kind == kind))
             {
-                // a KodeKit kind, built by its factory: the node the factory recorded stands for the object, in the drawn node's place
+                // a KodeKit kind, built by its factory (a replacement may draw KodeKit's own over it): the node the factory recorded
+                // stands for the object, in the drawn node's place
                 if (made != null && made != n)
                 {
                     n.Remove();
@@ -126,6 +128,27 @@ namespace KodeKit
             Rebind(n, go);
             return n;
         }
+
+        /// <summary>
+        /// A factory's part when a mod replaced its kind's renderer (<see cref="SpecRenderers.Replace"/>): drawn by that renderer from
+        /// <paramref name="args"/> (what the factory was given), through <see cref="Draw"/>. False: KodeKit's factory builds it, as when
+        /// nothing is replaced, or the part is in no window (a popup's content), where Draw can't record.
+        /// </summary>
+        internal static bool DrawnBy(IPart parent, string kind, SpecArgs args, string text, out IPart drawn, string part = null,
+            System.Func<string> value = null)
+        {
+            drawn = null;
+            if (!SpecRenderers.Replaced(kind)) return false;
+            KodeWindow w = WindowOf(UI(parent));
+            if (w == null) return false;
+            drawn = w.Draw(parent, kind, args, text, part, value);
+            return true;
+        }
+
+        /// <summary>The model a replaced renderer made for a factory that hands it out (set on its node: <see cref="SpecArgs"/>).</summary>
+        internal static T ModelOf<T>(IPart drawn, string kind) where T : class =>
+            drawn.Node.Model as T ?? throw new System.InvalidOperationException("the renderer that replaces \"" + kind + "\" gave its node no "
+                                                                                + typeof(T).Name + " as its model, which this factory hands out");
 
         // takes out the nodes recorded after n among its siblings whose object is go or inside it (recorded before go stood for n)
         static void ForgetParts(SpecNode n, Transform go)
