@@ -503,6 +503,7 @@ namespace MuMech.UI
             Layout left = KodeWindow.UI(plotRow).Add<Layout>("Plot");
             left.Vertical().ControlChildSize(true, true).ChildForceExpand(false, false);
             left.Finish();
+            KodeWindow.RecordIn(KodeWindow.UI(plotRow), left.gameObject, KodeKit.Headless.SpecKinds.Column); // the column in the description too
             // the view outlives this window, so a rebuild (a new plot height, a language) keeps the zoom
             if (keptViews.TryGetValue(g, out ViewportModel view)) lastZoom = g.Zoom;
             else

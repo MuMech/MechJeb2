@@ -431,7 +431,7 @@ namespace KodeKit
             UnrecordIn(parent, header.gameObject);
             UnrecordIn(parent, content.gameObject);
             node = Record(parent, header.gameObject, kind, fold, Headless.StyleParts.FoldHeader, title);
-            if (summaryText != null) Record(header, CellOf(summaryText), SpecKinds.Readout).ReadsValue(summary);
+            if (summaryText != null) Record(header, CellOf(summaryText), SpecKinds.Readout).ReadsValue(() => fold.IsOpen ? "" : summary()); // drawn folded only
             SpecNode body = Record(header, content.gameObject, SpecKinds.Panel);
             body.AddVisible(() => fold.IsOpen);
             node.Body = body;
@@ -1682,8 +1682,10 @@ namespace KodeKit
                 ile.minWidth = ile.preferredWidth = ile.minHeight = ile.preferredHeight = Mathf.Round(th.FontSize * 0.75f);
             });
             // nothing at rest, a light box under the pointer (red for the close button); the icon or text dimmed, bold
-            Part(b.GetComponent<Button>(), b.GetComponent<Image>(), close ? Headless.StyleParts.TitleClose : Headless.StyleParts.TitleIcon,
-                text != null ? new[] { text } : null, icon != null ? new[] { icon } : null);
+            string part = close ? Headless.StyleParts.TitleClose : Headless.StyleParts.TitleIcon;
+            Part(b.GetComponent<Button>(), b.GetComponent<Image>(), part, text != null ? new[] { text } : null, icon != null ? new[] { icon } : null);
+            SpecNode n = WindowOf(b.transform)?.NodeOf(b.gameObject);
+            if (n != null) n.Part = part; // the node in step with the repaint, as the bridge reads its style from it
         }
     }
 }

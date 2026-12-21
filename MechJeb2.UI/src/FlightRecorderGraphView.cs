@@ -615,6 +615,7 @@ namespace MuMech.UI
             Layout left = KodeWindow.UI(plotRow).Add<Layout>("Plot");
             left.Vertical().ControlChildSize(true, true).ChildForceExpand(false, false);
             left.Finish();
+            KodeWindow.RecordIn(KodeWindow.UI(plotRow), left.gameObject, KodeKit.Headless.SpecKinds.Column); // the column in the description too
             builtLabels = LabelsFor(g.height);
             // the scrollbar row spans the window, as IMGUI's HorizontalScrollbar does
             // Y labels at the precision of their step, as the PSG Solution window's
