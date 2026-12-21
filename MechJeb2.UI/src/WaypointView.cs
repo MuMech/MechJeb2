@@ -235,8 +235,7 @@ namespace MuMech.UI
             row.Label.overflowMode = TextOverflowModes.Overflow;
             KodeWindow.Styled(b.gameObject, th => b.PreferredHeight(TextMeasure.Measure("X\nX", th).y + 4));
             row.Text = new CharText(row.Label);
-            row.LabelTone = StyledPart.Add(row.Label.gameObject, StyleParts.Toned(StyleParts.ButtonToneText, StatusTone.Normal), null, null,
-                new[] { row.Label });
+            row.LabelTone = KodeWindow.TonePart(row.Label, KodeWindow.Tone.Normal, true);
             return row;
         }
 

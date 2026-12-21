@@ -811,14 +811,14 @@ namespace KodeKit
 
         /// <summary>
         /// The part that paints <paramref name="t"/>'s colour in <paramref name="tone"/> (the skin's tone-text, or button-tone-text with
-        /// <paramref name="button"/>: Normal is then a button's text colour), on the text's object, or on a holder under it when that
-        /// object is a part already. Its <see cref="StyledPart.OwnText"/> gives a colour of the text's own (data) over the tone's.
+        /// <paramref name="button"/>: Normal is then a button's text colour), on a holder under the text: a part on a raycast text
+        /// would take a press from the button or toggle around it. Its <see cref="StyledPart.OwnText"/> gives a colour of the text's own
+        /// (data) over the tone's.
         /// </summary>
         public static StyledPart TonePart(TMP_Text t, Tone tone, bool button = false)
         {
             string kind = button ? Headless.StyleParts.ButtonToneText : Headless.StyleParts.ToneText;
-            GameObject go = t.GetComponent<StyledPart>() == null ? t.gameObject : StyledPart.Holder(t.transform);
-            return StyledPart.Add(go, Headless.StyleParts.Toned(kind, (Headless.StatusTone)tone), null, null, new[] { t });
+            return StyledPart.Add(StyledPart.Holder(t.transform), Headless.StyleParts.Toned(kind, (Headless.StatusTone)tone), null, null, new[] { t });
         }
 
         public static void ToneText(UIText t, Tone tone) => ToneText(t.tmpText, tone);
