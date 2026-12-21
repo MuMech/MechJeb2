@@ -125,9 +125,15 @@ namespace KodeKit
                 d.Owner = owner;
                 if (d.OwnerAlive == null) d.OwnerAlive = () => owner != null && owner.activeInHierarchy;
             }
-            // asked by the web page (its act running now) with no owner on the game's screen (a headless window's button): answered in
-            // the page only, from the queue, with no view on the game's canvas
-            else if (d.StyleFrom == null && Agent.AgentServer.ServesPages && Agent.AgentServer.PageActedThisFrame) inPage.Add(d);
+            // asked by an act on a window with no uGUI (a headless window's button) with no owner on the game's screen: answered
+            // through the bridge only, from the queue, with no view on the game's canvas; dismissed when that window closes or the
+            // bridge stops, so the queue never waits on an answer nobody can give
+            else if (d.StyleFrom == null && Agent.UiAgent.ActingOnHeadless != null)
+            {
+                KodeWindow from = Agent.UiAgent.ActingOnHeadless;
+                if (d.OwnerAlive == null) d.OwnerAlive = () => Agent.AgentServer.Running && !from.IsGone;
+                inPage.Add(d);
+            }
             // logged, and not thrown on: the dialog has ended either way (a second Show of the same dialog doesn't log twice)
             d.ActionFailed -= LogFailure;
             d.ActionFailed += LogFailure;

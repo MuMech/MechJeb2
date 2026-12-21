@@ -2047,6 +2047,8 @@ namespace KodeKit.Agent
                 else if (!Allow(c, s.Action, args)) error = c.Ref + ": " + s.Action + " was not allowed";
                 else
                 {
+                    KodeWindow acting = c.Window != null && c.Window.IsHeadlessWindow ? c.Window : null;
+                    ActingOnHeadless = acting;
                     try
                     {
                         error = Run(c, s.Action ?? "", args);
@@ -2054,6 +2056,10 @@ namespace KodeKit.Agent
                     catch (Exception e)
                     {
                         error = e.GetType().Name + ": " + e.Message;
+                    }
+                    finally
+                    {
+                        ActingOnHeadless = null;
                     }
                     if (!acted.Contains(c.Ref)) acted.Add(c.Ref);
                     // the window shows the change at once, as after a click
@@ -2079,6 +2085,12 @@ namespace KodeKit.Agent
         }
 
         /// <summary>One action on one control, as the agent. Null on success, else what went wrong.</summary>
+        /// <summary>
+        /// The window with no uGUI (<see cref="KodeWindow.IsHeadlessWindow"/>) an act is running on now, else null: a dialog it raises
+        /// with no owner is answered through the bridge only (<see cref="Dialogs.InPageOnly"/>).
+        /// </summary>
+        public static KodeWindow ActingOnHeadless { get; private set; }
+
         public static string Run(Control c, string action, string[] args)
         {
             using (CommitPath.As(Agent))

@@ -310,6 +310,7 @@ namespace MuMech.UI
             catch (NotSupportedException e)
             {
                 headlessFailed.Add(m.GetType());
+                v?.Destroy(); // what its build subscribed to before the throw
                 Debug.LogWarning($"[MechJeb2.UI] the \"{m.GetName()}\" window can't be built headless, so it is kept hidden in the game instead: {e.Message}");
                 return null;
             }
