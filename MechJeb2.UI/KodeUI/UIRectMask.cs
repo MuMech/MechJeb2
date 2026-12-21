@@ -13,9 +13,5 @@ namespace KodeUI
             Pivot(PivotPresets.TopLeft);
             mask = gameObject.AddComponent<RectMask2D>();
         }
-
-        public override void Style()
-        {
-        }
     }
 }

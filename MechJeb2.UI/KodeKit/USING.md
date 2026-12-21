@@ -389,9 +389,9 @@ with the token in an `X-Agent-Token` header (LAYOUTS.md, "The agent bridge").
   field of either copy holds the keyboard, the other copy's shortcuts stay quiet.
 - **uGUI's navigation:** turned off while a drop-down or dialog has the keyboard; the copies share the value to restore through
   a hidden record under the EventSystem (`KodeKit.NavigationOff`), so it comes back whichever copy closes last.
-- **KodeUI's resources** load on first use, in each copy, with no KSPAddon. Their nodes (`KodeUI_Sprite`, `KodeUI_Image`,
-  `KodeUI_Skin`) are read from all of GameData, so every copy loads every mod's nodes by name: start the names of yours with
-  your mod's name, and never ship a skin without a name or named `default` (it merges into every copy's default skin).
+- **KodeUI's resources** load on first use, in each copy, with no KSPAddon. Their nodes (`KodeUI_Sprite`, `KodeUI_Image`)
+  are read from all of GameData, so every copy loads every mod's nodes by name: start the names of yours with your mod's name.
+  KodeUI reads no `KodeUI_Skin` node: an older copy's skin, or another mod's, changes nothing in yours.
 - **Not shared:** one Escape closes the open menus of both mods' windows, and a player can bind the same key in both mods'
   shortcut lists.
 - **Your copy can be older or newer than MechJeb's.** What two copies must agree on is above: keep your copy recent enough to
@@ -471,6 +471,8 @@ Every later break adds a dated line at the top of this list: what changed, and w
   line here.
 
 - **2026-12-21: `UiAgent.ReadsSpec` is removed.** The agent bridge reads every window through its description only; the walk of the window's GameObjects it kept as an option is gone. It still reads from the objects what the description doesn't hold: a control's width, an icon button's icon, and what a node with no node inside it holds (a widget made of parts, what a canvas, a list or a table draws). A view that set `ReadsSpec = false` drops that line. `UiAgent.ActingOnHeadless` is now `ActingInPageOnly`: the window an act runs on when it is shown in a web page only, headless or drawn off the game's screen (`KodeWindow.InPageOnly`; a host sets `KodeWindow.ShownInPageOnly` for a drawn one), and a dialog it raises, with no owner or owned by it, is answered in the page only.
+
+- **2026-12-21: KodeUI writes no look; set it through the theme.** KodeUI's elements come out with uGUI's and TextMeshPro's own defaults: no sprite, colour, transition, font size (TextMeshPro's is 36) or alignment chosen by KodeUI, and `Finish()` only returns the parent. Its skin system is gone: `Skin`, `Style`, `UIObject.style`, `skin`, `SetSkin`, `Style()`, the `Color`, `Sprite`, `Transition`, `StateColors` and `StateSprites` calls on `UIObject`, and the loading of `KodeUI_Skin` nodes. A `LayoutPanel`'s background starts off and `Background(sprite)` turns it on; a `UIButton`'s content has no padding, and its text (`Text`) is at its preferred size, with TextMeshPro's alignment. KodeKit's factories and theme (`Theme.ApplyText`, `ApplyImage`, `ApplySelectable`, `StyledPart`) set what MechJeb's windows show, so a view built through them looks as before. A view of yours that adds KodeUI elements itself (`Add<UIText>`, `Add<LayoutPanel>`, `Add<UIButton>`…) sets their look through the theme: `th.ApplyText(t.tmpText)` for a text, `th.Box.ApplyImage(panel.BackGround)` for a panel, in a `KodeWindow.Styled` closure.
 
 - **2026-12-21: KodeUI's widgets that KodeKit replaces are removed.** `KodeUI/` is now MechJeb's own element and layout layer (step 1). If your views build one of these directly, use KodeKit's: `TreeView` → `TreeList` (`TreeCollection`); `UIDropdown` → `ComboBox` (`ComboModel`); `UISlider` → `KodeWindow.Slider` (`SliderModel`); `TabController` → `KodeWindow.Tabs` (`TabPanelModel`); `UIRepeatButton` → `RepeatTrigger` (`HoldRepeat`); `Window`, `Titlebar`, `Touchable`, `Draggable` and `UILayoutElement` → a `KodeWindow` (`KodeRootWindow`, with `WindowBehaviour` and `DragHandle` on `WindowFrameModel` and `ResizeModel`). MechJeb used none of them.
 

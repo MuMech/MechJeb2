@@ -272,4 +272,5 @@ launch argument, an overlay order) goes in `src/KodeKitHost.cs`, never in `KodeK
 https://github.com/sarbian/KodeUI `master` 318be46 with sarbian/KodeUI#3 (MIT, see `KodeUI/LICENSE.md`), without the UTF-8
 BOMs, which CI rejects; the files changed or removed since are in this repository's git history. Change KodeUI here, never
 upstream; KodeKit's consumers copy it together with `KodeKit/` (USING, step 1). It creates uGUI elements from code, lays them
-out, and loads sprites and images; KodeKit owns every widget with behaviour.
+out, and loads sprites and images, and writes no look (no skin, no style, uGUI's and TextMeshPro's own defaults); KodeKit owns
+every widget with behaviour and every look (its theme, `StyleSheet` and `StyledPart`).

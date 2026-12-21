@@ -32,7 +32,6 @@ namespace KodeUI
                 .DoMinHeight(true)
                 .Add<Layout> (out content)
                     .Horizontal()
-                    .Padding(3)
                     .ChildForceExpand(false, false)
                     .ControlChildSize(true, true)
                     .Anchor(AnchorPresets.StretchAll)
@@ -45,24 +44,11 @@ namespace KodeUI
             button.targetGraphic = image;
         }
 
-        public override void Style()
-        {
-
-            button.transition = style.transition ?? Selectable.Transition.ColorTint;
-            if (style.stateSprites.HasValue) {
-                button.spriteState = style.stateSprites.Value;
-            }
-            button.colors = style.stateColors ?? ColorBlock.defaultColorBlock;
-
-            image.sprite = style.sprite;
-            image.color = style.color ?? UnityEngine.Color.white;
-            image.type = style.type ?? UnityEngine.UI.Image.Type.Sliced;
-        }
-        
+        /// <summary>The button's text: added at its first call, at its preferred size (not flexible), with TextMeshPro's alignment.</summary>
         public UIButton Text(string text)
         {
             if (childText == null) {
-                content.Add<UIText>(out childText, "ButtonText").Text(text).Alignment(TextAlignmentOptions.Center).Anchor(AnchorPresets.StretchAll).SizeDelta(0,0).FlexibleLayout(true, true).Finish();
+                content.Add<UIText>(out childText, "ButtonText").Text(text).Anchor(AnchorPresets.StretchAll).SizeDelta(0,0).Finish();
             } else {
                 childText.Text(text);
             }

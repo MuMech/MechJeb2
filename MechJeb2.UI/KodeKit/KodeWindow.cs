@@ -776,6 +776,8 @@ namespace KodeKit
             b.FlexibleLayout(true, false);
             b.Finish();
             Pad(b.Content, ThemeOf(b.gameObject).Metrics.ListRowPadding);
+            // the text fills the row, less its padding
+            b.ChildText.FlexibleLayout(true, true);
             b.Content.ChildAlignment(TextAnchor.MiddleLeft);
             label = b.GetComponentInChildren<TMP_Text>();
             label.alignment = TextAlignmentOptions.Left;
@@ -1226,8 +1228,7 @@ namespace KodeKit
             if (flexible) b.FlexibleLayout(true, false);
             b.Finish();
             Pad(b.Content, ThemeOf(b.gameObject).Metrics.ButtonPadding);
-            // the text at its preferred width, not KodeUI's flexible one, so an icon stays beside it: a wide button centres the two
-            b.ChildText.FlexibleLayout(false, false);
+            // the text at its preferred width (KodeUI's), so an icon stays beside it: a wide button centres the two
             b.Content.ChildAlignment(TextAnchor.MiddleCenter);
             label = b.GetComponentInChildren<TMP_Text>();
             label.alignment = TextAlignmentOptions.Center; // like GUILayout.Button

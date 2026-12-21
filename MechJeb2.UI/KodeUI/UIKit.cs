@@ -3,7 +3,7 @@ using UnityEngine;
 
 // KodeUI: MechJeb's own element and layout layer, maintained in MechJeb2 with no upstream sync (it started from
 // https://github.com/sarbian/KodeUI; PORTING.md, "Building"). It creates uGUI elements from code, lays them out, and loads
-// sprites and images. KodeKit, built on it, owns every widget with behaviour.
+// sprites and images; it writes no look. KodeKit, built on it, owns every widget with behaviour and every look.
 namespace KodeUI
 {
     public class UIKit
@@ -19,7 +19,6 @@ namespace KodeUI
 
             rect.anchoredPosition3D = Vector3.zero;
 
-            child.SetupStyle();
             child.CreateUI();
             return child;
         }
