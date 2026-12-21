@@ -313,9 +313,41 @@ Change KodeKit in MechJeb2, by a pull request to https://github.com/MuMech/MechJ
 made there reaches every copy at its next update, and your copy stays a plain copy you can replace. Keep anything specific to
 your mod in your own files, never in `KodeKit/`.
 
-## 9. Changes
+## 9. Supported surface and changes
 
-Every change that breaks a copy's views gets a dated line here: what changed, and what to do. Read it at each update (step 8).
+KodeKit's classes are mostly `public`, because MechJeb's views are in another assembly. Public does not mean supported. This section
+says what your mod may rely on, and lists every break. Anything not named here is internal.
+
+### Supported
+
+- **`KodeKitHost`**: the six constants of step 2. A new constant is a break and gets a line in "Changes".
+- **`KodeWindow`**: the constructor, `Sync()`, `AddSync`, and the factories, with the types they return today:
+  - layout: `Panel`, `Row`, `Box`, `Section` and `LazyPanel` (return `Layout`, `Box` returns `LayoutPanel`), `ScrollList` (`ScrollView`),
+    `Label` and `BoundLabel` (`UIText`);
+  - buttons: `Button`, `ListRow`, `HeaderButton` (`UIButton`), `ActionBar` (`ActionBarRow`);
+  - values: `Switch`, `SwitchRow` (`Toggle`), `Slider` (`Slider`), `Stepper`, `Segmented`, `Group` (`Layout`), `RangeSlider` (`RangeSliderView`);
+  - forms and collections: `Form` (`FormView`), `ToggleGroup`, `SelectionGrid` (`Layout`), `Split` (`SplitView`), `Menubar` (`MenubarView`);
+  - the overloads of these that return a headless model through an `out` parameter.
+- **Overlays and input**: `Dialogs.Confirm` and `Dialogs.Show`, `Toasts.Show`, `ComboBox`, `Shortcuts`, `KeyboardScope`.
+- **`Theme`**: `Theme.Current`, `Theme.Set`, `Theme.Changed`, the preset factories (`KodeDefault`, `KspStock`, `Compact`, `Classic`,
+  `Flat`, `Glass`) and the public fields of a theme (font, sizes, colours, the `ElementStyle` of each element).
+- **The headless models** (`KodeKit.Headless`, one file per model, indexed in LAYOUTS.md): the public members that the model's section
+  in LAYOUTS.md names, and the shared shape: `Value`, `ValueChanged` with a `ChangeSource` and a `ChangeReason`, `Enabled`, `Key`.
+- **The agent bridge**: the `version` every answer carries (`UiAgent.Version`, 2 today), the endpoints and their JSON as LAYOUTS.md
+  describes them, and `AgentServer.StartFromLaunch`, `Pump` and `HostGone`.
+
+### Internal, even when `public`
+
+- The `Headless` helpers that KodeKit uses only for itself: `PartBinder`, `PartProps`, `PartDescription`, `CommitPath`, `ControlInfo`,
+  `ControlActions`, and the popup and scroll placement helpers.
+- The names in `StyleParts` and the part names that models give their slots, until phase 1 of the remedy plan (one part identity)
+  lands. A skin may use the names that exist today, but a rename in phase 1 is not listed as a break.
+- Everything in `Agent/` except the protocol above (`Json` and the internals of `UiAgent`).
+- The helper classes behind a factory (`Init`, `Attach`, `OnPointer*`) and every `internal` member.
+
+### Changes
+
+Every later break adds a dated line at the top of this list: what changed, and what to do. Read it at each update (step 8).
 
 - **2026-12-21: a widget kind of your own is drawn through the uGUI renderer.** Nothing breaks: the factories build what they built. `SpecRenderers.Register(kind, needs, render)` and `window.Draw(parent, kind, model, text)` record, build and (with `AgentKinds.Register`) put a widget of your own on the bridge in one call, where you recorded it by hand (`window.Record`) before; that still works (step 6, "Your own widget on the bridge").
 
@@ -362,3 +394,4 @@ KodeWindow.Tooltip(stop, "Stops the autopilot");
 
 Content that has no part keeps the old overloads until the next change: a popover's panel (it has no window to record in), a virtual list's rows, and the content of a `ScrollList`. Wrap those calls in `#pragma warning disable CS0618` / `restore`, with the reason, as MechJeb's own views do.
 
+- **2026-12-21**: this section is created.
