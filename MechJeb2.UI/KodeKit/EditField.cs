@@ -556,7 +556,12 @@ namespace KodeKit
             var binder = new Headless.PartBinder(painted, Headless.StyleFlags.Focus | Headless.StyleFlags.Invalid);
             binder.Bind(slot, 0, fieldPart);
             if (!(model is Headless.InlineEditModel))
+            {
+                // the text takes no raycast: a StyledPart handles pointer-down and select, so a press on the text would stop there and
+                // never reach the input field (no focus, no caret); the field's own image takes the press
+                input.textComponent.raycastTarget = false;
                 binder.Bind(slot, 0, StyledPart.Add(input.textComponent.gameObject, Headless.StyleParts.FieldText, null, null, new[] { input.textComponent }));
+            }
             StyledPart frame = null;
             painted.PartsChanged += () =>
             {

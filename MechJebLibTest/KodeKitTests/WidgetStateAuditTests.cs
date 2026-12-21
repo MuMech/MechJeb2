@@ -113,7 +113,8 @@ namespace MechJebLibTest.KodeKitTests
             Follow("Switch3", StyleParts.SwitchKnob, Img, "KodeWindow.Layouts.cs Switch3: knob"),
 
             // a check box: its look is the theme's (Toggle style), its "check-box" part only fades the box with its tick (Fade)
-            S("Check box", StyleParts.CheckBox, Ch.Alpha, Selectable, N, N, "KodeWindow.cs CheckBox: StyledPart.Fade").Shows(H | P, ThemeTransitionBox),
+            S("Check box", StyleParts.CheckBox, Ch.Alpha, Selectable, O | D, All, "KodeWindow.cs CheckBox: StyledPart.Fade, bound without its control")
+                .Shows(H | P | O, ThemeTransitionBox + "; the toggle's tick shows On"),
 
             // a choice's cells and a toggle group's: On, Disabled (with the cell's button) and Highlighted (the keys' item) from the model
             S("Choice (Joined)", StyleParts.Segment, IT, Selectable, O | D | L, All, "KodeWindow.Layouts.cs Choice", true),
@@ -425,6 +426,7 @@ namespace MechJebLibTest.KodeKitTests
         private static readonly string[] ByDesign =
         {
             "invisible: Action bar button: Focus over rest",
+            "invisible: Check box: Focus over On",
             "invisible: Stepper field: Focus over Invalid",
             "invisible: Breadcrumb crumb: Focus over On",
             "invisible: Breadcrumb crumb: Focus over rest",
@@ -579,11 +581,11 @@ namespace MechJebLibTest.KodeKitTests
             { "KodeWindow.Choices.cs", 1 },
             { "KodeWindow.Feedback.cs", 7 },
             { "KodeWindow.Forms.cs", 1 },
-            { "KodeWindow.Layouts.cs", 15 },
+            { "KodeWindow.Layouts.cs", 16 },
             { "KodeWindow.MenuWidgets.cs", 6 },
             { "KodeWindow.Numbers.cs", 3 },
             { "KodeWindow.Split.cs", 2 },
-            { "KodeWindow.cs", 7 },
+            { "KodeWindow.cs", 8 },
             { "MenuPopup.cs", 2 },
             { "NodeCanvas.cs", 6 },
             // the binder's own bind: it adds the part a slot declares (PartSlot.Style), whose looks are its widget's sites above

@@ -589,7 +589,9 @@ namespace KodeKit
             // each part fades from there. The field's text takes its bad tone from the field's own model (EditFields.Field)
             var binder = new Headless.PartBinder(made);
             binder.Bind(Headless.StepperModel.DecSlot, 0, decPart, dec.GetComponent<Button>());
-            binder.Bind(Headless.StepperModel.FieldSlot, 0, fieldPart, field);
+            // the field's Focus and Invalid are its own model's (EditFields.Field binds them): this binder leaves those two alone
+            new Headless.PartBinder(made, Headless.StyleStates.FromModel & ~(Headless.StyleFlags.Focus | Headless.StyleFlags.Invalid))
+                .Bind(Headless.StepperModel.FieldSlot, 0, fieldPart, field);
             binder.Bind(Headless.StepperModel.IncSlot, 0, incPart, inc.GetComponent<Button>());
             return box;
         }
@@ -1037,6 +1039,7 @@ namespace KodeKit
             readonly System.Collections.Generic.List<Headless.ToolbarEmphasis> emphases = new System.Collections.Generic.List<Headless.ToolbarEmphasis>();
             readonly System.Collections.Generic.List<GameObject> buttons = new System.Collections.Generic.List<GameObject>();
             readonly System.Collections.Generic.List<StyledPart> parts = new System.Collections.Generic.List<StyledPart>();
+            readonly Headless.PartBinder binder;
 
             internal ActionBarRow(Layout left, Layout right)
             {
@@ -1044,7 +1047,7 @@ namespace KodeKit
                 Right = right;
                 // each button's part from the model's flags (Disabled, read from the button itself, so no control is bound): an item is
                 // a button among the shown ones of its emphasis, as the model counts them
-                var binder = new Headless.PartBinder(Model);
+                binder = new Headless.PartBinder(Model);
                 for (int slot = 1; slot <= 3; slot++)
                 {
                     var emphasis = (Headless.ToolbarEmphasis)(slot - 1);
@@ -1083,6 +1086,9 @@ namespace KodeKit
                 emphases.Add(emphasis);
                 buttons.Add(go);
                 parts.Add(go.GetComponent<StyledPart>());
+                // the model reads the bar now, so the window's next sync sees what changes after this (a button turned off once built);
+                // its first read only takes a stamp, and then the binder paints the button here
+                if (!Model.Sync()) binder.Repaint();
                 return b;
             }
         }

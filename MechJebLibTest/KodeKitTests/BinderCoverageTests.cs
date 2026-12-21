@@ -148,6 +148,23 @@ namespace MechJebLibTest.KodeKitTests
         }
 
         [Fact]
+        public void AStepperFieldsFocusAndInvalidStayItsFieldsWhenTheStepperRepaints()
+        {
+            // as the view binds it: the field's own model paints Focus and Invalid, the stepper's binder every other flag
+            string text = "5";
+            bool enabled = true;
+            var stepper = new StepperModel(() => text, (s, src) => text = s, (d, src) => { }, () => 1, null) { EnabledWhen = () => enabled };
+            var field = new TextFieldModel(() => text, (s, src) => text = s, TextCommit.AsTyped, null, () => double.TryParse(text, out _));
+            var part = new Paint();
+            new PartBinder(field, StyleFlags.Focus | StyleFlags.Invalid).Bind(0, 0, part);
+            new PartBinder(stepper, StyleStates.FromModel & ~(StyleFlags.Focus | StyleFlags.Invalid)).Bind(StepperModel.FieldSlot, 0, part);
+            field.Begin();
+            enabled = false;
+            stepper.Sync();
+            Assert.Equal(StyleFlags.Focus | StyleFlags.Disabled, part.Flags);
+        }
+
+        [Fact]
         public void ASlidersBinderPaintsItsFlagsOnTheSlidersPart()
         {
             float v = 0.5f;

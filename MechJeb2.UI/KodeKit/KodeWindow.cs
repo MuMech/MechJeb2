@@ -396,7 +396,8 @@ namespace KodeKit
             IReadOnlyList<Headless.CommitTarget> all = Commits.Targets;
             for (int i = checkedTargets; i < all.Count; i++)
                 if (all[i].Model is Headless.IPartProps m)
-                    ExpectBound(m, all[i].Kind);
+                    // a tab panel has no flags of its own: its tabs are its choice's, bound with it
+                    ExpectBound(m is Headless.TabPanelModel panel ? panel.Tabs : m, all[i].Kind);
             checkedTargets = all.Count;
         }
 
@@ -1366,7 +1367,10 @@ namespace KodeKit
                 t.PreferredSize(th.FontSize + 2, th.FontSize + 2);
             });
             // its look is the theme's (above); the skin's "check-box" rules fade the box with its tick while it is disabled
-            StyledPart.Fade(t.gameObject, Headless.StyleParts.CheckBox, toggle);
+            StyledPart boxPart = StyledPart.Fade(t.gameObject, Headless.StyleParts.CheckBox, toggle);
+            // the model's flags on that part (On has no rule: the tick is the toggle's); its disabled look comes from the toggle and the
+            // CanvasGroups above it, so no control is bound
+            new Headless.PartBinder(model).Bind(0, 0, boxPart, (Selectable)null);
 
             syncs.Add(() => model.Sync());
             if (green != null) ToneText(label, () => green() ? Tone.Good : Tone.Normal);
