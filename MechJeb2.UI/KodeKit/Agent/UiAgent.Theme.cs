@@ -10,10 +10,29 @@ namespace KodeKit.Agent
     {
         // ---- the theme, for a client that draws the windows in the skin's look (/theme) ----
 
-        // the answer for the theme it was written for, kept until a skin switch (Theme.Version) or another theme
+        // the answer for the theme it was written for, kept until the theme's stamp changes or another theme is set
         static string themeJson;
         static Theme themeWritten;
         static int themeVersionWritten = -1;
+
+        // the window tint last seen, and how many times it changed: a host's opacity slider sets it in place, with no new theme
+        static Color stampTint;
+        static int tintChanges;
+
+        /// <summary>
+        /// The theme's stamp, "theme" in every snapshot and in /theme: it changes when <see cref="Theme.Version"/> does (a skin switch, a
+        /// rule added or removed) and when the window tint is set in place (a host's opacity slider). A client fetches /theme again then.
+        /// </summary>
+        static int ThemeStamp()
+        {
+            Theme th = Theme.Current;
+            if (th != null && th.Window != null && th.Window.Tint != stampTint)
+            {
+                stampTint = th.Window.Tint;
+                tintChanges++;
+            }
+            return Theme.Version + tintChanges;
+        }
 
         // the images written so far in this answer, by sprite and colour
         static readonly Dictionary<string, int> themeImageIndex = new Dictionary<string, int>();
@@ -32,17 +51,18 @@ namespace KodeKit.Agent
         /// with its text colour; "rules", the skin's style sheet in order, each rule's part, its flags (<see cref="StyleFlags"/>: need and
         /// not) and the look it resolves to in that state; "images", each image a PNG (base64) of a sprite times its colour (the element's
         /// tint, the rule's fill times its tint), with its size and 9-slice border ("slice": top right bottom left, as CSS's border-image-slice).
-        /// "theme" is <see cref="Theme.Version"/>, also in every snapshot: a client fetches this again when it changes.
+        /// "theme" is <see cref="ThemeStamp"/>, also in every snapshot: a client fetches this again when it changes.
         /// </summary>
         public static string ThemeAnswer()
         {
             Theme th = Theme.Current;
             if (th == null) return Error("no theme is set yet");
-            if (themeJson != null && themeWritten == th && themeVersionWritten == Theme.Version) return themeJson;
+            int stamp = ThemeStamp();
+            if (themeJson != null && themeWritten == th && themeVersionWritten == stamp) return themeJson;
             themeImageIndex.Clear();
             themeImages.Clear();
             var j = new JsonWriter(64 * 1024);
-            j.Open().Prop("version", Version).Prop("theme", Theme.Version).Prop("name", th.Name ?? "")
+            j.Open().Prop("version", Version).Prop("theme", stamp).Prop("name", th.Name ?? "")
                 .Prop("font", th.Font != null ? th.Font.name : "LiberationSans SDF").Prop("fontSize", th.FontSize)
                 .Prop("lineHeight", th.LineHeight).Prop("rowHeight", th.RowHeight).Prop("padding", th.Padding).Prop("spacing", th.Spacing)
                 .Prop("headerUpper", th.HeaderUpper).Prop("headerScale", th.HeaderScale);
@@ -101,7 +121,7 @@ namespace KodeKit.Agent
             themeImageIndex.Clear();
             themeJson = j.ToString();
             themeWritten = th;
-            themeVersionWritten = Theme.Version;
+            themeVersionWritten = stamp;
             return themeJson;
         }
 

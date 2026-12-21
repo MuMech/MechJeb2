@@ -1601,7 +1601,7 @@ namespace KodeKit.Agent
         {
             long seq = ++diffSeq;
             if (since >= seq) since = 0;
-            j.Open().Prop("version", Version).Prop("session", Session).Prop("seq", seq).Prop("theme", Theme.Version);
+            j.Open().Prop("version", Version).Prop("session", Session).Prop("seq", seq).Prop("theme", ThemeStamp());
             Control dialog = WriteOverlays(j);
             j.OpenArray("windows");
             foreach (KodeWindow w in OpenWindows())
@@ -1694,7 +1694,7 @@ namespace KodeKit.Agent
                 WriteDiff(j, within, readouts, since, layout);
                 return;
             }
-            j.Open().Prop("version", Version).Prop("session", Session).Prop("theme", Theme.Version);
+            j.Open().Prop("version", Version).Prop("session", Session).Prop("theme", ThemeStamp());
             Control dialog = WriteOverlays(j);
             j.OpenArray("windows");
             foreach (KodeWindow w in OpenWindows())
