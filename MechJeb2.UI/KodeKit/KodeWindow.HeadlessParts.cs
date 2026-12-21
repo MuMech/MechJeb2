@@ -42,6 +42,18 @@ namespace KodeKit
         /// <summary>Whether it has no uGUI object (<see cref="HeadlessSpec"/>).</summary>
         public bool IsHeadlessWindow => spec != null && spec.Headless;
 
+        /// <summary>
+        /// Set by the host while a drawn window is shown only in a web page (built, but not on the game's screen: MechJeb's web-only
+        /// windows). With <see cref="IsHeadlessWindow"/>, it makes <see cref="InPageOnly"/>.
+        /// </summary>
+        public bool ShownInPageOnly { get; set; }
+
+        /// <summary>
+        /// Whether the window is shown in a web page only, headless or drawn off the game's screen: a dialog an act on it raises is
+        /// answered in the page (<see cref="Dialogs.InPageOnly"/>).
+        /// </summary>
+        public bool InPageOnly => IsHeadlessWindow || ShownInPageOnly;
+
         /// <summary>Whether it was closed (<see cref="CloseHeadless"/>; a drawn window: its object was destroyed).</summary>
         public bool IsGone => IsHeadlessWindow ? !headlessOpen.Contains(this) : Root == null;
 

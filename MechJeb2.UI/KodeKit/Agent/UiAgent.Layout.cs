@@ -239,12 +239,12 @@ namespace KodeKit.Agent
             public void Prop(string name, int value) => J.Prop(name, value);
         }
 
-        // what only a node's GameObjects hold, walked as the old outline did
+        // what only a node's GameObjects hold: its text as shown, whether its object is active, and the cells of a property grid's row
         sealed class OutlineSource : IOutlineSource
         {
             public string TextOf(SpecNode n) => NodeText(n);
 
-            // a view hidden by SetActive (a pooled row) as the old walk skipped it
+            // a view hidden by SetActive (a pooled row) is left out
             public bool Shown(SpecNode n) => !(n.View is GameObject go) || go == null || go.activeSelf;
 
             public bool Interior(IOutlineWriter j, SpecNode n, bool inRow, bool asNode)

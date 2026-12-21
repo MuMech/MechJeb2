@@ -124,13 +124,16 @@ namespace KodeKit
             {
                 d.Owner = owner;
                 if (d.OwnerAlive == null) d.OwnerAlive = () => owner != null && owner.activeInHierarchy;
+                // owned by a window shown in the page only (drawn off the game's screen): answered there too
+                KodeWindow w = KodeWindow.WindowAbove(owner.transform);
+                if (w != null && w.InPageOnly) inPage.Add(d);
             }
-            // asked by an act on a window with no uGUI (a headless window's button) with no owner on the game's screen: answered
-            // through the bridge only, from the queue, with no view on the game's canvas; dismissed when that window closes or the
-            // bridge stops, so the queue never waits on an answer nobody can give
-            else if (d.StyleFrom == null && Agent.UiAgent.ActingOnHeadless != null)
+            // asked by an act on a window shown in the page only (a headless window, or one drawn off the game's screen) with no
+            // owner on the game's screen: answered through the bridge only, from the queue, with no view on the game's canvas;
+            // dismissed when that window closes or the bridge stops, so the queue never waits on an answer nobody can give
+            else if (d.StyleFrom == null && Agent.UiAgent.ActingInPageOnly != null)
             {
-                KodeWindow from = Agent.UiAgent.ActingOnHeadless;
+                KodeWindow from = Agent.UiAgent.ActingInPageOnly;
                 if (d.OwnerAlive == null) d.OwnerAlive = () => Agent.AgentServer.Running && !from.IsGone;
                 inPage.Add(d);
             }

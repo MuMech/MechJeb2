@@ -227,7 +227,7 @@ namespace MuMech.UI
                 else openLastFrame.Remove(m);
                 views.TryGetValue(m, out KodeView v);
                 // in a web page only while the bridge serves one; otherwise on the game's screen as usual
-                bool web = pages && m.WebOnly && (v == null || v.CanBeWebOnly);
+                bool web = pages && m.WebOnly && KodeView.CanBeWebOnlyFor(m);
                 bool want = (web ? ours : show) && m.Enabled && m.ShowInCurrentScene;
                 // in the page only: a view that builds headless has no uGUI object at all; any other (or one whose headless build
                 // failed) is built as a uGUI window and kept hidden

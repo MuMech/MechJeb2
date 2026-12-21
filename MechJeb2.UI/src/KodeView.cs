@@ -299,6 +299,7 @@ namespace MuMech.UI
             RectTransform home = SideViewScreen.For(Screen);
             if (webOnly && Visible) StorePosition();
             InWebOnly = webOnly;
+            Window.ShownInPageOnly = webOnly;
             Window.Root.transform.SetParent(webOnly ? WebOnlyHolder(home) : home, false);
             if (!webOnly)
             {

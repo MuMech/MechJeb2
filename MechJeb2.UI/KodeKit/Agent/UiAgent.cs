@@ -1875,8 +1875,8 @@ namespace KodeKit.Agent
                 else if (!Allow(c, s.Action, args)) error = c.Ref + ": " + s.Action + " was not allowed";
                 else
                 {
-                    KodeWindow acting = c.Window != null && c.Window.IsHeadlessWindow ? c.Window : null;
-                    ActingOnHeadless = acting;
+                    KodeWindow acting = c.Window != null && c.Window.InPageOnly ? c.Window : null;
+                    ActingInPageOnly = acting;
                     try
                     {
                         error = Run(c, s.Action ?? "", args);
@@ -1887,7 +1887,7 @@ namespace KodeKit.Agent
                     }
                     finally
                     {
-                        ActingOnHeadless = null;
+                        ActingInPageOnly = null;
                     }
                     if (!acted.Contains(c.Ref)) acted.Add(c.Ref);
                     // the window shows the change at once, as after a click
@@ -1913,10 +1913,10 @@ namespace KodeKit.Agent
         }
 
         /// <summary>
-        /// The window with no uGUI (<see cref="KodeWindow.IsHeadlessWindow"/>) an act is running on now, else null: a dialog it raises
-        /// with no owner is answered through the bridge only (<see cref="Dialogs.InPageOnly"/>).
+        /// The window shown in a web page only (<see cref="KodeWindow.InPageOnly"/>: headless, or drawn off the game's screen) an act is
+        /// running on now, else null: a dialog it raises with no owner is answered through the bridge only (<see cref="Dialogs.InPageOnly"/>).
         /// </summary>
-        public static KodeWindow ActingOnHeadless { get; private set; }
+        public static KodeWindow ActingInPageOnly { get; private set; }
 
         /// <summary>
         /// One action on one control, as the agent. Null on success, else what went wrong. In order: a mod's node kind's hook

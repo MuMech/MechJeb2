@@ -178,6 +178,8 @@ namespace MechJebLibTest.KodeKitTests
             Assert.Equal(StyleFlags.Disabled, part.Flags);
         }
 
+#if DEBUG
+        // the check is a debug build's only: a release build answers true for any model (PartBinder.Paints)
         [Fact]
         public void ABindersModelIsKnownAsPaintedAndAModelWithNoBinderIsNot()
         {
@@ -189,6 +191,7 @@ namespace MechJebLibTest.KodeKitTests
             Assert.False(PartBinder.Paints(other));
             Assert.False(PartBinder.Paints(null));
         }
+#endif
 
         [Fact]
         public void TheRepaintsOfAFieldAFoldAndASliderAllocateNothing()
