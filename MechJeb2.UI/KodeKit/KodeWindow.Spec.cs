@@ -67,6 +67,77 @@ namespace KodeKit
             return n;
         }
 
+        /// <summary>
+        /// Draws a node of <paramref name="kind"/> in <paramref name="parent"/> through its renderer (<see cref="SpecRenderers"/>): records
+        /// the node with what it is given, has the kind's renderer build its uGUI, and makes that object the node's view. A kind with
+        /// agent hooks (<see cref="AgentKinds.Register"/>) is on the bridge from then on. Returns the drawn part; draw its children
+        /// into it afterwards. A KodeKit kind is built by its factory, whose node, as the factory recorded it, is the one returned.
+        /// </summary>
+        /// <param name="model">The node's model: a mod's own, or for a KodeKit kind what its factory takes (<see cref="SpecRenderers"/>).</param>
+        /// <param name="text">Its text: a '#key' or a literal.</param>
+        /// <param name="part">The style part its look is painted as.</param>
+        /// <param name="value">Reads its value now, as shown (a read-out's).</param>
+        public IPart Draw(IPart parent, string kind, object model = null, string text = null, string part = null, System.Func<string> value = null)
+        {
+            if (parent == null) throw new System.ArgumentNullException(nameof(parent), "no part (a popup's content has no window to record in)");
+            SpecRenderer render = SpecRenderers.Of(kind)
+                                  ?? throw new System.InvalidOperationException("no renderer for the kind \"" + kind + "\": register it with SpecRenderers.Register");
+            UIObject ui = UI(parent) ?? throw new System.ArgumentException("the part has no uGUI object to draw in", nameof(parent));
+            SpecNode n = Record(ui, null, kind, model, part, text);
+            if (value != null) n.ReadsValue(value);
+            GameObject go;
+            try
+            {
+                go = render(this, parent, n);
+            }
+            catch
+            {
+                n.Remove();
+                throw;
+            }
+            if (go == null)
+            {
+                n.Remove();
+                throw new System.InvalidOperationException("the renderer of \"" + kind + "\" built nothing");
+            }
+            SpecNode made = NodeOf(go);
+            if (SpecRenderers.IsOwn(kind))
+            {
+                // a KodeKit kind, built by its factory: the node the factory recorded stands for the object, in the drawn node's place
+                if (made != null && made != n)
+                {
+                    n.Remove();
+                    return made;
+                }
+            }
+            else
+            {
+                // a mod's widget built from factories' widgets: they are its parts, not nodes of the window
+                ForgetParts(n, go.transform);
+            }
+            Rebind(n, go);
+            return n;
+        }
+
+        // takes out the nodes recorded after n among its siblings whose object is go or inside it (recorded before go stood for n)
+        static void ForgetParts(SpecNode n, Transform go)
+        {
+            if (n.Parent == null) return;
+            IReadOnlyList<SpecNode> siblings = n.Parent.Children;
+            int at = -1;
+            for (int i = 0; i < siblings.Count; i++)
+                if (siblings[i] == n)
+                    at = i;
+            if (at < 0) return;
+            List<SpecNode> parts = null;
+            for (int i = at + 1; i < siblings.Count; i++)
+                if (siblings[i].View is GameObject o && o != null && o.transform.IsChildOf(go))
+                    (parts ?? (parts = new List<SpecNode>())).Add(siblings[i]);
+            if (parts != null)
+                foreach (SpecNode p in parts)
+                    p.Remove();
+        }
+
         /// <summary>Records a node in the window <paramref name="parent"/> belongs to, for a factory that has no window at hand (null: none).</summary>
         public static SpecNode RecordIn(UIObject parent, GameObject go, string kind, object model = null, string part = null, string text = null)
         {

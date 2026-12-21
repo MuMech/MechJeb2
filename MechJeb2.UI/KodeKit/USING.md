@@ -235,6 +235,26 @@ window.Record(parent, dial.gameObject, "mymod.dial", model, text: "#MyMod_Dial")
 - KodeKit's own kinds (`SpecKinds.IsBuiltIn`) can't be taken; registering a kind again replaces its hooks.
 - MechJeb's web page draws a kind it has no component for as its value, read-only (an agent still acts on it through `/act`).
 
+The game draws a node through the uGUI renderer, one function per kind (`SpecRenderers`). Register yours beside the agent hooks,
+and `window.Draw` records the node, builds it and puts it on the bridge in one call:
+
+```csharp
+// once: how the game draws a dial, and how the bridge reads and turns it
+SpecRenderers.Register("mymod.dial", SpecNeeds.Model | SpecNeeds.Text, (w, parent, node) => DialView.Build(KodeWindow.UI(parent), (DialModel)node.Model).gameObject);
+AgentKinds.Register("mymod.dial", SpecNeeds.Model | SpecNeeds.Text, describe, act);   // as above
+// in the view
+IPart dial = window.Draw(row, "mymod.dial", model, text: "#MyMod_Dial");
+window.Visible(dial, () => model.Enabled);
+```
+
+- The renderer gets the node already recorded, with the model, text, style part (`part:`) and value (`value:`) `Draw` was given,
+  and returns the GameObject that stands for it. Widgets it builds with KodeKit's factories inside that object are its parts, not
+  nodes of the window. Draw the widget's children into the part `Draw` returns, after it.
+- KodeKit's own kinds are drawn the same way, each by its factory: `label`, `header`, `paragraph` (text), `readout` (`value:`,
+  sized from its text), `rule`, `row`, `panel`, `box`, `button` (its click, an `Action`, as model), `Switch`, `CheckBox` and
+  `Field` (a `ValueBinding.Of(get, set)` as model, the text as label). `window.Draw(row, "Switch", ValueBinding.Of(() => on, v => on = v), "#MyMod_On")`
+  builds what `window.Switch(row, …)` does. They can't be taken; a kind with no renderer throws.
+
 ### Driving it from Claude Code (MCP)
 
 `KodeKit/Agent/mcp/server.py` is an MCP server (stdio, Python 3.7 or later, standard library only) that turns the bridge into
@@ -296,6 +316,8 @@ your mod in your own files, never in `KodeKit/`.
 ## 9. Changes
 
 Every change that breaks a copy's views gets a dated line here: what changed, and what to do. Read it at each update (step 8).
+
+- **2026-12-21: a widget kind of your own is drawn through the uGUI renderer.** Nothing breaks: the factories build what they built. `SpecRenderers.Register(kind, needs, render)` and `window.Draw(parent, kind, model, text)` record, build and (with `AgentKinds.Register`) put a widget of your own on the bridge in one call, where you recorded it by hand (`window.Record`) before; that still works (step 6, "Your own widget on the bridge").
 
 - **2026-12-21: the agent bridge finds controls through the window's description.** A button, read-out or other control your view builds raw (not through a factory) inside a part that holds other parts is no longer listed: build it through a factory, or record it (`window.Record`). `UiAgent.ReadsSpec = false` brings back the old walk for one release. A widget of your own can join the bridge as a node kind (step 6, "Your own widget on the bridge").
 
