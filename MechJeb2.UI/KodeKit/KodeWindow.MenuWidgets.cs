@@ -493,6 +493,7 @@ namespace KodeKit
     {
         public KodeWindow Window;
         public Headless.PopoverModel Model;
+        SpecNode panelNode;
         public Action<UIObject> Build;
         public float MinWidth;
 
@@ -569,7 +570,10 @@ namespace KodeKit
             // spec: the panel is a node under the trigger's; it lives on the overlay canvas, so what a static factory builds in it (no
             // window found from there) is not recorded, and what a window's own factories build in it nests in this node
             UIButton triggerButton = GetComponent<UIButton>();
-            if (triggerButton != null) Window.Record(triggerButton, panel.gameObject, SpecKinds.Panel, Model);
+            // shown while open; a panel made again (after a scene change) takes the old one's place
+            panelNode?.Remove();
+            panelNode = triggerButton != null ? Window.Record(triggerButton, panel.gameObject, SpecKinds.Panel, Model) : null;
+            panelNode?.AddVisible(() => IsOpen);
 
             int before = Window.SyncCount;
             Build(panel);

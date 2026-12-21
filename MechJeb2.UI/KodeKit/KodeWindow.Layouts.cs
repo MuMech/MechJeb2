@@ -322,7 +322,7 @@ namespace KodeKit
             Headless.CommitTarget target = Commits.Find(control);
             LabelTarget(target, label);
             // a widget named after it was built: its node takes the name
-            SpecNode n = target != null ? Spec.FindTarget(target) : null;
+            SpecNode n = NodeOfTarget(target);
             if (n != null && string.IsNullOrEmpty(n.Text)) n.Text = target.Label;
         }
 

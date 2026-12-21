@@ -69,6 +69,14 @@ namespace MuMech.UI
             if (CanBeWebOnly) AddWebButton(Window);
             builtOverlay = Module.IsOverlay;
             if (builtOverlay) MakeOverlay();
+            // the description drops what a view destroyed while building (gone by the first sync, Destroy being deferred)
+            bool pruned = false;
+            Window.AddSync(() =>
+            {
+                if (pruned) return;
+                pruned = true;
+                Window.PruneSpec();
+            });
             LastContentsMs = MsSince(start);
             start = System.Diagnostics.Stopwatch.GetTimestamp();
             Canvas.ForceUpdateCanvases();
@@ -300,6 +308,7 @@ namespace MuMech.UI
         void MakeOverlay()
         {
             Window.TitleRow.gameObject.SetActive(false);
+            Window.NodeOf(Window.TitleRow.gameObject)?.AddVisible(() => false); // an overlay is built again when it stops being one
             Window.BodyDrag.Enabled = () => true; // IMGUI overlays drag anywhere, whatever the titlebar setting
             UnityEngine.UI.Image bg = Window.Root.BackGround;
             void Paint()

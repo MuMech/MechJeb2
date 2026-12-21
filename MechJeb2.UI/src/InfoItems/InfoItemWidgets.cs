@@ -113,16 +113,15 @@ namespace MuMech.UI
         void AddHeader(UIObject parent, HeaderInfoItem h)
         {
             UIText text = KodeWindow.Header(parent, h.Text, true);
-            text.gameObject.SetActive(h.Text.Length > 0);
-            // the editor changes the text in place (the header drops a trailing colon, as when it was built)
+            // the editor changes the text in place (the header drops a trailing colon, as when it was built); no text, no header
             string shown = h.Text;
             w.AddSync(() =>
             {
                 if (ReferenceEquals(h.Text, shown)) return;
                 shown = h.Text;
                 text.tmpText.text = shown.TrimEnd(':', ' ', ' ');
-                text.gameObject.SetActive(shown.Length > 0);
             });
+            w.Visible(text.gameObject, () => shown.Length > 0);
             KodeWindow.Rule(parent);
         }
 

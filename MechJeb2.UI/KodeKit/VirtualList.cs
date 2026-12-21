@@ -82,7 +82,8 @@ namespace KodeKit
             Action<TRow, int> bind, int spacing = 0)
             : this(w.AddSync, parent, height, count, create, rectOf, bind, spacing)
         {
-            // a list outside a window (the second constructor) has none to record in
+            // a list outside a window (the second constructor) has none to record in; the rows the first sync made are its own
+            w.ForgetNodes(View.transform);
             w.Record(parent, View.gameObject, KodeKit.Headless.SpecKinds.List, Model);
         }
 

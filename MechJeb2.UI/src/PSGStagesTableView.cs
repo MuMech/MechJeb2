@@ -284,6 +284,7 @@ namespace MuMech.UI
             // a dedicated coast takes the place of its engine-less row
             if (ed.Coast is { Kind: PlanEditor.CoastKind.DEDICATED } d && d.VacIndex == row.VacIndex)
             {
+                KodeWindow.UnrecordIn(parent, line.gameObject);
                 UnityEngine.Object.Destroy(line.gameObject);
                 CoastRow(w, parent, d, row);
                 return;
@@ -292,6 +293,7 @@ namespace MuMech.UI
             // an engine-less stage is only a place for a dedicated coast: listed only when the coast is there
             if (row.Kind == PlanEditor.RowKind.NO_ENGINE)
             {
+                KodeWindow.UnrecordIn(parent, line.gameObject);
                 UnityEngine.Object.Destroy(line.gameObject);
                 return;
             }

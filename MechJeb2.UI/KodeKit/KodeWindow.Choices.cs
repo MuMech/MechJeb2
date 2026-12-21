@@ -101,7 +101,7 @@ namespace KodeKit
             UnrecordIn(parent, grid.gameObject);
             SelectionGrid(grid, items, get, set, out model, padding, shown);
             model.Columns = Math.Max(1, columns);
-            Rebind(Spec.Find(model), grid.gameObject);
+            Rebind(NodeOfModel(model), grid.gameObject);
             return grid;
         }
     }

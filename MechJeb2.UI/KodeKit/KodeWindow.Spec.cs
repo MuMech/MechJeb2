@@ -59,9 +59,11 @@ namespace KodeKit
             n.Text = text ?? target?.Label;
             n.View = go;
             if (go != null) nodeOf[go] = n;
-            // a canvas draws its own content (a graph's axis labels), and a virtual list its pooled rows: what is built inside one
-            // is its part, described by its model, not a node of the window; a control inside one still stands on its node
-            if (at.Kind == SpecKinds.Canvas || at.Kind == SpecKinds.List) n.Remove();
+            if (n.Target != null) nodeOfKey[n.Target] = n;
+            if (n.Model != null) nodeOfKey[n.Model] = n;
+            // a canvas draws its own content (a graph's axis labels), a virtual list its pooled rows, a table its columns: what is built inside one
+            // is its part, described by its model, not a node of the window (OwnsContent: a control inside one is found through its owner's node)
+            if (OwnsContent(at)) n.Remove();
             return n;
         }
 
@@ -106,11 +108,15 @@ namespace KodeKit
         }
 
         // a visibility condition on a GameObject: its node's, when it has one (else the condition stays the view's alone)
+        /// <summary>A canvas, a virtual list and a table draw their own content from their model: what is built inside one is no node of the window.</summary>
+        public static bool OwnsContent(SpecNode n) => n != null && (n.Kind == SpecKinds.Canvas || n.Kind == SpecKinds.List || n.Kind == SpecKinds.Table);
+
         void RecordVisible(GameObject go, System.Func<bool> visible)
         {
-            SpecNode n = NodeOf(go);
+            // a live label's node stands on its cell, which holds the label's place in its row
+            SpecNode n = NodeOf(go) ?? (go.transform.parent != null && go.transform.parent.name == LiveCellName ? NodeOf(go.transform.parent.gameObject) : null);
             if (n != null) n.AddVisible(visible);
-            else if (NodeAt(go.transform) is SpecNode owner && (owner.Kind == SpecKinds.Canvas || owner.Kind == SpecKinds.List))
+            else if (OwnsContent(NodeAt(go.transform)))
             {
                 // a part of what a canvas or a list draws itself (a graph's series): its owner's model describes it
             }
@@ -133,9 +139,22 @@ namespace KodeKit
         /// <summary>How many visibility conditions were set on a GameObject no node stands for (a spike's coverage count).</summary>
         public int UnrecordedVisible { get; private set; }
 
+        // the node last recorded with a commit target or a model, so a factory that names or rebinds a widget after building it finds
+        // its node without a walk of the tree; checked against the node, which a later edit may have changed
+        readonly Dictionary<object, SpecNode> nodeOfKey = new Dictionary<object, SpecNode>();
+
+        /// <summary>The node that carries <paramref name="target"/>, or null.</summary>
+        public SpecNode NodeOfTarget(Headless.CommitTarget target) =>
+            target == null ? null
+            : nodeOfKey.TryGetValue(target, out SpecNode n) && n.Target == target && !n.Removed ? n : Spec.FindTarget(target);
+
+        /// <summary>The node that draws <paramref name="model"/>, or null.</summary>
+        public SpecNode NodeOfModel(object model) =>
+            model == null ? null : nodeOfKey.TryGetValue(model, out SpecNode n) && n.Model == model && !n.Removed ? n : Spec.Find(model);
+
         // the nodes under a transform being rebuilt leave the description with their targets, and so do the nodes whose
         // GameObject was destroyed (null root: only those)
-        void ForgetNodes(Transform root)
+        internal void ForgetNodes(Transform root)
         {
             if (nodeOf.Count == 0) return;
             List<GameObject> gone = null;
