@@ -30,6 +30,22 @@ MechJeb's windows in a web browser, on the agent bridge (`MechJeb2.UI/KodeKit/Ag
 | readout and any other kind | its value as text | – |
 | the dialog | `ui-alert-dialog` | type, confirm, other, cancel (Escape), each step naming the dialog by its `id` (the game refuses a step for a dialog no longer shown, so a double click can't answer the next one); its buttons are off from a click until the next snapshot |
 
+## Tests
+
+`tests/` holds the page's browser tests: Playwright drives Chromium on the page in `web/`, served by a mock of the agent bridge (`tests/mock/bridge.mjs`, the bridge's JSON shapes, no KSP) that each test starts with its own windows and changes while the page polls (a value, new items, a row that makes the window come whole, a dialog queue, the game down). They check what a person does and sees: the acts sent, refusals shown, a rebuild keeping the focus and typed text, the polls' pace, the token checks.
+
+```
+cd MechJeb2.WebUI/tests
+npm ci
+npx playwright install chromium
+npm test
+```
+
+- A test named after a review finding (G7…, M1, L2…) checks that finding. One not fixed yet calls `todo("<id>")`: reported as skipped, and run with `WEBUI_RUN_TODO=1 npm test` to see whether a fix makes it pass; take the call out once it does.
+- `WEBUI_WEB=<folder> npm test` tests another copy of `web/` (an older version, to see which tests catch its bugs).
+- `npm run mock` serves the page with the mock at `http://127.0.0.1:8799/ui/#token=test`, to look at it in a browser (`tests/mock/cli.mjs` lists its `/mock/` routes).
+- CI runs them in their own job (`webui-tests` in `.github/workflows/build.yml`), apart from the .NET build.
+
 ## ui-sdk
 
 `web/uisdk/` holds files of ui-sdk's web components (Vercel's `vercel-labs/ui`, the `@ui-sdk/web` npm package; Apache-2.0, `uisdk-LICENSE.md`, shipped as `LICENSE-ui-sdk.md`), copied as the package ships them: the version is in `web/uisdk/VERSION`. Only the components the page imports and the modules they import are copied. To change the version or add a component (to `COMPONENTS` in the script and an `import` in `app.js`):
