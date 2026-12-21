@@ -8,6 +8,7 @@ extern alias JetBrainsAnnotations;
 using System;
 using System.Collections.Generic;
 using KSP.Localization;
+using MechJebLib.Primitives;
 using MechJebLib.PSG;
 using MechJebLibBindings;
 using UnityEngine;
@@ -53,6 +54,9 @@ namespace MuMech
         public double Vgo             => _machine.Vgo;
         public double CurrentPhaseTgo => _machine.CurrentPhaseTgo;
 
+        // the launch site a Solution computed on the ground is held at from liftoff, zero if the vessel wasn't seen on the ground
+        public V3 LaunchSite => _machine.LaunchSite;
+
         // The state machine owns this and can change the FlightPlan to reconcile stages.
         public Solution? Solution => _machine.Solution;
 
@@ -80,7 +84,8 @@ namespace MuMech
                         return AscentPhase.LAUNCH;
                     case PSGState.VERTICAL_ASCENT:
                         return AscentPhase.RISE;
-                    case PSGState.PITCH_PROGRAM:
+                    case PSGState.PITCHOVER:
+                    case PSGState.GRAVITY_TURN:
                         return AscentPhase.TURN;
                     case PSGState.BURNING:
                     case PSGState.JETTISON:
@@ -164,7 +169,8 @@ namespace MuMech
                     lines[1] = AscentLines.SpeedTwr(VesselState);
                     lines[2] = Localizer.Format("#MechJeb_NewUI_AscentLineNextPitchProgram"); //Next: the pitch program
                     break;
-                case PSGState.PITCH_PROGRAM:
+                case PSGState.PITCHOVER:
+                case PSGState.GRAVITY_TURN:
                     lines[0] = Status.Text;
                     lines[1] = AscentLines.SpeedTwr(VesselState);
                     lines[2] = Localizer.Format("#MechJeb_NewUI_AscentLineNextGuidance"); //Next: the guided burns
@@ -416,8 +422,6 @@ namespace MuMech
                 CurrentStage     = Vessel.currentStage,
                 Grounded         = IsGrounded(),
                 LiftedOff        = LiftedOff(),
-                AltitudeBottom   = VesselState.AltitudeBottom,
-                HasAtmosphere    = MainBody.atmosphere,
                 Mass             = VesselState.Mass,
                 ThrustAvailable  = VesselState.ThrustAvailable,
                 MinThrottle      = VesselState.MinThrottle,
@@ -434,11 +438,13 @@ namespace MuMech
                 PartIds          = _partIds,
                 PrelaunchDone    = _prelaunchDone,
                 CountdownActive  = _countdown.Active,
-                PitchStartHeight = _ascentSettings.PitchStartHeight,
-                PitchRate        = _ascentSettings.PitchRate,
                 UllageLeadTime   = UllageLeadTime,
                 SpinupStage      = Core.PSGSimulation.PlannedSpinupStage(),
-                SpinupLeadTime   = _ascentSettings.SpinupLeadTime
+                SpinupLeadTime   = _ascentSettings.SpinupLeadTime,
+                // FAR's when it is installed
+                DynamicPressure  = VesselState.DynamicPressure,
+                // the setting as it is now, which the pad solve planned the handover at too
+                QGuidance        = MainBody.atmosphere ? Core.PSGSimulation.QGuidance : 0
             };
         }
 
@@ -555,10 +561,9 @@ namespace MuMech
                     Core.Attitude.SetAxisControl(false, false, false);
                     break;
                 case AscentAttitude.VERTICAL:
-                    //during the vertical ascent we just thrust straight up at max throttle
-                    Core.Attitude.AttitudeToVerticalLaunch(cmd.Heading,
-                        _ascentSettings.ForceRoll && VesselState.AltitudeBottom > _ascentSettings.RollAltitude, _ascentSettings.VerticalRoll,
-                        this);
+                    // straight up, with the roll left free all the way up the vertical rise: force roll (TurnRoll) starts
+                    // with the pitchover. Classic's climb roll and its altitude (VerticalRoll, RollAltitude) aren't PSG's.
+                    Core.Attitude.AttitudeToVerticalLaunch(cmd.Heading, false, 0, this);
                     break;
                 case AscentAttitude.PITCH_HEADING:
                     Core.Attitude.LimitedAttitudeTo(cmd.Heading, cmd.Pitch, _ascentSettings.ForceRoll, _ascentSettings.TurnRoll, ApplyAoALimiter,
@@ -624,12 +629,22 @@ namespace MuMech
                         Status.Set(Localizer.Format("#MechJeb_Ascent_status12")); //"Awaiting liftoff"
                     break;
                 case PSGState.VERTICAL_ASCENT:
-                    double dh = _ascentSettings.PitchStartHeight - VesselState.AltitudeBottom;
+                    // the rise ends at the plan's speed at its top, which a vessel behind the plan reaches above the pitch
+                    // start height
+                    double dh = Math.Max(_ascentSettings.PitchStartHeight - VesselState.AltitudeBottom, 0);
                     Status.Set($"Vertical ascent {dh:F2}m to go");
                     break;
-                case PSGState.PITCH_PROGRAM:
-                    // the pitch program always has a Solution (AscentStateMachine.DetermineState)
-                    Status.Set(Localizer.Format("#MechJeb_Ascent_status15", $"{_machine.PitchProgramPitch() - Pitch:F}")); //Pitch program <<1>>° to guidance
+                // the path's pitch and heading at the vessel's speed (AscentStateMachine.Pitch, Heading)
+                case PSGState.PITCHOVER:
+                    Status.Set($"Pitchover {Pitch:F1}° at heading {Heading:F1}°");
+                    break;
+                // guidance takes over at the closed loop threshold past max Q, or at the plan's speed, whichever is first
+                case PSGState.GRAVITY_TURN:
+                    double q = VesselState.DynamicPressure, qGuidance = Core.PSGSimulation.QGuidance;
+                    Status.Set(_machine.PastMaxQ
+                        ? $"Gravity turn, Q {q:F0} Pa: guidance at {qGuidance:F0} Pa, or in {_machine.SpeedToHandover:F0} m/s"
+                        : $"Gravity turn, Q {q:F0} Pa rising: guidance at {qGuidance:F0} Pa past max Q, or in " +
+                        $"{_machine.SpeedToHandover:F0} m/s");
                     break;
                 case PSGState.JETTISON:
                     if (Solution != null)
@@ -774,11 +789,11 @@ namespace MuMech
 
             _trajectory.Clear();
             // from the ground, with the vertical rise
-            double dt = (Solution.Tf - Solution.TStart) / SEGMENTS;
+            double dt = (Solution.Tf - Solution.T0) / SEGMENTS;
 
             for (int i = 0; i <= SEGMENTS; i++)
             {
-                double t = Solution.TStart + dt * i;
+                double t = Solution.T0 + dt * i;
 
                 _trajectory.Add(Solution.R(t).V3ToWorldRotated() + MainBody.position);
             }

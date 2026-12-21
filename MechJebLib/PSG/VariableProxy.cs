@@ -15,14 +15,14 @@ namespace MechJebLib.PSG
         public readonly int TotalVariables;
         public readonly int TotalConstraints;
 
-        public VariableProxy(Problem problem, PhaseCollection phases, ITerminal terminal, int n)
+        public VariableProxy(PhaseCollection phases, ITerminal terminal, int n)
         {
             int idx = 0;
             int cons = 0;
 
             for (int p = 0; p < phases.Count; p++)
             {
-                var proxy = new PhaseProxy(problem, n, idx, p, phases[p]);
+                var proxy = new PhaseProxy(n, idx, p, phases[p]);
                 _proxies.Add(proxy);
                 idx += proxy.NumVars;
                 cons += proxy.NumConstraints;
@@ -31,6 +31,10 @@ namespace MechJebLib.PSG
             for (int p = 0; p < phases.Count; p++)
                 if (phases.IsDuringCoast(p))
                     cons += 1; // coast vanishing constraint
+
+            for (int p = 0; p < phases.Count; p++)
+                if (phases.HandsOverToGuidance(p))
+                    cons += 2; // the dynamic pressure and its rate at the handover to guidance
 
             cons += terminal.NumConstraints; // terminal constraints
 

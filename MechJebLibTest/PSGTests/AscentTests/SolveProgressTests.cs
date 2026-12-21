@@ -29,7 +29,7 @@ namespace MechJebLibTest.PSGTests.AscentTests
                     massContinuity: true)
                .Initial(new V3(365592.912061998, -475862.737003702, -1017.92554628857), new V3(138.749920001822, 106.593409136045, 5.05460467277035E-06),
                     new V3(0.608250428397881, -0.793743408918215, -0.00172494351863861), 0, MU, 600000)
-               .VerticalRise(RISE)
+               .PadStart(RISE)
                .SetTarget(700000, 700000, 700000, 0, 0, 0, 0, false, false, false)
                .OptimizerTimeout(timeoutMilliseconds)
                .Build();
@@ -44,7 +44,8 @@ namespace MechJebLibTest.PSGTests.AscentTests
             progress.Iterations.ShouldEqual(0);
         }
 
-        // the count made before the solve is the number of passes it then runs, and the last one adds throttling
+        // the count made before the solve is the number of passes it then runs, and the last one adds the pitchover of its pad
+        // start (in a vacuum, with no gravity turn after it)
         [Fact]
         private void AConvergedSolveEndsOnItsLastPass()
         {
@@ -55,7 +56,7 @@ namespace MechJebLibTest.PSGTests.AscentTests
             SolveProgress progress = ascent.GetProgress();
 
             progress.Pass.ShouldEqual(progress.PassCount);
-            progress.Name.ShouldEqual("adding throttling");
+            progress.Name.ShouldEqual("adding the pitchover");
             (progress.Iterations > 0).ShouldBeTrue();
             double.IsNaN(progress.Infeasibility).ShouldBeFalse();
             progress.PassLimitSeconds.ShouldEqual(Optimizer.DEFAULT_TIMEOUT / 1000.0);

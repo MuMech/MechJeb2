@@ -46,8 +46,10 @@ namespace MuMech
                     return "Optimizer: paused until liftoff";
                 case OptimizerState.VERTICAL_ASCENT:
                     return "Optimizer: paused for the vertical ascent, resumes when guidance takes over";
-                case OptimizerState.PITCH_PROGRAM:
-                    return "Optimizer: paused for the pitch program, resumes when guidance takes over";
+                case OptimizerState.PITCHOVER:
+                    return "Optimizer: paused for the pitchover, resumes when guidance takes over";
+                case OptimizerState.GRAVITY_TURN:
+                    return "Optimizer: paused for the gravity turn, resumes when guidance takes over";
                 case OptimizerState.JETTISON:
                     return "Optimizer: paused for the jettison, resumes in the burn";
                 case OptimizerState.AFTER_PHASE:
