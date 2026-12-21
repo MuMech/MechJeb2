@@ -228,6 +228,7 @@ namespace KodeKit
             });
             view.Refresh();
             syncs.Add(() => made.Sync());
+            Record(parent, go, target.Kind, made, Headless.StyleParts.RangeSlider, target: target);
             return view;
         }
     }

@@ -115,6 +115,13 @@ namespace KodeKit
             var box = (Image)input.targetGraphic;
             target.Model = model;
             w.LabelTarget(target, label);
+            // the field's node (recorded by the shared builder) takes the inline edit's model and name
+            KodeKit.Headless.SpecNode node = w.NodeOf(go);
+            if (node != null)
+            {
+                node.Model = model;
+                if (string.IsNullOrEmpty(node.Text)) node.Text = target.Label;
+            }
             inline = go.AddComponent<InlineEdit>();
             inline.Model = model;
             inline.Input = input;

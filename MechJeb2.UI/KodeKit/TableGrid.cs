@@ -56,6 +56,9 @@ namespace KodeKit
         {
             this.model = model;
             Root = KodeWindow.Row(parent);
+            // the row of columns is the table's node (no window is at hand here: found from the parent); the cells nest in it
+            KodeWindow.UnrecordIn(parent, Root.gameObject);
+            KodeWindow.RecordIn(parent, Root.gameObject, KodeKit.Headless.SpecKinds.Table, model);
             // columns at the top: a row's default centres them, so one shorter than the others would sit half a row lower
             Root.Spacing(0).ChildAlignment(TextAnchor.UpperLeft);
             // the grid has no scroll: in a parent shorter than its rows (a split's panel) it keeps their height and the parent clips

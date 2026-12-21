@@ -139,6 +139,9 @@ namespace KodeKit
             target.Control = Button;
             target.Model = Model;
             w.LabelTarget(target, rowLabel);
+            // the button is the drop-down's node (not a plain button's)
+            KodeWindow.UnrecordIn(parent, Button.gameObject);
+            w.Record(parent, Button.gameObject, target.Kind, Model, target: target);
             label = Button.GetComponentInChildren<TMP_Text>();
             // on the button, which outlives the popup: the lock waits for the closing key's release, and a closing window drops it
             keys = Button.gameObject.AddComponent<KeyboardScope>();
@@ -251,6 +254,8 @@ namespace KodeKit
                 });
             }
             UIButton next = KodeWindow.Button(arrows, ">", () => Model.Step(1, KodeWindow.Pointer));
+            // the arrow selector is the same drop-down drawn another way: its buttons and entry are not nodes of their own
+            KodeWindow.UnrecordIn(parent, arrows.gameObject);
             // the arrows fade through their button part; the entry is plain text, so its cell takes the fade
             CanvasGroup dimEntry = KodeWindow.CellOf(current).AddComponent<CanvasGroup>();
             bool useArrows = !UseArrowSelector();
@@ -489,6 +494,13 @@ namespace KodeKit
             // the removed target's label is the model's: give it again, so a language switch finds the new target
             Model.Label = null;
             window.LabelTarget(text, nameLabel);
+            // its node follows the target
+            KodeKit.Headless.SpecNode node = window.NodeOf(Button.gameObject);
+            if (node != null)
+            {
+                node.Target = text;
+                node.Model = Model;
+            }
             TextTarget = text;
             Model.UseText(getText, (t, source) =>
             {

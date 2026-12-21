@@ -31,6 +31,7 @@ namespace MuMech.UI
             Layout g = parent.Add<Layout>("Group");
             g.Horizontal().ControlChildSize(true, true).ChildForceExpand(false, false).Spacing(4).ChildAlignment(TextAnchor.MiddleLeft);
             g.Finish();
+            KodeWindow.RecordIn(parent, g.gameObject, KodeKit.Headless.SpecKinds.Row);
             return g;
         }
 

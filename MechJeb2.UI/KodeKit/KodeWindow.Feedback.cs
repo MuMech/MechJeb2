@@ -226,6 +226,7 @@ namespace KodeKit
                 model.Sync();
             });
             Tooltips.Add(row.gameObject, () => model.Text);
+            Record(parent, row.gameObject, SpecKinds.Pips, model);
             return row;
         }
 

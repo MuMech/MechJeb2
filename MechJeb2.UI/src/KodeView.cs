@@ -141,13 +141,10 @@ namespace MuMech.UI
             screenText = screenButton.GetComponentInChildren<TMP_Text>();
             screenTooltip = Localizer.Format("#MechJeb_NewUI_ScreenMove", 3 - Screen);
             Tooltips.Add(screenButton.gameObject, () => screenTooltip);
-            GameObject button = screenButton.gameObject;
-            button.SetActive(SideViewScreen.Available);
+            w.Visible(screenButton.gameObject, () => SideViewScreen.Available);
             w.AddSync(() =>
             {
-                bool available = SideViewScreen.Available;
-                if (button.activeSelf != available) button.SetActive(available);
-                if (available && Screen == 1 && SavedScreen == 2) MoveToScreen(2);
+                if (SideViewScreen.Available && Screen == 1 && SavedScreen == 2) MoveToScreen(2);
             });
         }
 
@@ -219,13 +216,7 @@ namespace MuMech.UI
             KodeWindow.Styled(webButton.gameObject, FitWebButton);
             webTooltip = Localizer.Format("#MechJeb_NewUI_WebOnly_ToWeb");
             Tooltips.Add(webButton.gameObject, () => webTooltip);
-            GameObject button = webButton.gameObject;
-            button.SetActive(KodeKit.Agent.AgentServer.ServesPages);
-            w.AddSync(() =>
-            {
-                bool available = KodeKit.Agent.AgentServer.ServesPages;
-                if (button.activeSelf != available) button.SetActive(available);
-            });
+            w.Visible(webButton.gameObject, () => KodeKit.Agent.AgentServer.ServesPages);
         }
 
         /// <summary>

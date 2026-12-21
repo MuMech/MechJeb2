@@ -25,6 +25,8 @@ namespace KodeKit
                 LabelTarget(model.Target, label);
             }
             model.Target.Control = view.Body;
+            // the body is where the fields go: they nest in it
+            Record(parent, view.Body.gameObject, model.Target.Kind, model, target: model.Target);
             return view;
         }
 

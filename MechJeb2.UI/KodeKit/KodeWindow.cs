@@ -6,6 +6,8 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
+using SpecKinds = KodeKit.Headless.SpecKinds;
+using SpecNode = KodeKit.Headless.SpecNode;
 
 namespace KodeKit
 {
@@ -361,6 +363,7 @@ namespace KodeKit
             IReadOnlyList<Headless.CommitTarget> all = Commits.Targets;
             for (int i = all.Count - 1; i >= 0; i--)
                 if (all[i].Control is Component c && c != null && c.transform.IsChildOf(root)) Commits.Remove(all[i]);
+            ForgetNodes(root);
         }
 
         /// <summary>The source a widget's own handler reports: <paramref name="own"/>, or the one a host imposes (<see cref="Headless.CommitPath.As"/>).</summary>
@@ -624,6 +627,7 @@ namespace KodeKit
             // the model's flags on that part; its disabled look comes from the slider (a CanvasGroup above it), so no control is bound
             new Headless.PartBinder(made).Bind(0, 0, sliderPart, (Selectable)null);
             syncs.Add(() => made.Sync());
+            Record(parent, go, target.Kind, made, Headless.StyleParts.Slider, target: target);
             return slider;
         }
 
@@ -636,6 +640,7 @@ namespace KodeKit
             l.Vertical().ControlChildSize(true, true).ChildForceExpand(true, false);
             l.FlexibleLayout(true, false);
             l.Finish();
+            RecordIn(parent, l.gameObject, SpecKinds.Panel);
             return l;
         }
 
@@ -703,6 +708,7 @@ namespace KodeKit
                 handleImage.color = new Color(th.Text.r, th.Text.g, th.Text.b, 0.6f);
             });
             ScrollAreaView.Attach(sv); // the model of the scroll area; its wheel step is the ScrollRect's sensitivity
+            RecordIn(parent, sv.gameObject, SpecKinds.Scroll);
             return sv;
         }
 
@@ -718,6 +724,7 @@ namespace KodeKit
             box.BackGround.sprite = null;
             box.BackGround.color = ListBackground;
             box.BackGround.enabled = true;
+            RecordIn(parent, box.gameObject, SpecKinds.Column);
             return box;
         }
 
@@ -771,6 +778,7 @@ namespace KodeKit
             // the selected state is the model's: the bar follows it, and the row's On comes from its part props
             m.SelectedChanged += on => bar.gameObject.SetActive(on);
             new Headless.PartBinder(m, Headless.StyleFlags.On).Bind(0, 0, part);
+            RecordIn(parent, b.gameObject, SpecKinds.Button, m, Headless.StyleParts.ListRow, text);
             return b;
         }
 
@@ -791,6 +799,7 @@ namespace KodeKit
             TMP_Text label = b.GetComponentInChildren<TMP_Text>();
             label.alignment = TextAlignmentOptions.Right;
             b.GetComponent<StyledPart>().Part = Headless.StyleParts.HeaderButton;
+            PartIn(parent, b.gameObject, Headless.StyleParts.HeaderButton);
             Styled(b.gameObject, th =>
             {
                 b.transform.Find("Separator").GetComponent<Image>().color = new Color(1, 1, 1, 0.25f);
@@ -904,7 +913,15 @@ namespace KodeKit
         Layout SectionCore(UIObject parent, string title, bool open, string key, bool lazy) => FoldSection(parent, title, open, key, lazy);
 
         /// <summary>A static text that wraps to the window width (help texts, long descriptions).</summary>
-        public static UIText Paragraph(UIObject parent, string text) => WrapToWidth(Label(parent, text, true));
+        public static UIText Paragraph(UIObject parent, string text)
+        {
+            UIText t = WrapToWidth(Label(parent, text, true));
+            // the label's own node becomes a paragraph's
+            UnrecordIn(parent, t.gameObject);
+            TMP_Text shownText = t.tmpText;
+            RecordIn(parent, t.gameObject, SpecKinds.Paragraph, text: text)?.ReadsValue(() => shownText != null ? shownText.text : null);
+            return t;
+        }
 
         /// <summary>A label wraps in the width its parent gives it: its text no longer widens the window, which it would on one line.</summary>
         public static UIText WrapToWidth(UIText t)
@@ -970,6 +987,7 @@ namespace KodeKit
             row.Horizontal().ControlChildSize(true, true).ChildForceExpand(false, false).Spacing(4).ChildAlignment(TextAnchor.MiddleLeft);
             row.FlexibleLayout(true, false);
             row.Finish();
+            RecordIn(parent, row.gameObject, SpecKinds.Row);
             return row;
         }
 
@@ -980,12 +998,23 @@ namespace KodeKit
             box.FlexibleLayout(true, false);
             box.Finish();
             Styled(box.gameObject, t => t.Box.ApplyImage(box.BackGround));
+            RecordIn(parent, box.gameObject, SpecKinds.Box);
             return box;
         }
 
-        public static void FlexibleSpace(UIObject parent) => parent.Add<UIEmpty>().FlexibleLayout(true, false).Finish();
+        public static void FlexibleSpace(UIObject parent)
+        {
+            UIEmpty e = parent.Add<UIEmpty>();
+            e.FlexibleLayout(true, false).Finish();
+            RecordIn(parent, e.gameObject, SpecKinds.Space);
+        }
 
-        public static void Space(UIObject parent, float w) => parent.Add<UIEmpty>().PreferredWidth(w).Finish();
+        public static void Space(UIObject parent, float w)
+        {
+            UIEmpty e = parent.Add<UIEmpty>();
+            e.PreferredWidth(w).Finish();
+            RecordIn(parent, e.gameObject, SpecKinds.Space);
+        }
 
         // ---- widgets ----
 
@@ -1003,6 +1032,9 @@ namespace KodeKit
                 th.ApplyText(t.tmpText);
                 lineLe.minHeight = th.LineHeight; // IMGUI pads labels to a fixed row height
             });
+            // its text as given, and as shown now (a view may set it as it runs)
+            TMP_Text shownText = t.tmpText;
+            RecordIn(parent, t.gameObject, SpecKinds.Label, text: text)?.ReadsValue(() => shownText != null ? shownText.text : null);
             return t;
         }
 
@@ -1046,6 +1078,14 @@ namespace KodeKit
                 le.preferredHeight = Mathf.Max(size.y, th.LineHeight);
                 if (!flexible) le.preferredWidth = size.x + 24;
             });
+            // a read-out: its value is what the cell shows now; its width comes from the template
+            SpecNode n = RecordIn(parent, cell.gameObject, SpecKinds.Readout);
+            if (n != null)
+            {
+                n.Template = text;
+                TMP_Text shown = t.tmpText;
+                n.ReadsValue(() => shown != null ? shown.text : null);
+            }
             return t;
         }
 
@@ -1164,6 +1204,7 @@ namespace KodeKit
             // its look is the theme's (above); the skin's "button" rules fade it whole while it is disabled. Registered after the
             // theme's restyle: a role (Role, BindRole) makes this same part whole, which must repaint after the theme's look
             StyledPart.Fade(b.gameObject, Headless.StyleParts.Button, button);
+            RecordIn(parent, b.gameObject, SpecKinds.Button, m, Headless.StyleParts.Button, text);
             return b;
         }
 
@@ -1374,6 +1415,9 @@ namespace KodeKit
 
             syncs.Add(() => model.Sync());
             if (green != null) ToneText(label, () => green() ? Tone.Good : Tone.Normal);
+            // one node for the row: the check box and its label are parts of it
+            UnrecordIn(parent, row.gameObject);
+            Record(parent, row.gameObject, target.Kind, model, Headless.StyleParts.CheckBox, target: target);
             return toggle;
         }
 
@@ -1405,6 +1449,9 @@ namespace KodeKit
             choice.ItemStyle = null;
             target.Model = choice;
             LabelTarget(target, name);
+            // the row is the selector's node, recorded before its two buttons and its label so they stay inside it
+            UnrecordIn(parent, row.gameObject);
+            Record(parent, row.gameObject, target.Kind, choice, target: target);
             Button(row, "<", () => choice.Step(-1, true, Pointer));
             BoundLabel(row, label, true).tmpText.alignment = TextAlignmentOptions.Center;
             Button(row, ">", () => choice.Step(1, true, Pointer));
@@ -1441,15 +1488,21 @@ namespace KodeKit
             var images = new Image[items.Length];
             // the cells' interactable from the model's Disabled (the choice's EnabledWhen); each cell's own part fades it from there
             var binder = new Headless.PartBinder(choice);
+            GameObject firstCell = null;
             for (int i = 0; i < items.Length; i++)
             {
                 int k = i;
                 UIButton b = Button(parent, items[i], () => choice.Press(Headless.ChoiceModel.ItemSlot, k, Pointer), true);
                 if (i == 0) target.Control = b;
+                if (i == 0) firstCell = b.gameObject;
                 if (padding > 0) Padded(b, padding);
                 images[i] = b.GetComponent<Image>();
                 binder.Bind(Headless.ChoiceModel.ItemSlot, i, (StyledPart)null, b.GetComponent<Button>());
+                // the cells are the choice's, not buttons of their own: one node stands for the grid, on its first cell
+                UnrecordIn(parent, b.gameObject);
             }
+            // spec: the grid has no container object (its cells sit in the parent), so its node's view is its first cell
+            Record(parent, firstCell, target.Kind, choice, target: target);
 
             // the green is written in the window's sync, a frame after the model changed: the buttons' own state tints (pressed,
             // selected) are written by the click itself, and a green written before them would be lost until the value changes again
@@ -1477,6 +1530,7 @@ namespace KodeKit
 
         public void Visible(GameObject go, Func<bool> visible)
         {
+            RecordVisible(go, visible);
             bool shown = visible();
             go.SetActive(shown);
             syncs.Add(() =>

@@ -140,6 +140,8 @@ namespace KodeKit
             boxLe.flexibleWidth = 1;
             boxLe.flexibleHeight = 0;
 
+            // the panels (recorded below, in order) nest in the split's node
+            Record(parent, box.gameObject, KodeKit.Headless.SpecKinds.Split, made);
             var view = box.gameObject.AddComponent<SplitView>();
             view.Area = (RectTransform)box.transform;
             view.Model = made;

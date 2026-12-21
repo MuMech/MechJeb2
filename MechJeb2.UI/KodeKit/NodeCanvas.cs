@@ -586,6 +586,7 @@ namespace KodeKit
             var img = go.GetComponent<Image>() ?? go.AddComponent<Image>();
             StyledPart.Add(go, Headless.StyleParts.CanvasArea, img);
             go.AddComponent<RectMask2D>();
+            Record(parent, go, KodeKit.Headless.SpecKinds.Canvas, model, Headless.StyleParts.CanvasArea);
             return new NodeCanvasView(this, (RectTransform)go.transform, model);
         }
     }

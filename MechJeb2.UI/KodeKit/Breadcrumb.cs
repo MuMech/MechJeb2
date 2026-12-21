@@ -115,6 +115,8 @@ namespace KodeKit
             while (separators.Count <= n)
             {
                 UIText t = KodeWindow.Label(Row, "›");
+                // a separator is part of the breadcrumb, not a label of the window
+                KodeWindow.UnrecordIn(Row, t.gameObject);
                 KodeWindow.Styled(t.gameObject, th => t.tmpText.color = th.Dim);
                 separators.Add(t);
             }
@@ -197,6 +199,9 @@ namespace KodeKit
             model.MoreLabel = Loc(KodeKitHost.LocPrefix + "BreadcrumbMore");
             Layout row = Row(parent);
             row.Spacing(2);
+            // the row is the breadcrumb's node; its crumbs are the model's places
+            UnrecordIn(parent, row.gameObject);
+            Record(parent, row.gameObject, KodeKit.Headless.SpecKinds.Custom, model);
             return new BreadcrumbView(this, row, model);
         }
     }

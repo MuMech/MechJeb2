@@ -151,6 +151,9 @@ namespace KodeKit
             // its description's label: the window's title unless the host named the graph
             if (string.IsNullOrEmpty(View.Label)) View.Label = w.Behaviour.Frame.Label;
             area = KodeWindow.Row(parent);
+            // the plot's row is the graph's node (its viewport is the model); the scrollbar row and follow switch under it stay their own
+            KodeWindow.UnrecordIn(parent, area.gameObject);
+            w.Record(parent, area.gameObject, KodeKit.Headless.SpecKinds.Canvas, View);
             // Y labels column, fixed width, absolute positions
             RectTransform labels = Graphs.Surface(area, 70, height, "YLabels");
             builtHeight = height;
@@ -989,6 +992,9 @@ namespace KodeKit
                 () => target.BeginGroup(true), target.EndGroup) { Label = label };
             target.Model = model;
             Layout top = KodeWindow.Row(parent);
+            // the picker is one node, on its square row (its channel bars and swatch rows below it are its parts, not nodes)
+            KodeWindow.UnrecordIn(parent, top.gameObject);
+            w.Record(parent, top.gameObject, target.Kind, model, text: label, target: target);
 
             RectTransform svArea = Graphs.Surface(top, SV, SV, "SV");
             sv = new Texture2D(SV, SV, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
@@ -1024,6 +1030,7 @@ namespace KodeKit
                 var part = (Headless.ColorPart)(3 + ch);
                 Grouped(img.gameObject.AddComponent<PickArea>(), part).Picked = n => model.Pick(part, n.x, n.y, KodeWindow.Pointer);
                 rgbaMarkers[c] = Marker(bar);
+                KodeWindow.UnrecordIn(parent, row.gameObject);
             }
 
             model.ValueChanged += _ => Repaint();
@@ -1097,6 +1104,8 @@ namespace KodeKit
                 KodeWindow.Label(presetRow, KodeKitHost.LocPrefix + "ColorPresets");
                 recentRow = KodeWindow.Row(swatchBox);
                 KodeWindow.Label(recentRow, KodeKitHost.LocPrefix + "ColorRecent");
+                // the swatch rows are the picker's parts, not nodes of their own
+                KodeWindow.UnrecordIn(host, swatchBox.gameObject);
                 model.PartsChanged += ShowSwatches;
                 // the host's history outlives the picker: its Changed would keep the model (and the view) alive for the session
                 swatchBox.gameObject.AddComponent<SwatchBoxLifetime>().Destroyed = () =>

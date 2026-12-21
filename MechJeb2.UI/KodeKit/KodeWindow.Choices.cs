@@ -3,6 +3,7 @@ using KodeUI;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
+using SpecNode = KodeKit.Headless.SpecNode;
 
 namespace KodeKit
 {
@@ -62,6 +63,9 @@ namespace KodeKit
             target.Model = group;
             LabelTarget(target, rowLabel);
             Behaviour.AddRelocalize(ItemLabels);
+            // the box is the group's node; its cells (recorded inside it) are its items, dropped at the end
+            UnrecordIn(parent, box.gameObject);
+            SpecNode node = Record(parent, box.gameObject, target.Kind, group, target: target);
 
             var binder = new Headless.PartBinder(group);
             for (int i = 0; i < items.Length; i++)
@@ -77,6 +81,7 @@ namespace KodeKit
 
             // a change from outside (the host's own selection) repaints at once, through the binder
             syncs.Add(() => group.Sync());
+            ClearChildren(node);
             return box;
         }
 
@@ -92,8 +97,11 @@ namespace KodeKit
         {
             string shown = label ?? LabelBefore(parent);
             Layout grid = UniformGrid(parent, Math.Max(1, columns));
+            // the grid object is the choice's node, not a node of its own: the one the cells' factory records moves onto it
+            UnrecordIn(parent, grid.gameObject);
             SelectionGrid(grid, items, get, set, out model, padding, shown);
             model.Columns = Math.Max(1, columns);
+            Rebind(Spec.Find(model), grid.gameObject);
             return grid;
         }
     }

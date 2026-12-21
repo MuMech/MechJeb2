@@ -80,6 +80,9 @@ namespace KodeKit
             model = time;
             input.onSubmit.AddListener(_ => entered = true);
             w.LabelTarget(target, label);
+            // the field's node (recorded by the shared builder) takes the name
+            KodeKit.Headless.SpecNode fieldNode = w.NodeOf(input.gameObject);
+            if (fieldNode != null && string.IsNullOrEmpty(fieldNode.Text)) fieldNode.Text = target.Label;
             Segments(w, time);
 
             var shown = input.GetComponent<FieldText>();

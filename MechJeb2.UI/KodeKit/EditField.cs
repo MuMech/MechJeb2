@@ -248,6 +248,9 @@ namespace KodeKit
                 : Field(w, parent, target, width, kind, (begin, end) =>
                     new Headless.TextFieldModel(get, target.Set, Headless.TextCommit.AsTyped, null, valid, null, null, begin, end));
             w.LabelTarget(target, label);
+            // named after it was built: its node takes the name
+            KodeKit.Headless.SpecNode node = w.NodeOf(f.gameObject);
+            if (node != null && string.IsNullOrEmpty(node.Text)) node.Text = target.Label;
             return f;
         }
 
@@ -382,6 +385,8 @@ namespace KodeKit
             var shown = f.gameObject.AddComponent<FieldText>();
             shown.Model = model;
             BindField(w, f, input, model, target.Model, fieldPart);
+            // the field's node: its target's kind and model (a number field's is the number model, set by now)
+            w.Record(parent, f.gameObject, target.Kind, target.Model, Headless.StyleParts.Field, target: target);
 
             bool pushing = false;
             // shows a text the model holds without handing it back to the model

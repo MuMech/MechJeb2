@@ -462,6 +462,9 @@ namespace MuMech.UI
             contentsList = VirtualList.ListRows(w, r, 200, edited.items.Count, i => edited.items[i].ListName, i => ed.selectedItemIndex = i, BindContentsRow);
             itemsTarget = w.Target("ItemList", ItemCount, _ => { }, "#MechJeb_WindowEd_label3");
             itemsTarget.Control = contentsList.View;
+            // the list's node in the window's description carries the edits' target
+            KodeKit.Headless.SpecNode listNode = w.NodeOf(contentsList.View.gameObject);
+            if (listNode != null) listNode.Target = itemsTarget;
             itemsTarget.State = new ItemsState(this);
             reorder = new ReorderModel(() => edited.items.Count, MoveItem);
             // the list's edits, for a host (the agent bridge): moves, and adds from the registry list (made below)

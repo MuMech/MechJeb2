@@ -1,0 +1,321 @@
+using System;
+using System.Collections.Generic;
+
+namespace KodeKit.Headless
+{
+    /// <summary>A part of a window as a view holds it: the <see cref="SpecNode"/> its factory recorded.</summary>
+    public interface IPart
+    {
+        SpecNode Node { get; }
+    }
+
+    /// <summary>What a node of a kind must carry for its description to be complete (<see cref="SpecNode.Missing"/>).</summary>
+    [Flags]
+    public enum SpecNeeds
+    {
+        None = 0,
+
+        /// <summary>The headless model the factory made (a value widget's, a button's, a fold's).</summary>
+        Model = 1,
+
+        /// <summary>The commit target the widget's edits take.</summary>
+        Target = 2,
+
+        /// <summary>Its text: a '#key' or a literal (a label's, a button's, a section's title).</summary>
+        Text = 4,
+
+        /// <summary>The style part its look is painted as.</summary>
+        Part = 8,
+
+        /// <summary>Its value now, as shown (a read-out).</summary>
+        Value = 16
+    }
+
+    /// <summary>
+    /// The node kinds a window's factories record, and what each must carry. A value widget's kind is its commit target's
+    /// (<see cref="CommitTarget.Kind"/>); the rest are named here. Another mod registers its own kind with <see cref="Register"/>.
+    /// </summary>
+    public static class SpecKinds
+    {
+        public const string Window = "window";
+        public const string Row = "row";
+        public const string Column = "column";
+        public const string Box = "box";
+        public const string Grid = "grid";
+        public const string Section = "section";
+        public const string Group = "group";
+        public const string Panel = "panel";
+        public const string Scroll = "scroll";
+        public const string Label = "label";
+        public const string Header = "header";
+        public const string Paragraph = "paragraph";
+        public const string Readout = "readout";
+        public const string Rule = "rule";
+        public const string Space = "space";
+        public const string Button = "button";
+        public const string Bar = "bar";
+        public const string Meter = "meter";
+        public const string Pips = "pips";
+        public const string Status = "status";
+        public const string Badge = "badge";
+        public const string Table = "table";
+
+        /// <summary>A virtual list: its rows are pooled views of its model's items, not nodes of their own.</summary>
+        public const string List = "list";
+        public const string Split = "split";
+        public const string Canvas = "canvas";
+        public const string Custom = "custom";
+
+        static readonly Dictionary<string, SpecNeeds> needs = new Dictionary<string, SpecNeeds>
+        {
+            { Window, SpecNeeds.Text },
+            { Row, SpecNeeds.None },
+            { Column, SpecNeeds.None },
+            { Box, SpecNeeds.None },
+            { Grid, SpecNeeds.None },
+            { Section, SpecNeeds.Model | SpecNeeds.Text | SpecNeeds.Part },
+            { Group, SpecNeeds.Model | SpecNeeds.Text | SpecNeeds.Part },
+            { Panel, SpecNeeds.None },
+            { Scroll, SpecNeeds.None },
+            { Label, SpecNeeds.Text },
+            { Header, SpecNeeds.Text },
+            { Paragraph, SpecNeeds.Text },
+            { Readout, SpecNeeds.Value },
+            { Rule, SpecNeeds.None },
+            { Space, SpecNeeds.None },
+            { Button, SpecNeeds.Model | SpecNeeds.Part },
+            { Bar, SpecNeeds.Model },
+            { Meter, SpecNeeds.Model },
+            { Pips, SpecNeeds.Model },
+            { Status, SpecNeeds.Model },
+            { Badge, SpecNeeds.Text },
+            { Table, SpecNeeds.Model },
+            { List, SpecNeeds.Model },
+            { Split, SpecNeeds.Model },
+            { Canvas, SpecNeeds.Model },
+            { Custom, SpecNeeds.None }
+        };
+
+        /// <summary>What a node of <paramref name="kind"/> must carry; a value widget (any kind not named here) needs its model and target.</summary>
+        public static SpecNeeds Needs(string kind) =>
+            kind != null && needs.TryGetValue(kind, out SpecNeeds n) ? n : SpecNeeds.Model | SpecNeeds.Target;
+
+        /// <summary>Whether <paramref name="kind"/> is a structural or display kind named here (else a value widget's or a mod's).</summary>
+        public static bool IsNamed(string kind) => kind != null && needs.ContainsKey(kind);
+
+        /// <summary>The kinds named here.</summary>
+        public static IEnumerable<string> Named => needs.Keys;
+
+        /// <summary>Registers a mod's own node kind and what it must carry (a kind already named keeps its needs).</summary>
+        public static void Register(string kind, SpecNeeds what)
+        {
+            if (string.IsNullOrEmpty(kind)) throw new ArgumentException("a kind needs a name", nameof(kind));
+            if (!needs.ContainsKey(kind)) needs.Add(kind, what);
+        }
+    }
+
+    /// <summary>
+    /// One node of a <see cref="WindowSpec"/>: what a factory made (its kind, model, commit target, style part, text and
+    /// visibility) and the nodes inside it, in order. It holds no Unity type: a renderer keeps its own object in
+    /// <see cref="View"/>, opaque here.
+    /// </summary>
+    [NotAWidget("data: one node of a window's description, which a renderer draws")]
+    public sealed class SpecNode : IPart
+    {
+        readonly List<SpecNode> children = new List<SpecNode>();
+        Func<bool>[] visible = Array.Empty<Func<bool>>();
+
+        internal SpecNode(WindowSpec spec, SpecNode parent, string kind)
+        {
+            Spec = spec;
+            Parent = parent;
+            Kind = kind ?? throw new ArgumentNullException(nameof(kind));
+        }
+
+        SpecNode IPart.Node => this;
+
+        public WindowSpec Spec { get; }
+
+        /// <summary>The node it sits in (null: the window's root).</summary>
+        public SpecNode Parent { get; private set; }
+
+        public string Kind { get; }
+
+        public IReadOnlyList<SpecNode> Children => children;
+
+        /// <summary>The headless model its factory made (null: none).</summary>
+        public object Model { get; set; }
+
+        /// <summary>The commit target its edits take (null: none).</summary>
+        public CommitTarget Target { get; set; }
+
+        /// <summary>The style part its look is painted as (<see cref="StyleParts"/>; null: none).</summary>
+        public string Part { get; set; }
+
+        /// <summary>Its text: a '#key' (localized where it is drawn) or a literal.</summary>
+        public string Text { get; set; }
+
+        /// <summary>For a fixed-width cell, the text its width is sized from (a '#key' or a literal; null: sized by its text).</summary>
+        public string Template { get; set; }
+
+        /// <summary>Reads its value now, as shown (a read-out's text; null: none). Set with <see cref="ReadsValue"/>.</summary>
+        public Func<string> Value { get; private set; }
+
+        /// <summary>Gives the function its value is read with (a read-out's text as shown).</summary>
+        public SpecNode ReadsValue(Func<string> value)
+        {
+            Value = value;
+            return this;
+        }
+
+        /// <summary>The renderer's own object for it (the uGUI renderer's GameObject; null: not drawn).</summary>
+        public object View { get; set; }
+
+        /// <summary>Whether it was removed from its window (a rebuilt section's old content).</summary>
+        public bool Removed { get; private set; }
+
+        /// <summary>Whether its own visibility conditions hold now (none: shown). Its parents' are <see cref="Shown"/>'s.</summary>
+        public bool VisibleNow
+        {
+            get
+            {
+                for (int i = 0; i < visible.Length; i++)
+                    if (!visible[i]())
+                        return false;
+                return true;
+            }
+        }
+
+        /// <summary>Whether it is shown now: not removed, and its visibility and every parent's hold.</summary>
+        public bool Shown
+        {
+            get
+            {
+                for (SpecNode n = this; n != null; n = n.Parent)
+                    if (n.Removed || !n.VisibleNow)
+                        return false;
+                return true;
+            }
+        }
+
+        /// <summary>Whether a visibility condition was given (<see cref="AddVisible"/>).</summary>
+        public bool HasVisibility => visible.Length > 0;
+
+        /// <summary>Adds a condition it is shown on (all must hold).</summary>
+        public void AddVisible(Func<bool> condition)
+        {
+            if (condition == null) throw new ArgumentNullException(nameof(condition));
+            var v = new Func<bool>[visible.Length + 1];
+            Array.Copy(visible, v, visible.Length);
+            v[visible.Length] = condition;
+            visible = v;
+        }
+
+        /// <summary>Records a node of <paramref name="kind"/> as its last child.</summary>
+        public SpecNode Add(string kind)
+        {
+            var n = new SpecNode(Spec, this, kind);
+            children.Add(n);
+            Spec.Changed();
+            return n;
+        }
+
+        /// <summary>Takes it and everything inside it out of its window (a section rebuilt, a row destroyed).</summary>
+        public void Remove()
+        {
+            if (Removed) return;
+            MarkRemoved();
+            Parent?.children.Remove(this);
+            Spec.Changed();
+        }
+
+        void MarkRemoved()
+        {
+            Removed = true;
+            foreach (SpecNode c in children) c.MarkRemoved();
+        }
+
+        /// <summary>What a node of its kind must carry and it doesn't (<see cref="SpecKinds.Needs"/>; None: its description is complete).</summary>
+        public SpecNeeds Missing
+        {
+            get
+            {
+                SpecNeeds need = SpecKinds.Needs(Kind), missing = SpecNeeds.None;
+                if ((need & SpecNeeds.Model) != 0 && Model == null) missing |= SpecNeeds.Model;
+                if ((need & SpecNeeds.Target) != 0 && Target == null) missing |= SpecNeeds.Target;
+                // a text the view sets as it runs is read through Value
+                if ((need & SpecNeeds.Text) != 0 && string.IsNullOrEmpty(Text) && Value == null) missing |= SpecNeeds.Text;
+                if ((need & SpecNeeds.Part) != 0 && string.IsNullOrEmpty(Part)) missing |= SpecNeeds.Part;
+                if ((need & SpecNeeds.Value) != 0 && Value == null) missing |= SpecNeeds.Value;
+                return missing;
+            }
+        }
+
+        /// <summary>Its position from the root, as child indexes ("" for the root, "0/2/1" below it).</summary>
+        public string Path
+        {
+            get
+            {
+                if (Parent == null) return "";
+                string up = Parent.Path;
+                int i = Parent.children.IndexOf(this);
+                return up.Length == 0 ? i.ToString(System.Globalization.CultureInfo.InvariantCulture) : up + "/" + i.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
+        }
+
+        /// <summary>It and every node inside it, depth first, in order.</summary>
+        public IEnumerable<SpecNode> Descendants()
+        {
+            yield return this;
+            foreach (SpecNode c in children)
+            foreach (SpecNode d in c.Descendants())
+                yield return d;
+        }
+
+        public override string ToString() => Kind + (Text != null ? " \"" + Text + "\"" : "") + (Part != null ? " [" + Part + "]" : "");
+    }
+
+    /// <summary>
+    /// What a window contains, as data: the tree its factories record, each node with its kind, model, commit target, style part,
+    /// text and visibility. Built once with the window (never per frame); a renderer draws it, the agent bridge and the web page
+    /// read it. It holds no Unity type.
+    /// </summary>
+    [NotAWidget("data: a window's description, which a renderer draws")]
+    public sealed class WindowSpec
+    {
+        public WindowSpec(string title)
+        {
+            Root = new SpecNode(this, null, SpecKinds.Window) { Text = title };
+        }
+
+        public SpecNode Root { get; }
+
+        /// <summary>Moves whenever a node is added or removed.</summary>
+        public int Version { get; private set; }
+
+        internal void Changed() => Version++;
+
+        /// <summary>Every node, depth first.</summary>
+        public IEnumerable<SpecNode> All => Root.Descendants();
+
+        /// <summary>The node whose model is <paramref name="model"/> (null: none).</summary>
+        public SpecNode Find(object model)
+        {
+            if (model == null) return null;
+            foreach (SpecNode n in All)
+                if (ReferenceEquals(n.Model, model))
+                    return n;
+            return null;
+        }
+
+        /// <summary>The node whose commit target is <paramref name="target"/> (null: none).</summary>
+        public SpecNode FindTarget(CommitTarget target)
+        {
+            if (target == null) return null;
+            foreach (SpecNode n in All)
+                if (ReferenceEquals(n.Target, target))
+                    return n;
+            return null;
+        }
+    }
+}

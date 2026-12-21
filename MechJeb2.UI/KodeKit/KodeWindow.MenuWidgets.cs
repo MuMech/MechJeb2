@@ -72,6 +72,9 @@ namespace KodeKit
             // binder; a trigger's enabled function is the host's, so the binder paints again every frame (no allocation)
             view.Binder = new Headless.PartBinder(m, Headless.StyleStates.FromModel, Headless.StyleFlags.Highlighted);
             syncs.Add(view.Binder.Repaint);
+            // the row is the bar's node (a custom kind: no bar of triggers among the named ones); its triggers nest in it as added
+            UnrecordIn(parent, row.gameObject);
+            Record(parent, row.gameObject, SpecKinds.Custom, m, text: label);
             return view;
         }
 
@@ -121,6 +124,9 @@ namespace KodeKit
             host.Exempt = new[] { (RectTransform)arrow.transform };
             host.Window = this;
             host.Attach();
+            // the row is the split button's node; its main part and arrow are the model's slots, not buttons of their own
+            UnrecordIn(parent, row.gameObject);
+            Record(parent, row.gameObject, SpecKinds.Custom, split, text: label);
             return row;
         }
 
@@ -559,6 +565,11 @@ namespace KodeKit
             KodeWindow.Styled(panel.gameObject, th => th.Window.ApplyImage(panel.BackGround));
             panelRt = panel.rectTransform;
             if (MinWidth > 0) panel.gameObject.AddComponent<LayoutElement>().minWidth = MinWidth;
+
+            // spec: the panel is a node under the trigger's; it lives on the overlay canvas, so what a static factory builds in it (no
+            // window found from there) is not recorded, and what a window's own factories build in it nests in this node
+            UIButton triggerButton = GetComponent<UIButton>();
+            if (triggerButton != null) Window.Record(triggerButton, panel.gameObject, SpecKinds.Panel, Model);
 
             int before = Window.SyncCount;
             Build(panel);
