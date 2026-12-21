@@ -1,4 +1,5 @@
 using KodeKit;
+using KodeKit.Headless;
 using KodeUI;
 using KSP.Localization;
 using TMPro;
@@ -148,8 +149,9 @@ namespace MuMech.UI
             KodeWindow.NameButton(screenButton, "#MechJeb_NewUI_Label_Screen");
             screenText = screenButton.GetComponentInChildren<TMP_Text>();
             screenTooltip = Localizer.Format("#MechJeb_NewUI_ScreenMove", 3 - Screen);
-            Tooltips.Add(screenButton.gameObject, () => screenTooltip);
-            w.Visible(screenButton.gameObject, () => SideViewScreen.Available);
+            IPart screen = KodeWindow.PartOf(screenButton);
+            KodeWindow.Tooltip(screen, () => screenTooltip);
+            w.Visible(screen, () => SideViewScreen.Available);
             w.AddSync(() =>
             {
                 if (SideViewScreen.Available && Screen == 1 && SavedScreen == 2) MoveToScreen(2);
@@ -223,8 +225,9 @@ namespace MuMech.UI
             webSize = webButton.GetComponent<UnityEngine.UI.LayoutElement>();
             KodeWindow.Styled(webButton.gameObject, FitWebButton);
             webTooltip = Localizer.Format("#MechJeb_NewUI_WebOnly_ToWeb");
-            Tooltips.Add(webButton.gameObject, () => webTooltip);
-            w.Visible(webButton.gameObject, () => KodeKit.Agent.AgentServer.ServesPages);
+            IPart web = KodeWindow.PartOf(webButton);
+            KodeWindow.Tooltip(web, () => webTooltip);
+            w.Visible(web, () => KodeKit.Agent.AgentServer.ServesPages);
         }
 
         /// <summary>
