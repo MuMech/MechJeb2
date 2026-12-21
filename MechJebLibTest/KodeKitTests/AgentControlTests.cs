@@ -171,6 +171,11 @@ namespace MechJebLibTest.KodeKitTests
             // fit measures the drawn cells: the grid's act, not the model's
             a.Run(null, "resize", new[] { "A", "fit" }, ChangeSource.Agent, out refusal);
             Assert.NotNull(refusal);
+            // an unknown action names the table's actions, with or without arguments
+            a.Run(null, "bogus", new string[0], ChangeSource.Agent, out refusal);
+            Assert.Equal("a table takes select, hide, sort or resize", refusal);
+            a.Run(null, "select", new string[0], ChangeSource.Agent, out refusal);
+            Assert.Equal("select takes a row number", refusal);
         }
 
         [Fact]

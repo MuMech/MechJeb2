@@ -262,7 +262,9 @@ namespace KodeKit.Headless
             {
                 if (action == "sort") return "sort takes a column's header, then asc, desc or none (omitted: the next in the press's cycle)";
                 if (action == "resize") return "resize takes a column's header, then a width in layout units or fit";
-                return action + " takes a " + (action == "hide" ? "column's header" : "row number");
+                if (action == "hide") return "hide takes a column's header";
+                if (action == "select") return "select takes a row number";
+                return "a table takes select, hide, sort or resize";
             }
             if (action == "select")
             {
