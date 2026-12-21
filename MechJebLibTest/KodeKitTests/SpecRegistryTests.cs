@@ -85,6 +85,53 @@ namespace MechJebLibTest.KodeKitTests
         }
 
         [Fact]
+        public void ReplacingAKindWithKodeKitsOwnFunctionRestoresIt()
+        {
+            SpecRegistry<Func<string>> r = Registry();
+            // not replaced: KodeKit's own given back changes nothing, and no factory is sent to a lookup for good
+            r.Replace(SpecKinds.Badge, r.Default(SpecKinds.Badge));
+            Assert.False(r.IsReplaced(SpecKinds.Badge));
+            Assert.False(r.AnyReplaced);
+            // replaced, then KodeKit's own given back: restored, the count back to none
+            r.Replace(SpecKinds.Badge, () => "mod badge");
+            r.Replace(SpecKinds.Label, () => "mod label");
+            r.Replace(SpecKinds.Badge, r.Default(SpecKinds.Badge));
+            Assert.False(r.IsReplaced(SpecKinds.Badge));
+            Assert.True(r.AnyReplaced);
+            Assert.Equal("kodekit badge", r.Of(SpecKinds.Badge)());
+            r.Replace(SpecKinds.Label, r.Default(SpecKinds.Label));
+            Assert.False(r.AnyReplaced);
+            // replaced again after: counted once
+            r.Replace(SpecKinds.Badge, () => "again");
+            Assert.True(r.IsReplaced(SpecKinds.Badge));
+            r.Restore(SpecKinds.Badge);
+            Assert.False(r.AnyReplaced);
+        }
+
+        [Fact]
+        public void ANodeMovesIntoAnotherOfItsWindowWithWhatItHolds()
+        {
+            // what Draw does with KodeKit's container inside a replacement's own object: it becomes the drawn node's body
+            var spec = new WindowSpec("spike");
+            SpecNode drawn = spec.Root.Add(SpecKinds.Row);
+            SpecNode wrap = spec.Root.Add(SpecKinds.Row);
+            SpecNode inner = wrap.Add(SpecKinds.Row);
+            SpecNode cell = inner.Add(SpecKinds.Label);
+            inner.MoveInto(drawn);
+            Assert.Same(drawn, inner.Parent);
+            Assert.Equal(new[] { inner }, drawn.Children);
+            Assert.Empty(wrap.Children);
+            Assert.Same(inner, cell.Parent);
+            wrap.Remove();
+            Assert.False(inner.Removed);
+            // not into itself or a node inside it, nor into another window
+            drawn.MoveInto(cell);
+            Assert.Same(spec.Root, drawn.Parent);
+            drawn.MoveInto(new WindowSpec("other").Root);
+            Assert.Same(spec.Root, drawn.Parent);
+        }
+
+        [Fact]
         public void OnlyKodeKitsKindsWithAFunctionAreReplacedAndOnlyAModsKindsRegistered()
         {
             SpecRegistry<Func<string>> r = Registry();

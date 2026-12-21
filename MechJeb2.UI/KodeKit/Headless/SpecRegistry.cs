@@ -48,13 +48,19 @@ namespace KodeKit.Headless
 
         /// <summary>
         /// Replaces the function of one of KodeKit's own kinds that has one: <see cref="Of"/> returns <paramref name="function"/> from
-        /// now on, until <see cref="Restore"/>. Its nodes keep what they must carry.
+        /// now on, until <see cref="Restore"/>. Its nodes keep what they must carry. Replacing it with KodeKit's own (<see cref="Default"/>)
+        /// restores it.
         /// </summary>
         public void Replace(string kind, T function)
         {
             if (kind == null || !own.TryGetValue(kind, out T mine))
                 throw new ArgumentException("\"" + kind + "\" is no kind of KodeKit's with a function to replace (Register adds a mod's own)", nameof(kind));
             if (function == null) throw new ArgumentNullException(nameof(function));
+            if (Equals(function, mine))
+            {
+                Restore(kind);
+                return;
+            }
             if (current[kind] == mine) replaced++;
             current[kind] = function;
         }

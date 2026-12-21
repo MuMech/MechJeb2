@@ -329,12 +329,25 @@ window.Visible(dial, () => model.Enabled);
   does. A mod can't register one of these kinds; a kind with no renderer throws. The kinds a factory draws alone (a scroll list,
   a table, a meter …) are in `SpecKinds.NotDrawn`, with the reason.
 - To draw one of KodeKit's kinds your way everywhere, replace its renderer: `SpecRenderers.Replace("Slider", render)`. From then
-  on `Draw` and that kind's `IPart` factories (`window.Slider(part, …)`, in every view, MechJeb's included) draw its nodes with
-  yours, from a node that carries what the factory was given (a `SpecArgs`, its text, its style part, a read-out's value). A
-  factory that hands out the widget's model (`out SliderModel`) takes it from the node: set your model and its commit target on it
-  (`node.Model`, `node.Target`), as KodeKit's factories record theirs. `SpecRenderers.Default(kind)` draws KodeKit's own (to wrap
-  it), and `SpecRenderers.Restore(kind)` puts it back for the windows built after. The `UIObject` factories always build
-  KodeKit's own. Nothing changes while nothing is replaced: a factory reads one flag and builds as before.
+  on `Draw` and that kind's `IPart` factories (`window.Slider(part, …)`, in every view built with this copy of KodeKit: a
+  replacement is your copy's, like your theme) draw its nodes with yours, from a node that carries what the factory was given (a
+  `SpecArgs`, its text, its style part, a read-out's value). `SpecRenderers.Default(kind)` draws KodeKit's own (to wrap it), and
+  `SpecRenderers.Restore(kind)` (or `Replace(kind, SpecRenderers.Default(kind))`) puts it back for the windows built after. The
+  `UIObject` factories always build KodeKit's own. Nothing changes while nothing is replaced: a factory reads one flag and builds
+  as before.
+  - Build the widget in `KodeWindow.UI(parent)` and return its object: `Draw` throws if the object is not inside that part.
+  - While your replacement runs, that kind's `IPart` factories and `Draw` build KodeKit's own: a `row` replacement may call
+    `KodeWindow.Row(part)` for the row it dresses, with no loop back into itself.
+  - Returning KodeKit's own widget (what `Default` or the factory built): its node stands for it. Returning an object of your own
+    around it (a slider in a row of yours): the node takes what KodeKit's node inside carries (its model, commit target, name,
+    tooltip, value), and a container's content (a section's body, the row you wrapped) stays where the node's children are drawn.
+    A name (`KodeWindow.NameButton`) or tooltip given your object before you return it is the node's.
+  - Building no KodeKit widget of that kind: for a control kind, set its model and commit target on the node yourself
+    (`node.Model`, `node.Target`), as KodeKit's factories record theirs; a factory that hands out the model (`out SliderModel`)
+    takes it from there, and throws without it. For a container whose children go in an object inside the one you return (a
+    frame around a content panel), give the node that object as its body: `SpecNode body = node.Add(SpecKinds.Panel);
+    body.View = content.gameObject; node.Body = body;` — `KodeWindow.UI` of the part `Draw` returns is then `content`, and what is
+    drawn into it is recorded inside the body.
 
 ### Driving it from Claude Code (MCP)
 
@@ -451,7 +464,7 @@ Every later break adds a dated line at the top of this list: what changed, and w
   metrics and rules, the style part names, and the widget-of-your-own and bridge extension points; a change to any of them gets a
   line here.
 
-- **2026-12-21: every widget kind KodeKit draws goes through the uGUI renderer, and a mod can replace one.** Nothing breaks: the factories build what they built. `SpecRenderers` now draws 29 kinds (`SpecKinds.Drawn`), the containers, displays and choice and value widgets too; `window.Draw` draws each from a `SpecArgs` model (a `ValueBinding` or an `Action` still reads as one). `SpecRenderers.Replace(kind, render)` and `Restore(kind)` replace the renderer of one of them, for `Draw` and for that kind's `IPart` factories (step 6, "Your own widget on the bridge"). `SpecKinds.NotDrawn` lists the kinds a factory draws alone, with the reason. `SpecRegistry<T>` is the per-kind registry both renderers use (`SpecRecorders.Kinds` lists the headless one's).
+- **2026-12-21: every widget kind KodeKit draws goes through the uGUI renderer, and a mod can replace one.** Nothing breaks: the factories build what they built. `SpecRenderers` now draws 29 kinds (`SpecKinds.Drawn`), the containers, displays and choice and value widgets too; `window.Draw` draws each from a `SpecArgs` model (a `ValueBinding` or an `Action` still reads as one). `SpecRenderers.Replace(kind, render)` and `Restore(kind)` replace the renderer of one of them, for `Draw` and for that kind's `IPart` factories in the views built with your copy of KodeKit (step 6, "Your own widget on the bridge"); inside a replacement its kind's factories build KodeKit's own, a replacement that wraps KodeKit's widget in its own object hands its node KodeKit's model and target, and `Draw` throws when a renderer returns an object outside its part. `SpecKinds.NotDrawn` lists the kinds a factory draws alone, with the reason. `SpecRegistry<T>` is the per-kind registry both renderers use (`SpecRecorders.Kinds` lists the headless one's).
 
 - **2026-12-21: each model declares its agent surface (`IAgentControl`).** Nothing breaks: the bridge lists and drives every control as before, protocol 2 unchanged. `ControlInfo.Of` and `ControlActions.Run` ask the model a target draws (`KodeKit.Headless.IAgentControl`: `Kind`, `Read`, `Run`) instead of a list of KodeKit's types, and `ControlInfo` gains `Range` and `Invalid`. A model of your own now joins the bridge with no edit to KodeKit: implement `IAgentControl` and put it on a commit target (`target.Model`), or register its node kind with `AgentKinds.Register(kind, needs)` and no hooks; an act that needs the real widget is `UiAgent.RegisterInput(kind, act)` (step 6, "Your own widget on the bridge").
 

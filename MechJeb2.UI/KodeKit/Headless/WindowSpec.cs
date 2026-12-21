@@ -209,6 +209,23 @@ namespace KodeKit.Headless
             list.Insert(list.IndexOf(sibling), this);
         }
 
+        /// <summary>
+        /// Moves this node, with what is inside it, to the end of <paramref name="parent"/>'s children in the same window (a widget a
+        /// renderer built inside its own, whose node the drawn node adopts). Nothing happens across windows, onto a removed node, or into
+        /// itself or a node inside it.
+        /// </summary>
+        public void MoveInto(SpecNode parent)
+        {
+            if (parent == null || parent == this || parent.Spec != Spec || parent.Removed || Removed) return;
+            for (SpecNode p = parent; p != null; p = p.Parent)
+                if (p == this)
+                    return;
+            Parent?.children.Remove(this);
+            Parent = parent;
+            parent.children.Add(this);
+            Spec.Changed();
+        }
+
         /// <summary>The headless model its factory made (null: none).</summary>
         public object Model { get; set; }
 

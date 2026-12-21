@@ -88,12 +88,16 @@ namespace KodeKit
         public IPart Draw(IPart parent, string kind, object model = null, string text = null, string part = null, System.Func<string> value = null)
         {
             if (parent == null) throw new System.ArgumentNullException(nameof(parent), "no part (a popup's content has no window to record in)");
-            SpecRenderer render = SpecRenderers.Of(kind)
+            // while a kind's renderer draws, a node of that kind drawn inside it (a replacement that calls the kind's IPart factory, or
+            // Draw again) is KodeKit's own: a replacement can't reach itself again
+            bool outer = !drawing.Contains(kind);
+            SpecRenderer render = (outer ? null : SpecRenderers.Default(kind)) ?? SpecRenderers.Of(kind)
                                   ?? throw new System.InvalidOperationException("no renderer for the kind \"" + kind + "\": register it with SpecRenderers.Register");
             UIObject ui = UI(parent) ?? throw new System.ArgumentException("the part has no uGUI object to draw in", nameof(parent));
             SpecNode n = Record(ui, null, kind, model, part, text);
             if (value != null) n.ReadsValue(value);
             GameObject go;
+            if (outer) drawing.Add(kind);
             try
             {
                 go = render(this, parent, n);
@@ -103,10 +107,20 @@ namespace KodeKit
                 n.Remove();
                 throw;
             }
+            finally
+            {
+                if (outer) drawing.Remove(kind);
+            }
             if (go == null)
             {
                 n.Remove();
                 throw new System.InvalidOperationException("the renderer of \"" + kind + "\" built nothing");
+            }
+            if (go == ui.gameObject || !go.transform.IsChildOf(ui.transform))
+            {
+                n.Remove();
+                throw new System.ArgumentException("the renderer of \"" + kind + "\" returned " + go.name + ", which is not inside the part it draws in ("
+                                                   + ui.name + "): build the widget in KodeWindow.UI(parent)", nameof(parent));
             }
             SpecNode made = NodeOf(go);
             bool replaced = SpecRenderers.IsReplaced(kind);
@@ -122,12 +136,100 @@ namespace KodeKit
             }
             else
             {
+                // a replacement that built its own widget around KodeKit's (a slider in a row of its own): the drawn node takes what
+                // KodeKit's node carries, its model and commit target among them, so a factory that hands out the model and the bridge
+                // find it
+                if (SpecRenderers.IsOwn(kind))
+                {
+                    SpecNode inner = OwnNodeIn(n, go.transform, kind);
+                    if (inner != null) Adopt(n, inner, go);
+                }
                 // a mod's widget built from factories' widgets: they are its parts, not nodes of the window
                 ForgetParts(n, go.transform);
+                // what was given the returned object before it stood for the node: its name for the bridge, its tooltip
+                ButtonName name = go.GetComponent<ButtonName>();
+                if (name != null) n.Name = name.Name;
+                TooltipTrigger tip = go.GetComponent<TooltipTrigger>();
+                if (tip != null) n.ReadsTip(tip.Text);
             }
             Rebind(n, go);
+            // a body the renderer gave the node (node.Body = node.Add(...) with its View set): what is built in it is recorded in it
+            if (n.Body != n && n.Body.View is GameObject content && content != null && content != go) nodeOf[content] = n.Body;
             return n;
         }
+
+        // the kinds whose renderer is drawing now (main thread): what Draw and DrawnBy draw inside one of them is KodeKit's own
+        static readonly HashSet<string> drawing = new HashSet<string>();
+
+        // the one node of kind recorded after n whose object is go or inside it (null: none, or more than one)
+        static SpecNode OwnNodeIn(SpecNode n, Transform go, string kind)
+        {
+            if (n.Parent == null) return null;
+            IReadOnlyList<SpecNode> siblings = n.Parent.Children;
+            int at = -1;
+            for (int i = 0; i < siblings.Count; i++)
+                if (siblings[i] == n)
+                    at = i;
+            if (at < 0) return null;
+            SpecNode found = null;
+            int count = 0;
+            for (int i = at + 1; i < siblings.Count; i++)
+                FindKind(siblings[i], go, kind, ref found, ref count);
+            return count == 1 ? found : null;
+        }
+
+        static void FindKind(SpecNode node, Transform go, string kind, ref SpecNode found, ref int count)
+        {
+            if (node.Kind == kind && node.View is GameObject o && o != null && o.transform.IsChildOf(go))
+            {
+                found = node;
+                count++;
+                return;
+            }
+            foreach (SpecNode c in node.Children) FindKind(c, go, kind, ref found, ref count);
+        }
+
+        // n takes what KodeKit's node of its kind, built inside n's object, carries; a container's content (a section's body, a row's
+        // cells) goes in n, so what is drawn into n's part goes where KodeKit's widget takes it
+        void Adopt(SpecNode n, SpecNode inner, GameObject go)
+        {
+            n.Model = inner.Model;
+            n.Target = inner.Target;
+            if (inner.Part != null) n.Part = inner.Part;
+            if (n.Text == null) n.Text = inner.Text;
+            if (inner.Template != null) n.Template = inner.Template;
+            if (inner.Name != null) n.Name = inner.Name;
+            if (inner.TextKey != null) n.TextKey = inner.TextKey;
+            if (inner.Tip != null) n.ReadsTip(inner.Tip);
+            if (inner.Chars != null) n.ReadsChars(inner.Chars);
+            else if (inner.Value != null) n.ReadsValue(inner.Value);
+            if (n.Target != null) nodeOfKey[n.Target] = n;
+            if (n.Model != null) nodeOfKey[n.Model] = n;
+            GameObject view = inner.View as GameObject;
+            if (inner.Body != inner)
+            {
+                // a section or a group: its header row's parts and its body move to n, the body still where its children go
+                SpecNode body = inner.Body;
+                foreach (SpecNode c in new List<SpecNode>(inner.Children)) c.MoveInto(n);
+                n.Body = body;
+                if (view != null && view != go) nodeOf[view] = n;
+            }
+            else if (HoldsParts(inner.Kind) && view != null && view != go)
+            {
+                // a row, a panel … inside n's object: it stays, inside n, as the body n's children are drawn into
+                inner.MoveInto(n);
+                n.Body = inner;
+            }
+            else if (view != null && view != go)
+            {
+                // a widget: its object is n's (PartOf, a tooltip given it later)
+                nodeOf[view] = n;
+            }
+        }
+
+        static bool HoldsParts(string kind) =>
+            kind == SpecKinds.Row || kind == SpecKinds.Panel || kind == SpecKinds.Box || kind == SpecKinds.Column || kind == SpecKinds.Grid
+            || kind == SpecKinds.Flow;
 
         /// <summary>
         /// A factory's part when a mod replaced its kind's renderer (<see cref="SpecRenderers.Replace"/>): drawn by that renderer from
@@ -138,7 +240,8 @@ namespace KodeKit
             System.Func<string> value = null)
         {
             drawn = null;
-            if (!SpecRenderers.Replaced(kind)) return false;
+            // a factory called by its kind's replacement (a "row" renderer that calls Row(part)) builds KodeKit's own
+            if (!SpecRenderers.Replaced(kind) || drawing.Contains(kind)) return false;
             KodeWindow w = WindowOf(UI(parent));
             if (w == null) return false;
             drawn = w.Draw(parent, kind, args, text, part, value);
