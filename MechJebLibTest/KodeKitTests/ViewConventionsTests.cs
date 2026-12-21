@@ -180,26 +180,55 @@ namespace MechJebLibTest.KodeKitTests
         // SKILL "No Input.GetKey* in a view or a widget, no control lock taken by hand": a KeyboardScope, or the focused field's Route
         private static readonly Regex GetKey = new Regex(@"\bInput\.GetKey(Down|Up)?\s*\(");
 
-        // by file: the scope and the fields themselves, and a modifier's state read beside a key one of them delivered
-        private static readonly Dictionary<string, string> GetKeyAllowed = new Dictionary<string, string>
+        // by file, with the number of lines that read a key: the scope and the fields themselves, and a modifier's state read beside a
+        // key one of them delivered. A file with one line more or fewer fails, so a new read is looked at even in a listed file
+        private static readonly Dictionary<string, (int count, string why)> GetKeyAllowed = new Dictionary<string, (int count, string why)>
         {
-            ["KodeKit/KeyboardScope.cs"]          = "the keyboard scope itself: it reads the keys it delivers",
-            ["KodeKit/EditField.cs"]              = "a text field's own keys (Ctrl or Cmd with Enter), read only while the field has the keyboard",
-            ["KodeKit/Dialog.cs"]                 = "Shift held beside the Tab its scope or its field's route delivered (Tab backwards)",
-            ["KodeKit/KodeWindow.InputHistory.cs"] = "the modifiers that keep Up or Down, routed by the field's scope, from walking the history",
-            ["KodeKit/KodeWindow.Layouts.cs"]     = "Modifiers: the modifiers held for a stepper's step size (StepperModel decides), no key acted on",
-            ["KodeKit/Shortcuts.cs"]              = "the opt-in shortcut layer: ShortcutMap's key reader and the capture of a key the player binds"
+            ["KodeKit/KeyboardScope.cs"]           = (25, "the keyboard scope itself: it reads the keys it delivers"),
+            ["KodeKit/EditField.cs"]               = (2, "a text field's own keys (Ctrl or Cmd with Enter), read only while the field has the keyboard"),
+            ["KodeKit/Dialog.cs"]                  = (2, "Shift held beside the Tab its scope or its field's route delivered (Tab backwards)"),
+            ["KodeKit/KodeWindow.InputHistory.cs"] = (2, "the modifiers that keep Up or Down, routed by the field's scope, from walking the history"),
+            ["KodeKit/KodeWindow.Layouts.cs"]      = (4, "Modifiers: the modifiers held for a stepper's step size (StepperModel decides), no key acted on"),
+            ["KodeKit/Shortcuts.cs"]               = (4, "the opt-in shortcut layer: ShortcutMap's key reader and the capture of a key the player binds")
         };
 
         [Fact]
         public void NoKeyIsReadOutsideAKeyboardScopeOrAField()
         {
-            var found = new List<(string, string)>();
+            var found = new SortedDictionary<string, List<string>>(System.StringComparer.Ordinal);
             foreach ((string rel, string[] lines) in Sources())
                 for (int i = 0; i < lines.Length; i++)
                     if (GetKey.IsMatch(lines[i]))
-                        found.Add((rel, rel + ":" + (i + 1) + ": " + lines[i].Trim()));
-            Check("Input.GetKey* outside KeyboardScope and the fields (SKILL: a KeyboardScope, or the focused field's Route).", found, GetKeyAllowed);
+                    {
+                        if (!found.TryGetValue(rel, out List<string> at)) found[rel] = at = new List<string>();
+                        at.Add(rel + ":" + (i + 1) + ": " + lines[i].Trim());
+                    }
+            var wrong = new List<string>();
+            foreach (KeyValuePair<string, List<string>> f in found)
+            {
+                int expected = GetKeyAllowed.TryGetValue(f.Key, out (int count, string why) a) ? a.count : 0;
+                if (f.Value.Count != expected)
+                    wrong.Add(f.Key + ": " + f.Value.Count + " lines, the list says " + expected + "\n    " + string.Join("\n    ", f.Value));
+            }
+            foreach (string gone in GetKeyAllowed.Keys.Where(k => !found.ContainsKey(k)).OrderBy(k => k, System.StringComparer.Ordinal))
+                wrong.Add(gone + ": 0 lines, the list says " + GetKeyAllowed[gone].count);
+            Assert.True(wrong.Count == 0,
+                "Input.GetKey* outside KeyboardScope and the fields (SKILL: a KeyboardScope, or the focused field's Route). Fix a new read, " +
+                "or check it reads only a modifier beside a key a scope or a field delivered and update the file's count (and its reason):\n" +
+                string.Join("\n", wrong));
+        }
+
+        // The scans here, in HeadlessConventionsTests and in ReferenceTests find the sources from this file's path and pass with nothing
+        // read when they are not there: this one fails then, so a build that moves the sources can't turn them all green.
+        [Fact]
+        public void TheScannedSourcesAreFound()
+        {
+            string ui = UiFolder();
+            Assert.True(Directory.Exists(ui), "MechJeb2.UI is not found at " + ui + " (the convention tests read it from this file's path)");
+            Assert.True(Sources(true).Count() > 50, "fewer than 50 views found under " + Path.Combine(ui, "src"));
+            Assert.True(Sources().Count(s => s.rel.StartsWith("KodeKit/")) > 50, "fewer than 50 KodeKit sources found under " + Path.Combine(ui, "KodeKit"));
+            Assert.True(Directory.GetFiles(Path.Combine(ui, "KodeKit", "Headless"), "*.cs").Length > 50, "the Headless folder is nearly empty");
+            Assert.True(File.Exists(Path.Combine(ui, "KodeKit", "REFERENCE.md")), "KodeKit/REFERENCE.md is not found");
         }
 
         // ---- 3. no uGUI selection on a click ----

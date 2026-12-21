@@ -318,6 +318,10 @@ IPart dial = window.Draw(row, "mymod.dial", model, text: "#MyMod_Dial");
 window.Visible(dial, () => model.Enabled);
 ```
 
+- For a window shown in a web page only (headless, no uGUI object), register a recorder beside the renderer:
+  `SpecRecorders.Register("mymod.dial", SpecNeeds.Model | SpecNeeds.Text, node => { })` sets up the node `Draw` recorded (its
+  model, target, syncs) with no Unity object. Without one, `Draw` of that kind throws there and the window is kept as a hidden
+  uGUI window. `SpecRecorders.Unregister` and `Has` go with it.
 - The renderer gets the node already recorded, with the model, text, style part (`part:`) and value (`value:`) `Draw` was given,
   and returns the GameObject that stands for it. Widgets it builds with KodeKit's factories inside that object are its parts, not
   nodes of the window. Draw the widget's children into the part `Draw` returns, after it.
@@ -329,6 +333,12 @@ window.Visible(dial, () => model.Enabled);
   label. `window.Draw(row, "Switch", ValueBinding.Of(() => on, v => on = v), "#MyMod_On")` builds what `window.Switch(row, …)`
   does. A mod can't register one of these kinds; a kind with no renderer throws. The kinds a factory draws alone (a scroll list,
   a table, a meter …) are in `SpecKinds.NotDrawn`, with the reason.
+- In a headless window (one shown in a web page only, LAYOUTS.md "Headless windows"), `Draw` records the node and runs the
+  kind's recorder instead (`SpecRecorders`). Of KodeKit's kinds, only these have one: `label`, `header`, `paragraph`, `rule`,
+  `row`, `panel`, `box`, `readout`, `button`, `Switch`, `CheckBox` and `Field` (`SpecRecorders.Has(kind)` says which). `Draw` of
+  any other kind throws `NotSupportedException` (`SpecRecorders.Unsupported`) there, and the host shows that window as a hidden
+  uGUI window instead. In a view that should build headless, use the kind's factory (`window.Slider(part, …)`), which has a
+  headless form, rather than `Draw`. A kind of your own needs a recorder too: see "Your own widget on the bridge".
 - To draw one of KodeKit's kinds your way everywhere, replace its renderer: `SpecRenderers.Replace("Slider", render)`. From then
   on `Draw` and that kind's `IPart` factories (`window.Slider(part, …)`, in every view built with this copy of KodeKit: a
   replacement is your copy's, like your theme) draw its nodes with yours, from a node that carries what the factory was given (a
@@ -442,7 +452,8 @@ says what your mod may rely on, and lists every break. Anything not named here i
   give their slots (a rename of one is a break).
 - **The headless models** (`KodeKit.Headless`, one file per model, indexed in LAYOUTS.md): the public members that the model's section
   in LAYOUTS.md names, and the shared shape: `Value`, `ValueChanged` with a `ChangeSource` and a `ChangeReason`, `Enabled`, `Key`.
-- **A widget of your own** (step 6): `IPart`, `SpecRenderers` (`Register`, `Replace`, `Restore`, `Default`), `SpecKinds` (`Drawn`,
+- **A widget of your own** (step 6): `IPart`, `SpecRenderers` (`Register`, `Replace`, `Restore`, `Default`), `SpecRecorders`
+  (`Register`, `Unregister`, `Has`: its headless form), `SpecKinds` (`Drawn`,
   `NotDrawn`, `NotRouted`, `IsBuiltIn`), `SpecNeeds`, `SpecArgs`, `ValueBinding`, `AgentKinds.Register`, `IAgentControl` with the
   `ControlInfo` its `Read` fills, `ChangeSource` and `ChangeReason`, a commit target's (`CommitTarget`, `CommitTarget<T>`) `Model`,
   `Read` and `Write`, and a `SpecNode`'s `Kind`, `Model` and `Target` as `window.Spec` gives them. Step 6 names `ControlInfo.Of`
@@ -454,13 +465,16 @@ says what your mod may rely on, and lists every break. Anything not named here i
 ### Internal, even when `public`
 
 - The `Headless` helpers that KodeKit uses only for itself: `PartBinder`, `PartProps`, `PartDescription`, `CommitPath`,
-  `ControlActions`, `AgentControl`, `SpecRegistry<T>`, `SpecRecorders`, and the popup and scroll placement helpers.
+  `ControlActions`, `AgentControl`, `SpecRegistry<T>`, `SpecRecorders` (all but `Register`, `Unregister` and `Has`), and the
+  popup and scroll placement helpers.
 - Everything in `Agent/` except the protocol above (`Json` and the internals of `UiAgent`).
 - The helper classes behind a factory (`Init`, `Attach`, `OnPointer*`) and every `internal` member.
 
 ### Changes
 
 Every later break adds a dated line at the top of this list: what changed, and what to do. Read it at each update (step 8).
+
+- **2026-12-21: headless `Draw`, the theme stamp, and small additions.** Nothing breaks. `SpecRecorders.Register`, `Unregister` and `Has` are supported (a mod's kind drawn headless, step 6), and step 6 lists the twelve KodeKit kinds `Draw` builds headless. The snapshot's and `/theme`'s `theme` number is now a stamp that also changes when the current theme's window tint is set in place (an opacity slider): a client that compared it with `Theme.Version` should only compare it with its last value. `DialogQueue.Dropped` is raised for a dialog that ended while it waited. `ActionReasonLine` (Headless) is an action's "can't run now" line, read twice a second, for a label and its visible condition alike. A served page's prefix alone (`/ui`) is redirected to `/ui/`.
 
 - **2026-12-21: more of a view builds headless.** Nothing breaks. New part forms of the uGUI handles, so a view written with them builds both ways (LAYOUTS.md, "Headless windows"): `window.Combo(IPart, …, out ComboBox)`, `Pips(IPart, …)` headless (`SpecRecorders.Pips`), `PropertyGrid.RowPart()`, `NotePart`, `Dim(IPart, IPart, cond)`, `OnRelocalize` (use it for `Behaviour.AddRelocalize`, which a headless window doesn't have), `Interactable`, `InteractableAll`, `VisibleText`, `TargetOf`, `TitleButtonPart`, `SwitchTooltip`, `Named`, `ShownOf`, `OpenOf`, `IsLastIn`, `SectionPart(…, summary)`, and the look-only `AlignRight`, `ToneTexts`, `ObjectName`, `Flexible`, `Attention(IPart, …)`, `Badge(IPart, …)`. `UndoButtons()` in a headless window turns undo on and adds no title icons. Also `TitleIconPart`, `IconButtonPart`, `TableGridPart` (`SpecRecorders.Table`), `AlignCenter`, `PropertyGrid.InlineEdit` headless (`SpecRecorders.InlineEdit`), `ActionBar(IPart, …)` headless with `ActionBarRow.DangerPart`/`NormalPart`/`PrimaryPart` (a headless bar's `Danger`/`Normal`/`Primary` throw `NotSupportedException`), and `ShortcutKeyModel` with `SpecRecorders.ShortcutKey` (a shortcut's key set by key names: agent kind `key`, acts `set` and `clear`).
 

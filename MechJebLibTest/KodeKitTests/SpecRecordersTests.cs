@@ -18,6 +18,15 @@ namespace MechJebLibTest.KodeKitTests
     [Collection("SpecKinds")]
     public class SpecRecordersTests
     {
+        // USING.md step 6 lists the kinds Draw builds headless: a recorder added or taken off changes that list
+        [Fact]
+        public void TheDrawnKindsWithARecorderAreTheOnesUsingLists()
+        {
+            string[] listed = { SpecKinds.Label, SpecKinds.Header, SpecKinds.Paragraph, SpecKinds.Rule, SpecKinds.Row, SpecKinds.Panel, SpecKinds.Box,
+                                SpecKinds.Readout, SpecKinds.Button, "Switch", "CheckBox", "Field" };
+            Assert.Equal(listed.OrderBy(k => k, StringComparer.Ordinal), SpecKinds.Drawn.Where(SpecRecorders.Has).OrderBy(k => k, StringComparer.Ordinal));
+        }
+
         static WindowSpec Headless(out CommitPath path)
         {
             path = new CommitPath("Test window");
