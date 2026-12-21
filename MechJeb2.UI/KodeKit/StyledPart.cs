@@ -27,7 +27,7 @@ namespace KodeKit
                 PrimaryFill = C(primary.Tint), PrimaryText = C(primary.TextColor),
                 DangerFill = C(danger.Tint), DangerText = C(danger.TextColor),
                 SelectedFill = C(selected.Tint), SelectedText = C(selected.TextColor),
-                FieldText = C(th.Field.TextColor), Bad = C(th.Bad)
+                FieldText = C(th.Field.TextColor), Bad = C(th.Bad), Good = C(th.Good), Warn = C(th.Warn), Caution = C(th.Caution)
             };
         }
 

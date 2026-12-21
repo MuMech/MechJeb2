@@ -398,6 +398,8 @@ says what your mod may rely on, and lists every break. Anything not named here i
 
 Every later break adds a dated line at the top of this list: what changed, and what to do. Read it at each update (step 8).
 
+- **2026-12-21: tones are style parts.** A tone text, a status bar and a badge are painted by the skin (`tone-text`, `button-tone-text`, `status`, `status-edge`, `badge`), each tone a variant of its part (`StyleParts.Toned(part, tone)`: `status.good`…; `StyleParts.Variants` lists them), coloured from the theme's `Good`, `Warn`, `Bad`, `Dim` and `Caution` (now also in `SkinPalette`). A theme rule on one of these names restyles that tone (`Theme.AddRule`). A text you coloured by hand from `Theme.ToneColor` can take `KodeWindow.TonePart(text, tone)` instead, and a colour of its own (data) goes in the part's `OwnText`. Nothing to change otherwise.
+
 - **2026-12-21: this section lists the supported surface.** The "Supported" list above names the `IPart` factories, the theme's
   metrics and rules, the style part names, and the widget-of-your-own and bridge extension points; a change to any of them gets a
   line here.

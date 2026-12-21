@@ -65,6 +65,8 @@ namespace MuMech.UI
         {
             public Layout Item;
             public TMP_Text Label;
+            // the label's colour: the button's text, green while selected, yellow for a quicksave (the skin's button-tone-text)
+            public StyledPart LabelTone;
             public StyledPart Background;
             public CharText Text;
             public int Tone = -1; // 0 normal, 1 selected, 2 quicksave
@@ -83,8 +85,6 @@ namespace MuMech.UI
             public bool Shown = true;
             public bool DeleteShown = true;
         }
-
-        static Color ToneColor(int tone) => tone == 1 ? Theme.Current.Good : tone == 2 ? Theme.Current.Warn : Theme.Current.Button.TextColor;
 
         protected override void BuildContents(KodeWindow w)
         {
@@ -235,8 +235,8 @@ namespace MuMech.UI
             row.Label.overflowMode = TextOverflowModes.Overflow;
             KodeWindow.Styled(b.gameObject, th => b.PreferredHeight(TextMeasure.Measure("X\nX", th).y + 4));
             row.Text = new CharText(row.Label);
-
-            w.Behaviour.AddRestyle(() => PaintRow(row));
+            row.LabelTone = StyledPart.Add(row.Label.gameObject, StyleParts.Toned(StyleParts.ButtonToneText, StatusTone.Normal), null, null,
+                new[] { row.Label });
             return row;
         }
 
@@ -274,7 +274,8 @@ namespace MuMech.UI
 
         void PaintRow(WpRow row)
         {
-            row.Label.color = ToneColor(Math.Max(0, row.Tone));
+            row.LabelTone.Part = StyleParts.Toned(StyleParts.ButtonToneText,
+                row.Tone == 1 ? StatusTone.Good : row.Tone == 2 ? StatusTone.Warn : StatusTone.Normal);
             // the skin fills the current waypoint's button green (GUI.backgroundColor)
             row.Background.Set(StyleFlags.On, row.Current);
         }

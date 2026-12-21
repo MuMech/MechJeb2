@@ -330,24 +330,10 @@ namespace MuMech.UI
         void ApplyColor(TMP_Text t, bool button = false)
         {
             if (TextColor == null) return;
-            Color? shown = null;
-            // a restyle puts the theme colour back: re-apply the window's own colour at the next sync
-            w.Behaviour.AddRestyle(() => shown = null);
-            w.AddSync(() =>
-            {
-                Color? c = TextColor();
-                if (c == shown) return;
-                shown = c;
-                if (c.HasValue)
-                {
-                    t.color = c.Value;
-                    return;
-                }
-
-                // no colour of its own any more: the one the theme gives this text
-                Theme th = KodeWindow.ThemeOf(t.gameObject);
-                t.color = button ? th.Button.TextColor : th.Text;
-            });
+            // the window's own colour (data) over the skin's text, or a button's text; the skin's again when it has none
+            StyledPart part = KodeWindow.TonePart(t, KodeWindow.Tone.Normal, button);
+            part.OwnText = TextColor();
+            w.AddSync(() => part.OwnText = TextColor());
         }
 
         /// <summary>

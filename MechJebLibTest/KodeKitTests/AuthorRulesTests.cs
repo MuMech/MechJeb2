@@ -5,6 +5,7 @@
 
 #nullable disable
 using System;
+using System.Linq;
 using KodeKit.Headless;
 using Xunit;
 
@@ -13,10 +14,11 @@ namespace MechJebLibTest.KodeKitTests
     /// <summary>The author rule layer: a theme's own rules over the library's (Skins.Common).</summary>
     public class AuthorRulesTests
     {
-        // every look of every part KodeKit draws, in every skin normal and COMPACT, as one number: the tables before the author layer
-        // was added gave 7011164928951547781 for the parts before button.chosen, chip-dot, field-text.inline and table-cell, which
-        // those parts still give; this is the value with them
-        private const ulong TodaysTables = 6874727566718515429;
+        // every look of every part KodeKit draws (the tone variants included), in every skin normal and COMPACT, as one number: the
+        // tables before the author layer was added gave 7011164928951547781 for the parts before button.chosen, chip-dot,
+        // field-text.inline and table-cell, and 6874727566718515429 for the parts before the toned ones (status, status-edge, badge,
+        // tone-text, button-tone-text), which those parts still give; this is the value with them
+        private const ulong TodaysTables = 6326390857896569077;
 
         private static ulong Fingerprint(Func<SkinPalette, StyleSheet> build)
         {
@@ -40,7 +42,7 @@ namespace MechJebLibTest.KodeKitTests
             foreach (SkinPalette p in new[] { Skins.PaletteFor(name), Skins.PaletteFor(name).Copy("Compact (" + name + ")") })
             {
                 StyleSheet s = build(p);
-                foreach (string part in StyleParts.All)
+                foreach (string part in StyleParts.All.Concat(StyleParts.Variants))
                 {
                     StyleTable t = s.Table(part);
                     Mix(t.Rules);

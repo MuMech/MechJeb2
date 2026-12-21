@@ -165,6 +165,12 @@ namespace MechJebLibTest.KodeKitTests
             S("Inline edit", StyleParts.InlineText, Txt, N, F | I, F | I, "InlineEdit.cs: the text (Look sets Focus while editing, Invalid with it)"),
             // a table's cells: the row of now (Set)
             S("Table cell", StyleParts.TableCell, Txt, N, L, L, "TableGrid.cs: cells (Highlighted: the row of now)"),
+            // the tones: no flag, the part's name is its tone's variant (StyleParts.Toned), switched when the tone changes
+            S("Status bar", StyleParts.Status, Img, N, N, N, "KodeWindow.Layouts.cs StatusBar: the tint (its tone's variant)"),
+            S("Status bar", StyleParts.StatusEdge, Img, N, N, N, "KodeWindow.Layouts.cs StatusBar: the edge (its tone's variant)"),
+            S("Badge", StyleParts.Badge, IT, N, N, N, "KodeWindow.Layouts.cs Badge: the pill and its text (its tone's variant)"),
+            S("Tone text", StyleParts.ToneText, Txt, N, N, N, "KodeWindow.Layouts.cs TonePart: a toned text (its tone's variant)"),
+            S("Tone text (button)", StyleParts.ButtonToneText, Txt, N, N, N, "KodeWindow.Layouts.cs TonePart: a button's toned text"),
             S("Dialog button", StyleParts.FocusFrame, Img, N, F | D, F, "Dialog.cs: stop frames (mask Focus), Confirm's interactable", true),
             S("Dialog button", StyleParts.ButtonPrimary, IT, Selectable, N, N, "Dialog.cs: the stop's button"),
             S("Dialog input", StyleParts.FocusFrame, Img, N, F | I, F, "Dialog.cs: the input's frame (mask Focus; Invalid is EditField's text colour)").Shows(I, FieldText),
@@ -595,7 +601,7 @@ namespace MechJebLibTest.KodeKitTests
             { "KodeWindow.Choices.cs", 1 },
             { "KodeWindow.Feedback.cs", 7 },
             { "KodeWindow.Forms.cs", 1 },
-            { "KodeWindow.Layouts.cs", 17 },
+            { "KodeWindow.Layouts.cs", 21 },
             { "KodeWindow.MenuWidgets.cs", 6 },
             { "KodeWindow.Numbers.cs", 3 },
             { "KodeWindow.Split.cs", 2 },

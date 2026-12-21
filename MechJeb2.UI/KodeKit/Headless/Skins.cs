@@ -2,6 +2,7 @@
 #nullable disable
 #endif
 using System.Collections.Generic;
+using System.Linq;
 
 namespace KodeKit.Headless
 {
@@ -204,6 +205,56 @@ namespace KodeKit.Headless
         /// <summary>A canvas link's line (On: selected).</summary>
         public const string CanvasLink = "canvas-link";
 
+        /// <summary>
+        /// A status bar's tinted background, in the accent; a tone's variant (<see cref="Toned"/>: "status.good"…) in that tone's colour.
+        /// The variants stand for the tones because the flags hold no more states.
+        /// </summary>
+        public const string Status = "status";
+
+        /// <summary>A status bar's edge on its left, in the accent or its tone's colour (<see cref="Toned"/>).</summary>
+        public const string StatusEdge = "status-edge";
+
+        /// <summary>A badge's pill and its text, in the accent or its tone's colour (<see cref="Toned"/>).</summary>
+        public const string Badge = "badge";
+
+        /// <summary>A text in a tone's colour (<see cref="Toned"/>), the plain text colour as Normal.</summary>
+        public const string ToneText = "tone-text";
+
+        /// <summary>A button's text in a tone's colour (<see cref="Toned"/>), the button's text colour as Normal (a waypoint row's label).</summary>
+        public const string ButtonToneText = "button-tone-text";
+
+        /// <summary>The parts whose variants stand for the tones (<see cref="Toned"/>).</summary>
+        public static readonly string[] TonedParts = { Status, StatusEdge, Badge, ToneText, ButtonToneText };
+
+        // the variants' names by part and tone, made once (a tone change allocates nothing)
+        static readonly Dictionary<string, string[]> toned = new Dictionary<string, string[]>();
+
+        /// <summary>
+        /// <paramref name="part"/>'s variant for <paramref name="tone"/>: the part itself for Normal, else "part.good", "part.warn",
+        /// "part.bad", "part.dim" or "part.caution", which takes the part's rules first and its tone's colour over them.
+        /// </summary>
+        public static string Toned(string part, StatusTone tone)
+        {
+            if (!toned.TryGetValue(part, out string[] names))
+            {
+                // by the tone's value (Normal 0 to Caution 5)
+                names = new string[Tones.Length];
+                foreach (StatusTone t in Tones) names[(int)t] = t == StatusTone.Normal ? part : part + "." + t.ToString().ToLowerInvariant();
+                toned[part] = names;
+            }
+            int k = (int)tone;
+            return k >= 0 && k < names.Length ? names[k] : part;
+        }
+
+        /// <summary>The tones a toned part has a variant for, Normal (the part itself) first.</summary>
+        public static readonly StatusTone[] Tones = { StatusTone.Normal, StatusTone.Good, StatusTone.Warn, StatusTone.Bad, StatusTone.Dim, StatusTone.Caution };
+
+        /// <summary>
+        /// Every tone's variant of the toned parts but Normal's (the part itself, in <see cref="All"/>): "status.good"… A skin gives each
+        /// its rules; a widget paints one by switching its part's name.
+        /// </summary>
+        public static readonly string[] Variants = TonedParts.SelectMany(p => Tones.Where(t => t != StatusTone.Normal).Select(t => Toned(p, t))).ToArray();
+
         /// <summary>Every part a KodeKit widget paints through a sheet.</summary>
         public static readonly string[] All =
         {
@@ -211,7 +262,7 @@ namespace KodeKit.Headless
             StepperButton, Chip, TitleIcon, TitleClose, TitleBox, ListRow, HeaderButton, TreeBranch, FocusFrame, ComboRow, PaletteRow, PaletteBar,
             RangeThumb, RangeSlider, Slider, ComboChip, ComboCheck, Kbd, HoldFill, ListStatus, MenuEntry, MenuBar, BusyBar, Spinner, Pip, PipFill, Swatch, SplitHandle,
             TreeCheck, TreeCheckTick, TreeCheckDash, Crumb, CheckBox, Field, FieldText, FoldHeader, ComboCaret, CanvasArea, CanvasNode, CanvasPort,
-            CanvasLink, ButtonChosen, ChipDot, InlineText, TableCell
+            CanvasLink, ButtonChosen, ChipDot, InlineText, TableCell, Status, StatusEdge, Badge, ToneText, ButtonToneText
         };
     }
 
@@ -272,6 +323,14 @@ namespace KodeKit.Headless
 
         /// <summary>The bad tone (the theme's: a refused field's text).</summary>
         public StyleColor Bad = Skins.BadText;
+
+        /// <summary>The good, warning and caution tones (the theme's: Unity's green and yellow, KSP's orange).</summary>
+        public StyleColor Good = new StyleColor(0f, 1f, 0f), Warn = new StyleColor(1f, 0.92156863f, 0.015686275f), Caution = new StyleColor(0.976f, 0.451f, 0.024f);
+
+        /// <summary>A tone's colour; <paramref name="normal"/> for Normal (the text, a button's text or the accent).</summary>
+        public StyleColor ToneColor(StatusTone tone, StyleColor normal) =>
+            tone == StatusTone.Good ? Good : tone == StatusTone.Warn ? Warn : tone == StatusTone.Bad ? Bad : tone == StatusTone.Dim ? Dim
+            : tone == StatusTone.Caution ? Caution : normal;
 
         public SkinPalette Copy(string name)
         {
@@ -709,7 +768,23 @@ namespace KodeKit.Headless
             // a table's cells: the text colour, the accent on the row of now
             s.Rule(StyleParts.TableCell).Text(p.Text);
             s.Rule(StyleParts.TableCell, StyleFlags.Highlighted).Text(p.Accent);
+
+            // the tones (a status bar, a badge, a toned text): a variant per tone, its colour over the part's own
+            foreach (StatusTone tone in StyleParts.Tones)
+            {
+                StyleColor accent = p.ToneColor(tone, p.Accent);
+                // a status bar: its background a 14 % tint of the tone on a rounded box, its edge the tone itself
+                s.Rule(StyleParts.Toned(StyleParts.Status, tone)).Sprite(SpriteIds.Rounded).Fill(accent.WithAlpha(StatusTint)).Hidden(false);
+                s.Rule(StyleParts.Toned(StyleParts.StatusEdge, tone)).Fill(accent);
+                // a badge: a 20 % pill of the tone, its text the tone
+                s.Rule(StyleParts.Toned(StyleParts.Badge, tone)).Sprite(SpriteIds.Pill).Fill(accent.WithAlpha(BadgeTint)).Text(accent).Hidden(false);
+                s.Rule(StyleParts.Toned(StyleParts.ToneText, tone)).Text(p.ToneColor(tone, p.Text));
+                s.Rule(StyleParts.Toned(StyleParts.ButtonToneText, tone)).Text(p.ToneColor(tone, p.NormalText));
+            }
         }
+
+        // a status bar's background and a badge's pill: the tone at this opacity
+        const float StatusTint = 0.14f, BadgeTint = 0.2f;
 
         /// <summary>Every skin's sheet, normal and COMPACT, with the default palettes (for tests).</summary>
         public static List<StyleSheet> All()

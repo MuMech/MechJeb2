@@ -905,8 +905,11 @@ KodeWindow.Button(parent, "#MechJeb_NodeEd_button6", () => core.Node.Abort(), Bu
 
 ### Text colours (tones)
 
-`KodeWindow.Tone` is Normal, Good (green), Warn (yellow), Bad (red), Dim or Caution (orange); `Theme.ToneColor(tone, normal)` gives its
-colour in a theme, with the plain text, a button's text or the accent colour for Normal. All in the window's own theme.
+`KodeWindow.Tone` is Normal, Good (green), Warn (yellow), Bad (red), Dim or Caution (orange). The skin paints it: a toned text is the
+style part `tone-text` (`button-tone-text` for a button's label, whose Normal is the button's text colour), a status bar `status` and
+`status-edge`, a badge `badge`, and each tone is that part's variant (`StyleParts.Toned`: `tone-text.good`…), coloured from the
+theme's `Good`, `Warn`, `Bad`, `Dim` and `Caution`. All in the window's own theme. `KodeWindow.TonePart(text, tone)` gives a text of
+your own its part; its `OwnText` is a colour of the text's own (data) over the tone's.
 
 ```csharp
 w.ToneText(label, () => engaged ? Tone.Good : Tone.Normal);        // follows a state, set when it changes
@@ -2851,9 +2854,9 @@ pips, pending buttons, hold buttons, forms, colour swatches, canvas, tree and fi
 - An action bar binds its shown buttons by emphasis (`BindRows`; no control: the model reads Disabled from the buttons).
 
 Describe-only, since no view paints one of their flags: `StatusModel` (a tone text's and a status bar's colour is one of six
-tones, which the eight style flags can't carry: the table's 256 looks use every bit, a tone as part names would be a rename
-the binder doesn't paint, and the Normal tone is the text, a button's text or the accent by where it stands. It stays the
-view's, through `Theme.ToneColor`: a theme restyles a tone with `Theme.Good`, `Warn`, `Bad`, `Dim` and `Caution`), `TooltipModel` (Expanded shows the tooltip, a visibility, not a look), `ScrollAreaModel` (no flags),
+tones, which the eight style flags can't carry: the table's 256 looks use every bit. A tone is instead its part's variant
+(`StyleParts.Toned`: `status.good`, `tone-text.warn`…), which the view switches when the model raises `Changed`; the skins give each
+variant its rules, from the theme's `Good`, `Warn`, `Bad`, `Dim` and `Caution`), `TooltipModel` (Expanded shows the tooltip, a visibility, not a look), `ScrollAreaModel` (no flags),
 `TabPanelModel` (its tabs are the choice's, bound with it; the panel has no flags), `WindowFrameModel`, `ResizeModel` (Grabbed
 has no look) and `InputLockModel` (On has no look). `TableModel`, `TimelineModel`, `ViewportModel`, `RangeModel`,
 `GaugeModel` and `ToastQueue` are `IDescribeParts` only: they describe their parts in a `Describe` of their own.

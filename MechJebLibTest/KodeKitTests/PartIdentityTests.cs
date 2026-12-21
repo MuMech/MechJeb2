@@ -42,7 +42,9 @@ namespace MechJebLibTest.KodeKitTests
             StyleParts.BusyBar, StyleParts.FieldText,
             // a chosen grid cell or the current waypoint (a selection grid's choice declares it per instance), a chip's legend dot, an
             // inline edit's text, a table's cells (TableModel has no part props)
-            StyleParts.ButtonChosen, StyleParts.ChipDot, StyleParts.InlineText, StyleParts.TableCell
+            StyleParts.ButtonChosen, StyleParts.ChipDot, StyleParts.InlineText, StyleParts.TableCell,
+            // the toned parts: a tone is the part's variant, not a flag, and StatusModel's one slot paints both a bar and a text
+            StyleParts.Status, StyleParts.StatusEdge, StyleParts.Badge, StyleParts.ToneText, StyleParts.ButtonToneText
         };
 
         [Fact]

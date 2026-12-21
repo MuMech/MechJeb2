@@ -798,16 +798,28 @@ namespace KodeKit
             // named by the text it colours, as shown; "Status" while that text is empty (in the function, so it follows a language
             // switch; the model's own label set is not used here)
             var model = new Headless.StatusModel((Headless.StatusTone)tone(), () => (t != null ? ShownLabel(t.text) : null) ?? ShownLabel(StatusLabelKey));
-            void Look(Theme th) => t.color = th.ToneColor((Tone)model.Tone, button ? th.Button.TextColor : th.Text);
-            Styled(t.gameObject, Look);
-            model.Changed += _ => Look(Th);
+            StyledPart part = TonePart(t, (Tone)model.Tone, button);
+            string kind = button ? Headless.StyleParts.ButtonToneText : Headless.StyleParts.ToneText;
+            model.Changed += tn => part.Part = Headless.StyleParts.Toned(kind, tn);
             syncs.Add(() => model.Sync((Headless.StatusTone)tone()));
         }
 
         public void ToneText(UIText t, Func<Tone> tone) => ToneText(t.tmpText, tone);
 
         /// <summary>A text in a fixed state colour (warnings, dim notes): restyled with the theme, no per-frame binding.</summary>
-        public static void ToneText(TMP_Text t, Tone tone) => Styled(t.gameObject, th => t.color = th.ToneColor(tone, th.Text));
+        public static void ToneText(TMP_Text t, Tone tone) => TonePart(t, tone);
+
+        /// <summary>
+        /// The part that paints <paramref name="t"/>'s colour in <paramref name="tone"/> (the skin's tone-text, or button-tone-text with
+        /// <paramref name="button"/>: Normal is then a button's text colour), on the text's object, or on a holder under it when that
+        /// object is a part already. Its <see cref="StyledPart.OwnText"/> gives a colour of the text's own (data) over the tone's.
+        /// </summary>
+        public static StyledPart TonePart(TMP_Text t, Tone tone, bool button = false)
+        {
+            string kind = button ? Headless.StyleParts.ButtonToneText : Headless.StyleParts.ToneText;
+            GameObject go = t.GetComponent<StyledPart>() == null ? t.gameObject : StyledPart.Holder(t.transform);
+            return StyledPart.Add(go, Headless.StyleParts.Toned(kind, (Headless.StatusTone)tone), null, null, new[] { t });
+        }
 
         public static void ToneText(UIText t, Tone tone) => ToneText(t.tmpText, tone);
 
@@ -830,15 +842,12 @@ namespace KodeKit
             SpecNode node = Record(parent, p.gameObject, SpecKinds.Badge, text: text);
             UIText t = Label(p, text);
             ClearChildren(node);
+            // the pill and the text's colour are the skin's (badge, its tone's variant); added first, so its sprite is there to measure
+            Image pill = p.BackGround;
+            StyledPart.Add(p.gameObject, Headless.StyleParts.Toned(Headless.StyleParts.Badge, (Headless.StatusTone)tone), pill, null, new[] { t.tmpText });
             Styled(p.gameObject, th =>
             {
-                Color c = th.ToneColor(tone, th.Accent);
-                Image pill = p.BackGround;
-                pill.sprite = Sprites.Pill;
-                pill.type = Image.Type.Sliced;
-                pill.color = Alpha(c, 0.2f);
-                pill.enabled = true;
-                th.ApplyText(t.tmpText, c);
+                if (th.Font != null && t.tmpText.font != th.Font) t.tmpText.font = th.Font;
                 float fontSize = Mathf.Round(th.FontSize * 0.8f);
                 t.tmpText.fontSize = fontSize;
                 t.tmpText.fontStyle = FontStyles.Bold | FontStyles.UpperCase;
@@ -875,18 +884,14 @@ namespace KodeKit
             var model = new Headless.StatusModel((Headless.StatusTone)tone(), () => FirstText(p) ?? ShownLabel(StatusLabelKey));
             p.gameObject.AddComponent<StatusBarView>().Model = model;
 
-            void Look(Theme th)
+            // the tint and the edge are the skin's (status, status-edge), in the tone's variant
+            StyledPart back = StyledPart.Add(p.gameObject, Headless.StyleParts.Toned(Headless.StyleParts.Status, model.Tone), p.BackGround);
+            StyledPart edgePart = StyledPart.Add(edge.gameObject, Headless.StyleParts.Toned(Headless.StyleParts.StatusEdge, model.Tone), edge);
+            model.Changed += tn =>
             {
-                Color c = th.ToneColor((Tone)model.Tone, th.Accent);
-                p.BackGround.sprite = Sprites.Rounded;
-                p.BackGround.type = Image.Type.Sliced;
-                p.BackGround.color = Alpha(c, 0.14f);
-                p.BackGround.enabled = true;
-                edge.color = c;
-            }
-
-            Styled(p.gameObject, Look);
-            model.Changed += _ => Look(Th);
+                back.Part = Headless.StyleParts.Toned(Headless.StyleParts.Status, tn);
+                edgePart.Part = Headless.StyleParts.Toned(Headless.StyleParts.StatusEdge, tn);
+            };
             syncs.Add(() => model.Sync((Headless.StatusTone)tone()));
             Record(parent, p.gameObject, SpecKinds.Status, model);
             return p;
