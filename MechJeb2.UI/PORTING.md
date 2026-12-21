@@ -268,5 +268,6 @@ are fixed here only, and nothing goes upstream for now. When copying a newer Kod
 | `KodeUI/UIObject.cs` | `ScaleW`/`ScaleH` assign the new scale (upstream discards it); `CalcSizeDelta`, used by `Width`/`Height`, subtracts `parent * (anchorMax - anchorMin)`; the unused `layoutPosition` property and its `LayoutPosition` enum are removed |
 | `KodeUI/Titlebar.cs` | `preferredWidth` and `minWidth` return `preferredSize.x` (upstream returns the height) |
 | `KodeUI/Skin.cs` | A skin's `Style { name = default }` block (or one with no name) loads from that block, not from the skin node: its values become the fallback style of every KodeUI element of this copy |
+| `KodeUI/Layout.cs` | `Style()` sets a style's padding only when the layout has a layout group: KodeKit's joined segmented bar is a `LayoutPanel` with none, and a default style with `padding` (see `Skin.cs`) threw there |
 | `KodeUI/LayoutDebug.cs` | `LogValues` uses interpolated strings |
 | `KodeUI/SpriteLoader.cs` | `GetSprite` returns the loaded sprite itself, with no log, instead of a new copy per call that nothing destroyed: no caller may change or destroy a sprite it gets |

@@ -23,7 +23,8 @@ namespace KodeUI
 
         public override void Style()
         {
-            if (style.padding is RectOffset ro) {
+            // a Layout made without Vertical/Horizontal/Grid has no layout group (KodeKit's joined segmented bar adds its own)
+            if (layoutGroup != null && style.padding is RectOffset ro) {
                 layoutGroup.padding = ro;
             }
             if (layoutGroup is HorizontalOrVerticalLayoutGroup lg && style.spacing is float s) {
