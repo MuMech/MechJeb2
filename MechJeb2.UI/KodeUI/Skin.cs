@@ -58,7 +58,7 @@ namespace KodeUI
 					if (style == null) {
 						style = new Style ();
 					}
-					style.Load (node);
+					style.Load (styleNode);
 					defaultStyle = style;
 				} else {
 					styles[name] = new Style (styleNode);

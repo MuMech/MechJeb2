@@ -6,14 +6,6 @@ namespace KodeUI
 {
     public abstract class  UIObject : UIBehaviour {
 
-        enum LayoutPosition
-        {
-            NotSet,
-            Default,
-            TopLevelLayout,
-            ChildOfLayout
-        }
-
         public string id;
 
         private RectTransform _rectTransform;
@@ -76,35 +68,6 @@ namespace KodeUI
             }
         }
         
-        private LayoutPosition _layoutPosition = LayoutPosition.NotSet;
-        private LayoutPosition layoutPosition
-        {
-            get
-            {
-                if (_layoutPosition == LayoutPosition.NotSet)
-                {
-                    UIObject parent = rectTransform.parent.GetComponent<UIObject>();
-                    if (parent == null)
-                    {
-                        _layoutPosition = LayoutPosition.Default;
-                    }
-                    else if (parent.GetComponent<HorizontalOrVerticalLayoutGroup>() != null)
-                    {
-                        _layoutPosition = LayoutPosition.ChildOfLayout;
-                    }
-                    else if (GetComponent<HorizontalOrVerticalLayoutGroup>() != null || GetComponent<GridLayoutGroup>() != null)
-                    {
-                        _layoutPosition = LayoutPosition.TopLevelLayout;
-                    }
-                    else
-                    {
-                        _layoutPosition = LayoutPosition.Default;
-                    }
-                }
-                return _layoutPosition;
-            }
-        }
-
         private CanvasGroup _canvasGroup;
         public CanvasGroup CanvasGroup
         {
@@ -238,7 +201,7 @@ namespace KodeUI
 
         public float CalcSizeDelta(float size, int axis)
         {
-            return size - GetParentSize()[axis] * rectTransform.anchorMax[axis] - rectTransform.anchorMin[axis];
+            return size - GetParentSize()[axis] * (rectTransform.anchorMax[axis] - rectTransform.anchorMin[axis]);
         }
         
         public UIObject X(float x)
@@ -335,13 +298,13 @@ namespace KodeUI
 
         public UIObject ScaleW(float w)
         {
-            rectTransform.localScale.SetX(w);
+            rectTransform.localScale = rectTransform.localScale.SetX(w);
             return this;
         }
 
         public UIObject ScaleH(float h)
         {
-            rectTransform.localScale.SetY(h);
+            rectTransform.localScale = rectTransform.localScale.SetY(h);
             return this;
         }
 
