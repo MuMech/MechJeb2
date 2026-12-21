@@ -198,7 +198,7 @@ colour picker, and so on), tested in MechJebLibTest. A view rarely makes one its
 overload with an `out` model, a commit target's `Model`, `ScrollAreaView.ModelOf`, `bar.Model`) or passes one in where the
 widget asks (`TableModel`, `GaugeModel`, `PreviewModel`, `TreeCollection`, `TimelineModel`, `SelectionSet`). A new widget, or
 new behaviour on an existing one, goes in a model there first: the rules (C# 8 with no default interface members or
-`Index`/`Range`, no Unity type, `IPartProps` or
+`Index`/`Range`, which net48 can't take, no Unity type, `IPartProps` or
 `[NotAWidget]`, events for notifications, its tests and the test-side registrations) and an index of every model are in
 `KodeKit/LAYOUTS.md`, "The headless pattern". The models share one shape ("The common shape" there): a view that repaints on a
 change subscribes to `ValueChanged` (old, new, source and reason), reads `Enabled`, `ReadOnly`, `Invalid` and `Highlight`, and

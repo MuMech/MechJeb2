@@ -2695,10 +2695,11 @@ widget uses it, and PORTING.md says how a view uses the widgets.
   wildcard in its csproj), so such a type fails the test build. Positions are plain floats or `FrameBox` (canvas units, y up);
   keys are `PartKey` (`Key(PartKey, source)`), a scope's `ScopeKeys` and `ShortcutKeys` (as ints), mapped from `KeyCode` by
   the widget.
-- **C# 8, like the rest of KodeKit,** with two exceptions that the runtime sets, not the compiler: no default interface
-  members and no `Index`/`Range` (`^1`, `a..b`), since net48 and Unity 2019.4's Mono have no runtime support for them (a
-  shared behaviour goes in a static helper beside the interface). A file opens with `#nullable disable`: MechJebLibTest, which
-  compiles the folder, has nullable on.
+- **C# 8, like the rest of KodeKit,** with two things left out that net48 can't take: default interface members (net48 and
+  Unity 2019.4's Mono have no runtime support; the compiler refuses them on net48, CS8701), so a shared behaviour goes in a
+  static helper beside the interface; and `Index`/`Range` (`^1`, `a..b`), since net48 has no `System.Index` or `System.Range`
+  type (don't polyfill them). A model file opens with `#nullable disable`: MechJebLibTest, which compiles the folder, has
+  nullable on.
 - **`namespace KodeKit.Headless`;** a `<summary>` on the model with a bullet list of its rules (as `ChoiceModel`'s).
 
 ### The model and its view

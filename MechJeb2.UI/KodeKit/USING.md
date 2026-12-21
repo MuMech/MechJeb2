@@ -79,9 +79,9 @@ takes a text.
 
 ## 4. The project
 
-Target .NET Framework 4.8 and C# 8, the language MechJeb builds KodeKit, `KodeKit/Headless/` and `KodeUI/` with. Code there uses
-no default interface members and no `Index`/`Range`: net48 and Unity 2019.4's Mono have no runtime support for them. With an
-SDK-style project:
+Target .NET Framework 4.8 and C# 8, the language MechJeb builds KodeKit (its `Headless/` folder included) and `KodeUI/` with.
+Code there uses no default interface members (no runtime support on net48 and Unity 2019.4's Mono) and no `Index`/`Range` (net48
+has no such types). With an SDK-style project:
 
 ```xml
 <PropertyGroup>
