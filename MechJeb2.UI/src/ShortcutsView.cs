@@ -209,13 +209,21 @@ namespace MuMech.UI
             IPart why = w.BoundLabel(parent, row.Why, true);
             KodeWindow.ToneText(why, KodeWindow.Tone.Bad);
             w.Visible(why, () => row.Shown() && row.Why().Length > 0);
+            // why the last keys typed were refused (the map's rule, or an unknown key name)
+            IPart refused = w.BoundLabel(parent, () => key.LastRefusal ?? "", true);
+            KodeWindow.ToneText(refused, KodeWindow.Tone.Bad);
+            w.Visible(refused, () => row.Shown() && !string.IsNullOrEmpty(key.LastRefusal));
 
             // why the action can't run now, as the drawn popover says it
             if (a != null)
             {
                 string reasonShown = null, reasonText = "";
+                float nextRead = 0;
                 IPart now = w.BoundLabel(parent, () =>
                 {
+                    // read twice a second, as the drawn popover does
+                    if (Time.unscaledTime < nextRead) return reasonText;
+                    nextRead = Time.unscaledTime + 0.5f;
                     string reason = a.Available ? "" : a.Reason ?? Localizer.Format("#MechJeb_NewUI_PaletteCantRun");
                     if (reason == reasonShown) return reasonText;
                     reasonShown = reason;

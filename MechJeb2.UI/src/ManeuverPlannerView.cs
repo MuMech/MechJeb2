@@ -108,7 +108,7 @@ namespace MuMech.UI
             else
             {
                 IPart create = w.Section(r, "#MechJeb_NewUI_CreateManeuver", window.showCreation, c => BuildCreation(w, KodeWindow.PartOf(c))); //Create a maneuver
-                // the fold read from its body, as before the parts
+                // the fold read from its body
                 UnityEngine.GameObject createBody = KodeWindow.UI(create).gameObject;
                 w.AddSync(() =>
                 {
@@ -160,7 +160,8 @@ namespace MuMech.UI
             }
             if (w.IsHeadlessWindow)
             {
-                // the list's model, grouped and filtered as drawn; the hover preview is a pointer's gesture on the drawn list
+                // the list's model, grouped, its filter on the shown names (a page picks an entry by its name); the hover preview is a
+                // pointer's gesture on the drawn list
                 SpecRecorders.Combo(r, () => position[planner.OperationId], k => planner.OperationId = order[k], () => names, "#MechJeb_NewUI_Label_Operation", //Operation
                     out ComboModel list);
                 list.Group = k => groups[Group(operations[order[k]])];

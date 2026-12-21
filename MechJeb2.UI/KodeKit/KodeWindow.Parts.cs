@@ -160,7 +160,9 @@ namespace KodeKit
 
         /// <summary>Chip on a part: see the <see cref="UIObject"/> overload.</summary>
         public IPart Chip(IPart parent, string text, Func<bool> get, Action<bool> set, Color? dot = null) =>
-            SpecRenderers.Replaced("Chip") && DrawnBy(parent, "Chip", new SpecArgs { Bool = ValueBinding.Of(get, set), Dot = dot }, text, out IPart d, StyleParts.Chip) ? d
+            // headless: a chip's toggle (its dot is its look)
+            InHeadless(parent) ? SpecRecorders.Toggle(parent, "Chip", text, get, set, StyleParts.Chip)
+            : SpecRenderers.Replaced("Chip") && DrawnBy(parent, "Chip", new SpecArgs { Bool = ValueBinding.Of(get, set), Dot = dot }, text, out IPart d, StyleParts.Chip) ? d
             : PartOf(Chip(UIOf(parent, "Chip"), text, get, set, dot));
 
         /// <summary>Badge on a part: see the <see cref="UIObject"/> overload.</summary>

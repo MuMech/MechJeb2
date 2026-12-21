@@ -462,13 +462,25 @@ namespace MuMech.UI
             // the picker (and its textures) is made the first time a colour is edited; a headless window edits the colour as
             // #RRGGBBAA text (the picker's square and bars are its look)
             if (headless)
+            {
+                // the colour's text, made again only when the colour changes
+                Color shownColor = Color.clear;
+                string colorText = null;
+                string ColorText()
+                {
+                    Color c = ed.editingText ? edited.text : edited.backgroundColor;
+                    if (colorText != null && c == shownColor) return colorText;
+                    shownColor = c;
+                    return colorText = "#" + ColorUtility.ToHtmlStringRGBA(c);
+                }
                 w.LazyPanelPart(r, () => ed.editingText || ed.editingBackground, picker =>
-                    EditFields.Field(w, picker, () => "#" + ColorUtility.ToHtmlStringRGBA(ed.editingText ? edited.text : edited.backgroundColor), s =>
+                    EditFields.Field(w, picker, ColorText, s =>
                     {
                         if (!ColorUtility.TryParseHtmlString(s, out Color c)) return;
                         if (ed.editingText) ed.SetTextColor(c);
                         else ed.SetBackgroundColor(c);
                     }, 90, label: "#MechJeb_WindowEd_label2", kind: FieldKind.Text)); //Color
+            }
             else
                 w.LazyPanel(r, () => ed.editingText || ed.editingBackground, picker =>
                     new KodeKit.ColorPicker(w, picker, () => ed.editingText ? edited.text : edited.backgroundColor, c =>

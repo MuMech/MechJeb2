@@ -29,7 +29,9 @@ namespace MuMech.UI
         protected override float MinWidth => 500;
 
         MechJebModuleRoverController Ap => m._ap;
-        static bool Alt => GameSettings.MODIFIER_KEY.GetKey();
+        // the modifier key held, or a headless window's Alt switch (a page holds no key)
+        bool Alt => headlessAlt || GameSettings.MODIFIER_KEY.GetKey();
+        bool headlessAlt;
 
         // title (the module's GetName: "<mode> Waypoints - <page info>"), updated a few times a second
         TMP_Text titleLabel;
@@ -528,6 +530,8 @@ namespace MuMech.UI
             LocalizeTitle();
             w.OnRelocalize(LocalizeTitle);
             w.TitleButtonPart("?", m.OpenPageHelp);
+            IPart alt = w.Toggle(r, "#MechJeb_NewUI_WpAltSwitch", () => headlessAlt, v => headlessAlt = v); //Alt
+            KodeWindow.SwitchTooltip(alt, "#MechJeb_NewUI_WpAltSwitch_tooltip");
 
             IPart waypoints = KodeWindow.Panel(r);
             w.Visible(waypoints, () => m._showPage == Pages.WAYPOINTS);
@@ -560,6 +564,9 @@ namespace MuMech.UI
                     Button = KodeWindow.Button(line, "[" + (i + 1) + "]", () => m.WaypointClicked(index, Alt), true).Node,
                     Stats = KodeWindow.LiveText(line, "", true)
                 };
+                // the drawn row's tones: the waypoint the edit rows change, and the one the rover drives to
+                w.Visible(KodeWindow.Label(line, "#MechJeb_NewUI_WpSelectedMark"), () => m.SelIndex == index); //selected
+                w.Visible(KodeWindow.Label(line, "#MechJeb_NewUI_WpCurrentMark"), () => Ap != null && Ap.WaypointIndex == index); //current
                 headlessWps.Add(row);
             }
 
@@ -602,6 +609,8 @@ namespace MuMech.UI
                 int index = i;
                 IPart line = KodeWindow.Row(list);
                 headlessRoutes.Add(KodeWindow.Button(line, shownRoutes[i].Name + " - " + shownRoutes[i].Stats, () => m.RouteClicked(index), true).Node);
+                // the drawn button's tone: the route Load acts on
+                w.Visible(KodeWindow.Label(line, "#MechJeb_NewUI_WpSelectedMark"), () => m._saveIndex == index); //selected
                 // the Delete button belongs to the selected route only
                 IPart delete = KodeWindow.Button(line, "#MechJeb_NewUI_WpDelete", () => //Delete
                 {

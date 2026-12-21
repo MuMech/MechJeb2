@@ -73,6 +73,7 @@ namespace KodeKit.Headless
         /// <summary>Removes the action's key; false when it had none.</summary>
         public bool Clear()
         {
+            LastRefusal = null;
             map.CancelCapture();
             return map.Clear(ActionId);
         }
