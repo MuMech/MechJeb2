@@ -529,8 +529,10 @@ Skins: Classic, Flat, Glass, ZTheme. A part whose flags differ between skins nam
 
 | Part | Refines | Flags its rules use | Painted on |
 |---|---|---|---|
+| `badge` | — | — | — |
 | `busy-bar` | — | Busy | — |
 | `button` | — | Hover, Press, Focus, Disabled, Highlighted | ButtonModel.button, FilePickerModel.confirm, FormModel.apply, FormModel.defaults, FormModel.revert, PopoverModel.trigger, SplitButtonModel.arrow, SplitButtonModel.button |
+| `button-tone-text` | — | — | — |
 | `button.chosen` | `button` | Hover, Press, Focus, On, Disabled, Highlighted | — |
 | `button.danger` | `button` | Hover, Press, Focus, Disabled, Highlighted | ToolbarModel.danger |
 | `button.normal` | `button` | Hover, Press, Focus, Disabled, Highlighted | ToolbarModel.normal |
@@ -575,6 +577,8 @@ Skins: Classic, Flat, Glass, ZTheme. A part whose flags differ between skins nam
 | `slider` | — | Hover, Press, Focus, Disabled | SliderModel.slider |
 | `spinner` | — | Busy | — |
 | `split-handle` | — | Hover, Press, Disabled | SplitModel.handle |
+| `status` | — | — | — |
+| `status-edge` | — | — | — |
 | `stepper-button` | — | Hover, Press, Focus, Disabled | StepperModel.dec, StepperModel.inc |
 | `stepper-field` | — | Hover, Press, Focus, Disabled | StepperModel.field |
 | `swatch` | — | Hover, Focus, Disabled | ColorModel.preset, ColorModel.recent |
@@ -584,6 +588,7 @@ Skins: Classic, Flat, Glass, ZTheme. A part whose flags differ between skins nam
 | `title-box` | — | Hover, Press, Focus, Disabled | — |
 | `title-icon` | — | Hover, Press, Focus, Disabled | — |
 | `title-icon.close` | `title-icon` | Hover, Press, Focus, Disabled | — |
+| `tone-text` | — | — | — |
 | `tree-check` | — | Hover, On, Disabled, Highlighted | — |
 | `tree-check-dash` | — | Highlighted | — |
 | `tree-check-tick` | — | On | — |

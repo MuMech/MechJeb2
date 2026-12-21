@@ -113,14 +113,12 @@ namespace MechJebLibTest.KodeKitTests
             // the views
             ["src/AscentClassicPathView.cs"]         = (2, "the path graph's line colours, set once at build (data)"),
             ["src/FlightRecorderGraphView.Ranges.cs"] = (1, "a range's name in its series colour (data), in the theme closure"),
-            ["src/InfoItems/InfoItemWidgets.cs"]     = (2, "an info item's own text colour (a tone the item gives), or the theme's again"),
             ["src/KodeHost.cs"]                      = (1, "the window background's theme tint, on a theme change"),
             ["src/KodeView.cs"]                      = (2, "the overlay window's background, set at build"),
             ["src/MenuView.cs"]                      = (1, "the menu tab's arrows point the way the menu slides: an icon's content, not a state look"),
             ["src/PSGSolutionGraphView.cs"]          = (5, "the solution graph's phase and stage colours (data)"),
             ["src/ResizeGrip.cs"]                    = (2, "the grip's sprite at build and its theme colour"),
             ["src/SmartASSView.cs"]                  = (1, "a marker icon's colour, fixed per marker at build"),
-            ["src/WaypointView.cs"]                  = (1, "a row's label in its tone (selected, quicksave); the current row's green is the skin's (button.chosen)"),
             // KodeKit's Unity side
             ["KodeKit/StyledPart.cs"]                = (9, "the binder itself: a styled part writes its look"),
             ["KodeKit/InstantTint.cs"]               = (4, "the binder's tint: the ColorBlock it paints from"),
@@ -135,7 +133,7 @@ namespace MechJebLibTest.KodeKitTests
             ["KodeKit/InlineEdit.cs"]                = (2, "the hit area's clear fill and the read-out rule's theme colour (the text's is the skin's field-text.inline)"),
             ["KodeKit/KodeWindow.Attention.cs"]      = (4, "the attention frame and dot in the theme's caution colour (shown or hidden, not recoloured)"),
             ["KodeKit/KodeWindow.Feedback.cs"]       = (6, "the swatch, spinner and pip sprites at build; the jump chevron's theme colour"),
-            ["KodeKit/KodeWindow.Layouts.cs"]        = (15, "knob sprites, rules, tone texts, tone pills and banners, a gauge's rating colour"),
+            ["KodeKit/KodeWindow.Layouts.cs"]        = (8, "knob sprites, a rule's theme colour, a gauge's track, fill, marks and rating colour"),
             ["KodeKit/KodeWindow.MenuWidgets.cs"]    = (1, "the click blocker's clear fill"),
             ["KodeKit/KodeWindow.Numbers.cs"]        = (4, "the range slider's blocker, thumb sprites, and track and fill theme colours"),
             ["KodeKit/KodeWindow.cs"] =
