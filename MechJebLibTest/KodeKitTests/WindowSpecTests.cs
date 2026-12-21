@@ -82,6 +82,21 @@ namespace MechJebLibTest.KodeKitTests
         }
 
         [Fact]
+        public void ANodeMovesBeforeItsSiblingOnlyUnderTheSameParent()
+        {
+            var spec = new WindowSpec("w");
+            SpecNode row = spec.Root.Add(SpecKinds.Row);
+            SpecNode close = row.Add(SpecKinds.Button);
+            SpecNode help = row.Add(SpecKinds.Button);
+            help.MoveBefore(close);
+            Assert.Equal(new[] { help, close }, row.Children);
+            SpecNode other = spec.Root.Add(SpecKinds.Button);
+            other.MoveBefore(close); // another parent: nothing moves
+            Assert.Equal(new[] { help, close }, row.Children);
+            Assert.Equal(other, spec.Root.Children[1]);
+        }
+
+        [Fact]
         public void TheTreeKeepsItsNodesInOrderWithTheirPathsAndFindsAModelOrATarget()
         {
             var spec = new WindowSpec("#title");

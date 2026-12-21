@@ -152,6 +152,16 @@ namespace KodeKit.Headless
 
         public IReadOnlyList<SpecNode> Children => children;
 
+        /// <summary>Moves this node just before <paramref name="sibling"/> among their parent's children, as a uGUI object moved with
+        /// SetSiblingIndex (a title-bar button before the close button). Nothing happens when they don't share a parent.</summary>
+        public void MoveBefore(SpecNode sibling)
+        {
+            if (sibling == null || sibling == this || Parent == null || sibling.Parent != Parent) return;
+            List<SpecNode> list = Parent.children;
+            list.Remove(this);
+            list.Insert(list.IndexOf(sibling), this);
+        }
+
         /// <summary>The headless model its factory made (null: none).</summary>
         public object Model { get; set; }
 

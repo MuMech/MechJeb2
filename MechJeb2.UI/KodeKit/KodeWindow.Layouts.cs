@@ -1640,6 +1640,7 @@ namespace KodeKit
             UIButton b = IconButton(TitleRow, icon, onClick);
             FlatIcon(b, false);
             b.transform.SetSiblingIndex(CloseButton.transform.GetSiblingIndex());
+            NodeOf(b.gameObject)?.MoveBefore(NodeOf(CloseButton.gameObject)); // the description in the same order
             if (!string.IsNullOrEmpty(tooltip)) Tooltips.Add(b.gameObject, tooltip); // a '#key' is localized when shown
             NameButtonByKey(b, tooltip);
             AddTitleMenuEntry(b, tooltip);

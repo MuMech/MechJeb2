@@ -519,6 +519,7 @@ namespace KodeKit
             UIButton b = Button(TitleRow, text, onClick);
             FlatIcon(b, false);
             b.transform.SetSiblingIndex(CloseButton.transform.GetSiblingIndex());
+            NodeOf(b.gameObject)?.MoveBefore(NodeOf(CloseButton.gameObject)); // the description in the same order
             return b;
         }
 
