@@ -1499,6 +1499,7 @@ namespace KodeKit
                 ? new Headless.ChoiceModel(countOf, get, target.Set)
                 : new Headless.ChoiceModel(Math.Max(0, fixedCount), get, target.Set);
             choice.ItemLabel = i => "#" + i;
+            choice.Listing = Headless.ChoiceListing.Cycle;
             // its entries have no part of their own on screen
             choice.ItemStyle = null;
             target.Model = choice;
@@ -1530,7 +1531,10 @@ namespace KodeKit
             label = label ?? LabelBefore(parent);
             Headless.CommitTarget<int> target = Target("SelectionGrid", get, set);
             // the behaviour (what is selected, what a click does) is Headless.ChoiceModel, which this draws
-            var choice = new Headless.ChoiceModel(items.Length, get, target.Set) { ItemLabels = new string[items.Length], ItemStyle = Headless.StyleParts.ButtonChosen };
+            var choice = new Headless.ChoiceModel(items.Length, get, target.Set)
+            {
+                ItemLabels = new string[items.Length], ItemStyle = Headless.StyleParts.ButtonChosen, Listing = Headless.ChoiceListing.Grid
+            };
             model = choice;
             void ItemLabels()
             {

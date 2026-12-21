@@ -59,6 +59,9 @@ namespace KodeKit.Headless
         /// <summary>The text shown is one the control doesn't take (a field's draft that doesn't parse).</summary>
         public bool Invalid;
 
+        /// <summary>Its action is still running (a button whose action waits on something).</summary>
+        public bool Busy;
+
         /// <summary>The target's widget kind (<see cref="CommitTarget.Kind"/>).</summary>
         public string Widget;
 
@@ -76,7 +79,7 @@ namespace KodeKit.Headless
         {
             Kind = Label = Value = Error = Range = null;
             Items = Sources = Actions = null;
-            Invalid = false;
+            Invalid = Busy = false;
             Enabled = true;
         }
 
@@ -101,17 +104,16 @@ namespace KodeKit.Headless
             if (model != null) model.Read(t, c);
             else
             {
-                // no model that declares itself: the widget's kind and the raw value (a chip, an arrow selector, a list with no model)
-                c.Kind = WidgetKind(t.Kind);
+                // no model that declares itself (a view's own target with no model): its widget kind in lower case and its raw value
+                c.Kind = PlainKind(t);
                 c.Value = AgentControl.Text(t.Read());
-                c.Actions = ActionsOf(c.Kind);
             }
             if (c.Actions == null) c.Actions = AgentControl.NoActions;
             // a field of a form: the error its form shows under it
             if (t.FormError != null) c.Error = t.FormError.Shown;
             // whether it can be used: its root part's Disabled, the flag its view paints (one source of truth)
             if (t.Model is IPartProps parts) c.Enabled = PartProps.Enabled(parts);
-            // a widget with no model (a chip, an arrow selector, a selection grid, a list): the target's label, as shown
+            // a model that holds no label (a chip, an arrow selector, a selection grid, a list): the target's label, as shown
             if (string.IsNullOrEmpty(c.Label)) c.Label = t.Label != null && t.Path.ShowLabel != null ? t.Path.ShowLabel(t.Label) ?? t.Label : t.Label;
             return c;
         }
@@ -124,36 +126,10 @@ namespace KodeKit.Headless
         {
             if (t == null) return "";
             IAgentControl model = AgentOf(t);
-            return model != null ? model.Kind(t) ?? WidgetKind(t.Kind) : WidgetKind(t.Kind);
+            return model?.Kind(t) ?? PlainKind(t);
         }
 
-        // an arrow selector and a selection grid are choices on a model, listed to a host as they were without one
-        internal static bool IsCountOnly(CommitTarget t) => t != null && (t.Kind == "ArrowSelector" || t.Kind == "SelectionGrid");
-
-        /// <summary>The kind a widget with no model is listed as: its widget kind in lower case, or cycle, grid, chip, items, colour.</summary>
-        internal static string WidgetKind(string widget)
-        {
-            switch (widget)
-            {
-                case "ArrowSelector": return "cycle";
-                case "SelectionGrid": return "grid";
-                case "Chip": return "chip";
-                case "ItemList": return "items";
-                case "ColorPicker": return "colour";
-                default: return (widget ?? "").ToLowerInvariant();
-            }
-        }
-
-        /// <summary>The actions of a widget with no model, by the kind <see cref="WidgetKind"/> gave it.</summary>
-        internal static string[] ActionsOf(string kind)
-        {
-            switch (kind)
-            {
-                case "chip": return AgentControl.SwitchActions;
-                case "cycle": return AgentControl.CycleActions;
-                case "grid": return AgentControl.SelectActions;
-                default: return AgentControl.NoActions;
-            }
-        }
+        // the kind of a target whose model declares none: its widget kind in lower case
+        static string PlainKind(CommitTarget t) => (t.Kind ?? "").ToLowerInvariant();
     }
 }

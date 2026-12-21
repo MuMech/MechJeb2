@@ -84,7 +84,7 @@ namespace MechJebLibTest.KodeKitTests
             CommitPath p = Path();
             int v = 0;
             CommitTarget<int> t = p.Target("ArrowSelector", () => v, x => v = x);
-            t.Model = new ChoiceModel(3, () => v, x => v = x) { ItemLabels = new[] { "a", "b", "c" } };
+            t.Model = new ChoiceModel(3, () => v, x => v = x) { ItemLabels = new[] { "a", "b", "c" }, Listing = ChoiceListing.Cycle };
             Assert.Equal("cycle", ControlInfo.KindOf(t));
             ControlInfo c = ControlInfo.Of(t);
             Assert.Null(c.Items);
@@ -219,6 +219,76 @@ namespace MechJebLibTest.KodeKitTests
             Assert.Equal(1, ran);
             a.Run(null, "click", new string[0], ChangeSource.Agent, out refusal);
             Assert.Equal("a button takes press", refusal);
+        }
+
+        [Fact]
+        public void AButtonSaysItsShownTextAndBusyWhilePendingAndHeadsNoSection()
+        {
+            bool pending = false;
+            var m = new ButtonModel(() => { }, null, () => "Warp") { Pending = () => pending };
+            IAgentNode n = m;
+            Assert.Equal("Warp", n.ShownText);
+            Assert.Null(n.Open);
+            Assert.False(Read(m).Busy);
+            pending = true;
+            Assert.True(Read(m).Busy);
+            // a fold's text is its node's, its state its own
+            var fold = new FoldModel(new Disclosure<string>(remembersClosed: true), "w/x", false);
+            Assert.Null(((IAgentNode)fold).ShownText);
+            Assert.False(((IAgentNode)fold).Open);
+        }
+
+        [Fact]
+        public void AMeterTakesTheLabelItsNodeGivesOverItsOwn()
+        {
+            IAgentControl g = new GaugeModel(() => double.NaN) { Label = "Own" };
+            var into = new ControlInfo();
+            into.Clear();
+            into.Label = "Node's";
+            g.Read(null, into);
+            Assert.Equal("Node's", into.Label);
+            Assert.StartsWith("Node's", into.Value);
+            Assert.Equal("Own", Read(g).Label);
+        }
+
+        [Fact]
+        public void ANumberFieldSaysWhyItRefusesAText()
+        {
+            string text = "5";
+            IAgentField f = new NumberModel(() => text, (s, src) => text = s) { Min = 0, Max = 10 };
+            Assert.Equal("the field does not accept \"12\": above its maximum 10", f.RefusalOf("12"));
+            Assert.Equal("the field does not accept \"x\"", f.RefusalOf("x"));
+        }
+
+        [Fact]
+        public void AChoiceIsACycleOrAGridByItsListingNotByItsTargetsWidgetName()
+        {
+            CommitPath p = Path();
+            int v = 1;
+            CommitTarget<int> t = p.Target("ModPicker", () => v, x => v = x);
+            var m = new ChoiceModel(3, () => v, x => v = x) { ItemLabels = new[] { "a", "b", "c" }, Listing = ChoiceListing.Grid };
+            t.Model = m;
+            Assert.Equal("grid", ControlInfo.KindOf(t));
+            Assert.Equal(new[] { "select" }, ControlInfo.Of(t).Actions);
+            Assert.Null(ControlInfo.Of(t).Items);
+            m.Listing = ChoiceListing.Entries;
+            CommitTarget<int> arrows = p.Target("ArrowSelector", () => v, x => v = x);
+            arrows.Model = m;
+            Assert.Equal("choice", ControlInfo.KindOf(arrows));
+            Assert.Equal("b", ControlInfo.Of(arrows).Value);
+        }
+
+        [Fact]
+        public void ATargetWithNoModelIsListedByItsWidgetKindWithNoActions()
+        {
+            CommitPath p = Path();
+            bool on = true;
+            CommitTarget<bool> t = p.Target("ModLamp", () => on, x => on = x);
+            ControlInfo c = ControlInfo.Of(t);
+            Assert.Equal("modlamp", c.Kind);
+            Assert.Equal("modlamp", ControlInfo.KindOf(t));
+            Assert.Equal("true", c.Value);
+            Assert.Empty(c.Actions);
         }
 
         [Fact]

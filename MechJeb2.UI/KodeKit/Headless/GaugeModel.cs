@@ -110,9 +110,11 @@ namespace KodeKit.Headless
 
         void IAgentControl.Read(CommitTarget target, ControlInfo into)
         {
+            // its node's label when it comes with one, else its own
+            string label = into.Label ?? Label;
             into.Kind = "meter";
-            into.Label = Label;
-            into.Value = AgentControl.Clean(Describe(null, Label));
+            into.Label = label;
+            into.Value = AgentControl.Clean(Describe(null, label));
             into.Invalid = !Available && !Busy;
             into.Actions = AgentControl.NoActions;
         }

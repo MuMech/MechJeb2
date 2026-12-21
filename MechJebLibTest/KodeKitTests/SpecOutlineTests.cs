@@ -170,6 +170,51 @@ namespace MechJebLibTest.KodeKitTests
             Assert.Contains("{\"text\":\"gone\"}", Write(new SpecOutline(), spec));
         }
 
+        // a mod's folding header: no KodeKit type, only what the bridge asks of a node's model
+        sealed class ModHeader : IAgentControl, IAgentNode
+        {
+            public bool IsOpen = true;
+            public string Kind(CommitTarget target) => "disclosure";
+            public void Read(CommitTarget target, ControlInfo into) => into.Kind = "disclosure";
+
+            public bool Run(CommitTarget target, string action, string[] args, ChangeSource source, out string refusal)
+            {
+                refusal = null;
+                return false;
+            }
+
+            public string ShownText => null;
+            public bool? Open => IsOpen;
+        }
+
+        [Fact]
+        public void AModsHeaderModelIsOutlinedAsAFoldByWhatItDeclares()
+        {
+            var spec = new WindowSpec("w");
+            var header = new ModHeader();
+            SpecNode section = spec.Root.Add(SpecKinds.Section);
+            section.Model = header;
+            section.Text = "Options:";
+            SpecNode summary = section.Add(SpecKinds.Readout).ReadsValue(() => "3 on");
+            SpecNode body = section.Add(SpecKinds.Panel);
+            section.Body = body;
+            Label(body, "inside");
+            var o = new SpecOutline();
+            o.Anchor(section, "w1.d0");
+            o.Anchor(summary, "w1.r0");
+            Assert.True(SpecOutline.HeaderOpen(section));
+            Assert.Equal("{\"layout\":[{\"fold\":\"w1.d0\",\"head\":[\"w1.r0\"],\"items\":[{\"text\":\"inside\"}]}]}", Write(o, spec));
+            header.IsOpen = false;
+            Assert.False(SpecOutline.HeaderOpen(section));
+            Assert.Equal("{\"layout\":[{\"fold\":\"w1.d0\",\"head\":[\"w1.r0\"],\"items\":[]}]}", Write(o, spec));
+            Assert.Equal("Options:", SpecOutline.LabelNear(summary, Text));
+            // a button's model heads nothing, and a node with no model is no header
+            section.Model = new ButtonModel(() => { }, null, () => "Go");
+            Assert.Null(SpecOutline.HeaderOpen(section));
+            section.Model = null;
+            Assert.Null(SpecOutline.HeaderOpen(section));
+        }
+
         [Fact]
         public void AFoldWritesItsHeaderControlsAndItsBodyOnlyWhileOpen()
         {

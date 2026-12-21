@@ -46,20 +46,21 @@ namespace KodeKit.Headless
     public sealed class ChoiceModel : IPartProps, IAgentControl
     {
         // ---- the agent bridge: a choice, tabs or a list (by its items' role), its entries as the items; select one (its press, as a
-        // click). An arrow selector and a selection grid (by their target's widget kind) are listed as cycle and grid, as they were with
-        // no model: their entries unlisted, their raw value, select by "#n" ----
+        // click). An arrow selector and a selection grid (<see cref="Listing"/>) are listed as cycle and grid: their entries unlisted,
+        // their raw value, select by "#n" ----
 
         string IAgentControl.Kind(CommitTarget target) =>
-            ControlInfo.IsCountOnly(target) ? ControlInfo.WidgetKind(target.Kind) : ItemRole == PartRole.Tab ? "tabs" : ItemRole == PartRole.Option ? "list" : "choice";
+            Listing == ChoiceListing.Cycle ? "cycle" : Listing == ChoiceListing.Grid ? "grid"
+            : ItemRole == PartRole.Tab ? "tabs" : ItemRole == PartRole.Option ? "list" : "choice";
 
         void IAgentControl.Read(CommitTarget target, ControlInfo into)
         {
             into.Kind = ((IAgentControl)this).Kind(target);
             into.Label = Label;
-            if (ControlInfo.IsCountOnly(target))
+            if (Listing != ChoiceListing.Entries)
             {
-                into.Value = AgentControl.Text(target.Read());
-                into.Actions = ControlInfo.ActionsOf(into.Kind);
+                into.Value = AgentControl.Text(target != null ? target.Read() : Shown);
+                into.Actions = Listing == ChoiceListing.Cycle ? AgentControl.CycleActions : AgentControl.SelectActions;
                 return;
             }
             into.Items = ItemLabels;
@@ -71,7 +72,7 @@ namespace KodeKit.Headless
         {
             refusal = null;
             if (action != "select") return false;
-            string[] items = ControlInfo.IsCountOnly(target) ? null : ItemLabels;
+            string[] items = Listing != ChoiceListing.Entries ? null : ItemLabels;
             refusal = AgentControl.Pick(items, Count, args, out int k) ?? AgentControl.Refused(Press(ItemSlot, k, source));
             return true;
         }
@@ -181,6 +182,12 @@ namespace KodeKit.Headless
         /// <see cref="PartRole.ListBox"/>).
         /// </summary>
         public PartRole ItemRole { get; set; } = PartRole.Radio;
+
+        /// <summary>
+        /// How the agent bridge lists it: by its entries (the default: a choice, tabs or a list, by <see cref="ItemRole"/>), or by its
+        /// count only, as a cycle (an arrow selector) or a grid (a selection grid): its entries unlisted, its raw value, select by "#n".
+        /// </summary>
+        public ChoiceListing Listing { get; set; }
 
         /// <summary>
         /// The style part the entries are painted with (their slot's <see cref="PartSlot.Style"/>): <see cref="StyleParts.Segment"/>
@@ -450,5 +457,18 @@ namespace KodeKit.Headless
         public bool Hover(int slot, int item, bool inside, ChangeSource source) => false;
 
         public bool Key(int slot, int item, PartKey key, ChangeSource source) => Key(key, source);
+    }
+
+    /// <summary>How the agent bridge lists a <see cref="ChoiceModel"/> (<see cref="ChoiceModel.Listing"/>).</summary>
+    public enum ChoiceListing
+    {
+        /// <summary>By its entries: a choice, tabs or a list.</summary>
+        Entries,
+
+        /// <summary>By its count only, as a cycle (an arrow selector).</summary>
+        Cycle,
+
+        /// <summary>By its count only, as a grid (a selection grid).</summary>
+        Grid
     }
 }

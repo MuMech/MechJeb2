@@ -31,8 +31,10 @@ namespace KodeKit.Headless
         /// <summary>
         /// Writes what the bridge lists into <paramref name="into"/>, which comes reset (no kind, label, value, items, actions, range or
         /// error; enabled), or, for a node kind's model (<see cref="AgentKinds.Register(string, SpecNeeds)"/>), filled with what the
-        /// node gives (its kind, its text as the label, its value), which stays where the model leaves the field empty: the kind, the label as the model holds it, the value as text, the entries, the actions it takes now, the
-        /// range and whether its text is invalid. Enabled and the form error are the caller's (the root part's Disabled, the field's form).
+        /// node gives (its kind, its text as the label, its value), which stays where the model leaves the field empty; a model a node
+        /// stands for with no target (a button, a folding header, a meter) comes with its node's text as the label the same way: the
+        /// kind, the label as the model holds it, the value as text, the entries, the actions it takes now, the range, whether its text
+        /// is invalid and whether it is busy. Enabled and the form error are the caller's (the root part's Disabled, the field's form).
         /// </summary>
         void Read(CommitTarget target, ControlInfo into);
 
@@ -42,6 +44,36 @@ namespace KodeKit.Headless
         /// True: done when <paramref name="refusal"/> is null, else what a person is told.
         /// </summary>
         bool Run(CommitTarget target, string action, string[] args, ChangeSource source, out string refusal);
+    }
+
+    /// <summary>
+    /// What the model of a node tells the bridge besides <see cref="IAgentControl"/>, for its outline and its kept snapshot: the text it
+    /// shows now, and whether it heads a section whose body it opens and closes. Optional: a model with neither (a meter) needs it not;
+    /// a mod's model on a node of its own implements it to be read as KodeKit's button and folding header are.
+    /// </summary>
+    public interface IAgentNode
+    {
+        /// <summary>
+        /// The text it shows now (a button's label), the same string while it doesn't change: the bridge compares it by reference, so
+        /// reading it allocates nothing. Null: none (its node's text stands for it).
+        /// </summary>
+        string ShownText { get; }
+
+        /// <summary>
+        /// Whether its section's body shows, when it heads a section whose body it opens and closes (a folding header: the outline nests
+        /// the body under it, and its title loses its trailing colon); null when it heads none.
+        /// </summary>
+        bool? Open { get; }
+    }
+
+    /// <summary>
+    /// A field's model that can say why it refuses a text (a number below its minimum): the bridge's real-input set, which types into the
+    /// field, tells the host that instead of only "the field does not accept". Optional.
+    /// </summary>
+    public interface IAgentField
+    {
+        /// <summary>Why the field refuses <paramref name="text"/>, for a person.</summary>
+        string RefusalOf(string text);
     }
 
     /// <summary>

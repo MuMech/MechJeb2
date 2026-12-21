@@ -160,9 +160,9 @@ namespace KodeKit.Headless
             string r = RefOf(n);
             if (r != null)
             {
-                if (n.Model is FoldModel fold && n.Body != n)
+                if (HeaderOpen(n) is bool open)
                 {
-                    Fold(j, n, r, fold);
+                    Fold(j, n, r, open);
                     return;
                 }
                 if (!Holds(n))
@@ -229,8 +229,14 @@ namespace KodeKit.Headless
             || kind == SpecKinds.Column || kind == SpecKinds.Panel || kind == SpecKinds.Scroll || kind == SpecKinds.Section || kind == SpecKinds.Group
             || kind == SpecKinds.Status || kind == SpecKinds.Window;
 
+        /// <summary>
+        /// Whether the section <paramref name="n"/> heads shows its body, when its model opens and closes it (<see cref="IAgentNode.Open"/>:
+        /// a folding header, KodeKit's or a mod's); null when it heads none.
+        /// </summary>
+        public static bool? HeaderOpen(SpecNode n) => n.Body != n && n.Model is IAgentNode a ? a.Open : null;
+
         // a folding header: the controls in its header row (a summary read-out), then its body's when open
-        void Fold(IOutlineWriter j, SpecNode n, string r, FoldModel fold)
+        void Fold(IOutlineWriter j, SpecNode n, string r, bool open)
         {
             j.OpenObject();
             j.Prop("fold", r);
@@ -242,7 +248,7 @@ namespace KodeKit.Headless
             if (head) j.CloseArray();
             j.OpenArray("items");
             SpecNode body = n.Body;
-            if (fold.IsOpen && On(body)) Children(j, body, false);
+            if (open && On(body)) Children(j, body, false);
             j.CloseArray();
             j.CloseObject();
         }
@@ -358,7 +364,8 @@ namespace KodeKit.Headless
         {
             SpecNode row = anchor?.Parent;
             if (row == null) return "";
-            if (row.Model is FoldModel && row.Body != row && anchor != row.Body)
+            bool header = HeaderOpen(row).HasValue;
+            if (header && anchor != row.Body)
             {
                 // the header row: its title comes first
                 string title = textOf(row);
@@ -370,7 +377,7 @@ namespace KodeKit.Headless
                 if (c[i] == anchor)
                     at = i;
             if (at < 0) return "";
-            if (Horizontal(row.Kind) || row.Model is FoldModel && row.Body != row)
+            if (Horizontal(row.Kind) || header)
             {
                 for (int i = at - 1; i >= 0; i--)
                 {
@@ -409,7 +416,7 @@ namespace KodeKit.Headless
         {
             if (n.Removed) return null;
             // a label's own text; a badge's, a meter's label and a folding header's title come first in theirs
-            if (IsText(n.Kind) || n.Kind == SpecKinds.Badge || n.Kind == SpecKinds.Meter || n.Model is FoldModel && n.Body != n) return n;
+            if (IsText(n.Kind) || n.Kind == SpecKinds.Badge || n.Kind == SpecKinds.Meter || HeaderOpen(n).HasValue) return n;
             IReadOnlyList<SpecNode> c = n.Children;
             for (int i = 0; i < c.Count && !stop; i++)
             {

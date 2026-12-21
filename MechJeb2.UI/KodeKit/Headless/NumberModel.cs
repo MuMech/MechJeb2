@@ -89,8 +89,10 @@ namespace KodeKit.Headless
     /// nothing, and <see cref="Cancel"/> has nothing to write back.</item>
     /// </list>
     /// </summary>
-    public sealed class NumberModel : IPartProps, IAgentControl
+    public sealed class NumberModel : IPartProps, IAgentControl, IAgentField
     {
+        string IAgentField.RefusalOf(string text) => ControlActions.NumberRefusal(this, text);
+
         // ---- the agent bridge: a number field; set text (one edit, refused with why), nudge [+n|-n] when it has a step (n times, each
         // a commit; it stops at the range's end); its bounds as the range ----
 

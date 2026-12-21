@@ -143,32 +143,25 @@ namespace KodeKit.Agent
                 };
                 return t;
             }
-            switch (n.Model)
+            if (n.Model is IAgentControl m)
             {
-                case ButtonModel b:
+                // the model's, asked with its node's title as the label (which stays where the model holds none: a folding header; a
+                // meter takes it over its own); a label still empty: the tooltip, else the text near it
+                ControlInfo info = modelScratch;
+                info.Clear();
+                info.Description = null;
+                info.Label = KodeWindow.ShownLabel(n.Value != null ? n.Value() : n.Text);
+                m.Read(null, info);
+                string tip = n.Tip != null ? Clean(n.Tip()) : null;
+                string label = Clean(info.Label);
+                if (string.IsNullOrEmpty(label)) label = tip ?? SpecOutline.LabelNear(n, nodeText);
+                return new Control
                 {
-                    string tip = n.Tip != null ? Clean(n.Tip()) : null;
-                    string label = Clean(b.Text);
-                    if (string.IsNullOrEmpty(label)) label = tip ?? SpecOutline.LabelNear(n, nodeText);
-                    return new Control
-                    {
-                        Ref = refs.Of(w.Serial, 'b', n.Serial), Kind = "button", Label = label, Description = tip, Id = n.Name, Window = w,
-                        ButtonModel = b, Model = b, Enabled = b.Enabled && n.EnabledNow, Busy = b.IsPending, Actions = new[] { "press" }
-                    };
-                }
-                case FoldModel f:
-                {
-                    // the model's (open or closed, its verbs), its title the node's
-                    Control c = FromModel(f, new Control { Ref = refs.Of(w.Serial, 'd', n.Serial), Window = w, Fold = f });
-                    c.Label = NodeText(n);
-                    return c;
-                }
-                case GaugeModel g:
-                    return new Control
-                    {
-                        Ref = refs.Of(w.Serial, 'm', n.Serial), Kind = "meter", Label = Clean(KodeWindow.ShownLabel(n.Text)) ?? g.Label, Window = w,
-                        Value = Clean(g.Describe(null, KodeWindow.ShownLabel(n.Text))), Invalid = !g.Available && !g.Busy, Actions = new string[0], Model = g
-                    };
+                    Ref = refs.Of(w.Serial, RefLetter(info.Kind), n.Serial), Kind = info.Kind, Label = label, Description = info.Description ?? tip,
+                    Id = n.Name, Window = w, Model = m, Value = info.Value, Items = info.Items, Sources = info.Sources, Range = info.Range,
+                    Invalid = info.Invalid, Error = info.Error, Enabled = info.Enabled && n.EnabledNow, Busy = info.Busy,
+                    Actions = info.Actions ?? NoActions
+                };
             }
             if (n.Kind == SpecKinds.Readout && n.Value != null)
                 return new Control
@@ -214,9 +207,12 @@ namespace KodeKit.Agent
         static string NodeText(SpecNode n)
         {
             string s = n.Value != null ? n.Value() : n.Text != null ? KodeWindow.Loc(n.Text) : null;
-            if (s != null && n.Model is FoldModel) s = s.TrimEnd(':', ' ', '\u00A0');
+            if (s != null && SpecOutline.HeaderOpen(n).HasValue) s = s.TrimEnd(':', ' ', '\u00A0');
             return Clean(s);
         }
+
+        // a headless window's control's ref letter, by its kind as the model lists it (b, d, m as a drawn window's; n: any other)
+        static char RefLetter(string kind) => kind == "button" ? 'b' : kind == "disclosure" ? 'd' : kind == "meter" ? 'm' : 'n';
 
         static readonly System.Func<SpecNode, string> nodeText = NodeText;
 

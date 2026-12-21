@@ -368,12 +368,14 @@ namespace MechJebLibTest.KodeKitTests
 
         // ---- what a host sees of an arrow selector and a selection grid ----
 
+        // the model as the factory of that kind makes it: an arrow selector's lists itself as a cycle, a selection grid's as a grid
         private static (Host h, CommitTarget<int> t, ChoiceModel m, Ref v) ArrowTarget(string kind, int count, int value)
         {
             var h = new Host();
             var v = new Ref { V = value };
             CommitTarget<int> t = h.Path.Target(kind, () => v.V, x => v.V = x, "Node");
-            var m = new ChoiceModel(count, () => v.V, t.Set) { Label = "Node" };
+            ChoiceListing listing = kind == "ArrowSelector" ? ChoiceListing.Cycle : kind == "SelectionGrid" ? ChoiceListing.Grid : ChoiceListing.Entries;
+            var m = new ChoiceModel(count, () => v.V, t.Set) { Label = "Node", Listing = listing };
             t.Model = m;
             return (h, t, m, v);
         }

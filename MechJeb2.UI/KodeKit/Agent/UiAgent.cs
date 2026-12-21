@@ -77,16 +77,10 @@ namespace KodeKit.Agent
         public SpecNode Node;
 
         /// <summary>
-        /// In a headless window (<see cref="KodeWindow.HeadlessSpec"/>), the node this control is: it has no <see cref="Anchor"/>, and a
-        /// button or a folding header acts through its model (<see cref="ButtonModel"/>, <see cref="Fold"/>).
+        /// In a headless window (<see cref="KodeWindow.HeadlessSpec"/>), the node this control is: it has no <see cref="Anchor"/>, and
+        /// it acts through its node's model (<see cref="Model"/>: a button's, a folding header's).
         /// </summary>
         public SpecNode Part;
-
-        /// <summary>A headless window's button: pressed through its model.</summary>
-        public ButtonModel ButtonModel;
-
-        /// <summary>A headless window's folding header: folded through its model.</summary>
-        public FoldModel Fold;
 
         public GameObject Anchor;
     }
@@ -756,10 +750,10 @@ namespace KodeKit.Agent
                 });
                 bool changed;
                 string tip;
-                if (s.Node?.Model is ButtonModel bm)
+                if (s.Node?.Model is IAgentNode bm)
                 {
                     // its node: the text its model shows and the tooltip it records (a string kept until it is set again)
-                    string text = bm.Text;
+                    string text = bm.ShownText;
                     tip = s.Node.Tip?.Invoke();
                     changed = s.C == null || !ReferenceEquals(text, s.Raw) || !string.Equals(tip, s.TipRaw, StringComparison.Ordinal);
                     if (changed) s.Raw = text;
@@ -998,13 +992,13 @@ namespace KodeKit.Agent
         static string FoldTitle(KodeWindow w, KodeWindow.Disclosure d)
         {
             SpecNode n = w.NodeOf(d.gameObject);
-            return n != null && n.Model is FoldModel ? n.Text : d.Title;
+            return n != null && n.Model is IAgentNode a && a.Open.HasValue ? n.Text : d.Title;
         }
 
         static bool FoldOpen(KodeWindow w, KodeWindow.Disclosure d)
         {
             SpecNode n = w.NodeOf(d.gameObject);
-            return n != null && n.Model is FoldModel f ? f.IsOpen : d.Open;
+            return n != null && n.Model is IAgentNode a && a.Open is bool open ? open : d.Open;
         }
 
         static string IdOf(Button b)
@@ -1126,7 +1120,7 @@ namespace KodeKit.Agent
             if (w.CloseButton != null && b.gameObject == w.CloseButton.gameObject) label = "Close";
             else if (w.UndoIcon != null && b.gameObject == w.UndoIcon.gameObject) label = "Undo";
             else if (w.RedoIcon != null && b.gameObject == w.RedoIcon.gameObject) label = "Redo";
-            else if (node?.Model is ButtonModel m) label = Clean(m.Text);
+            else if (node?.Model is IAgentNode m) label = Clean(m.ShownText);
             else
             {
                 TMP_Text tx = b.GetComponentInChildren<TMP_Text>();
@@ -1138,7 +1132,7 @@ namespace KodeKit.Agent
             {
                 Ref = r, Kind = "button", Label = label, Description = tip, Window = w, Button = b, Anchor = b.gameObject,
                 Enabled = b.IsInteractable(), Busy = b.GetComponent<PendingHandle>() is PendingHandle ph && ph.Model != null && ph.Model.IsPending,
-                Actions = new[] { "press" }, Model = node?.Model as ButtonModel
+                Actions = new[] { "press" }, Model = node?.Model as IAgentControl
             };
         }
 
@@ -1989,7 +1983,7 @@ namespace KodeKit.Agent
         static bool FoldInput(Control c, string action, string[] args, out string error)
         {
             error = null;
-            if (c.Disclosure == null || c.Fold != null) return false;
+            if (c.Disclosure == null) return false;
             if (action == "toggle" || action == "expand" && !c.Disclosure.Open || action == "collapse" && c.Disclosure.Open) c.Disclosure.Flip();
             else if (action != "expand" && action != "collapse") error = "a header takes expand, collapse or toggle";
             return true;
@@ -2092,7 +2086,7 @@ namespace KodeKit.Agent
             // the model says whether the text it holds now parses (a stepper's, a number's, a text field's)
             if (ControlInfo.Of(c.Target, null, null, null).Invalid)
             {
-                string refusal = c.Target.Model is NumberModel n ? ControlActions.NumberRefusal(n, s) : "the field does not accept \"" + s + "\"";
+                string refusal = c.Target.Model is IAgentField f ? f.RefusalOf(s) : "the field does not accept \"" + s + "\"";
                 // refused: the edit ends as Escape would (the text it began with written back), like ControlActions' set
                 input.text = before;
                 input.onEndEdit.Invoke(input.text);

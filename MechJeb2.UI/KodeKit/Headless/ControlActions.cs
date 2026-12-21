@@ -108,21 +108,6 @@ namespace KodeKit.Headless
         public TransferModel Transfer;
     }
 
-    /// <summary>
-    /// The number of entries of a choice a host draws without a model of its own, on its commit target
-    /// (<see cref="CommitTarget.Model"/>): a host's select by "#n" is refused past it. KodeKit's arrow selector and selection
-    /// grid are <see cref="ChoiceModel"/>s now and no longer use it.
-    /// </summary>
-    [NotAWidget("the entry count of a model-less choice (arrow selector, selection grid) for a host; the widget's buttons are the parts")]
-    public sealed class IndexChoice
-    {
-        readonly Func<int> count;
-
-        public IndexChoice(Func<int> count) => this.count = count;
-
-        /// <summary>The entries now.</summary>
-        public int Count => count?.Invoke() ?? 0;
-    }
 
     /// <summary>
     /// What an agent does to a control, through the model that draws it, as the agent (<see cref="ChangeSource.Agent"/>, also as the
@@ -158,7 +143,7 @@ namespace KodeKit.Headless
 
         /// <summary>
         /// Runs <paramref name="action"/> on <paramref name="t"/>: through the model it draws (<see cref="IAgentControl.Run"/>), else as
-        /// a plain value (a flip or a set of a bool, a select of an index). Null on success, else what went wrong.
+        /// a plain value (a flip or a set of a bool). Null on success, else what went wrong.
         /// </summary>
         public static string Run(CommitTarget t, string action, string[] args)
         {
@@ -198,7 +183,7 @@ namespace KodeKit.Headless
                 return model.Run(null, action, args, Agent, out refusal);
         }
 
-        // an action the model doesn't take (or a target with no model): a plain value's flip, set and select, else the refusal
+        // an action the model doesn't take (or a target with no model): a plain bool's flip and set, else the refusal
         static string Plain(CommitTarget t, ControlInfo info, string action, string[] args)
         {
             switch (action)
@@ -210,9 +195,6 @@ namespace KodeKit.Headless
                     if (t.Read() is bool && bool.TryParse(args[0] ?? "", out bool on)) return Equals(t.Read(), on) ? null : AgentControl.Written(t.Write(on, Agent));
                     return NotFor(t, "set");
                 case "select":
-                    // no entries known (an arrow selector with no model): only "#n", within the count it has
-                    string error = AgentControl.Pick(info.Items, t.Model is IndexChoice ic ? ic.Count : -1, args, out int k);
-                    return error ?? AgentControl.Written(t.Write(k, Agent));
                 case "channel":
                 case "apply":
                 case "revert":

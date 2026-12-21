@@ -278,14 +278,15 @@ namespace MechJebLibTest.KodeKitTests
         [Fact]
         public void AWidgetWithNoModelIsDescribedFromItsTarget()
         {
+            // its widget kind in lower case, its label and raw value, no action: a cycle, a grid or a chip is one through its model
             CommitPath p = Path();
             int v = 3;
             CommitTarget<int> t = p.Target("ArrowSelector", () => v, x => v = x, "Node");
             ControlInfo c = ControlInfo.Of(t);
-            Assert.Equal("cycle", c.Kind);
+            Assert.Equal("arrowselector", c.Kind);
             Assert.Equal("Node", c.Label);
             Assert.Equal("3", c.Value);
-            Assert.Equal(new[] { "select", "next", "previous" }, c.Actions);
+            Assert.Empty(c.Actions);
         }
 
         [Fact]
