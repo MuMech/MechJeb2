@@ -837,8 +837,15 @@ namespace KodeKit
             {
                 if (lazy.Built || !lazy.Take(panel.gameObject.activeInHierarchy)) return;
                 BuildInScope(scope, build, panel);
+                AnyContentsChanged?.Invoke(this);
             });
         }
+
+        /// <summary>
+        /// A window's widgets changed after its build: a lazy panel or section built the first time it is shown, or a button named
+        /// again (<see cref="NameButton(GameObject, string)"/>). For a reader that keeps a window's list of widgets (the agent bridge).
+        /// </summary>
+        public static event Action<KodeWindow> AnyContentsChanged;
 
         /// <summary>
         /// A collapsible section: a header row ("-"/"+" and the title) and a content panel it shows or hides. Returns the
@@ -1122,16 +1129,24 @@ namespace KodeKit
         public static void NameButton(UIButton b, string name)
         {
             if (b == null || string.IsNullOrEmpty(name)) return;
-            ButtonName n = b.GetComponent<ButtonName>() ?? b.gameObject.AddComponent<ButtonName>();
-            n.Name = ScopeOf(b.transform) + name;
+            Rename(b.gameObject, ScopeOf(b.transform) + name);
+        }
+
+        static void Rename(GameObject go, string name)
+        {
+            ButtonName n = go.GetComponent<ButtonName>();
+            if (n != null && n.Name == name) return;
+            if (n == null) n = go.AddComponent<ButtonName>();
+            n.Name = name;
+            // named again after the build (a pooled row showing another item): its window's ids changed
+            if (AnyContentsChanged != null && go.GetComponentInParent<WindowBehaviour>() is WindowBehaviour wb && wb.Window != null) AnyContentsChanged(wb.Window);
         }
 
         /// <summary><see cref="NameButton(UIButton, string)"/> for a button that is no <c>UIButton</c> (a check box, a ×); a name given again replaces it.</summary>
         public static void NameButton(GameObject go, string name)
         {
             if (go == null || string.IsNullOrEmpty(name)) return;
-            ButtonName n = go.GetComponent<ButtonName>() ?? go.AddComponent<ButtonName>();
-            n.Name = ScopeOf(go.transform) + name;
+            Rename(go, ScopeOf(go.transform) + name);
         }
 
         static void NameButtonByKey(UIButton b, string textOrKey)

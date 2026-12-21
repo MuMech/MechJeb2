@@ -208,6 +208,9 @@ Each copy has its own bridge: it lists and drives only the windows of its own co
 that doesn't change with the language, `window.ModuleName = "MyMod.Planner"`, so an agent can name it (`within`) whatever the
 language; without one it names the window by its title or ref.
 
+A separate assembly can add paths to it (`AgentServer.AddRoute`) and serve a web page from it (`AgentServer.ServeFiles`), a
+browser UI for instance (LAYOUTS.md, "The agent bridge").
+
 ### Driving it from Claude Code (MCP)
 
 `KodeKit/Agent/mcp/server.py` is an MCP server (stdio, Python 3.7 or later, standard library only) that turns the bridge into

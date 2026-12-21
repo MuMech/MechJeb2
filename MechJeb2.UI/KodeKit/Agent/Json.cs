@@ -8,10 +8,28 @@ namespace KodeKit.Agent
     /// <summary>The little JSON the agent bridge needs: a writer, and a parser to dictionaries, lists, strings, doubles, bools.</summary>
     public sealed class JsonWriter
     {
-        readonly StringBuilder sb = new StringBuilder(4096);
+        readonly StringBuilder sb;
         bool first = true;
 
+        public JsonWriter() : this(4096) { }
+
+        public JsonWriter(int capacity) => sb = new StringBuilder(capacity);
+
         public override string ToString() => sb.ToString();
+
+        /// <summary>Empties the writer for another document, its buffer kept.</summary>
+        public JsonWriter Reset()
+        {
+            sb.Length = 0;
+            first = true;
+            return this;
+        }
+
+        /// <summary>The characters written.</summary>
+        public int Length => sb.Length;
+
+        /// <summary>Copies the characters written into <paramref name="dst"/> (at least <see cref="Length"/> long), with no string made.</summary>
+        public void CopyTo(char[] dst) => sb.CopyTo(0, dst, 0, sb.Length);
 
         void Sep()
         {
@@ -90,6 +108,14 @@ namespace KodeKit.Agent
         {
             OpenArray(name);
             foreach (string v in values) Value(v);
+            return CloseArray();
+        }
+
+        // an array by index: through IEnumerable, each call would allocate an enumerator, and a snapshot writes one per control
+        public JsonWriter Strings(string name, string[] values)
+        {
+            OpenArray(name);
+            for (int i = 0; i < values.Length; i++) Value(values[i]);
             return CloseArray();
         }
 

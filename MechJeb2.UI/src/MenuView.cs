@@ -59,7 +59,7 @@ namespace MuMech.UI
         // ---- structure ----
 
         // PSG Solution only while the ascent is a PSG one: under Classic it has nothing to show
-        static bool InMenu(DisplayModule m) => m.ShowInMenu && !m.TechLocked && m.ShowInCurrentScene &&
+        internal static bool InMenu(DisplayModule m) => m.ShowInMenu && !m.TechLocked && m.ShowInCurrentScene &&
                                                !(m is MechJebModulePSGSolutionGraph && m.Core.AscentSettings.AscentType != AscentType.PSG);
 
         int builtSignature;
@@ -156,14 +156,14 @@ namespace MuMech.UI
 
         // ---- the windows grouped by task ----
 
-        static readonly string[] groupKeys =
+        internal static readonly string[] GroupKeys =
         {
             "#MechJeb_NewUI_MenuLaunch", "#MechJeb_NewUI_MenuManeuvers", "#MechJeb_NewUI_MenuRendezvous", "#MechJeb_NewUI_MenuControl",
             "#MechJeb_NewUI_MenuInfo", "#MechJeb_NewUI_MenuTools"
         };
 
-        /// <summary>The task a window belongs to (an index in groupKeys), from its module type.</summary>
-        static int Group(DisplayModule m)
+        /// <summary>The task a window belongs to (an index in GroupKeys), from its module type.</summary>
+        internal static int Group(DisplayModule m)
         {
             if (m is MechJebModuleCustomInfoWindow) return 4;
             string n = m.GetType().Name;
@@ -199,7 +199,7 @@ namespace MuMech.UI
         /// <summary>The same toggles under one header per task, the groups in order, split into the menu's columns.</summary>
         void GroupedColumns(KodeWindow w, Layout columns, List<DisplayModule> modules)
         {
-            var groups = new List<DisplayModule>[groupKeys.Length];
+            var groups = new List<DisplayModule>[GroupKeys.Length];
             for (int g = 0; g < groups.Length; g++) groups[g] = new List<DisplayModule>();
             foreach (DisplayModule m in modules)
                 if (InMenu(m)) groups[Group(m)].Add(m);
@@ -231,7 +231,7 @@ namespace MuMech.UI
                     inColumn = 0;
                 }
 
-                KodeWindow.Header(column, groupKeys[g]);
+                KodeWindow.Header(column, GroupKeys[g]);
                 foreach (DisplayModule module in groups[g])
                 {
                     DisplayModule m = module;

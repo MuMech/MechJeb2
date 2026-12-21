@@ -2457,7 +2457,11 @@ server from it, and while it is off the bridge costs one `Running` check a frame
 optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, `ui_query`, `ui_act`, `ui_changes`, `ui_undo`;
 `--port`, `--token-file`, `--token-variable` and `--name` for another mod's copy, USING.md step 6).
 
-- **What it lists** (`UiAgent.Collect(window)`, made fresh for each request; nothing is registered at build but the scroll lists a view names): every commit target
+- **What it lists** (`UiAgent.Collect(window)`, made fresh for each query and act; nothing is registered at build but the scroll lists a view names. A
+  snapshot reads the same from lists kept per window while the server runs, its controls' changing fields read again each time, the
+  lists built again when a lazy part is built or a button named again (`KodeWindow.AnyContentsChanged`), a popover opens or
+  closes, the language or the canvas's object count changes, and compared with the window once a second; it is sent as pooled
+  UTF-8): every commit target
   whose control is shown (ref `w<serial>.<Kind#n>`, kind, label, description, value, entries and actions from
   `ControlInfo`); the window's other buttons (`w3.b<n>`, pressed through uGUI's event system; a button whose action is pending is `busy`
   with no actions, and a step on it is refused), folding headers
@@ -2532,9 +2536,51 @@ optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, 
   overwritten (500 kept) and `reset` when `since` is past this launch's last record.
 - **Undo by source:** `/undo {"source": "agent"}` is `KodeWindow.History.Undo(ChangeSource.Agent)`: only windows whose view
   opted into undo (`w.UndoButtons()`, or a test setting `w.Undo.Recording`) record changes; the bridge doesn't opt any in.
-- **The wire** (protocol `version` 2 in every answer, `GET /` gives it with the launch's `session`): `GET /snapshot`, `/query`, `/changes?since=n`, `POST /act {"steps": [...]}`, `POST /undo`; the token in
+- **A diff snapshot** (`GET /snapshot?since=n`, for a client that polls, a web page's): the answer carries `seq`, the next call's
+  `since`. The dialog, palette and menus come whole; each window listed comes with `"full": true` and all its controls when its list
+  of controls changed after `since`, when the answer at `since` didn't list it, or when `since` is 0 or one this server never gave
+  (a game started again); else with only the controls whose fields changed after it. A window not listed is closed, or outside
+  `within`. Changes are found when a diff is asked for, for all clients at once: a value that changed and came back between two
+  diffs is none. A language switch makes every window whole again.
+- **A window's layout** (`GET /snapshot?layout=true`, with or without `since`; for a client that draws the windows): each window written
+  whole also carries `layout`, its outline in screen order (`UiAgent.WriteLayout`): the refs of its controls, and `{"text": t}` (a
+  plain label), `{"header": t}` (a `KodeWindow.Header`, told by its object's name `KodeWindow.HeaderName`), `{"rule": true}`,
+  `{"row": [...]}` (a horizontal layout group or a `FlowLayout`), `{"table": [{"cells": [[...], ...]}, ...], "flex": n}` (a `TableLayout`: each shown row's cells, a hidden cell empty so the columns stay, column `n` taking the width left; a property grid; a row that is a control itself, a meter's bar, adds `"control": ref`), `{"box": ref, "items": [...]}` (a control that holds others: a split's panels, a scroll list's or an item list's rows, a table grid's headers and cells; a selectable the bridge doesn't list, an item list's row, is walked when it holds a control), `{"col": [...]}` (a vertical group inside a row), `{"grid": [...]}`, `{"frame": [...]}` (a `KodeWindow.Box`: a framed group),
+  `{"fold": ref, "head": [...], "items": [...]}` (a folding header, the controls in its header row such as a summary, and its content, empty when closed), `{"bar": [...]}` first (the title bar's
+  controls) and `{"popover": [...]}` last (an open popover's panel). Only shown objects; walked when the window is written whole, so
+  a label's text that changes while the window's list of controls stays is the one written then. Beside it: `width` (the window's
+  width in pixels), `styles` (ref → the `StyledPart` part of the control's own object, or else of the first one inside it, such as
+  `button.primary`, `switch` or `segmented-tab`), `widths` (ref → the control's width in pixels) and `icons` (ref → an index in
+  `/icons`, for each icon button: its content's `Icon` image while shown), so a client draws each control in the game's look and size.
+- **The icons** (`GET /icons?from=n`): the sprites the layouts named, each `{width, height, png}` untinted, from index `n`, with
+  `count`. Each sprite is read back once (as the theme's images), the first time a layout names it, and keeps its index; a client
+  asks only for those past the ones it has, and tints each with the text colour of the control's style part, as the game tints it.
+- **The theme** (`GET /theme`, for a client that draws the windows in the game's look): the current `Theme`'s name, font, sizes
+  and colours (`#rrggbbaa`), its elements (window, button, toggle, check, field, box, tooltip, primary, danger, selected: tint, text
+  and the image of each state) and its style sheet's rules in sheet order (`part`, the `StyleFlags` it needs and refuses, and the
+  look `Resolve` gives: image, fill, tint, text, bold, hidden, alpha). Images are listed once each, `{w, h, slice: "T R B L", png}`:
+  the sprite times its colour, read back from the GPU through a `RenderTexture`. The answer is kept until `Theme.Version` changes,
+  and every snapshot's head carries `theme` (that version), so a client fetches it again only after a skin or scale change. The
+  first answer costs 13 to 31 ms on the main thread (Spike 268), the next ones nothing.
+- **The wire** (protocol `version` 2 in every answer, `GET /` gives it with the launch's `session`): `GET /snapshot` (`?since=n`: the diff above; `?layout=true`: the layout above), `/theme`, `/icons`, `/query`, `/changes?since=n`, `POST /act {"steps": [...]}`, `POST /undo`; the token in
   `X-Agent-Token` (`MECHJEB_UI_AGENT_TOKEN`, at least 16 characters, or the file `PluginData/agent-token`); a request with an `Origin` header is
-  refused.
+  refused, except the server's own (`http://127.0.0.1:<port>`) once a page's files are served (below).
+- **Extending it from another assembly** (a web page's DLL): `AgentServer.AddRoute(path, post, handler)` adds a path answered
+  on the main thread in `Pump` under the same rules (token, method, 64 KiB body, 503 with no host); the handler returns the JSON,
+  and its exception is answered as an error. `AgentServer.ServeFiles(prefix, source)` serves a page's files under a prefix
+  (`/ui`), GET only, on a worker thread with no token (they hold nothing secret); from then on, the server's own Origin is let
+  through to the token check, which the page passes with the token it read from its URL's fragment. UiAgent's own paths can't be
+  taken; `RemoveRoute` and `StopServingFiles` undo them. With nothing added, the server is what it was.
+- **A window shown only in the page** (MechJeb's `KodeView`, while `AgentServer.ServesPages`): the title bar's web button (id
+  `#MechJeb_NewUI_Label_WebOnly`, "Web", then "Game") sets the module's `WebOnly`. The window stays built, active and updated, moved
+  under a holder whose own `Canvas` is disabled: nothing of it is drawn and no click reaches it, and the bridge reads and drives it
+  as any shown window. F2 doesn't hide it; with no page served it shows on the game's screen; closed, it opens there again. Not on
+  the menu or an overlay.
+  A window opened by an act from the page (a request with the server's own `Origin`; an agent sends none) starts shown only there.
+- **The menu's windows for the page** (MechJeb's `WebMenu`, added with `AddRoute`): `GET /windows` gives `groups` (the menu's task
+  headers) and `windows` (`id`, the snapshot's window id; `name`; `group`, an index in `groups`; `open`; `webOnly`), the windows
+  the game's menu lists; `POST /windows/open?id=<id>&open=true|false` opens one, shown only in the page (one already open stays
+  where it is), or closes it. The page draws its own menu from them, so it needs no game menu open.
 - **Load:** the server reads and waits on 4 threads of its own (not the ThreadPool MechJeb computes on), with 8 more requests
   queued; one past that is answered 503 at once. A body must arrive within 5 s (else 408, nothing run). With no host pumping (the main menu, the space
   centre, a scene loading, the game in the background) a request is answered 503 at once, and those waiting when the scene ended

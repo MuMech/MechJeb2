@@ -21,8 +21,12 @@ namespace KodeKit.Agent
     /// else a random one written to PluginData/agent-token next to this DLL, with that folder's permissions (on most installs every
     /// account of the machine can read it), and deleted when the game quits. 127.0.0.1 is reachable by every local account: the token
     /// is what keeps another account's process out.</item>
-    /// <item>A request with an Origin header (a web page's) is refused, so a page open in a browser can't drive the game.</item>
+    /// <item>A request with an Origin header (a web page's) is refused, so a page open in a browser can't drive the game. The one
+    /// exception: once another assembly serves a page's files here (<see cref="ServeFiles"/>), a request whose Origin is the server's
+    /// own address, that page's, goes on to the token check like any other.</item>
     /// <item>GET for snapshot, query and changes; POST for act and undo, at most 64 KB.</item>
+    /// <item>Another assembly can extend it: <see cref="AddRoute"/> adds a path answered on the main thread under the same rules,
+    /// <see cref="ServeFiles"/> a page's files, answered on a worker with no token.</item>
     /// <item>A listener thread takes the requests and hands them to <see cref="Workers"/> threads of the server's own (never the
     /// ThreadPool MechJeb computes on); at most <see cref="MaxWaiting"/> more wait for a worker, and one past that is answered 503 at
     /// once. A worker reads the body (at most 5 s, else 408) and waits while the main thread answers it in <see cref="Pump"/> (Unity's objects
@@ -35,12 +39,45 @@ namespace KodeKit.Agent
     /// </summary>
     public static class AgentServer
     {
+        /// <summary>
+        /// A page's file for <see cref="ServeFiles"/>: the bytes of <paramref name="path"/> (relative to the prefix, "" for the prefix
+        /// itself, never with a ".." segment) and their content type, or null when there is no such file. Called on a worker thread:
+        /// no Unity object.
+        /// </summary>
+        public delegate byte[] FileSource(string path, out string contentType);
+
+        /// <summary>The JSON answer of a route added with <see cref="AddRoute"/>, made on the main thread in <see cref="Pump"/>.</summary>
+        public delegate string RouteHandler(IDictionary<string, string> query, string body);
+
+        sealed class Route
+        {
+            public bool Post;
+            public RouteHandler Handler;
+        }
+
+        sealed class Mount
+        {
+            public string Prefix;
+            public FileSource Source;
+        }
+
+        // the paths UiAgent answers: a route can't take them
+        static readonly string[] BuiltIn = { "", "/version", "/snapshot", "/query", "/changes", "/act", "/undo", "/theme", "/icons" };
+
+        static readonly ConcurrentDictionary<string, Route> routes = new ConcurrentDictionary<string, Route>(StringComparer.Ordinal);
+        static readonly object mountLock = new object();
+        static volatile Mount[] mounts = new Mount[0];
+
         sealed class Request
         {
             public string Path, Body;
+            public RouteHandler Handler; // null: UiAgent's own path
             public Dictionary<string, string> Query;
             public string Response;
+            public byte[] Bytes; // a snapshot as pooled UTF-8 (its first Length bytes), given back once sent
+            public int Length;
             public int State; // 0 waiting, 1 taken by Pump, 2 dropped after the timeout
+            public bool FromPage; // sent by the page served here (its Origin, the server's own)
             public readonly ManualResetEventSlim Done = new ManualResetEventSlim(false);
         }
 
@@ -63,6 +100,17 @@ namespace KodeKit.Agent
         static readonly long PumpGap = System.Diagnostics.Stopwatch.Frequency; // 1 s
 
         public static bool Running => listener != null && listener.IsListening;
+
+        /// <summary>The bridge is running and serves a web page's files (<see cref="ServeFiles"/>): a page can show the windows.</summary>
+        public static bool ServesPages => Running && mounts.Length > 0;
+
+        static int pageActFrame = -1;
+
+        /// <summary>
+        /// An act from the page served here ran in this frame's <see cref="Pump"/> (not an agent's: a page sends its Origin). A host
+        /// that pumps first can tell what the page did this frame, such as a window it opened.
+        /// </summary>
+        public static bool PageActedThisFrame => pageActFrame == UnityEngine.Time.frameCount;
         public static int Port { get; private set; }
 
         /// <summary>The token a client sends in X-Agent-Token.</summary>
@@ -97,6 +145,120 @@ namespace KodeKit.Agent
                 if (a.StartsWith(LaunchArgument + "=", StringComparison.OrdinalIgnoreCase)) return a.Substring(LaunchArgument.Length + 1);
             }
             return null;
+        }
+
+        /// <summary>
+        /// Adds a path the server answers on the main thread, as it answers its own: the token is required, the method is POST
+        /// (<paramref name="post"/>) or GET, a body is at most 64 KB, and <paramref name="handler"/> runs in <see cref="Pump"/> and
+        /// returns the JSON. A handler's exception is answered as an error. For another assembly that extends the bridge (a web page's
+        /// data); UiAgent's own paths can't be taken, and adding a path again replaces its handler.
+        /// </summary>
+        public static void AddRoute(string path, bool post, RouteHandler handler)
+        {
+            if (handler == null) throw new ArgumentNullException(nameof(handler));
+            path = RoutePath(path);
+            routes[path] = new Route { Post = post, Handler = handler };
+        }
+
+        /// <summary>Removes a path added with <see cref="AddRoute"/>; false when it wasn't there.</summary>
+        public static bool RemoveRoute(string path) => routes.TryRemove(RoutePath(path), out _);
+
+        static string RoutePath(string path)
+        {
+            if (string.IsNullOrEmpty(path) || path[0] != '/') throw new ArgumentException("a route's path starts with /: " + path);
+            path = path.TrimEnd('/');
+            if (Array.IndexOf(BuiltIn, path) >= 0) throw new ArgumentException(path + " is the bridge's own path");
+            return path;
+        }
+
+        /// <summary>
+        /// Serves a web page's files under <paramref name="prefix"/> ("/ui": "/ui/app.js" asks <paramref name="source"/> for "app.js"),
+        /// for GET only, answered on a worker thread with no token, as a browser loads a page. Once a prefix is served, a request whose
+        /// Origin is the server's own (<c>http://127.0.0.1:&lt;port&gt;</c>, the page's) is let through to the token check; every
+        /// other Origin is still refused. The files must hold nothing secret: every account of the machine can read them. The page
+        /// gets the token from its own URL (a fragment, which the browser never sends) and sends it as any client does.
+        /// </summary>
+        public static void ServeFiles(string prefix, FileSource source)
+        {
+            if (source == null) throw new ArgumentNullException(nameof(source));
+            prefix = MountPrefix(prefix);
+            lock (mountLock)
+            {
+                var list = new List<Mount>(mounts);
+                list.RemoveAll(m => m.Prefix == prefix);
+                list.Add(new Mount { Prefix = prefix, Source = source });
+                mounts = list.ToArray();
+            }
+        }
+
+        /// <summary>Stops serving a prefix added with <see cref="ServeFiles"/>; false when it wasn't served.</summary>
+        public static bool StopServingFiles(string prefix)
+        {
+            prefix = MountPrefix(prefix);
+            lock (mountLock)
+            {
+                var list = new List<Mount>(mounts);
+                if (list.RemoveAll(m => m.Prefix == prefix) == 0) return false;
+                mounts = list.ToArray();
+                return true;
+            }
+        }
+
+        static string MountPrefix(string prefix)
+        {
+            if (string.IsNullOrEmpty(prefix) || prefix[0] != '/' || prefix.TrimEnd('/').Length == 0)
+                throw new ArgumentException("a file prefix starts with / and isn't / alone: " + prefix);
+            prefix = prefix.TrimEnd('/');
+            if (Array.IndexOf(BuiltIn, prefix) >= 0) throw new ArgumentException(prefix + " is the bridge's own path");
+            return prefix;
+        }
+
+        /// <summary>The Origin a page served by <see cref="ServeFiles"/> sends.</summary>
+        static string OwnOrigin => "http://127.0.0.1:" + Port;
+
+        // the mount serving this path and the file's path under it; null when no prefix matches or the path climbs (..)
+        static Mount MountFor(string absolutePath, out string file)
+        {
+            file = null;
+            foreach (Mount m in mounts)
+            {
+                if (!absolutePath.StartsWith(m.Prefix, StringComparison.Ordinal)) continue;
+                if (absolutePath.Length != m.Prefix.Length && absolutePath[m.Prefix.Length] != '/') continue; // "/uix" isn't under "/ui"
+                string rest = absolutePath.Substring(m.Prefix.Length).TrimStart('/');
+                foreach (string part in rest.Split('/'))
+                    if (part == ".." || part == "." || part.IndexOf('\\') >= 0) return null;
+                file = rest;
+                return m;
+            }
+            return null;
+        }
+
+        static void ServeFile(HttpListenerContext ctx, Mount m, string file)
+        {
+            byte[] bytes;
+            string type;
+            try
+            {
+                bytes = m.Source(file, out type);
+            }
+            catch (Exception e)
+            {
+                KodeLog.Warning("agent server: the file source of " + m.Prefix + " failed on \"" + file + "\": " + e.Message);
+                bytes = null;
+                type = null;
+            }
+            if (bytes == null)
+            {
+                Answer(ctx, 404, Err("no file " + m.Prefix + "/" + file));
+                return;
+            }
+            ctx.Response.ContentType = type ?? "application/octet-stream";
+            ctx.Response.Headers["X-Content-Type-Options"] = "nosniff";
+            ctx.Response.Headers["Cache-Control"] = "no-store";
+            ctx.Response.StatusCode = 200;
+            ctx.Response.ContentLength64 = bytes.Length;
+            ctx.Response.OutputStream.Write(bytes, 0, bytes.Length);
+            ctx.Response.OutputStream.Close();
         }
 
         public static void Start(int port)
@@ -259,10 +421,15 @@ namespace KodeKit.Agent
         static void Answer(HttpListenerContext ctx, int status, string json)
         {
             byte[] bytes = Encoding.UTF8.GetBytes(json);
+            Answer(ctx, status, bytes, bytes.Length);
+        }
+
+        static void Answer(HttpListenerContext ctx, int status, byte[] bytes, int length)
+        {
             ctx.Response.ContentType = "application/json; charset=utf-8";
             ctx.Response.StatusCode = status;
-            ctx.Response.ContentLength64 = bytes.Length;
-            ctx.Response.OutputStream.Write(bytes, 0, bytes.Length);
+            ctx.Response.ContentLength64 = length;
+            ctx.Response.OutputStream.Write(bytes, 0, length);
             ctx.Response.OutputStream.Close();
         }
 
@@ -273,10 +440,20 @@ namespace KodeKit.Agent
             try
             {
                 HttpListenerRequest q = ctx.Request;
-                if (q.Headers["Origin"] != null)
+                string origin = q.Headers["Origin"];
+                if (origin != null && !(mounts.Length > 0 && origin == OwnOrigin))
                 {
                     Answer(ctx, 403, Err("requests from web pages are refused"));
                     return;
+                }
+                if (q.HttpMethod == "GET")
+                {
+                    Mount m = MountFor(q.Url.AbsolutePath, out string file);
+                    if (m != null)
+                    {
+                        ServeFile(ctx, m, file);
+                        return;
+                    }
                 }
                 if (q.Headers["X-Agent-Token"] != Token)
                 {
@@ -284,7 +461,8 @@ namespace KodeKit.Agent
                     return;
                 }
                 string path = q.Url.AbsolutePath.TrimEnd('/');
-                bool act = path == "/act" || path == "/undo";
+                routes.TryGetValue(path, out Route route);
+                bool act = route != null ? route.Post : path == "/act" || path == "/undo";
                 if (act ? q.HttpMethod != "POST" : q.HttpMethod != "GET")
                 {
                     Answer(ctx, 405, Err((act ? "POST" : "GET") + " only for " + path));
@@ -295,7 +473,7 @@ namespace KodeKit.Agent
                     Answer(ctx, 413, Err("a body of at most " + MaxBody + " bytes"));
                     return;
                 }
-                var r = new Request { Path = path, Query = new Dictionary<string, string>() };
+                var r = new Request { Path = path, Handler = route?.Handler, Query = new Dictionary<string, string>(), FromPage = origin != null };
                 foreach (string k in q.QueryString.AllKeys)
                     if (k != null) r.Query[k] = q.QueryString[k];
                 if (q.HasEntityBody)
@@ -332,7 +510,19 @@ namespace KodeKit.Agent
                     Answer(ctx, 503, Err("the scene ended before the game answered; the request was dropped"));
                     return;
                 }
-                Answer(ctx, 200, r.Response);
+                if (r.Bytes == null)
+                {
+                    Answer(ctx, 200, r.Response);
+                    return;
+                }
+                try
+                {
+                    Answer(ctx, 200, r.Bytes, r.Length);
+                }
+                finally
+                {
+                    UiAgent.ReturnBytes(r.Bytes);
+                }
             }
             catch (Exception e)
             {
@@ -349,6 +539,38 @@ namespace KodeKit.Agent
             }
         }
 
+        // the snapshot, the request sent most often, as pooled UTF-8 (UiAgent.Handle's answer for the same query, as bytes)
+        static void Snapshot(Request r)
+        {
+            try
+            {
+                string within = r.Query.TryGetValue("within", out string wv) && wv.Length > 0 ? wv : null;
+                bool readouts = !(r.Query.TryGetValue("readouts", out string rv) && rv == "false");
+                long since = UiAgent.SinceOf(r.Query.TryGetValue("since", out string sv) ? sv : null);
+                bool layout = r.Query.TryGetValue("layout", out string lv) && lv == "true";
+                r.Bytes = UiAgent.SnapshotUtf8(within, readouts, since, layout, out r.Length);
+            }
+            catch (Exception)
+            {
+                // answered as Handle answers it: an error in JSON, logged there
+                r.Bytes = null;
+                r.Response = UiAgent.Handle(r.Path, r.Query, r.Body);
+            }
+        }
+
+        static string HandleRoute(Request r)
+        {
+            try
+            {
+                return r.Handler(r.Query, r.Body) ?? Err("the route " + r.Path + " gave no answer");
+            }
+            catch (Exception e)
+            {
+                KodeLog.Warning("agent route " + r.Path + " failed: " + e);
+                return Err(r.Path + " failed: " + e.Message);
+            }
+        }
+
         /// <summary>Answers the waiting requests; call once a frame on the main thread (the change feed records itself, by event).</summary>
         public static void Pump()
         {
@@ -357,7 +579,10 @@ namespace KodeKit.Agent
             while (pending.TryDequeue(out Request r))
             {
                 if (Interlocked.CompareExchange(ref r.State, 1, 0) != 0) continue; // dropped after its timeout
-                r.Response = UiAgent.Handle(r.Path, r.Query, r.Body);
+                if (r.FromPage && r.Path == "/act") pageActFrame = UnityEngine.Time.frameCount;
+                if (r.Handler != null) r.Response = HandleRoute(r);
+                else if (r.Path == "/snapshot") Snapshot(r);
+                else r.Response = UiAgent.Handle(r.Path, r.Query, r.Body);
                 r.Done.Set();
             }
         }

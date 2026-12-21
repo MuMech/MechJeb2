@@ -76,10 +76,24 @@ namespace KodeKit.Headless
         internal static object Drawn(CommitTarget t) => t.Model is TabPanelModel panels ? panels.Tabs : t.Model;
 
         /// <summary>The control behind <paramref name="t"/>.</summary>
-        public static ControlInfo Of(CommitTarget t)
+        public static ControlInfo Of(CommitTarget t) => Of(t, t?.Description, t?.Key, null);
+
+        /// <summary>
+        /// <see cref="Of(CommitTarget)"/> with the description and key given (a caller that keeps them: the one is looked up, the other
+        /// made, on each read), written into <paramref name="into"/> when given (every field set again), so a caller that reads the
+        /// same control often keeps one.
+        /// </summary>
+        public static ControlInfo Of(CommitTarget t, string description, string key, ControlInfo into)
         {
             if (t == null) throw new ArgumentNullException(nameof(t));
-            var c = new ControlInfo { Widget = t.Kind, Id = t.Id, Key = t.Key, Description = t.Description };
+            ControlInfo c = into ?? new ControlInfo();
+            c.Kind = c.Label = c.Value = c.Error = null;
+            c.Items = c.Sources = c.Actions = null;
+            c.Enabled = true;
+            c.Widget = t.Kind;
+            c.Id = t.Id;
+            c.Key = key;
+            c.Description = description;
             object v = t.Read();
             switch (Drawn(t))
             {

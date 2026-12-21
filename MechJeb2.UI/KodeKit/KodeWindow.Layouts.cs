@@ -49,6 +49,9 @@ namespace KodeKit
 
         // ---- headers and rules ----
 
+        /// <summary>The name of a <see cref="Header"/>'s object: the agent bridge's layout tells a header from a label by it.</summary>
+        public const string HeaderName = "Header";
+
         /// <summary>
         /// A section header: small, upper case, in the theme's header colour. Hidden when <see cref="ShowHeaders"/> is off
         /// (the setting "Section headers"), unless <paramref name="always"/>.
@@ -57,6 +60,7 @@ namespace KodeKit
         {
             // labels that become headers often end in a colon ("Mode:"); a header doesn't need it
             UIText t = Label(parent, text, true);
+            t.gameObject.name = HeaderName;
             string Trimmed() => Loc(text)?.TrimEnd(':', ' ', '\u00A0');
             t.tmpText.text = Trimmed();
             if (text != null && text.Length > 1 && text[0] == '#') t.GetComponentInParent<WindowBehaviour>()?.AddRelocalize(() => t.tmpText.text = Trimmed());
