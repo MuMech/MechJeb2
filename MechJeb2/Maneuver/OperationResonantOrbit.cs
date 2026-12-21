@@ -13,10 +13,10 @@ namespace MuMech
         public override string GetName() => _name;
 
         [UsedImplicitly, Persistent(pass = (int)Pass.GLOBAL)]
-        public EditableInt ResonanceNumerator = 2;
+        public EditableInt ResonanceNumerator = EditableRanges.Min(new EditableInt(2), 1);
 
         [UsedImplicitly, Persistent(pass = (int)Pass.GLOBAL)]
-        public EditableInt ResonanceDenominator = 3;
+        public EditableInt ResonanceDenominator = EditableRanges.Min(new EditableInt(3), 1);
 
         internal readonly TimeSelector _timeSelector =
             new TimeSelector(new[] { TimeReference.APOAPSIS, TimeReference.PERIAPSIS, TimeReference.X_FROM_NOW, TimeReference.ALTITUDE });

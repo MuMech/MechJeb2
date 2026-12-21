@@ -1687,6 +1687,9 @@ A field whose number must stay in [min, max]. A number out of the range is `Inva
 (`EditableRanges.Min(new EditableDouble(20), 0)`, `EditableRanges.Of(ed, -180, 180)`, in the stored unit), and `EditUi.Range(ed)`
 hands it to every field on that editable (`EditUi.Field`, `Row`, `Grid`, `OptionRows.Field` and `Switch` draw the number model;
 `EditUi.Inline`, written at the end, takes the range in its `parses` check and refuses such a text at Enter); views don't repeat it.
+A whole number takes one too (`EditableRanges.Min(new EditableInt(10), 1)`: read by its own parse, which drops a point, so "1.5" is
+15), and an angle's parts (`EditableRanges.Of(new EditableAngle(0), 90)`: degrees ±90, minutes and seconds ±60, each part checked
+alone). The range is the instance's: code sets `.Val` (an angle `.Set(x)`), never a new editable.
 
 ```csharp
 EditFields.Field(w, row, () => text, s => text = s, 50, range: new NumberRange { Min = 0, Parser = ed.TryParse });
