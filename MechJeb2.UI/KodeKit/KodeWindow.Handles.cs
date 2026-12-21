@@ -48,6 +48,7 @@ namespace KodeKit
         /// </summary>
         public void Visible(IPart part, Func<bool> visible)
         {
+            if (part == null) throw new ArgumentNullException(nameof(part), "no part (a popup's content has no window to record in)");
             SpecNode n = part.Node;
             Visible(ObjectOf(part), visible);
             SpecNode body = n.Body;
@@ -59,7 +60,8 @@ namespace KodeKit
                 bool on = n.VisibleNow && body.VisibleNow;
                 if (bodyObject != null && bodyObject.activeSelf != on) bodyObject.SetActive(on);
             }
-            Apply();
+            // from the next sync, not now: a folded section's body stays active until the first sync so the view can fill it (FINDINGS
+            // rule 4), and that sync runs before the window is first drawn
             syncs.Add(Apply);
         }
 

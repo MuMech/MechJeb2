@@ -190,7 +190,8 @@ namespace MechJebLibTest.KodeKitTests
             if (!Directory.Exists(kit)) return; // the sources are not next to this build
             var onObjects = new HashSet<string>();
             var onParts = new HashSet<string>();
-            foreach (string file in Directory.GetFiles(kit, "KodeWindow*.cs"))
+            // every file of KodeWindow's (KodeWindow*.cs, and the widgets that add their factory to it in their own file)
+            foreach (string file in Directory.GetFiles(kit, "*.cs").Where(f => File.ReadAllText(f).Contains("partial class KodeWindow")))
                 foreach (Match m in Factory.Matches(File.ReadAllText(file)))
                 {
                     string name = m.Groups[2].Value;

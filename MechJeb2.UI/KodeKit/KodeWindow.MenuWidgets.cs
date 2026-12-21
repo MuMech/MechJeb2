@@ -25,6 +25,8 @@ namespace KodeKit
             row.Horizontal().ControlChildSize(true, true).ChildForceExpand(false, false).Spacing(2).ChildAlignment(TextAnchor.MiddleCenter);
             row.Finish();
             row.FlexibleLayout(false, false);
+            // one node: a badge with the key text; its key chips are its own
+            SpecNode node = RecordIn(parent, row.gameObject, SpecKinds.Badge, text: text);
             if (string.IsNullOrEmpty(text)) return row;
             string[] keys = text.Split('+');
             for (int i = 0; i < keys.Length; i++)
@@ -47,6 +49,7 @@ namespace KodeKit
                     part.Restyle();
                 });
             }
+            if (node != null) ClearChildren(node);
             return row;
         }
 

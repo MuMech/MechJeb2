@@ -12,6 +12,14 @@ namespace KodeKit
     // and returns uGUI objects. One line per factory, kept in step with it (KodeKitTests checks that every UIObject factory has one).
     public partial class KodeWindow
     {
+        // ---- Breadcrumb.cs ----
+
+        /// <summary>Breadcrumb on a part: see the <see cref="UIObject"/> overload.</summary>
+        public BreadcrumbView Breadcrumb(IPart parent, out BreadcrumbModel model, int maxShown = 4, string label = null, Func<bool> enabled = null) => Breadcrumb(UI(parent), out model, maxShown, label, enabled);
+
+        /// <summary>Breadcrumb on a part: see the <see cref="UIObject"/> overload.</summary>
+        public BreadcrumbView Breadcrumb(IPart parent, BreadcrumbModel model) => Breadcrumb(UI(parent), model);
+
         // ---- KodeWindow.Choices.cs ----
 
         /// <summary>ToggleGroup on a part: see the <see cref="UIObject"/> overload.</summary>
@@ -258,6 +266,14 @@ namespace KodeKit
 
         /// <summary>SelectionGrid on a part: see the <see cref="UIObject"/> overload.</summary>
         public void SelectionGrid(IPart parent, string[] items, Func<int> get, Action<int> set, out Headless.ChoiceModel model, int padding = 0, string label = null) => SelectionGrid(UI(parent), items, get, set, out model, padding, label);
+
+        // ---- NodeCanvas.cs ----
+
+        /// <summary>NodeCanvas on a part: see the <see cref="UIObject"/> overload.</summary>
+        public NodeCanvasView NodeCanvas(IPart parent, float height, IReadOnlyList<CanvasNode> nodes, IReadOnlyList<CanvasLink> links, Action<CanvasNode, float, float, ChangeSource> move, Func<CanvasPort, CanvasPort, bool> canConnect, Action<CanvasPort, CanvasPort, ChangeSource> connect, Action<CanvasSelection, string, ChangeSource> remove, out CanvasModel model, string label = null, Func<bool> enabled = null) => NodeCanvas(UI(parent), height, nodes, links, move, canConnect, connect, remove, out model, label, enabled);
+
+        /// <summary>NodeCanvas on a part: see the <see cref="UIObject"/> overload.</summary>
+        public NodeCanvasView NodeCanvas(IPart parent, float height, CanvasModel model) => NodeCanvas(UI(parent), height, model);
 
     }
 }
