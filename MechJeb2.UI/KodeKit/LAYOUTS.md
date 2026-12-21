@@ -2653,7 +2653,9 @@ optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, 
   the page only is built with no uGUI object, from the same view code. `Root` is null; `RootPart` is its root node. Each `IPart`
   factory checks `InHeadless(parent)` and records its node through `SpecRecorders` instead (the same kind, text, target, model,
   visibility and enabled conditions, `View` null); a factory with no headless form throws `NotSupportedException` naming it
-  (`SpecRecorders.Unsupported`). A mod's kind records through `SpecRecorders.Register(kind, recorder)`. Buttons keep a
+  (`SpecRecorders.Unsupported`). `KodeWindow.Draw` in a headless window records its node and runs the kind's recorder
+  (`SpecRecorders.Draw`); a mod's kind needs one, registered with `SpecRecorders.Register(kind, needs, record)` beside its uGUI
+  renderer, else Draw throws `Unsupported`. Buttons keep a
   `ButtonModel` and folding headers a `FoldModel` on their node; `window.EnableWhen(part, cond)` dims a part when drawn and refuses
   its targets when headless; `LiveText` gives a `CharText` with no TMP object; `LazyPanelPart`/`SectionPart` build their contents
   when first shown either way. The handles a view used on a uGUI object have part forms that do the same when drawn and keep
@@ -2667,7 +2669,8 @@ optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, 
   `IconButtonPart` (a button named by its text when headless), `TableGridPart` (a `TableGrid` drawn, the `TableModel`'s node
   headless: `SpecRecorders.Table`), `PropertyGrid.InlineEdit` (an `InlineEditModel` headless: `SpecRecorders.InlineEdit`), and
   `ActionBar(IPart, window)`, whose `DangerPart`/`NormalPart`/`PrimaryPart` add its buttons either way (a headless bar's
-  `ToolbarModel` reads their nodes; its `UIButton` methods throw). A gesture with no headless form gets a model with an act: a
+  `ToolbarModel` reads their nodes; its `UIButton` methods throw; `IsHeadless` says which form it is), and `PropertyGrid.LastRow`
+  (the part of the row made last, the same drawn and headless: a row to hide or tone). A gesture with no headless form gets a model with an act: a
   shortcut's key capture is a `ShortcutKeyModel` (`SpecRecorders.ShortcutKey`, kind `key`: `set` takes key names,
   `RightControl+Y`, and `clear`); a dragged list is its `ListEdits` (`select`, `move`, `add`) on a `List` node. A picture (a path,
   a graph, a porkchop plot) is a look: a view leaves it out of its headless build, with what picks on it. Syncs are per window (`WindowSpec.AddSync`, `Sync()`; a failing one is reported once,
@@ -2676,9 +2679,17 @@ optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, 
   `ControlActions`, buttons through `ButtonModel.Activate`, folds through `FoldModel.Toggle`, read-outs, meters), and its layout
   from `SpecOutline` with no title bar, `width`, `widths` or `icons`: the page lays it out with its own CSS (`.win.headless`). A
   dialog asked by a page act with no owner (`Dialogs.Show(d, null)`, no `StyleFrom`) is answered in the page only
-  (`Dialogs.InPageOnly`): no view, no key lock, and a sticky notice in the game (`#MechJeb_NewUI_DialogInPage`) until it ends.
+  (`Dialogs.InPageOnly`): no view, no key lock, no blocker on the game's clicks, and a sticky notice in the game
+  (`#MechJeb_NewUI_DialogInPage`) until it ends. It is dismissed when no page has polled or acted for `AgentServer.PageTimeout`
+  (15 s; the page polls with `client=page`, every 5 s in a hidden tab). The dialog's control has the id `dialog:<serial>`
+  (`DialogModel.Serial`): a step that names it by that id can't answer the next dialog in the queue.
+  A headless window's controls are read node by node: a getter that throws makes that node an error read-out (logged once), not
+  the poll fail. Its buttons' ids are numbered as the drawn window's (`ControlMatch.ButtonIds`, hidden ones included), so a button
+  keeps its id when the window moves between the game and the page.
   MechJeb's host (`KodeHost`) builds a `[KodeViewFor(..., Headless = true)]` view headless while its module is `WebOnly` and a
-  page is served; a view whose headless build throws `NotSupportedException` is logged and kept as the hidden uGUI window instead.
+  page is served; a module whose headless build throws (`NotSupportedException` or any other) is logged and kept as the hidden
+  uGUI window instead, that module only. `WebOnly` is one saved flag, while `Enabled` is saved per scene: a window web-only in
+  flight and closed in the editor loses it on that editor visit, and opens on the game's screen next time.
 - **The menu's windows for the page** (MechJeb's `WebMenu`, added with `AddRoute`): `GET /windows` gives `groups` (the menu's task
   headers) and `windows` (`id`, the snapshot's window id; `name`; `group`, an index in `groups`; `open`; `webOnly`; `gameOnly` for
   a window shown on the game's screen only), the windows the game's menu lists; `POST /windows/open?id=<id>&open=true|false`
