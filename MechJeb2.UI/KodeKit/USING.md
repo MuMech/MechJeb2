@@ -217,6 +217,9 @@ th.AddRule(s => s.Rule(StyleParts.ListRow, StyleFlags.Hover).Tint(new StyleColor
   Nothing else rebuilds the sheet.
 - **Copies.** `Theme.Compact(th)` shares `th`'s rules and sheet (a rule added to either restyles both); a skin made from `th`
   (`Theme.Flat(th)`…) starts with a copy of its rules. A window's own theme (`WindowBehaviour.ThemeOverride`) takes its own rules.
+- **A host that builds its themes again** (a skin setting) puts its rules on each theme it builds, or they go with the old
+  theme. MechJeb keeps its own in `KodeHost.Rules`: `KodeHost.AddRule(rule)` adds one to the live theme and to every theme
+  `KodeHost.ThemeFor` builds after, so it survives a skin or Compact switch. Your copy does the same with its own list.
 - **Two copies of KodeKit:** your theme and its rules are your copy's; they never reach MechJeb's windows, nor MechJeb's yours.
 - Rules set state looks only (sprite, fill, tint, text colour, bold, hidden, opacity), never a size.
 

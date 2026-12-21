@@ -409,10 +409,31 @@ namespace MuMech.UI
             t.Window.Tint = c;
         }
 
+        static readonly List<Action<KodeKit.Headless.StyleSheet>> rules = new List<Action<KodeKit.Headless.StyleSheet>>();
+
+        /// <summary>
+        /// The style rules MechJeb's themes take (a setting's, another mod's): <see cref="ThemeFor"/> copies them into every theme it
+        /// builds, so they survive a skin or Compact switch (<see cref="Theme.Rules"/>, USING "Restyle one part").
+        /// </summary>
+        public static IReadOnlyList<Action<KodeKit.Headless.StyleSheet>> Rules => rules;
+
+        /// <summary>
+        /// Adds a style rule to MechJeb's themes: kept for every theme <see cref="ThemeFor"/> builds from now on, and added to the
+        /// live theme (<see cref="Theme.AddRule"/>), which restyles the windows.
+        /// </summary>
+        public static void AddRule(Action<KodeKit.Headless.StyleSheet> rule)
+        {
+            if (rule == null) throw new ArgumentNullException(nameof(rule));
+            rules.Add(rule);
+            if (Theme.Current != null) Theme.Current.AddRule(rule);
+        }
+
         /// <summary>The theme of a new UI skin, at MechJeb's COMPACT or normal spacing and a window opacity (also for tests).</summary>
         public static Theme ThemeFor(MechJebModuleSettings.UiSkinType skin, bool compact, float opacity)
         {
             Theme t = Theme.KspStock();
+            // MechJeb's rules (AddRule): the skin made from this theme copies them, Compact shares them
+            t.Rules.AddRange(rules);
             // MechJeb's skins are Unity's built-in IMGUI skin: near-white Arial 13 px. LiberationSans is metric-compatible
             // with Arial (same advance widths), so at 13 px the text has the same size as MechJeb's IMGUI text.
             t.Text = new Color(0.9f, 0.9f, 0.9f);
