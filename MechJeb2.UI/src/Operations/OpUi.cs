@@ -91,7 +91,7 @@ namespace MuMech.UI
         public static void AngleRow(KodeWindow w, IPart parent, Func<EditableAngle> angle, EditableAngle.Direction direction, bool ownRow = true,
             string label = null)
         {
-            string name = KodeWindow.ShownLabel(label ?? (KodeWindow.InHeadless(parent) ? null : KodeWindow.LabelBefore(KodeWindow.UI(parent))));
+            string name = KodeWindow.ShownLabel(label ?? (KodeWindow.InHeadless(parent) ? SpecRecorders.LabelBefore(parent) : KodeWindow.LabelBefore(KodeWindow.UI(parent))));
             // with no name, the parts' own names (degrees, minutes, ...): never a bare unit
             string Named(string unit, string key) => name != null ? name + " " + unit : key;
             IPart row = ownRow ? KodeWindow.Row(parent) : parent;

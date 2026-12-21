@@ -183,7 +183,7 @@ namespace MuMech.UI
             w.ToneText(name, () => row.Bad ? KodeWindow.Tone.Bad : KodeWindow.Tone.Normal);
             var key = new ShortcutKeyModel(Map, id, Shortcuts.CodeName, Shortcuts.CodeOf, Shortcuts.Describe);
             IPart field = SpecRecorders.ShortcutKey(line, key, row.Label);
-            KodeWindow.Tooltip(field, () => Localizer.Format("#MechJeb_NewUI_ShortcutKey_tooltip"));
+            KodeWindow.Tooltip(field, "#MechJeb_NewUI_ShortcutKey_tooltip");
             IPart clear = KodeWindow.Button(line, "#MechJeb_NewUI_ShortcutClear", () => //Clear
             {
                 if (captureFor == id) captureFor = null;

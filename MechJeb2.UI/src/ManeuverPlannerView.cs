@@ -203,50 +203,36 @@ namespace MuMech.UI
             }
 
             // destructive on the left, the main action last on the right; the create buttons say what they do to the nodes
+            // the same buttons drawn and headless (the bar's part forms); only their widths are the drawn window's
             KodeWindow.ActionBarRow bar = KodeWindow.ActionBar(r, w);
-            if (bar.IsHeadless)
-            {
-                BuildBarHeadless(w, bar);
-                return;
-            }
-            UIButton removeAll = bar.Danger("#MechJeb_Maneu_button3", () => planner.Vessel.RemoveAllManeuverNodes()); //Remove ALL nodes
-            GuidanceUi.Enable(w, removeAll, () => AnyNode);
-            UIButton createExecute = bar.Normal(createExecuteKeys[0], () => CreateNodes(true));
-            w.Visible(KodeWindow.PartOf(createExecute), () => HasNode);
-            KodeWindow.Tooltip(KodeWindow.PartOf(createExecute), "#MechJeb_NewUI_NodeThenExecute_tooltip"); //Then executes the next node.
-            UIButton create = bar.Primary(createKeys[0], () => CreateNodes(false));
-            int shown = 0;
-            w.AddSync(() =>
-            {
-                int m = planner.PlannerNodeCount() > 0 ? (int)planner.Mode : 0;
-                if (m == shown) return;
-                shown = m;
-                create.Text(Localizer.Format(createKeys[m]));
-                createExecute.Text(Localizer.Format(createExecuteKeys[m]));
-            });
-            // each button as wide as its longest label, so the window keeps its width when the choice changes
-            WidestLabel(w, create, createKeys);
-            WidestLabel(w, createExecute, createExecuteKeys);
-        }
-
-        // the action bar's buttons in a headless window: the same buttons and texts, with none of their widths
-        void BuildBarHeadless(KodeWindow w, KodeWindow.ActionBarRow bar)
-        {
             IPart removeAll = bar.DangerPart("#MechJeb_Maneu_button3", () => planner.Vessel.RemoveAllManeuverNodes()); //Remove ALL nodes
             GuidanceUi.Enable(w, removeAll, () => AnyNode);
             IPart createExecute = bar.NormalPart(createExecuteKeys[0], () => CreateNodes(true));
             w.Visible(createExecute, () => HasNode);
             KodeWindow.Tooltip(createExecute, "#MechJeb_NewUI_NodeThenExecute_tooltip"); //Then executes the next node.
             IPart create = bar.PrimaryPart(createKeys[0], () => CreateNodes(false));
+            UIButton createDrawn = KodeWindow.ObjectOf(create)?.GetComponent<UIButton>();
+            UIButton createExecuteDrawn = KodeWindow.ObjectOf(createExecute)?.GetComponent<UIButton>();
             int shown = 0;
             w.AddSync(() =>
             {
                 int m = planner.PlannerNodeCount() > 0 ? (int)planner.Mode : 0;
                 if (m == shown) return;
                 shown = m;
-                create.Node.Text = Localizer.Format(createKeys[m]);
-                createExecute.Node.Text = Localizer.Format(createExecuteKeys[m]);
+                Relabel(create, createDrawn, Localizer.Format(createKeys[m]));
+                Relabel(createExecute, createExecuteDrawn, Localizer.Format(createExecuteKeys[m]));
             });
+            if (createDrawn == null) return;
+            // each button as wide as its longest label, so the window keeps its width when the choice changes
+            WidestLabel(w, createDrawn, createKeys);
+            WidestLabel(w, createExecuteDrawn, createExecuteKeys);
+        }
+
+        // a bar button's text: on the drawn button, else on its node (a headless bar's model reads it)
+        static void Relabel(IPart part, UIButton drawn, string text)
+        {
+            if (drawn != null) drawn.Text(text);
+            else part.Node.Text = text;
         }
 
         /// <summary>

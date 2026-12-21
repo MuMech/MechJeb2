@@ -246,14 +246,33 @@ namespace MuMech.UI
                 h.AltSLTScale = v;
                 h.ApplyEnvironment();
             });
-            w.BoundLabel(alt, () => MechJebLib.Utils.Statics.ToSI(h.AltSLT) + "m");
+            // the texts made again only when their value changes, as the drawn labels are
+            double altShown = double.NaN, machShown = double.NaN;
+            string altText = "", machText = "";
+            w.BoundLabel(alt, () =>
+            {
+                if (!h.AltSLT.Equals(altShown))
+                {
+                    altShown = h.AltSLT;
+                    altText = MechJebLib.Utils.Statics.ToSI(altShown) + "m";
+                }
+                return altText;
+            });
             IPart mach = KodeWindow.Row(row);
             w.Slider(mach, () => h.MachScale, v =>
             {
                 h.MachScale = v;
                 h.ApplyEnvironment();
             });
-            w.BoundLabel(mach, () => h.Mach.ToString("F1") + " M");
+            w.BoundLabel(mach, () =>
+            {
+                if (!h.Mach.Equals(machShown))
+                {
+                    machShown = h.Mach;
+                    machText = h.Mach.ToString("F1") + " M";
+                }
+                return machText;
+            });
         }
 
         /// <summary>UpdateStageStats plus what AllStageStats draws, at the owning window's refresh rate.</summary>
