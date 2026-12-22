@@ -26,7 +26,7 @@ namespace MechJebLibTest.KodeKitTests
             n.Stretch = false;
             n.Spacing = 3;
             n.Align = TableAlignment.Right;
-            Assert.Equal(new[] { Look.Place, Look.Group, Look.Align }, told);
+            Assert.Equal(new[] { Look.Place, Look.Group, Look.Align }, told.ToArray());
             Assert.Equal(0, n.Spec.TouchedLooks.Count);
         }
 
@@ -39,7 +39,7 @@ namespace MechJebLibTest.KodeKitTests
             n.Rendering = false;
             Assert.Empty(told);
             n.MinWidth = 10;
-            Assert.Equal(new[] { Look.Place }, told);
+            Assert.Equal(new[] { Look.Place }, told.ToArray());
         }
 
         [Fact]
@@ -78,7 +78,7 @@ namespace MechJebLibTest.KodeKitTests
             SpecNode n = Drawn(out List<Look> told);
             SpecNode row = n.Spec.Root.Add(SpecKinds.Row);
             n.SetWidth(70, true, row);
-            Assert.Equal(new[] { Look.Place }, told);
+            Assert.Equal(new[] { Look.Place }, told.ToArray());
             Assert.Equal(70, n.Width);
             Assert.True(n.WidthLoose);
             Assert.Same(row, n.WidthIn);
@@ -92,7 +92,7 @@ namespace MechJebLibTest.KodeKitTests
             n.SetSize(24, 18);
             n.KeepsWidth = true;
             n.Share = true;
-            Assert.Equal(new[] { Look.Place, Look.Place, Look.Place, Look.Place }, told);
+            Assert.Equal(new[] { Look.Place, Look.Place, Look.Place, Look.Place }, told.ToArray());
             Assert.True(n.TakesWidth);
             Assert.False(n.TakesHeight);
             Assert.True(n.HasSize);
@@ -112,7 +112,7 @@ namespace MechJebLibTest.KodeKitTests
             n.SetTone(StatusTone.Good);
             Assert.Equal(StatusTone.Good, n.FixedTone);
             Assert.Equal(StatusTone.Good, n.ToneNow);
-            Assert.Equal(new[] { Look.Tone, Look.Tone }, told);
+            Assert.Equal(new[] { Look.Tone, Look.Tone }, told.ToArray());
         }
 
         [Fact]
@@ -125,7 +125,7 @@ namespace MechJebLibTest.KodeKitTests
             shown = true;
             Assert.True(n.VisibleNow);
             Assert.True(n.ShownWhenText);
-            Assert.Equal(new[] { Look.Visible }, told);
+            Assert.Equal(new[] { Look.Visible }, told.ToArray());
             Assert.Throws<ArgumentNullException>(() => n.ShowWhen(null));
         }
 
@@ -141,7 +141,7 @@ namespace MechJebLibTest.KodeKitTests
             Assert.True(n.EnabledNow);
             Assert.Equal(Gate.Control, n.Gate);
             Assert.Same(control, n.GateControl);
-            Assert.Equal(new[] { Look.Gate }, told);
+            Assert.Equal(new[] { Look.Gate }, told.ToArray());
         }
 
         [Fact]
@@ -152,7 +152,7 @@ namespace MechJebLibTest.KodeKitTests
             Assert.Equal("shown", n.Tip());
             Assert.Equal("#key", n.TipSource);
             Assert.Equal(TipPlace.Text, n.TipPlace);
-            Assert.Equal(new[] { Look.Tip }, told);
+            Assert.Equal(new[] { Look.Tip }, told.ToArray());
         }
 
         [Fact]
@@ -165,7 +165,7 @@ namespace MechJebLibTest.KodeKitTests
             n.SetTextColor(new object(), false);
             n.Padding = 3;
             n.SetWrap(WrapKind.Cell);
-            Assert.Equal(new[] { Look.Text, Look.Text, Look.Strike, Look.Color, Look.Padding, Look.WrapKind }, told);
+            Assert.Equal(new[] { Look.Text, Look.Text, Look.Strike, Look.Color, Look.Padding, Look.WrapKind }, told.ToArray());
             Assert.True(n.Struck());
             Assert.Equal(WrapKind.Cell, n.WrapKind);
         }
@@ -179,7 +179,7 @@ namespace MechJebLibTest.KodeKitTests
             n.SetName("p0/#Go");
             n.OnEditEnd(() => ended++);
             n.ScrollToTop();
-            Assert.Equal(new[] { Look.Role, Look.Name, Look.EditEnd, Look.ScrollTop }, told);
+            Assert.Equal(new[] { Look.Role, Look.Name, Look.EditEnd, Look.ScrollTop }, told.ToArray());
             Assert.Equal(StyleParts.ButtonDanger, n.Part);
             Assert.Equal("p0/#Go", n.Name);
             Assert.Equal(0, ended);
@@ -193,7 +193,7 @@ namespace MechJebLibTest.KodeKitTests
         {
             SpecNode n = Drawn(out List<Look> told);
             n.Grow = true;
-            Assert.Equal(new[] { Look.Other }, told);
+            Assert.Equal(new[] { Look.Other }, told.ToArray());
         }
 
         [Fact]
@@ -211,7 +211,7 @@ namespace MechJebLibTest.KodeKitTests
             Assert.False(n.ShownByHand);
             show(true);
             Assert.True(n.VisibleNow);
-            Assert.Equal(new[] { Look.Shown, Look.Shown }, told);
+            Assert.Equal(new[] { Look.Shown, Look.Shown }, told.ToArray());
         }
 
         [Fact]
@@ -228,7 +228,7 @@ namespace MechJebLibTest.KodeKitTests
                 Assert.Equal(StatusTone.Dim, d.FixedTone);
             }
             Assert.Null(beside.Tone);
-            Assert.Equal(new[] { Look.ToneOfTexts }, told);
+            Assert.Equal(new[] { Look.ToneOfTexts }, told.ToArray());
         }
 
         [Fact]
@@ -240,7 +240,7 @@ namespace MechJebLibTest.KodeKitTests
             row.SetDrawnBefore(rule);
             Assert.Same(rule, row.DrawnBefore);
             Assert.Equal(new[] { rule, row }, n.Children);
-            Assert.Equal(new[] { Look.Order }, told);
+            Assert.Equal(new[] { Look.Order }, told.ToArray());
             Assert.Throws<ArgumentException>(() => row.SetDrawnBefore(row));
             Assert.Throws<ArgumentException>(() => row.SetDrawnBefore(n));
             Assert.Throws<ArgumentNullException>(() => row.SetDrawnBefore(null));
@@ -271,7 +271,7 @@ namespace MechJebLibTest.KodeKitTests
             n.SetLabels(new[] { "#a", "b" });
             n.FloatAt(place);
             n.SetSideArrows(arrows);
-            Assert.Equal(new[] { Look.Insets, Look.ThemedWidth, Look.Labels, Look.Float, Look.SideArrows }, told);
+            Assert.Equal(new[] { Look.Insets, Look.ThemedWidth, Look.Labels, Look.Float, Look.SideArrows }, told.ToArray());
             Assert.Equal(new[] { 1, 2, 3, 4 }, n.Insets);
             Assert.Same(width, n.ThemedWidth);
             Assert.Equal(new[] { "#a", "b" }, n.Labels);
@@ -293,7 +293,7 @@ namespace MechJebLibTest.KodeKitTests
             root.View = new object();
             root.SetTheme(theme);
             root.TitleFrom(() => "title " + ++read);
-            Assert.Equal(new[] { Look.Theme, Look.Title }, told);
+            Assert.Equal(new[] { Look.Theme, Look.Title }, told.ToArray());
             Assert.Same(theme, root.Theme);
             Assert.Equal("title 1", root.Title());
             Assert.Throws<ArgumentNullException>(() => root.TitleFrom(null));

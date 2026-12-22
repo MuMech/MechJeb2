@@ -27,7 +27,7 @@ namespace MechJebLibTest.KodeKitTests
             SpecNode n = Node(true, out List<Look> told);
             ReorderDrag drag = Reorder();
             n.Behave(drag);
-            Assert.Equal(new[] { Look.Behaviour }, told);
+            Assert.Equal(new[] { Look.Behaviour }, told.ToArray());
             Assert.Equal(new NodeBehaviour[] { drag }, n.Behaviours);
             Assert.Same(n, drag.Node);
         }
@@ -39,7 +39,7 @@ namespace MechJebLibTest.KodeKitTests
             int pressed = 0;
             var press = new RightPress(() => pressed++);
             n.Behave(press);
-            Assert.Equal(new[] { Look.Behaviour }, told);
+            Assert.Equal(new[] { Look.Behaviour }, told.ToArray());
             Assert.Equal(0, pressed);
             press.Pressed();
             Assert.Equal(1, pressed);
@@ -128,7 +128,7 @@ namespace MechJebLibTest.KodeKitTests
             Assert.Empty(n.Behaviours);
             Assert.Equal(new NodeBehaviour[] { drag }, kept.Behaviours);
             Assert.Same(kept, drag.Node);
-            Assert.Equal(new[] { Look.Behaviour }, told);
+            Assert.Equal(new[] { Look.Behaviour }, told.ToArray());
         }
 
         [Fact]
