@@ -239,7 +239,8 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
-  # Checks the CKAN metadata that publish-dev makes from .github/ckan/packages.json, on this build's files: it follows CKAN's schema, and each file of the zip is installed by exactly one package. Not run for a release (workflow_call), whose
+  # Checks the CKAN metadata that publish-dev makes from .github/ckan/packages.json, on this build's files: it follows
+  # CKAN's schema, and each file of the zip is installed by exactly one package. Not run for a release (workflow_call), whose
   # CKAN package is made by CKAN's own bot.
   ckan-metadata:
     needs: build
