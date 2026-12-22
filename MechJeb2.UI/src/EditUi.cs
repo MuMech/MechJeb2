@@ -1,7 +1,6 @@
 using System;
 using KodeKit;
 using KodeKit.Headless;
-using KodeUI;
 using TMPro;
 using UnityEngine;
 
@@ -73,7 +72,7 @@ namespace MuMech.UI
         /// label [read-out] unit in a property grid: the editable's text, edited in place when clicked (KodeKit's inline edit, on an
         /// editable only). <paramref name="color"/>: the read-out's colour (null: the theme's).
         /// </summary>
-        public static Layout Inline(KodeWindow.PropertyGrid g, string label, IEditable ed, string unit, float width = 60, Func<Color?> color = null) =>
+        public static void Inline(KodeWindow.PropertyGrid g, string label, IEditable ed, string unit, float width = 60, Func<Color?> color = null) =>
             g.InlineEdit(label, () => ed.Text, s => ed.Text = s, width, unit, Parses(ed), null, color, Normalise(ed), FieldKind.Number);
 
         /// <summary>
@@ -118,7 +117,7 @@ namespace MuMech.UI
         }
 
         /// <summary>label [field] unit in a property grid, the editable read through <paramref name="ed"/> on every access.</summary>
-        public static Layout Grid<T>(KodeWindow.PropertyGrid g, string label, Func<T> ed, string unit, float width = 60) where T : class, IEditable =>
+        public static void Grid<T>(KodeWindow.PropertyGrid g, string label, Func<T> ed, string unit, float width = 60) where T : class, IEditable =>
             g.Field(label, () => ed()?.Text ?? "", s =>
             {
                 T e = ed();

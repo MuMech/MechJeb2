@@ -22,14 +22,17 @@ namespace KodeKit
         /// layout driver, in the row's own height.
         /// </summary>
         [Obsolete("use the IPart overload; see USING Changes")]
-        public static Layout KbdChip(UIObject parent, string text)
+        public static Layout KbdChip(UIObject parent, string text) => KbdChip(parent, text, null);
+
+        // from: the node it is drawn from (its recorder made it); null: its node is recorded here
+        internal static Layout KbdChip(UIObject parent, string text, SpecNode from)
         {
             Layout row = parent.Add<Layout>("Kbd");
             row.Horizontal().ControlChildSize(true, true).ChildForceExpand(false, false).Spacing(2).ChildAlignment(TextAnchor.MiddleCenter);
             row.Finish();
             row.FlexibleLayout(false, false);
             // one node: a badge with the key text; its key chips are its own
-            SpecNode node = RecordIn(parent, row.gameObject, SpecKinds.Badge, text: text);
+            SpecNode node = RecordedIn(from, parent, row.gameObject, SpecKinds.Badge, text: text);
             if (string.IsNullOrEmpty(text)) return row;
             string[] keys = text.Split('+');
             for (int i = 0; i < keys.Length; i++)
@@ -58,18 +61,15 @@ namespace KodeKit
 
         // ---- menu bar ----
 
-        /// <summary>
-        /// A menu bar (<see cref="Headless.MenubarModel"/>): a row of triggers, each opening a menu under it (<see cref="MenubarView.Add"/>).
-        /// While a menu is open, resting the pointer on another trigger moves it there. Pointer only: the arrows are not routed (they
-        /// would be KSP's camera keys while the window is only hovered).
-        /// </summary>
-        [Obsolete("use the IPart overload; see USING Changes")]
-        public MenubarView Menubar(UIObject parent, out Headless.MenubarModel model, string label = null)
+        static Headless.MenubarModel MenubarModelOf(string shown) =>
+            new Headless.MenubarModel { Label = ShownLabel(shown), Clock = () => Time.unscaledTime };
+
+        // shown: what names it (the label given, or the one before it); from: the node it is drawn from (its recorder made it), null: its
+        // node is recorded here
+        internal MenubarView MenubarFrom(UIObject parent, Headless.MenubarModel m, string shown, string label, SpecNode from)
         {
-            string shown = label ?? LabelBefore(parent);
             Layout row = Row(parent);
             row.Spacing(0);
-            var m = model = new Headless.MenubarModel { Label = ShownLabel(shown), Clock = () => Time.unscaledTime };
             var view = row.gameObject.AddComponent<MenubarView>();
             view.Window = this;
             view.Model = m;
@@ -81,27 +81,26 @@ namespace KodeKit
             syncs.Add(view.Binder.Repaint);
             // the row is the bar's node (a custom kind: no bar of triggers among the named ones); its triggers nest in it as added
             UnrecordIn(parent, row.gameObject);
-            Record(parent, row.gameObject, SpecKinds.Custom, m, text: label);
+            Recorded(from, parent, row.gameObject, SpecKinds.Custom, m, text: label);
             return view;
         }
 
         // ---- split button ----
 
-        /// <summary>
-        /// A split button (<see cref="Headless.SplitButtonModel"/>): a main action and an arrow that opens a menu of all the entries
-        /// under the two. The main part shows the default entry's label and runs it; with <paramref name="remembersLast"/> an entry
-        /// picked from the menu becomes the default.
-        /// </summary>
-        [Obsolete("use the IPart overload; see USING Changes")]
-        public Layout SplitButton(UIObject parent, IEnumerable<MenuEntry> entries, out Headless.SplitButtonModel model, bool remembersLast = false,
-            int defaultIndex = 0, string label = null)
+        static string ArrowText() => Loc(KodeKitHost.LocPrefix + "SplitButtonMore");
+
+        static Headless.SplitButtonModel SplitButtonModelOf(IEnumerable<MenuEntry> entries, bool remembersLast, int defaultIndex, string label) =>
+            new Headless.SplitButtonModel(entries, defaultIndex)
+            {
+                RemembersLast = remembersLast, Label = label, Clock = () => Time.unscaledTime, ArrowLabel = ArrowText()
+            };
+
+        // from: the node it is drawn from (its recorder made it); null: its node is recorded here
+        internal Layout SplitButtonFrom(UIObject parent, Headless.SplitButtonModel split, string label, SpecNode from)
         {
             Layout row = Row(parent);
             row.Spacing(1);
             row.FlexibleLayout(false, false);
-            var split = model = new Headless.SplitButtonModel(entries, defaultIndex) { RemembersLast = remembersLast, Label = label, Clock = () => Time.unscaledTime };
-            string ArrowText() => Loc(KodeKitHost.LocPrefix + "SplitButtonMore");
-            split.ArrowLabel = ArrowText();
 
             UIButton main = Button(row, split.DefaultEntry?.Label ?? "", () => split.PressMain(Pointer));
             // the click runs the split model's main part (the default entry's action under the click's source)
@@ -134,7 +133,7 @@ namespace KodeKit
             host.Attach();
             // the row is the split button's node; its main part and arrow are the model's slots, not buttons of their own
             UnrecordIn(parent, row.gameObject);
-            Record(parent, row.gameObject, SpecKinds.Custom, split, text: label);
+            Recorded(from, parent, row.gameObject, SpecKinds.Custom, split, text: label);
             return row;
         }
 

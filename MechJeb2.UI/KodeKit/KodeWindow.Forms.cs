@@ -11,26 +11,14 @@ namespace KodeKit
     // forms: fields edited as drafts and written together (Headless.FormModel), and the builder that lays them out
     public partial class KodeWindow
     {
-        /// <summary>
-        /// A form in <paramref name="parent"/>: its fields (<see cref="FormView.Field"/>, <see cref="FormView.Stepper"/>,
-        /// <see cref="FormView.Switch"/>, <see cref="FormView.Slider"/>, or any existing widget given <c>.InForm(this, form, name)</c>)
-        /// write a draft that shows, with an error line under each field, until the footer's Apply
-        /// (<see cref="FormView.Footer"/>) writes them all as one change. The model is on the window's commit path (one undo step per Apply).
-        /// </summary>
-        [Obsolete("use the IPart overload; see USING Changes")]
-        public FormView Form(UIObject parent, out Headless.FormModel model, string label = null)
+        // the column a form's rows go in; nothing recorded
+        internal static Layout FormBody(UIObject parent)
         {
-            model = new Headless.FormModel(Commits);
-            var view = new FormView(this, parent, model);
-            if (label != null)
-            {
-                model.Label = ShownLabel(label);
-                LabelTarget(model.Target, label);
-            }
-            model.Target.Control = view.Body;
-            // the body is where the fields go: they nest in it
-            Record(parent, view.Body.gameObject, model.Target.Kind, model, target: model.Target);
-            return view;
+            Layout body = parent.Add<Layout>("Form");
+            body.Vertical().ControlChildSize(true, true).ChildForceExpand(true, false).Spacing(2);
+            body.FlexibleLayout(true, false);
+            body.Finish();
+            return body;
         }
 
         /// <summary>The builder <see cref="Form"/> returns: rows of labelled fields, each with its error line, and the footer.</summary>
@@ -39,14 +27,11 @@ namespace KodeKit
             readonly KodeWindow w;
             int fields;
 
-            internal FormView(KodeWindow w, UIObject parent, Headless.FormModel model)
+            internal FormView(KodeWindow w, Layout body, Headless.FormModel model)
             {
                 this.w = w;
                 Model = model;
-                Body = parent.Add<Layout>("Form");
-                Body.Vertical().ControlChildSize(true, true).ChildForceExpand(true, false).Spacing(2);
-                Body.FlexibleLayout(true, false);
-                Body.Finish();
+                Body = body;
             }
 
             /// <summary>The form's model: fields, rules, Apply, Revert, Defaults.</summary>

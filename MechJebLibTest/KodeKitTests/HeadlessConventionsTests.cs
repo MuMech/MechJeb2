@@ -43,7 +43,9 @@ namespace MechJebLibTest.KodeKitTests
             // a number field's parse and nudge text, set once by the factory that makes it
             "NumberRange.Parser", "NumberRange.Format",
             // the host's zoom limits at a view (a 3D figure's camera), asked on each wheel notch
-            "OrbitModel.ZoomLimits"
+            "OrbitModel.ZoomLimits",
+            // the owner's tone of the node's text (its state's colour) and its fade, read by whatever draws the description
+            "SpecNode.Tone", "SpecNode.Faded"
         };
 
         private static bool IsDelegate(Type t) => typeof(Delegate).IsAssignableFrom(t);

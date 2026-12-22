@@ -10,7 +10,7 @@ using UnityEngine.UI;
 namespace KodeKit
 {
     /// <summary>
-    /// A node canvas as the window draws it (<see cref="KodeWindow.NodeCanvas(UIObject, float, CanvasModel)"/>): a clipped area with the
+    /// A node canvas as the window draws it (<see cref="KodeWindow.NodeCanvas(IPart, float, CanvasModel)"/>): a clipped area with the
     /// nodes as panels, their ports as dots, the links as curves, a × on the selected node or link and a loose end while a link is made.
     /// The behaviour is <see cref="Model"/> (<see cref="CanvasModel"/>); this draws what it says once a frame it changes and turns the
     /// pointer's gestures into its calls.
@@ -547,33 +547,11 @@ namespace KodeKit
     public partial class KodeWindow
     {
         /// <summary>
-        /// A node canvas over the host's nodes and links: <paramref name="height"/> units high, nodes as panels, ports as dots, links as
-        /// curves. <paramref name="move"/> is told the new corner of a dragged node (once, at the release), <paramref name="canConnect"/>
-        /// whether an output may be linked to an input, <paramref name="connect"/> to add a link, <paramref name="remove"/> to delete the
-        /// selected node or link (a × on it); the host calls <see cref="CanvasModel.DataChanged"/> after it changes its data. The canvas is
-        /// pointer-only in game (no key, no Delete). The model is enabled while <paramref name="enabled"/> and the CanvasGroups above the
-        /// canvas allow it (<see cref="NodeCanvasView.GroupsAllowed"/>).
-        /// </summary>
-        [Obsolete("use the IPart overload; see USING Changes")]
-        public NodeCanvasView NodeCanvas(UIObject parent, float height, IReadOnlyList<CanvasNode> nodes, IReadOnlyList<CanvasLink> links,
-            Action<CanvasNode, float, float, ChangeSource> move, Func<CanvasPort, CanvasPort, bool> canConnect,
-            Action<CanvasPort, CanvasPort, ChangeSource> connect, Action<CanvasSelection, string, ChangeSource> remove, out CanvasModel model, string label = null,
-            Func<bool> enabled = null)
-        {
-            NodeCanvasView view = null;
-            var made = new CanvasModel(nodes, links, move, canConnect, connect, remove, () => (enabled == null || enabled()) && (view == null || view.GroupsAllowed))
-                { Label = ShownLabel(label ?? LabelBefore(parent)) ?? Behaviour.Frame.Label };
-            model = made;
-            view = NodeCanvas(parent, height, made);
-            return view;
-        }
-
-        /// <summary>
         /// A node canvas drawn from a model the host made. Its nodes (and their ports with them) dim while the model is disabled or a CanvasGroup above is off; the model's enabled
         /// function is the host's, which reads <see cref="NodeCanvasView.GroupsAllowed"/> for the canvas to refuse there too.
         /// </summary>
-        [Obsolete("use the IPart overload; see USING Changes")]
-        public NodeCanvasView NodeCanvas(UIObject parent, float height, CanvasModel model)
+        // from: the node it is drawn from (its recorder made it); null: its node is recorded here
+        NodeCanvasView NodeCanvasFrom(UIObject parent, float height, CanvasModel model, SpecNode from)
         {
             if (string.IsNullOrEmpty(model.Label)) model.Label = Behaviour.Frame.Label;
             UIEmpty box = parent.Add<UIEmpty>("NodeCanvas");
@@ -588,7 +566,7 @@ namespace KodeKit
             var img = go.GetComponent<Image>() ?? go.AddComponent<Image>();
             StyledPart.Add(go, Headless.StyleParts.CanvasArea, img);
             go.AddComponent<RectMask2D>();
-            Record(parent, go, KodeKit.Headless.SpecKinds.Canvas, model, Headless.StyleParts.CanvasArea);
+            Recorded(from, parent, go, KodeKit.Headless.SpecKinds.Canvas, model, Headless.StyleParts.CanvasArea);
             return new NodeCanvasView(this, (RectTransform)go.transform, model);
         }
     }

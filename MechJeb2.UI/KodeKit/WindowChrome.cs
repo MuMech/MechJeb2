@@ -47,6 +47,17 @@ namespace KodeKit
         }
     }
 
+    /// <summary>A press of the right button on a part (<see cref="Headless.RightPress"/>).</summary>
+    class RightPressHandle : MonoBehaviour, IPointerDownHandler
+    {
+        public Action Pressed;
+
+        public void OnPointerDown(PointerEventData e)
+        {
+            if (e.button == PointerEventData.InputButton.Right) Pressed();
+        }
+    }
+
     /// <summary>Clicking a toggle's label flips the toggle, like GUILayout.Toggle.</summary>
     public class ToggleLabelClick : MonoBehaviour, IPointerClickHandler
     {

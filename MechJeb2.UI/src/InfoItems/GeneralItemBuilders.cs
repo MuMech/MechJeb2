@@ -120,16 +120,13 @@ namespace MuMech.UI
             if (c == null) return;
             w.Toggle(parent, autoKey, () => c.AutoDeploy, v => c.AutoDeploy = v);
             IPart button = KodeWindow.Button(parent, c.CurrentButtonText ?? " ", c.ToggleDeploy, true);
-            // a headless button's text is its node's
-            UIButton b = KodeWindow.InHeadless(button) ? null : KodeWindow.ObjectOf(button).GetComponent<UIButton>();
             string shown = c.CurrentButtonText;
             w.AddSync(() =>
             {
                 string s = c.CurrentButtonText;
                 if ((object)s == shown) return; // the controller swaps between cached strings
                 shown = s;
-                if (b != null) b.Text(s ?? " ");
-                else button.Node.Text = s ?? " ";
+                KodeWindow.SetRawText(button, s ?? " ");
             });
         }
 

@@ -22,7 +22,9 @@ namespace KodeKit
         /// <paramref name="rowName"/>, each box is named after the row it is bound to instead, through <paramref name="rowFormat"/>
         /// (a '#key' whose <c>&lt;&lt;1&gt;&gt;</c> is the row's name, "Select Apoapsis"): the name an agent and the pattern checks
         /// read, so the boxes of a list don't share one. Nothing is drawn for it. The name is made again only when the box's row
-        /// changes (a scroll, a rebind) or a language switch relabelled it, so a frame with no change makes no garbage.
+        /// changes (a scroll, a rebind) or a language switch relabelled it, so a frame with no change makes no garbage. A list with no
+        /// rows drawn (a headless window's) has no boxes: its "all" box isn't offered and its selection is emptied
+        /// (<see cref="SelectionSet{TKey}.RowsHaveChecks"/>).
         /// </summary>
         public static void Add<TKey>(KodeWindow w, VirtualList<UIButton> list, SelectionSet<TKey> selection, string name,
             Func<int, string> rowName = null, string rowFormat = null)
@@ -56,6 +58,7 @@ namespace KodeKit
                 boxRow.name = BoxName;
                 boxRow.transform.SetAsFirstSibling();
             }
+            selection.RowsHaveChecks(list.View != null);
             foreach (GameObject row in list.RowObjects) Attach(row);
             list.RowCreated += Attach;
         }
@@ -75,5 +78,17 @@ namespace KodeKit
         /// </summary>
         public static Toggle AllBox<TKey>(KodeWindow w, UIObject parent, SelectionSet<TKey> selection, string text) =>
             w.SelectBox(parent, () => selection.AllSelected, v => selection.SetAll(v, KodeWindow.Pointer), text, text);
+
+        /// <summary>
+        /// The "all" check box in a part, as wide as its text; a page or an agent is offered it once the list's column is made
+        /// (<see cref="Add{TKey}"/>), and only when its rows have check boxes.
+        /// </summary>
+        public static IPart AllBox<TKey>(KodeWindow w, IPart parent, SelectionSet<TKey> selection, string text)
+        {
+            IPart box = w.SelectBox(parent, () => selection.AllSelected, v => selection.SetAll(v, KodeWindow.Pointer), text, text);
+            box.Node.Grow = false;
+            selection.OffersAll(box.Node);
+            return box;
+        }
     }
 }

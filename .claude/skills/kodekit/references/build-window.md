@@ -11,7 +11,7 @@ For each control the change adds or changes, first find the behaviour model it a
 | The piece | Its layer |
 |---|---|
 | Builds rows and widgets, lays them out, formats a value for display, names a control | the view |
-| The view's own work: a null guard that only keeps a binding from throwing (PORTING, "Rules"); a rebuild check against what the view built (`RebuildRequested`); view state (zoom, selection, folds), display caches (`Memo.Of`, `CharText`) and polling throttles; mapping module state to a KodeKit type (a `Tone`); a confirm dialog before a module call (`Dialogs.Confirm`); undo wiring (`w.Undo.Guard`, `IUndoState`) | the view |
+| The view's own work: a null guard that only keeps a binding from throwing (PORTING, "Rules"); a rebuild check against what the view built (`RebuildRequested`); view state (zoom, selection, folds), display caches (`Memo.Of`, `CharText`) and polling throttles; mapping module state to a KodeKit type (a `Tone`); a confirm dialog before a module call (`Dialogs.ConfirmOn`); undo wiring (`w.Undo.Guard`, `IUndoState`) | the view |
 | Works on module or game state: computes a value, combines members to decide when a row shows or a control is enabled, checks or clamps a setting, does what a button does, refreshes a module's cache | the module: an `internal` member, where kOS and other views reach it too |
 | How a control behaves: what a field accepts (step, validity, a new kind of check), what a key, a click or a hold does, when something opens or closes | a headless model: [new-widget.md](new-widget.md), even for one field of an existing widget |
 | A double setting's range value | declared with the setting (`EditableRanges.Min`, `EditableRanges.Of`, which take an `EditableDoubleMult`); the field's `NumberModel` checks it. An int setting has no declared range: a range on one is new-widget work |
@@ -42,7 +42,7 @@ Every new `#MechJeb_NewUI_*` key goes in **all five** language files: `Localizat
 
 ```csharp
 using KodeKit;
-using KodeUI;
+using KodeKit.Headless;
 
 namespace MuMech.UI
 {
@@ -57,26 +57,26 @@ namespace MuMech.UI
 
         protected override void BuildContents(KodeWindow w)
         {
-            UIObject r = w.Root;
+            IPart r = w.RootPart;
 
             w.SwitchRow(r, "#MechJeb_NewUI_ExampleOn", () => window.On, v => window.On = v);
             EditUi.Row(w, r, "#MechJeb_NewUI_ExampleLimit", () => window.Limit, "m/s²", 60);
 
             // no label before it in its row, so it gets a name
-            new ComboBox(w, KodeWindow.Row(r), () => window.Choice, i => window.Choice = i, () => window.Choices,
-                name: "#MechJeb_NewUI_Label_ExampleChoice") { Filter = true };
+            w.Combo(KodeWindow.Row(r), () => window.Choice, i => window.Choice = i, () => window.Choices, out _,
+                "#MechJeb_NewUI_Label_ExampleChoice", filter: true);
 
-            Layout live = KodeWindow.Row(r);
+            IPart live = KodeWindow.Row(r);
             KodeWindow.Label(live, "#MechJeb_NewUI_ExampleNow", true);
-            var now = new CharText(KodeWindow.LiveLabel(live, "000.00", false).tmpText);
+            CharText now = KodeWindow.LiveText(live, "000.00", false);
             w.AddSync(() =>
             {
                 now.Clear().Append(window.Now(), 2); // runs every frame, shown or not: it must not throw or allocate
                 now.Commit();
             });
 
-            UIButton reset = null;
-            reset = KodeWindow.Button(r, "#MechJeb_NewUI_ExampleReset", () => Dialogs.Confirm(reset.gameObject,
+            IPart reset = null;
+            reset = KodeWindow.Button(r, "#MechJeb_NewUI_ExampleReset", () => Dialogs.ConfirmOn(reset,
                 "#MechJeb_NewUI_ExampleReset", "#MechJeb_NewUI_ExampleResetAsk", "#MechJeb_NewUI_ExampleReset", window.Reset));
         }
     }
@@ -88,7 +88,7 @@ namespace MuMech.UI
 - A change to how a control behaves, even one field's (a step, a new kind of check, what it accepts), is new-widget work: a headless model, never a check on the `Editable*` value or in the view's setter. A double setting's range value is only declared (`EditableRanges`).
 - A setter given to a widget is a commit. A button's action and `BeforeSync` are not: agents and undo see the press, not the values it wrote. The module sets `Dirty = true` when a button changes saved settings.
 - `w.Toggle` is a switch with its label. A checkbox is `w.CheckBox`.
-- A label whose text changes is a `BoundLabel` or a `LiveLabel` with a realistic template, never "".
+- A label whose text changes is a `BoundLabel` or a `LiveText` with a realistic template, never "".
 - A string shown every frame comes from `Memo.Of` or a `CharText`. Cast an enum key to int in `Memo.Of`.
-- A list that can be long is a `ComboBox` with `Filter = true`, or a `VirtualList`.
+- A list that can be long is a `w.Combo` with `filter: true`, or a `VirtualList`.
 - Rows that come and go use `w.Visible`. A change of structure sets `RebuildRequested`. Nothing is created in a sync outside a pool.

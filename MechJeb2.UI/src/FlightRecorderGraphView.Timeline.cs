@@ -1,7 +1,6 @@
 using System.Runtime.CompilerServices;
 using KodeKit;
 using KodeKit.Headless;
-using KodeUI;
 using KSP.Localization;
 using UnityEngine;
 
@@ -31,7 +30,6 @@ namespace MuMech.UI
         // the events' model outlives the window, as the view and the range do: a rebuild keeps the selected event
         static readonly ConditionalWeakTable<MechJebModuleFlightRecorderGraph, TimelineModel> keptEvents =
             new ConditionalWeakTable<MechJebModuleFlightRecorderGraph, TimelineModel>();
-        GameObject timelineRightSpace;
         int eventsStages = -1, eventsRanges = -1;
         bool eventsDownrange;
         double eventsMark = double.NaN;
@@ -42,30 +40,26 @@ namespace MuMech.UI
         /// <summary>The events' strip (null before the plot is built).</summary>
         public Timeline EventStrip => timeline;
 
-        void BuildTimeline(KodeWindow w, UIObject plotColumn)
+        void BuildTimeline(KodeWindow w, IPart plotColumn)
         {
             eventsStages = eventsRanges = -1;
-#pragma warning disable CS0618 // the plot column is the view's own layout, no node of its own: its part would be the plot row's
-            Layout row = KodeWindow.Row(plotColumn);
-            row.gameObject.name = "EventsRow";
+            IPart row = KodeWindow.ObjectName(KodeWindow.Row(plotColumn), "EventsRow");
             // under the plot exactly: the Y labels' room on the left, the right labels' when they show
             KodeWindow.Space(row, 70);
-#pragma warning restore CS0618
             TimelineModel model = keptEvents.GetValue(g, _ => new TimelineModel(graph.View) { LaneCount = 2 });
             model.Picked += EventPicked;
             // everything recorded is before "now", the last record: nothing is drawn faded
-            timeline = new Timeline(w, row, model, 0)
+            // none with a mod's renderer that draws no strip
+            timeline = null;
+            Timeline.On(w, row, model, 0, EventText, it => eventColors[it.Kind], strip =>
             {
-                LabelText = EventText,
-                ItemColor = it => eventColors[it.Kind],
-                FadePast = false
-            };
-            timeline.Size.preferredWidth = 0;
-            UIEmpty right = row.Add<UIEmpty>("RightSpace");
-            right.PreferredWidth(70).Finish();
-            timelineRightSpace = right.gameObject;
-            timelineRightSpace.SetActive(RightShown() >= 0);
-            w.Behaviour.AddRelocalize(() => eventsStages = -1);
+                timeline = strip;
+                timeline.FadePast = false;
+                timeline.Size.preferredWidth = 0;
+                timeline.GapAfter(70);
+                timeline.GapAfterShown = RightShown() >= 0;
+                w.Behaviour.AddRelocalize(() => eventsStages = -1);
+            });
         }
 
         string EventText(TimelineItem it)
@@ -102,7 +96,7 @@ namespace MuMech.UI
         void SyncTimeline(int rightIdx)
         {
             if (timeline == null) return;
-            if (timelineRightSpace.activeSelf != rightIdx >= 0) timelineRightSpace.SetActive(rightIdx >= 0);
+            timeline.GapAfterShown = rightIdx >= 0;
             TimelineModel events = timeline.Model;
             RangeModel ranges = Ranges;
             int stages = stageMarkers.Indices.Count, rangeVersion = ranges?.Version ?? -1;

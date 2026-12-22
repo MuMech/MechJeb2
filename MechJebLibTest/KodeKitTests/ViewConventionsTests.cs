@@ -112,17 +112,15 @@ namespace MechJebLibTest.KodeKitTests
         {
             // the views
             ["src/AscentClassicPathView.cs"]         = (2, "the path graph's line colours, set once at build (data)"),
-            ["src/FlightRecorderGraphView.Ranges.cs"] = (1, "a range's name in its series colour (data), in the theme closure"),
             ["src/KodeHost.cs"]                      = (1, "the window background's theme tint, on a theme change"),
             ["src/KodeView.cs"]                      = (2, "the overlay window's background, set at build"),
             ["src/Map/MapIcons.cs"]                  = (2, "a map icon's stock sprite and its orbit's or point's colour (data)"),
             ["src/Map/MapLines.cs"]                  = (3, "Vectrosity's line colours in the map picture (data)"),
             ["src/Map/MapRender.cs"]                 = (2, "the sky's shader colour set for the map's render and put back after it"),
             ["src/MapWindowView.cs"]                 = (2, "the read-out over the map picture: white on a dark panel in every theme, as the picture under it"),
-            ["src/MenuView.cs"]                      = (1, "the menu tab's arrows point the way the menu slides: an icon's content, not a state look"),
             ["src/PSGSolutionGraphView.cs"]          = (5, "the solution graph's phase and stage colours (data)"),
-            ["src/ResizeGrip.cs"]                    = (2, "the grip's sprite at build and its theme colour"),
-            ["src/SmartASSView.cs"]                  = (1, "a marker icon's colour, fixed per marker at build"),
+            ["KodeKit/ResizeGrip.cs"]                    = (2, "the grip's sprite at build and its theme colour"),
+            ["KodeKit/SpecLooks.cs"]                 = (2, "LeadIcon: an icon's colour, given by the view and fixed per icon; SideArrows: which way the arrows point, an icon's content"),
             // KodeKit's Unity side
             ["KodeKit/StyledPart.cs"]                = (9, "the binder itself: a styled part writes its look"),
             ["KodeKit/InstantTint.cs"]               = (4, "the binder's tint: the ColorBlock it paints from"),
@@ -222,6 +220,102 @@ namespace MechJebLibTest.KodeKitTests
                 string.Join("\n", wrong));
         }
 
+        // ---- a view builds one way for a drawn and a headless window ----
+
+        // SKILL "A view never asks which kind of window it builds": a part helper takes what the view wants (KodeWindow.Looks.cs and
+        // the factories), puts it on the uGUI object of a drawn part and keeps what a page can use on a headless part's node
+        private static readonly Regex HeadlessTest = new Regex(@"\bInHeadless\s*\(|\bIsHeadless(Window)?\b");
+
+        // No view is excepted. KodeView and KodeHost are the host: they choose which kind of window to build.
+        [Fact]
+        public void NoViewAsksWhichKindOfWindowItBuilds()
+        {
+            var wrong = new List<string>();
+            foreach ((string rel, string[] lines) in Sources())
+            {
+                if (!rel.StartsWith("src/", System.StringComparison.Ordinal) || rel == "src/KodeView.cs" || rel == "src/KodeHost.cs") continue;
+                for (int i = 0; i < lines.Length; i++)
+                    if (HeadlessTest.IsMatch(lines[i]))
+                        wrong.Add(rel + ":" + (i + 1) + ": " + lines[i].Trim());
+            }
+            Assert.True(wrong.Count == 0,
+                "A view asks whether its window is headless (InHeadless, IsHeadlessWindow, IsHeadless). A view builds one way: give " +
+                "KodeKit a part helper or a factory that takes what the view wants, on the object of a drawn part and on the node of a " +
+                "headless one (KodeWindow.Looks.cs), and call that:\n" + string.Join("\n", wrong));
+        }
+
+        // ---- a view reaches no uGUI object ----
+
+        // LAYOUTS, "One build for a drawn and a headless window": a look, a gesture or a value is declared on a part, and what draws on a canvas is
+        // handed its surface (the drawn callback). Taking a part's object back or a part from its object, the object of a window, a list or a
+        // strip, the title's text component, a component search and an [Obsolete] uGUI factory are the ways around it.
+        // Left out on purpose: `x.gameObject`, `x.transform` and `AddComponent` alone, which a canvas's own drawing uses on the surface
+        // and the series it was handed; and a bare `.View`, which on a graph is its ViewportModel.
+        private static readonly Regex Reach = new Regex(
+            @"\b(ObjectOf|TextOf|UI|PartOf)\s*\(|\bObjectOf\s*<|\bGetComponent\w*\s*[<(]|#pragma warning disable CS0618|\.tmpText\b" +
+            @"|\.(View|Strip)\b\s*\??\.\s*(gameObject|transform)\b|\b(w|[wW]indow|Overlay)\s*\??\.\s*Root\b");
+
+        // by file, with the number of reaches it has: the count can only go down
+        private static readonly Dictionary<string, (int count, string why)> ReachAllowed = new Dictionary<string, (int count, string why)>
+        {
+            { "src/Map/MapRender.cs", (3, "KSP's scene objects (the galaxy cube, the scaled bodies' renderers), which are no part of a window") },
+            { "src/SideViewScreen.cs", (2, "the canvases windows are placed on, no part of one: the SideView mod's own screen, found by name, and KodeKit's overlay on the main screen (Overlay.Root)") }
+        };
+
+        [Fact]
+        public void NoViewReachesAUguiObject() =>
+            Counted("A view reaches a uGUI object (ObjectOf, PartOf, TextOf, UI(part), a window's Root, a list's View, a timeline's Strip, " +
+                    "tmpText, GetComponent, an [Obsolete] uGUI factory). Give KodeKit a helper " +
+                    "that takes the part and writes its node (KodeWindow.Looks.cs), or draw in a canvas's drawn callback:",
+                Reach, rel => rel.StartsWith("src/", System.StringComparison.Ordinal) && rel != "src/KodeView.cs" && rel != "src/KodeHost.cs", ReachAllowed);
+
+        // ---- only the renderer asks which kind of window it is in ----
+
+        // a factory records a node and hands it to KodeWindow.Render, which draws it or not
+        private static readonly Regex KindTest = new Regex(@"\bInHeadless\s*\(|\bIsHeadless(Window)?\b|\b[sS]pec\.Headless\b");
+
+        // by file: a decision on a widget with two forms takes its line off
+        private static readonly Dictionary<string, (int count, string why)> KindTestAllowed = new Dictionary<string, (int count, string why)>
+        {
+            { "KodeKit/KodeWindow.Spec.cs", (5, "the render seam: Render and Draw end at the node in a headless window, and TwoForms is the one switch of a widget with two forms") },
+            { "KodeKit/KodeWindow.HeadlessParts.cs", (10, "the window's plumbing: the two tests themselves, whether it is gone, its root part, its close, NoParts' refusal, and PageOnly's lines") },
+            { "KodeKit/KodeWindow.cs", (2, "the window's plumbing: a headless window's updates are its description's, run in the order made") },
+            { "KodeKit/Agent/UiAgent.cs", (4, "the bridge: it lists a headless window from its nodes and a drawn one from its canvas") },
+            { "KodeKit/Agent/UiAgent.Layout.cs", (2, "the bridge: a drawn window's nodes are measured on their objects before they are written, and it has a title node") },
+            { "KodeKit/KodeWindow.Menus.cs", (1, "two forms, left for a decision: a title menu's entry is a title-bar button of a headless window") },
+            { "KodeKit/KodeWindow.Undo.cs", (1, "two forms, left for a decision: the undo icons are title-bar buttons of a headless window") },
+            { "KodeKit/KodeWindow.Attention.cs", (2, "Attention and Badge are looks no node holds: a page is told of neither") },
+            { "KodeKit/KodeWindow.Looks.cs", (8, "TextWidth and InnerWidth measure (nothing to measure in a page); LiveTitle, HeldKeySwitch, StateMark, VisibleBody, ShortcutKeyPart and EmptyCell have two forms, left for a decision") },
+            { "KodeKit/KodeWindow.Layouts.cs", (1, "ActionBarRow.IsHeadless, a public member: whether the bar has uGUI rows") },
+            { "KodeKit/TreeList.cs", (1, "two forms, left for a decision: a headless window lists a tree's items flat") }
+        };
+
+        [Fact]
+        public void OnlyRenderTestsForHeadless() =>
+            Counted("KodeKit asks whether a window is headless outside the render seam. Record the node, then KodeWindow.Render draws it or not:",
+                KindTest, rel => rel.StartsWith("KodeKit/", System.StringComparison.Ordinal), KindTestAllowed);
+
+        // the matches of a pattern per file against the number its list gives: one more or one fewer fails, so the list stays reviewed
+        private static void Counted(string rule, Regex pattern, System.Func<string, bool> scanned, Dictionary<string, (int count, string why)> allowed)
+        {
+            if (!Directory.Exists(UiFolder())) return;
+            var wrong = new List<string>();
+            var seen = new HashSet<string>();
+            foreach ((string rel, string[] lines) in Sources())
+            {
+                if (!scanned(rel)) continue;
+                var at = new List<string>();
+                for (int i = 0; i < lines.Length; i++)
+                    foreach (Match _ in pattern.Matches(lines[i]))
+                        at.Add(rel + ":" + (i + 1) + ": " + lines[i].Trim());
+                int expected = allowed.TryGetValue(rel, out (int count, string why) a) ? a.count : 0;
+                if (at.Count > 0) seen.Add(rel);
+                if (at.Count != expected) wrong.Add(rel + ": " + at.Count + ", the list says " + expected + "\n    " + string.Join("\n    ", at));
+            }
+            foreach (string gone in allowed.Keys.Where(k => !seen.Contains(k))) wrong.Add(gone + ": none, take it off the list");
+            Assert.True(wrong.Count == 0, rule + "\n" + string.Join("\n", wrong));
+        }
+
         // The scans here, in HeadlessConventionsTests and in ReferenceTests find the sources from this file's path and pass with nothing
         // read when they are not there: this one fails then, so a build that moves the sources can't turn them all green.
         [Fact]
@@ -281,7 +375,6 @@ namespace MechJebLibTest.KodeKitTests
         private static readonly Dictionary<string, string> ChainAllowed = new Dictionary<string, string>
         {
             ["src/AttitudeControllerPanels.cs|p.C.KWlimit.Val"] = "a plain field path: the controller's setting, behind a null guard",
-            ["src/CustomInfoWindowView.cs|w.Behaviour.Theme.Padding"] = "not a module: the window's theme padding, read at build",
             ["src/CustomWindowEditorView.cs|ed.editedWindow.items.Count"] = "a plain field path: the edited window's item count, behind a null guard",
             ["src/NodeEditorView.cs|ed.Vessel.patchedConicRenderer.relativityMode"] = "a plain field path: the game's relativity mode, read and written as is",
             ["src/KodeView.cs|KodeKit.Agent.AgentServer.ServesPages"] = "not a chain: a static property named with its namespace",

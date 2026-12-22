@@ -234,29 +234,16 @@ namespace MuMech.UI
         {
             IPart row = grid.RowPart();
             KodeWindow.Label(row, label);
-            // a headless stepper's typed text (the bridge's set) is the whole edit: it reaches the node in the same commit
-            bool headless = w.IsHeadlessWindow;
-            IPart stepper = w.Stepper(row, () => value().Text, s =>
-            {
-                value().Text = s;
-                if (headless && Count > 0 && ed.node != null && value().IsParsed) ed.UpdateNodeFromFields();
-            }, d =>
+            // the typed value reaches the node when the edit ends (the typing itself changes only the field's text)
+            IPart stepper = w.StepperTyped(row, () => value().Text, s => value().Text = s, d =>
             {
                 setValue(value() + d);
                 ed.UpdateNodeFromFields();
-            }, Step, 70, () => value().IsParsed, true);
-            UndoesTheNode(w, stepper);
-            if (!headless)
+            }, Step, 70, () => value().IsParsed, true, () =>
             {
-                // the typed value reaches the node when the edit ends: a commit of the stepper's target, so the undo stack sees the
-                // node's state before and after it (the typing itself changed only the field's text, and is no undo step)
-                var target = (CommitTarget<string>)w.TargetOf(stepper);
-                KodeWindow.ObjectOf(stepper).GetComponentInChildren<TMPro.TMP_InputField>().onEndEdit.AddListener(_ =>
-                {
-                    if (Count > 0 && ed.node != null && value().IsParsed)
-                        target.Apply(value().Text, typed => ed.UpdateNodeFromFields(), KodeWindow.Source(ChangeSource.Keyboard));
-                });
-            }
+                if (Count > 0 && ed.node != null) ed.UpdateNodeFromFields();
+            });
+            UndoesTheNode(w, stepper);
             KodeWindow.Label(row, "m/s");
         }
 

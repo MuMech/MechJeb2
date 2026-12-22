@@ -453,5 +453,13 @@ namespace MechJebLibTest.KodeKitTests
                 AgentKinds.Unregister("agent-test-model-dial");
             }
         }
+
+        [Theory]
+        [InlineData(" <b>Go</b> <color=#FF8800>now</color><#80FF00>!", "Go now!")]
+        [InlineData("limit < 1 ° to 3 >", "limit < 1 ° to 3 >")]
+        [InlineData("a <b <i>x</i>", "a <b x")]
+        [InlineData("ends <", "ends <")]
+        [InlineData(null, "")]
+        public void ACleanTextKeepsALessThanSignThatOpensNoTag(string text, string clean) => Assert.Equal(clean, AgentControl.Clean(text));
     }
 }

@@ -75,14 +75,8 @@ namespace MuMech.UI
         static IPart Row(KodeWindow w, KodeWindow.PropertyGrid g, string labelKey, string template, Action<CharText> fill, Func<bool> shown)
         {
             IPart rowPart = g.RowPart();
-            // the grid's switch column, a drawn grid's cell (a headless row has no columns)
-            if (!KodeWindow.InHeadless(rowPart))
-            {
-                Layout row = KodeWindow.ObjectOf(rowPart).GetComponent<Layout>();
-                UIEmpty empty = row.Add<UIEmpty>("Empty");
-                empty.Finish();
-                KodeWindow.RecordIn(row, empty.gameObject, KodeKit.Headless.SpecKinds.Space);
-            }
+            // the grid's switch column, empty in this row
+            KodeWindow.EmptyCell(rowPart);
             KodeWindow.Label(rowPart, labelKey);
             IPart value = GuidanceUi.LivePart(w, rowPart, template, true, fill, shown);
             w.Visible(rowPart, shown);

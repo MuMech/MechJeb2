@@ -45,25 +45,55 @@ main { position:relative; isolation:isolate; }
 .body { display:flex; flex-direction:column; gap:var(--mj-gap); }
 
 /* the layout's nodes */
-/* a row, as the game's horizontal group: one line, its items shrinking rather than wrapping */
-.lrow { display:flex; flex-wrap:nowrap; gap:4px; align-items:center; min-height:var(--mj-line); }
-.lrow > *, .lrow > .cell > * { flex:1 1 0; min-width:0; }
-.lrow .tick, .lrow > .cell > .tick { flex:0 0 auto; }
-/* a field at the game's width; a label takes the room left, a unit after a control its own width */
-.lrow > .cell > .sized, .tcell > .sized, .tcell > .cell > .sized { flex:0 0 auto; }
-.lrow > .txt { flex:1 1 auto; }
-.lrow > .cell + .txt { flex:0 0 auto; }
-.lrow > .cell > ui-button > button, .lrow > .cell > ui-toggle:not(.fold) > button { flex:1 1 var(--w, 0px); min-width:0; width:auto; }
-/* a read-out in a row (a fold's summary) keeps its text on one line */
-.lrow > .val, .lrow > .cell > .val { flex:0 1 auto; min-width:auto; white-space:nowrap; }
+/* a row, as the game's horizontal group: one line, each item at its own width (sz: the game's, --w), the ones marked grow taking what
+   is left, all shrinking rather than wrapping; a flow wraps */
+.lrow { display:flex; flex-wrap:nowrap; gap:4px; align-items:center; min-height:var(--mj-line); min-width:0; }
+.lrow.flow { flex-wrap:wrap; }
+.lrow > *, .lrow > .cell > *, .lrow > .cell > ui-button > button, .lrow > .cell > ui-toggle > button,
+.tcell > *, .tcell > .cell > *, .tcell > .cell > ui-button > button, .tcell > .cell > ui-toggle > button { flex:0 1 auto; min-width:0; }
+.lrow .tick, .tcell .tick { flex:0 0 auto; }
+.lrow > .grow, .lrow > .cell > .grow, .lrow > .cell > ui-button > .grow, .lrow > .cell > ui-toggle > .grow { flex-grow:1; }
+.sz { width:var(--w); max-width:100%; }
+.lcol > .cell > .sz, .body > .cell > .sz, .fold-items > .cell > .sz, .frame > .cell > .sz,
+.lcol > .cell > ui-button > .sz, .body > .cell > ui-button > .sz, .fold-items > .cell > ui-button > .sz { align-self:flex-start; }
+/* a grid's cell fills its column, whatever its width was in the game */
+.lgrid > .cell > .sz, .lgrid > .cell > ui-button > .sz { width:100%; }
 .lrow > .cell > .err { flex-basis:100%; }
+.space { min-height:1px; }
+.space.grow { flex:1 1 0 !important; }
 .ltable { display:grid; column-gap:4px; row-gap:var(--mj-gap); align-items:center; }
 .tcell { display:flex; gap:4px; align-items:center; min-width:0; min-height:var(--mj-line); }
-.tcell > *, .tcell > .cell > * { flex:1 1 auto; min-width:0; }
-.tcell .tick { flex:0 0 auto; }
-.lcol { display:flex; flex-direction:column; gap:var(--mj-gap); }
+.tcell.one > .txt, .tcell.one > .lrow, .tcell.one > .cell > .grow, .tcell.one > .cell > .val { flex-grow:1; }
+/* a text keeps its width in the game in a row; a table's columns are as wide as their texts here, and a text on its own takes the line */
+.txt.sz { width:auto; }
+.lrow > .txt.sz { width:var(--w); }
+/* a flow's items stand side by side, none taking the rest of its line */
+.lrow.flow > .grow, .lrow.flow > .cell > .grow { flex-grow:0; }
+/* what a switch turned off sets, and what the game shows faded (once, where one holds the other) */
+.tcell.off, .faded { opacity:.4; }
+.tcell.off .faded { opacity:1; }
+.lcol { display:flex; flex-direction:column; gap:var(--mj-gap); min-width:0; }
 .lgrid { display:grid; grid-template-columns:repeat(auto-fill, minmax(84px, 1fr)); gap:var(--mj-gap); }
-.txt { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+/* spaces and line breaks as the game writes them */
+.txt, .val { overflow:hidden; text-overflow:ellipsis; white-space:pre; line-height:max(1.15em, calc(var(--mj-line) - 4px)); }
+/* a row too narrow takes the room from its fields, selects and sliders first: a text, a button or a segment is never cut below its own
+   text (a font a little wider here than the game's) */
+.lrow > .txt:not(.wraps), .tcell > .txt:not(.wraps), .lrow > .cell > .val:not(.wraps), .tcell > .cell > .val:not(.wraps),
+.lrow > .cell > ui-button > button:not(.iconbtn), .tcell > .cell > ui-button > button:not(.iconbtn), .lrow > .lrow:not(.flow), .lrow > .lcol { min-width:min-content; }
+.wraps { white-space:pre-line; overflow:visible; overflow-wrap:break-word; }
+[data-side=left] { text-align:left; }
+[data-side=right] { text-align:right; }
+[data-side=center] { text-align:center; }
+[data-tone=good] { color:var(--mj-good, #3c3); }
+[data-tone=warn] { color:var(--mj-warn, #fc3); }
+[data-tone=bad] { color:var(--mj-bad); }
+[data-tone=caution] { color:var(--mj-caution, #fa4); }
+[data-tone=dim] { color:var(--mj-dim); }
+.ticklabel { cursor:pointer; }
+.ticklabel.disabled { opacity:.5; cursor:default; }
+/* the longest text a read-out is sized for, kept as its width, never seen */
+/* a picture only the game draws */
+.picture { padding:18px 8px; text-align:center; color:var(--mj-dim); background:#0003; border-radius:3px; }
 .hdr { margin-top:4px; font-size:var(--mj-header-size); font-weight:700; letter-spacing:.04em; text-transform:var(--mj-header-case); color:var(--mj-header); }
 .body hr { width:100%; border:0; border-top:1px solid var(--mj-rule); margin:2px 0; }
 .box-items { display:flex; flex-direction:column; gap:var(--mj-gap); }
@@ -75,35 +105,58 @@ main { position:relative; isolation:isolate; }
 .frame { display:flex; flex-direction:column; gap:var(--mj-gap); padding:4px; border-radius:3px; background:#ffffff0d; }
 .popover { display:flex; flex-direction:column; gap:var(--mj-gap); padding:var(--mj-pad); }
 .cell { display:contents; }
-/* a headless window: the game gives no width for it or its controls, so the page sizes it. A readable column, fields and steppers
-   at a field's width, buttons sharing a row, a label taking the room left; the game's own rules (rows, tables, folds) are kept */
-.win.headless { width:min(340px, calc(100vw - 24px)); }
+/* a headless window: as wide as what it holds on one line, up to a readable width; a text that
+   wraps takes the width there is and asks for none */
+.win.headless { width:max-content; min-width:min(var(--minw, 200px), calc(100vw - 24px)); max-width:min(900px, calc(100vw - 24px)); }
 .win.headless .headbtn { padding:0 6px; line-height:16px; }
-.win.headless .head .headbtn:first-of-type { margin-left:auto; }
-.win.headless .lrow { flex-wrap:wrap; }
-.win.headless .lrow > .txt { flex:1 1 8em; white-space:normal; }
-.win.headless .lrow > .cell > ui-input, .win.headless .lrow > .cell > ui-number-input,
-.win.headless .tcell > ui-input, .win.headless .tcell > ui-number-input,
-.win.headless .tcell > .cell > ui-input, .win.headless .tcell > .cell > ui-number-input { flex:0 0 7em; width:7em; }
-.win.headless .lrow > .cell > ui-button > button { flex:1 1 6em; }
-.win.headless .lrow > .cell > ui-segmented-control { flex:1 1 100%; }
-.win.headless .lgrid { grid-template-columns:repeat(auto-fill, minmax(120px, 1fr)); }
-.win.headless .ltable { grid-template-columns:auto minmax(7em, 1fr) auto auto !important; }
-/* its texts wrap (a help paragraph has no width of the game's to be cut at) */
-.win.headless .txt { white-space:normal; overflow:visible; }
+.win.headless .wraps:not(.sz) { width:0; min-width:100%; }
+.win.headless .lrow > .wraps:not(.sz), .win.headless .lrow > .cell > .wraps:not(.sz),
+.win.headless .tcell > .wraps:not(.sz), .win.headless .tcell > .cell > .wraps:not(.sz) { flex:1 1 0; min-width:0; }
+/* the cells of a row that wraps stay whole */
+.win.headless .lrow.flow { width:0; min-width:100%; }
+.win.headless .lrow.flow > *, .win.headless .lrow.flow > .cell > *, .win.headless .lrow.flow > .cell > ui-button > button { flex-shrink:0; max-width:100%; }
+.win.headless .lrow > .flow { flex:1 1 0; min-width:0; }
+.win.headless .fieldbox:not(.sz) { width:7em; }
+.win.headless .lrow > .cell > ui-select.grow > ui-select-trigger > button, .win.headless .tcell > .cell > ui-select > ui-select-trigger > button { min-width:7em; }
+.win.headless .lrow > .cell > ui-select:not(.grow):not(.sz) > ui-select-trigger > button { width:auto; flex:0 0 auto; }
 .menu-row.gameonly { cursor:default; color:var(--mj-dim); }
 .menu-row.gameonly span::after { content:" (game only)"; }
 
 /* the controls, at the game's row height; their sprites are the theme's: these looks are a layer under it, the theme's rules win */
 @layer page {
   button { font:inherit; color:inherit; }
-  .val { font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
-  .ctl.disabled { opacity:.5; }
-  .ctl.has-err { outline:1px solid var(--mj-bad); outline-offset:1px; }
+  .val { font-variant-numeric:tabular-nums; }
+  .disabled { opacity:.5; }
+  .has-err { outline:1px solid var(--mj-bad); outline-offset:1px; }
+  /* a table: headers over columns, a line per row, the marked row lighter */
+  .mtable { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums; }
+  .mtable th, .mtable td { padding:0 5px; height:var(--mj-line); white-space:nowrap; }
+  .mtable th { font-weight:400; color:var(--mj-dim); border-bottom:1px solid var(--mj-rule); }
+  .mtable tr.marked { background:#ffffff1f; }
+  .meter { display:flex; align-items:center; gap:6px; min-height:var(--mj-line); white-space:nowrap; }
+  .meter-bar { flex:1 1 60px; height:8px; border-radius:2px; background:#0006; overflow:hidden; }
+  .meter-fill { display:block; height:100%; width:0; background:var(--mj-accent); }
+  .meter[data-tone] { color:inherit; }
+  .meter[data-tone=warn] .meter-fill, .meter[data-tone=caution] .meter-fill { background:var(--mj-warn, #fc3); }
+  .meter[data-tone=bad] .meter-fill { background:var(--mj-bad); }
+  .slider { display:flex; align-items:center; min-width:80px; }
+  .slider > input { flex:1 1 auto; width:100%; min-width:0; margin:0; accent-color:var(--mj-accent); }
+  .listbox { display:flex; flex-direction:column; max-height:200px; overflow-y:auto; background:#0003; border-radius:3px; }
+  .listbox > button { flex:0 0 auto; padding:1px 6px; border:0; background:none; text-align:left; cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .listbox > button:hover { background:#ffffff14; }
+  .listbox > [aria-selected=true], .listbox > .marked { background:#ffffff29; }
+  .listbox.rows > .lrow { flex:0 0 auto; padding:0 4px; }
+  .listbox.rows .txt { cursor:pointer; }
   .err { color:var(--mj-bad); font-size:12px; }
   ui-button > button, ui-toggle > button, ui-select-trigger > button { box-sizing:border-box; width:100%; min-height:var(--mj-row); padding:1px 6px;
-    background:#3a4148; border:0; border-radius:3px; cursor:pointer; overflow:hidden; line-height:1.15; }
-  ui-select-trigger > button { white-space:nowrap; text-overflow:ellipsis; }
+    background:#3a4148; border:0; border-radius:3px; cursor:pointer; overflow:hidden; line-height:1.15; white-space:pre; }
+  .lrow ui-button > button, .lrow ui-toggle > button, .tcell ui-button > button { width:auto; }
+  ui-button > button.sz, ui-toggle > button.sz { width:var(--w); }
+  ui-button > button.iconbtn, ui-toggle > button.iconbtn { display:inline-flex; align-items:center; justify-content:center; width:var(--mj-row); padding:0; flex:0 0 auto; }
+  /* a plain list's row: its text on the left, no box */
+  ui-button[data-mj^="list-row"] > button { text-align:left; background:none; min-height:var(--mj-line); }
+  ui-button[data-mj^="list-row"] > button:hover { background:#ffffff14; }
+  ui-select-trigger > button { text-overflow:ellipsis; }
   ui-button > button:disabled { cursor:default; }
   /* a folding header: the game's section header, its arrow first */
   ui-toggle.fold > button { min-height:var(--mj-line); padding:0; background:none; border:0; border-image:none; text-align:left;
@@ -117,12 +170,14 @@ main { position:relative; isolation:isolate; }
   ui-number-input-group { display:flex; align-items:stretch; gap:2px; }
   ui-number-input-control { flex:1 1 auto; display:flex; }
   ui-number-input-control > input { background:none; }
+  ui-number-input.stepper { background:#0006; border-radius:3px; }
+  ui-number-input.stepper input { text-align:center; }
   ui-number-input-decrement > button, ui-number-input-increment > button { box-sizing:border-box; width:var(--mj-row); min-height:var(--mj-row); padding:0;
     background:#3a4148; border:0; border-radius:3px; cursor:pointer; }
   ui-number-input-decrement > button::before { content:"-"; }
   ui-number-input-increment > button::before { content:"+"; }
-  ui-select-trigger > button { display:flex; align-items:center; text-align:left; }
-  ui-select-trigger > button::after { content:"▾"; margin-left:auto; padding-left:6px; }
+  ui-select-trigger > button { display:flex; align-items:center; text-align:left; padding:1px 4px; }
+  ui-select-trigger > button::after { content:"▾"; margin-left:auto; padding-left:2px; }
   ui-select-content { padding:2px; background:#262c31; box-shadow:0 4px 12px #0008; z-index:10; }
   ui-select-item { display:block; padding:1px 6px; cursor:pointer; }
   ui-select-item[data-highlighted] { background:#ffffff1f; }
@@ -135,9 +190,14 @@ main { position:relative; isolation:isolate; }
   ui-checkbox-indicator { display:block; width:100%; height:100%; }
   /* a segmented choice: its segments side by side, the chosen one the accent */
   ui-segmented-control { position:relative; display:flex; gap:2px; }
-  ui-segmented-control-item { flex:1 1 0; min-width:0; box-sizing:border-box; min-height:var(--mj-row); padding:0 6px; display:flex; align-items:center; justify-content:center;
-    background:#3a4148; border-radius:3px; cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  ui-segmented-control-item { flex:1 1 auto; min-width:0; box-sizing:border-box; min-height:var(--mj-row); padding:0 6px; display:flex; align-items:center; justify-content:center;
+    background:#3a4148; border-radius:3px; cursor:pointer; white-space:pre; text-align:center; line-height:1.15; overflow:hidden; text-overflow:ellipsis; }
   ui-segmented-control-item[data-checked] { background:var(--mj-accent); color:var(--mj-accent-text, #041); }
+  /* a choice's segments lie in one dark box; tabs stand at the left, the open one underlined */
+  ui-segmented-control[data-mj=segmented] { background:#0006; border-radius:3px; }
+  ui-segmented-control[data-mj^=segmented-tab] { gap:4px; border-bottom:1px solid var(--mj-rule); }
+  ui-segmented-control[data-mj^=segmented-tab] > ui-segmented-control-item { flex:0 1 auto; background:none; border-radius:0; }
+  ui-segmented-control[data-mj^=segmented-tab] > ui-segmented-control-item[data-checked] { color:inherit; box-shadow:inset 0 -2px var(--mj-accent); }
   ui-segmented-control-indicator { display:none; }
   ui-toggle.chip > button { width:auto; border-radius:9px; }
   .dialog-buttons { display:flex; gap:8px; justify-content:flex-end; margin-top:12px; }

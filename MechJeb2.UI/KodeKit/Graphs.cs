@@ -147,21 +147,56 @@ namespace KodeKit
         /// <param name="view">The X axis's viewport, which a host keeps across rebuilds to keep the zoom (null: a new one,
         /// following the data's end).</param>
         public LineGraph(KodeWindow w, UIObject parent, float width, float height, int labelCount = 5, UIObject scrollbarParent = null,
-            ViewportModel view = null)
+            ViewportModel view = null) : this(w, parent, width, height, labelCount, scrollbarParent, view ?? FollowingView(), null)
         {
-            View = view ?? new ViewportModel(0, 0, 100) { Follow = true };
+        }
+
+        /// <summary>
+        /// A graph in a part: a canvas node on its viewport, drawn as the constructor's. A page doesn't show it: what a window says of its
+        /// data besides belongs on parts of its own.
+        /// </summary>
+        /// <param name="drawn">Fills the graph once it is drawn (its series, its read-out, what follows it), so never in a headless
+        /// window.</param>
+        /// <param name="scrollbarParent">Where the scrollbar row goes (null: under the plot, indented past the Y labels).</param>
+        /// <param name="labelCount">The most Y labels shown: how many the height has room for.</param>
+        /// <param name="view">The X axis's viewport, which a host keeps across rebuilds to keep the zoom (null: a new one,
+        /// following the data's end).</param>
+        public static IPart On(KodeWindow w, IPart parent, float width, float height, Action<LineGraph> drawn, int labelCount = 5,
+            IPart scrollbarParent = null, ViewportModel view = null)
+        {
+            if (parent == null) throw new ArgumentNullException(nameof(parent));
+            view = view ?? FollowingView();
+            LineGraph made = null;
+            // KodeKit's own always: the caller draws on the graph it is given (SpecKinds.NotRouted)
+            IPart part = KodeWindow.Render(SpecRecorders.Canvas(parent, view), new SpecArgs
+            {
+                Build = (ui, n) =>
+                {
+                    made = new LineGraph(w, ui, width, height, labelCount, KodeWindow.UI(scrollbarParent), view, n);
+                    return made.area.gameObject;
+                }
+            }, true);
+            if (made != null) drawn?.Invoke(made);
+            return part;
+        }
+
+        static ViewportModel FollowingView() => new ViewportModel(0, 0, 100) { Follow = true };
+
+        // from: the node it is drawn from (its recorder made it); null: its node is recorded here
+        LineGraph(KodeWindow w, UIObject parent, float width, float height, int labelCount, UIObject scrollbarParent, ViewportModel view, SpecNode from)
+        {
+            View = view;
             // its description's label: the window's title unless the host named the graph
             if (string.IsNullOrEmpty(View.Label)) View.Label = w.Behaviour.Frame.Label;
-            area = KodeWindow.Row(parent);
-            // the plot's row is the graph's node (its viewport is the model); the scrollbar row and follow switch under it stay their own
-            KodeWindow.UnrecordIn(parent, area.gameObject);
-            w.Record(parent, area.gameObject, KodeKit.Headless.SpecKinds.Canvas, View);
+            area = KodeWindow.BuildRow(parent);
+            // the plot's row is the graph's node (its viewport is the model); the scrollbar row and follow switch under it are their own
+            w.Recorded(from, parent, area.gameObject, SpecKinds.Canvas, View);
             // Y labels column, fixed width, absolute positions
             RectTransform labels = Graphs.Surface(area, 70, height, "YLabels");
             builtHeight = height;
             Plot = Graphs.Surface(area, width, height, "Plot");
             Plot.gameObject.AddComponent<RectMask2D>();
-            Graphs.Background(Plot, new Color(0.15f, 0.25f, 0.45f), new Color(0.02f, 0.02f, 0.08f));
+            backdrop = Graphs.Background(Plot, new Color(0.15f, 0.25f, 0.45f), new Color(0.02f, 0.02f, 0.08f));
             // GUILayout.Box's border around the plot, kept above the series (AddSeries moves it back on top)
             var outline = Graphs.Fill<Image>(Plot, "Frame");
             outline.sprite = Sprites.Outline;
@@ -233,6 +268,72 @@ namespace KodeKit
             Input.Readout = Readout;
             frame.SetAsLastSibling();
             return Readout;
+        }
+
+        readonly RawImage backdrop;
+        CanvasGroup yLabelsGroup;
+
+        static LayoutElement SizeOf(RectTransform cell) => cell.GetComponent<LayoutElement>();
+
+        /// <summary>The width the plot asks for (its row may give it more: <see cref="FillsWidth"/>).</summary>
+        public float PlotWidth
+        {
+            get => SizeOf(Plot).preferredWidth;
+            set => SizeOf(Plot).preferredWidth = value;
+        }
+
+        /// <summary>The height of the plot and of the Y labels beside it.</summary>
+        public float PlotHeight
+        {
+            get => SizeOf(Plot).preferredHeight;
+            set
+            {
+                SizeOf(Plot).preferredHeight = SizeOf(yLabels.Column).preferredHeight = value;
+                if (rightLabels != null) SizeOf(rightLabels.Column).preferredHeight = value;
+            }
+        }
+
+        /// <summary>Whether the plot takes the width its row has left.</summary>
+        public bool FillsWidth
+        {
+            get => SizeOf(Plot).flexibleWidth > 0;
+            set => SizeOf(Plot).flexibleWidth = value ? 1 : -1;
+        }
+
+        /// <summary>What is drawn behind the series, stretched over the plot (a gradient unless the host gives its own).</summary>
+        public Texture Backdrop
+        {
+            get => backdrop.texture;
+            set
+            {
+                if (backdrop.texture != value) backdrop.texture = value;
+            }
+        }
+
+        /// <summary>Whether the left Y labels are drawn; they keep their room when not.</summary>
+        public bool YLabelsShown
+        {
+            get => yLabelsGroup == null || yLabelsGroup.alpha > 0;
+            set
+            {
+                if (yLabelsGroup == null)
+                {
+                    yLabelsGroup = yLabels.Column.gameObject.AddComponent<CanvasGroup>();
+                    yLabelsGroup.interactable = yLabelsGroup.blocksRaycasts = false;
+                }
+                float alpha = value ? 1 : 0;
+                if (yLabelsGroup.alpha != alpha) yLabelsGroup.alpha = alpha;
+            }
+        }
+
+        /// <summary>Whether the right Y labels (<see cref="AddRightLabels"/>) are there; the plot takes their room when not.</summary>
+        public bool RightLabelsShown
+        {
+            get => rightLabels != null && rightLabels.Column.gameObject.activeSelf;
+            set
+            {
+                if (rightLabels != null && rightLabels.Column.gameObject.activeSelf != value) rightLabels.Column.gameObject.SetActive(value);
+            }
         }
 
         /// <summary>A second column of Y labels on the right of the plot, for another graph's range: see RefreshRight.</summary>
@@ -898,54 +999,76 @@ namespace KodeKit
         public readonly RawImage Image;
         readonly Image selection;
         readonly PickArea pick;
-        Vector2? pressed;
-        public int[] HoveredPoint, SelectedPoint;
-        public Action<int, int, int, int> ZoomBox;   // x0, x1, y0, y1 in texture pixels
-        public Action<int, int> Clicked;
+        readonly RectTransform surface;
 
-        public PlotView(UIObject parent, Texture2D texture)
+        /// <summary>What the pointer picks on it.</summary>
+        public Headless.PlotModel Model { get; }
+
+        public int[] HoveredPoint => Model.HoveredPoint;
+
+        public int[] SelectedPoint
         {
-            RectTransform surface = Graphs.Surface(parent, texture.width, texture.height, "Plot");
+            get => Model.SelectedPoint;
+            set => Model.SelectedPoint = value;
+        }
+
+        public Action<int, int, int, int> ZoomBox;   // x0, x1, y0, y1 in texture pixels (a plot made with no model)
+        public Action<int, int> Clicked;             // the same
+
+        /// <summary>
+        /// A plot in <paramref name="parent"/>: a canvas node on <paramref name="model"/>, drawn as the texture. A page doesn't show it:
+        /// what is picked on it is the host's state, which the host shows and sets through controls of its own.
+        /// </summary>
+        public static IPart On(IPart parent, Texture2D texture, Headless.PlotModel model)
+        {
+            if (parent == null) throw new ArgumentNullException(nameof(parent));
+            if (model == null) throw new ArgumentNullException(nameof(model));
+            model.SetSize(texture.width, texture.height);
+            return KodeWindow.Render(SpecRecorders.Canvas(parent, model),
+                new SpecArgs { Build = (ui, n) => new PlotView(ui, texture, model).surface.gameObject });
+        }
+
+        /// <summary>The point under the pointer; null when the pointer is not on the plot (<see cref="HoveredPoint"/> is stale then).</summary>
+        public int[] UnderPointer => Model.UnderPointer;
+
+        public PlotView(UIObject parent, Texture2D texture) : this(parent, texture, null)
+        {
+        }
+
+        PlotView(UIObject parent, Texture2D texture, Headless.PlotModel model)
+        {
+            Model = model ?? new Headless.PlotModel((x, y) => Clicked?.Invoke(x, y), (x0, x1, y0, y1) => ZoomBox?.Invoke(x0, x1, y0, y1));
+            surface = Graphs.Surface(parent, texture.width, texture.height, "Plot");
             Image = Graphs.Fill<RawImage>(surface, "Texture");
             Image.texture = texture;
             pick = Image.gameObject.AddComponent<PickArea>();
+            Model.PointerOn(() => pick != null && pick.Hovered);
             selection = Graphs.Fill<Image>(surface, "Selection");
             selection.color = new Color(0, 0, 1, 0.3f);   // PlotArea's selection style
             selection.raycastTarget = false;
             selection.gameObject.SetActive(false);
 
-            // hovering runs every frame: one buffer (readers compare its values)
-            int[] hovered = new int[2];
-            pick.Hover = n => HoveredPoint = Pixel(n, hovered);
+            pick.Hover = n =>
+            {
+                SizeModel();
+                Model.Hover(n.x, n.y);
+            };
             pick.Picked = n =>
             {
-                pressed ??= n;
-                ShowSelection(pressed.Value, n);
+                Model.Press(n.x, n.y);
+                ShowSelection(new Vector2(Model.PressX, Model.PressY), n);
             };
             pick.Released = n =>
             {
-                if (pressed == null) return;
-                int[] a = Pixel(pressed.Value), b = Pixel(n);
-                pressed = null;
+                if (!Model.Pressed) return;
+                SizeModel();
                 selection.gameObject.SetActive(false);
-                if (Math.Abs(a[0] - b[0]) > 5 && Math.Abs(a[1] - b[1]) > 5)
-                    ZoomBox?.Invoke(Math.Min(a[0], b[0]), Math.Max(a[0], b[0]), Math.Min(a[1], b[1]), Math.Max(a[1], b[1]));
-                else
-                {
-                    SelectedPoint = b;
-                    Clicked?.Invoke(b[0], b[1]);
-                }
+                Model.Release(n.x, n.y);
             };
         }
 
-        int[] Pixel(Vector2 n, int[] into = null)
-        {
-            var t = Image.texture;
-            into ??= new int[2];
-            into[0] = Mathf.Clamp((int)(n.x * t.width), 0, t.width - 1);
-            into[1] = Mathf.Clamp((int)(n.y * t.height), 0, t.height - 1);
-            return into;
-        }
+        // the texture shown may be another one, of another size
+        void SizeModel() => Model.SetSize(Image.texture.width, Image.texture.height);
 
         void ShowSelection(Vector2 a, Vector2 b)
         {
@@ -983,6 +1106,9 @@ namespace KodeKit
         /// <summary>The picker's model (<see cref="Headless.ColorModel"/>).</summary>
         public Headless.ColorModel Model => model;
 
+        // the object its node stands on: the row of its square
+        internal GameObject Object { get; }
+
         /// <param name="label">What the picker is called, for its description and the bridge (null: none).</param>
         /// <param name="enabled">Whether the picker takes input (null: always).</param>
         public ColorPicker(KodeWindow w, UIObject parent, Func<Color> get, Action<Color> set, string label = null, Func<bool> enabled = null)
@@ -994,6 +1120,7 @@ namespace KodeKit
                 () => target.BeginGroup(true), target.EndGroup) { Label = label };
             target.Model = model;
             Layout top = KodeWindow.Row(parent);
+            Object = top.gameObject;
             // the picker is one node, on its square row (its channel bars and swatch rows below it are its parts, not nodes)
             KodeWindow.UnrecordIn(parent, top.gameObject);
             w.Record(parent, top.gameObject, target.Kind, model, text: label, target: target);

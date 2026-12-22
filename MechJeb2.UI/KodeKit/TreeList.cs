@@ -77,10 +77,38 @@ namespace KodeKit
         /// <summary>Called after a click folded a branch (the rows below it moved): a drag on the list's rows ends here.</summary>
         public event Action Folded;
 
+        /// <summary>
+        /// A tree's list in a part; null where the window draws no tree (a headless one, which has no rows to fold): the caller
+        /// then lists the tree's items flat.
+        /// </summary>
+        public static TreeList<T> On(KodeWindow w, KodeKit.Headless.IPart parent, float height, TreeCollection<T> tree, Func<TreeRow<T>, string> text,
+            Action<TreeNode<T>, int> leafClick)
+        {
+            // no node either: the flat list the caller makes in its place has the node a page reads
+            if (KodeWindow.InHeadless(parent)) return null;
+            TreeList<T> made = null;
+            KodeWindow.Render(SpecRecorders.Container(parent, SpecKinds.List), new SpecArgs
+            {
+                Build = (ui, n) =>
+                {
+                    made = new TreeList<T>(w, ui, height, tree, text, leafClick, n);
+                    return made.List.View.gameObject;
+                }
+            });
+            return made;
+        }
+
         /// <param name="height">The list's height, as <see cref="KodeWindow.ScrollList"/>'s.</param>
         /// <param name="text">A visible row's text.</param>
         /// <param name="leafClick">A click on a leaf: its node and its visible row.</param>
         public TreeList(KodeWindow w, UIObject parent, float height, TreeCollection<T> tree, Func<TreeRow<T>, string> text, Action<TreeNode<T>, int> leafClick)
+            : this(w, parent, height, tree, text, leafClick, null)
+        {
+        }
+
+        // from: the node it is drawn from (its recorder made it); null: its node is recorded here
+        TreeList(KodeWindow w, UIObject parent, float height, TreeCollection<T> tree, Func<TreeRow<T>, string> text, Action<TreeNode<T>, int> leafClick,
+            SpecNode from)
         {
             Tree = tree ?? throw new ArgumentNullException(nameof(tree));
             window = w;
@@ -89,7 +117,8 @@ namespace KodeKit
             this.text = text ?? throw new ArgumentNullException(nameof(text));
             this.leafClick = leafClick;
             shownVersion = tree.Version;
-            List = new VirtualList<UIButton>(w, parent, height, RowCount, Create, b => b.rectTransform, Bind);
+            List = new VirtualList<UIButton>(height, RowCount, Create, b => b.rectTransform, Bind);
+            List.DrawIn(w, parent, from);
             // the list's node is the tree's: its model is the collection
             KodeKit.Headless.SpecNode node = w.NodeOf(List.View.gameObject);
             if (node != null) node.Model = tree;

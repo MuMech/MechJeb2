@@ -43,16 +43,13 @@ namespace MuMech.UI
         public static IPart WrappedLive(KodeWindow w, IPart parent, Func<string> text)
         {
             IPart part = GuidanceUi.Wrapped(parent, " ");
-            // a headless window's paragraph is its node's text
-            TMP_Text t = KodeWindow.InHeadless(part) ? null : KodeWindow.TextOf(part);
             string shown = null;
             w.AddSync(() =>
             {
                 string s = text() ?? "";
                 if (shown != null && s == shown) return;
                 shown = s;
-                if (t == null) part.Node.Text = s.Length == 0 ? " " : s;
-                else t.text = s.Length == 0 ? " " : s; // not through SetText: the string may start with '#'
+                KodeWindow.SetRawText(part, s.Length == 0 ? " " : s); // not through SetText: the string may start with '#'
             });
             return part;
         }
@@ -61,27 +58,13 @@ namespace MuMech.UI
         public static CharText WrappedChars(IPart parent, out IPart label)
         {
             label = GuidanceUi.Wrapped(parent, " ");
-            if (!KodeWindow.InHeadless(label)) return new CharText(KodeWindow.TextOf(label));
-            // a headless paragraph reads the buffer's characters
-            var chars = new CharText(null);
-            label.Node.ReadsChars(chars.Chars);
-            return chars;
+            return KodeWindow.CharsOf(label);
         }
 
         /// <summary>
-        /// A vertical group that does not stretch its children (a column of a table): a uGUI object of its own, recorded as a column;
-        /// in a headless window, a column node.
+        /// A vertical group that does not stretch its children (a column of a table): <see cref="KodeWindow.TightColumn"/>.
         /// </summary>
-        public static IPart Column(IPart parent, bool flexible)
-        {
-            if (KodeWindow.InHeadless(parent)) return SpecRecorders.Container(parent, SpecKinds.Column);
-            Layout l = KodeWindow.UI(parent).Add<Layout>("Column");
-            l.Vertical().ControlChildSize(true, true).ChildForceExpand(false, false).Spacing(0);
-            if (flexible) l.FlexibleLayout(true, false);
-            l.Finish();
-            KodeWindow.RecordIn(KodeWindow.UI(parent), l.gameObject, SpecKinds.Column);
-            return KodeWindow.PartOf(l);
-        }
+        public static IPart Column(IPart parent, bool flexible) => KodeWindow.TightColumn(parent, flexible);
     }
 
     /// <summary>
@@ -93,17 +76,14 @@ namespace MuMech.UI
     {
         sealed class Row
         {
-            // drawn: the row's object and its name's text; headless: the row's node and its name's node
-            public GameObject Root;
-            public TMP_Text Name;
-            public IPart NamePart;
+            public Action<bool> Show;
+            public IPart Name;
             public CharText Value;
             public string NameShown;
         }
 
         readonly IPart container;
         readonly Func<bool> shown;
-        readonly bool headless;
         readonly string template;
         readonly List<Row> rows = new List<Row>();
         int used;
@@ -111,7 +91,6 @@ namespace MuMech.UI
         public LabelValueRows(IPart container, string valueTemplate)
         {
             this.container = container;
-            headless = KodeWindow.InHeadless(container);
             shown = KodeWindow.ShownOf(container);
             template = valueTemplate;
         }
@@ -128,8 +107,7 @@ namespace MuMech.UI
             if (!ReferenceEquals(name, r.NameShown))
             {
                 r.NameShown = name;
-                if (headless) r.NamePart.Node.Text = name;
-                else r.Name.text = name;
+                KodeWindow.SetRawText(r.Name, name);
             }
 
             return r.Value.Clear();
@@ -138,18 +116,10 @@ namespace MuMech.UI
         Row Create()
         {
             IPart root = KodeWindow.Row(container);
-            if (headless)
-            {
-                // a pooled row is shown while it is in use
-                int index = rows.Count;
-                root.Node.AddVisible(() => index < used);
-                return new Row { NamePart = KodeWindow.Label(root, " ", true), Value = KodeWindow.LiveText(root, template, false) };
-            }
-            var r = new Row { Root = KodeWindow.ObjectOf(root) };
-            r.Name = KodeWindow.TextOf(KodeWindow.Label(root, " ", true));
-            TMP_Text value = KodeWindow.TextOf(KodeWindow.LiveLabel(root, template, false));
-            value.alignment = TextAlignmentOptions.Right;
-            r.Value = new CharText(value);
+            // a pooled row is shown while it is in use
+            var r = new Row { Show = KodeWindow.Shower(root), Name = KodeWindow.Label(root, " ", true) };
+            r.Value = KodeWindow.LiveText(root, template, false, out IPart value);
+            KodeWindow.AlignRight(value);
             return r;
         }
 
@@ -158,11 +128,7 @@ namespace MuMech.UI
             for (int i = 0; i < rows.Count; i++)
             {
                 bool on = i < used;
-                if (!headless)
-                {
-                    GameObject go = rows[i].Root;
-                    if (go.activeSelf != on) go.SetActive(on);
-                }
+                rows[i].Show(on);
                 if (on) rows[i].Value.Commit();
             }
         }

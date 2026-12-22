@@ -61,7 +61,40 @@ namespace MuMech.UI
         protected override void BuildContents(KodeWindow w)
         {
             m.ClampSize();
-            render = MapRender.Create(w.Root.transform, m.mapWidth, m.mapHeight);
+            // the picture in the window's description: a canvas with the camera's model; its icons are found through it
+            input = OrbitInput.On(w.RootPart, Orbit, ui => MakeMap(w, ui), out IPart picture);
+            Orbit.Label = KodeWindow.Loc("#MechJeb_MapWindow_title");
+            Orbit.ZoomLimits = ZoomLimits;
+            Orbit.Set(SavedView, ChangeSource.Program);
+            // the camera is view state: kept in the module's settings, as the window's size, with no commit
+            Orbit.ValueChanged += e =>
+            {
+                m.viewYaw = e.New.Yaw;
+                m.viewPitch = e.New.Pitch;
+                m.viewZoom = e.New.Zoom;
+                m.Dirty = true;
+            };
+            // a click on the picture (an icon takes its own): told to the module as the camera's ray through it
+            Orbit.Clicked += (u, v, source) =>
+            {
+                if (render != null && render.Scaled != null) m.MapClicked(render.ToScaled(render.Scaled.ViewportPointToRay(new Vector3((float)u, (float)v, 0))));
+            };
+            ResizeGrip.AddFor(w, () => new Vector2(m.mapWidth, m.mapHeight), size =>
+            {
+                m.mapWidth = Mathf.RoundToInt(size.x);
+                m.mapHeight = Mathf.RoundToInt(size.y);
+                m.ClampSize();
+                render.Resize(m.mapWidth, m.mapHeight);
+            }, () => m.Dirty = true);
+            MakeButtons(w, picture);
+            // the description lists the grip and the buttons before the picture they are drawn over
+            picture.Node.MoveInto(picture.Node.Parent);
+        }
+
+        // the map's picture, with its lines, its icons and the read-out of the one under the pointer
+        GameObject MakeMap(KodeWindow w, UIObject parent)
+        {
+            render = MapRender.Create(parent.transform, m.mapWidth, m.mapHeight);
             render.BeforeRender += PlaceCamera;
             if (render.Scaled != null)
             {
@@ -76,48 +109,14 @@ namespace MuMech.UI
                 icons.HoverChanged += ShowReadOut;
                 MakeReadOut(w);
             }
-
-            Orbit.Label = KodeWindow.Loc("#MechJeb_MapWindow_title");
-            Orbit.ZoomLimits = ZoomLimits;
-            Orbit.Set(SavedView, ChangeSource.Program);
-            // the camera is view state: kept in the module's settings, as the window's size, with no commit
-            Orbit.ValueChanged += e =>
-            {
-                m.viewYaw = e.New.Yaw;
-                m.viewPitch = e.New.Pitch;
-                m.viewZoom = e.New.Zoom;
-                m.Dirty = true;
-            };
-            input = OrbitInput.Add(render.gameObject, Orbit);
-            // a click on the picture (an icon takes its own): told to the module as the camera's ray through it
-            Orbit.Clicked += (u, v, source) =>
-            {
-                if (render != null && render.Scaled != null) m.MapClicked(render.ToScaled(render.Scaled.ViewportPointToRay(new Vector3((float)u, (float)v, 0))));
-            };
-            ResizeGrip.AddFor(w, () => new Vector2(m.mapWidth, m.mapHeight), size =>
-            {
-                m.mapWidth = Mathf.RoundToInt(size.x);
-                m.mapHeight = Mathf.RoundToInt(size.y);
-                m.ClampSize();
-                render.Resize(m.mapWidth, m.mapHeight);
-            }, () => m.Dirty = true);
-            MakeButtons(w);
-            // the picture in the window's description: a canvas with the camera's model, recorded after the buttons over it so they stay
-            // nodes of their own beside it; its icons are found through it
-            w.Record(w.Root, render.gameObject, SpecKinds.Canvas, Orbit);
+            return render.gameObject;
         }
 
         // the buttons over the map's top right corner: where the camera looks, how, and what the map shows
-        void MakeButtons(KodeWindow w)
+        void MakeButtons(KodeWindow w, IPart picture)
         {
             IPart bar = KodeWindow.ObjectName(KodeWindow.Row(w.RootPart), "MapButtons");
-            var rt = (RectTransform)KodeWindow.ObjectOf(bar).transform;
-            rt.SetParent(render.transform, false);
-            rt.gameObject.AddComponent<UnityEngine.UI.LayoutElement>().ignoreLayout = true;
-            var fitter = rt.gameObject.AddComponent<UnityEngine.UI.ContentSizeFitter>();
-            fitter.horizontalFit = fitter.verticalFit = UnityEngine.UI.ContentSizeFitter.FitMode.PreferredSize;
-            rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(1, 1);
-            rt.anchoredPosition = new Vector2(-6, -6);
+            KodeWindow.FloatAt(bar, new FloatPlace(1, 1, -6, -6) { Over = picture.Node });
 
             Sprite[] stock = StockSprites();
             Sprite ship = stock != null && stock.Length > MapMarker.VesselIndex(VesselType.Ship) ? stock[MapMarker.VesselIndex(VesselType.Ship)] : Sprites.Circle;
@@ -226,8 +225,9 @@ namespace MuMech.UI
             readOutPanel.SetParent(icons.Root, false);
             readOutPanel.anchorMin = readOutPanel.anchorMax = new Vector2(0.5f, 0.5f);
             readOutPanel.pivot = Vector2.zero;
-            panel.AddComponent<UnityEngine.UI.Image>().color = new Color(0f, 0f, 0f, 0.75f);
-            panel.GetComponent<UnityEngine.UI.Image>().raycastTarget = false;
+            var back = panel.AddComponent<UnityEngine.UI.Image>();
+            back.color = new Color(0f, 0f, 0f, 0.75f);
+            back.raycastTarget = false;
             var layout = panel.AddComponent<UnityEngine.UI.VerticalLayoutGroup>();
             layout.padding = new RectOffset(6, 6, 3, 3);
             layout.childControlWidth = layout.childControlHeight = true;
@@ -236,8 +236,7 @@ namespace MuMech.UI
             var text = new GameObject("Text", typeof(RectTransform));
             text.transform.SetParent(panel.transform, false);
             readOut = text.AddComponent<TextMeshProUGUI>();
-            TMP_Text style = w.Root.GetComponentInChildren<TMP_Text>(true);
-            if (style != null) readOut.font = style.font;
+            readOut.font = w.TitleFont;
             readOut.fontSize = 14;
             readOut.color = Color.white;
             readOut.raycastTarget = false;

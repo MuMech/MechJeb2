@@ -542,6 +542,23 @@ namespace MechJebLibTest.KodeKitTests
         }
 
         [Fact]
+        public void AListThatDrawsNoRowsKeepsItsCount()
+        {
+            // a list in a window with no uGUI: no row is ever measured, and its owner still tells it what changed
+            var m = new VirtualListModel(5, 0, 200);
+            m.Removed(1, 1);
+            m.Inserted(3, 1);
+            m.Inserted(5, 1);
+            Assert.Equal(6, m.Count);
+            m.SetCount(2);
+            m.ScrollTo(0, ScrollAlign.Start);
+            Assert.Equal(2, m.Count);
+            Assert.Equal(0, m.PoolSize);
+            Assert.Equal(0, m.RenderedCount);
+            Assert.Equal(0, m.Offset);
+        }
+
+        [Fact]
         public void ANegativeCountIsRefused()
         {
             Assert.Throws<ArgumentOutOfRangeException>(() => new VirtualListModel(-1, 20, 100));

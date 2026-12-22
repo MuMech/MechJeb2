@@ -139,17 +139,13 @@ namespace KodeKit
         /// <see cref="LabelBefore"/>). The keys are the model's (<see cref="Headless.RangeSliderModel.Key(Headless.PartKey, Headless.ChangeSource)"/>),
         /// for a host that routes them through a keyboard scope: the slider is pointer-only in game, as <see cref="Slider"/> is.
         /// </summary>
-        [Obsolete("use the IPart overload; see USING Changes")]
-        public RangeSliderView RangeSlider(UIObject parent, Func<Headless.FloatRange> get, Action<Headless.FloatRange> set, float min, float max,
-            float step = 0, float minGap = 0, string label = null, Headless.ScaleKind scale = Headless.ScaleKind.Linear, Func<bool> enabled = null) =>
-            RangeSlider(parent, get, set, min, max, step, minGap, label, scale, out _, enabled);
-
-        /// <summary><see cref="RangeSlider(UIObject, Func{Headless.FloatRange}, Action{Headless.FloatRange}, float, float, float, float, string, Headless.ScaleKind, Func{bool})"/> that also gives the model it draws.</summary>
-        [Obsolete("use the IPart overload; see USING Changes")]
-        public RangeSliderView RangeSlider(UIObject parent, Func<Headless.FloatRange> get, Action<Headless.FloatRange> set, float min, float max,
-            float step, float minGap, string label, Headless.ScaleKind scale, out Headless.RangeSliderModel model, Func<bool> enabled = null)
+        // from: the node it is drawn from (its recorder made its target and named it); null: its node is recorded here. The model is made
+        // here either way, as it also asks the groups above its object: it takes the recorder's place on the node and its target
+        internal RangeSliderView RangeSlider(UIObject parent, Func<Headless.FloatRange> get, Action<Headless.FloatRange> set, float min, float max,
+            float step, float minGap, string label, Headless.ScaleKind scale, out Headless.RangeSliderModel model, Func<bool> enabled,
+            KodeKit.Headless.SpecNode from)
         {
-            label = label ?? LabelBefore(parent);
+            label = from != null ? from.Target.Label : label ?? LabelBefore(parent);
             int layer = parent.gameObject.layer;
             var go = new GameObject("RangeSlider", typeof(RectTransform)) { layer = layer };
             go.transform.SetParent(parent.transform, false);
@@ -189,7 +185,7 @@ namespace KodeKit
             view.Fill = fill;
             view.Thumbs = thumbs;
 
-            Headless.CommitTarget<Headless.FloatRange> target = Target("RangeSlider", get, set);
+            Headless.CommitTarget<Headless.FloatRange> target = TargetOf(from, "RangeSlider", get, set);
             target.Control = view;
             // the whole slider's dimming while it is disabled or a group above it is off, through the root's part. The part paints no
             // image: the root's is the invisible graphic that takes a press, and a rule with no fill would paint it white
@@ -230,7 +226,8 @@ namespace KodeKit
             });
             view.Refresh();
             syncs.Add(() => made.Sync());
-            Record(parent, go, target.Kind, made, Headless.StyleParts.RangeSlider, target: target);
+            if (from != null) from.Model = made;
+            Recorded(from, parent, go, target.Kind, made, Headless.StyleParts.RangeSlider, target: target);
             return view;
         }
     }
@@ -353,7 +350,7 @@ namespace KodeKit
     }
 
     /// <summary>
-    /// The opt-in extras of a stepper, called on what <see cref="KodeWindow.Stepper(UIObject, Func{string}, Action{string}, Action{double}, Func{double}, float, Func{bool}, bool, string)"/>
+    /// The opt-in extras of a stepper, called on what <see cref="KodeWindow.Stepper(Headless.IPart,Func{string}, Action{string}, Action{double}, Func{double}, float, Func{bool}, bool, string)"/>
     /// returns. None is on unless asked for; each one is the model's (<see cref="Headless.StepperModel"/>) with its view.
     /// </summary>
     public static class StepperViews

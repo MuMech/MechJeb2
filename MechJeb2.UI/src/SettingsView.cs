@@ -206,7 +206,7 @@ namespace MuMech.UI
         {
             IPart ask = null;
             ask = KodeWindow.Button(r, "#MechJeb_NewUI_RestoreDefaults", () => //Restore factory default settings…
-                Dialogs.Confirm(KodeWindow.ObjectOf(ask), "#MechJeb_NewUI_RestoreTitle", //Restore factory default settings?
+                Dialogs.ConfirmOn(ask,"#MechJeb_NewUI_RestoreTitle", //Restore factory default settings?
                     "#MechJeb_NewUI_RestoreWarning", //This deletes all MechJeb settings, ...
                     "#MechJeb_NewUI_RestoreConfirm", () => //Delete all MechJeb settings
                     {

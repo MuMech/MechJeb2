@@ -4,24 +4,10 @@ using System.Runtime.CompilerServices;
 using KodeKit;
 using KodeKit.Headless;
 using KodeUI;
-using TMPro;
 using UnityEngine;
-using UnityEngine.EventSystems;
-using UnityEngine.UI;
 
 namespace MuMech.UI
 {
-    /// <summary>A right press on the menu button starts moving it (MechJebModuleMenu.OnMenuUpdate follows the mouse while it is held).</summary>
-    class MenuButtonRightPress : MonoBehaviour, IPointerDownHandler
-    {
-        public MechJebModuleMenu Menu;
-
-        public void OnPointerDown(PointerEventData e)
-        {
-            if (e.button == PointerEventData.InputButton.Right && !Menu.movingButton) Menu.movingButton = true;
-        }
-    }
-
     /// <summary>
     /// MechJebModuleMenu in KodeKit: the "MechJeb" button on a screen edge and the panel that slides out of it,
     /// with one toggle per window (green while the window's module is active).
@@ -95,42 +81,24 @@ namespace MuMech.UI
             catch (Exception) { return KodeWindow.Tone.Normal; }
         }
 
-        UIButton button;
-        RectTransform buttonRect;
-        Image arrowBefore, arrowAfter;
-        int shownArrow = -1; // 0 up, 1 down
+        // the "MechJeb" button on the screen edge
+        IPart edge;
 
         protected override void BuildContents(KodeWindow w)
         {
-            IPart r = KodeWindow.PartOf(w.Root);
+            IPart r = w.RootPart;
             // IMGUI's menu window is titled "MechJeb <version>", without a close button; the menu places itself, so no dragging
-            w.TitleText.Text("MechJeb " + Core.version);
-            w.CloseButton.gameObject.SetActive(false);
-            w.TitleRow.GetComponent<DragHandle>().Enabled = () => false;
-            w.BodyDrag.Enabled = () => false;
+            w.PlacedByHost("MechJeb " + Core.version);
             builtSignature = Signature();
             nextCheck = Time.unscaledTime + 0.5f;
 
             // the small button at the top left of the panel that closes it when the big button is hidden
-            IPart close = KodeWindow.Button(r, "", menu.ShowHideWindow);
-            UIButton closeButton = KodeWindow.ObjectOf(close).GetComponent<UIButton>();
-            // Unity lays a child out unless all its layout elements ignore layout: KodeWindow.Button already added one
-            closeButton.GetComponent<LayoutElement>().ignoreLayout = true;
-            RectTransform cr = closeButton.rectTransform;
-            cr.anchorMin = cr.anchorMax = cr.pivot = new Vector2(0, 1);
-            cr.anchoredPosition = new Vector2(2, -2);
-            cr.sizeDelta = new Vector2(16, 16);
+            IPart close = KodeWindow.FloatAt(KodeWindow.Button(r, "", menu.ShowHideWindow), new FloatPlace(0, 1, 2, -2) { Width = 16, Height = 16 });
             w.Visible(close, () => menu.HideMenuButton);
 
-            // columns of toggles, the online manual button ends the last one (a uGUI object of the view's own, recorded here as a row)
-            Layout columns = KodeWindow.UI(r).Add<Layout>("Columns");
-            columns.Horizontal().ControlChildSize(true, true).ChildForceExpand(true, false).Spacing(4).ChildAlignment(TextAnchor.UpperLeft);
-            columns.FlexibleLayout(true, false);
-            columns.Finish();
-            KodeWindow.RecordIn(KodeWindow.UI(r), columns.gameObject, KodeKit.Headless.SpecKinds.Row);
-
+            // columns of toggles, the online manual button ends the last one
             List<DisplayModule> modules = Core.GetDisplayModules(MechJebModuleMenu.DisplayOrder.instance);
-            GroupedColumns(w, columns, modules);
+            GroupedColumns(w, KodeWindow.ColumnsRow(r), modules);
             BuildEdge(w, r);
         }
 
@@ -144,19 +112,23 @@ namespace MuMech.UI
             // "▲ MechJeb ▲": the arrows are sprites, KSP's fonts have no ▲▼
             string label = ButtonLabel(Core.version);
             buttonWidth = label == "MechJeb" ? 100 : 140;
-            IPart edge = KodeWindow.Button(r, label, menu.ShowHideWindow);
-            button = KodeWindow.ObjectOf(edge).GetComponent<UIButton>();
-            button.Content.Spacing(4);
-            arrowBefore = KodeWindow.AddIcon(button, Sprites.Arrow(Sprites.Direction.Up), true);
-            arrowAfter = KodeWindow.AddIcon(button, Sprites.Arrow(Sprites.Direction.Up), false);
-            shownArrow = -1;
-            button.GetComponent<LayoutElement>().ignoreLayout = true; // placed every frame in BeforeSync, not by the layout
-            button.gameObject.AddComponent<MenuButtonRightPress>().Menu = menu;
-            buttonRect = button.rectTransform;
-            buttonRect.anchorMin = buttonRect.anchorMax = buttonRect.pivot = new Vector2(0.5f, 0.5f);
-            buttonRect.sizeDelta = new Vector2(buttonWidth, ButtonHeight); // like the text inside, it scales with the canvas
+            edge = KodeWindow.SideArrows(KodeWindow.Button(r, label, menu.ShowHideWindow), ArrowDirection);
+            // placed every frame in BeforeSync, not by the layout; its size, like the text inside, scales with the canvas
+            KodeWindow.FloatAt(edge, new FloatPlace(0.5f, 0.5f, 0, 0) { Width = buttonWidth, Height = ButtonHeight });
+            // a right press starts moving it (MechJebModuleMenu.OnMenuUpdate follows the mouse while it is held)
+            KodeWindow.OnRightPress(edge, () =>
+            {
+                if (!menu.movingButton) menu.movingButton = true;
+            });
             w.Visible(edge, () => !menu.HideMenuButton);
         }
+
+        // the way the panel goes at a click: out of its edge while hidden, back into it otherwise
+        Sprites.Direction ArrowDirection() =>
+            (menu.windowStat == MechJebModuleMenu.WindowStat.HIDDEN) ^
+            (menu.windowSide == MechJebModuleMenu.WindowSide.TOP || menu.windowSide == MechJebModuleMenu.WindowSide.LEFT)
+                ? Sprites.Direction.Up
+                : Sprites.Direction.Down;
 
         // ---- the windows grouped by task ----
 
@@ -201,7 +173,7 @@ namespace MuMech.UI
         }
 
         /// <summary>The same toggles under one header per task, the groups in order, split into the menu's columns.</summary>
-        void GroupedColumns(KodeWindow w, Layout columns, List<DisplayModule> modules)
+        void GroupedColumns(KodeWindow w, IPart columns, List<DisplayModule> modules)
         {
             var groups = new List<DisplayModule>[GroupKeys.Length];
             for (int g = 0; g < groups.Length; g++) groups[g] = new List<DisplayModule>();
@@ -222,9 +194,7 @@ namespace MuMech.UI
             int step = Math.Max(Mathf.CeilToInt((float)rows / menu.columns), largest);
             while (ColumnsFor(groups, header, step) > Math.Max(menu.columns, 1)) step++;
 
-#pragma warning disable CS0618 // Columns is the view's own layout (recorded as a row), not a factory's part
-            IPart column = KodeWindow.PartOf(KodeWindow.Panel(columns));
-#pragma warning restore CS0618
+            IPart column = KodeWindow.Panel(columns);
             int inColumn = 0;
             for (int g = 0; g < groups.Length; g++)
             {
@@ -233,9 +203,7 @@ namespace MuMech.UI
                 // the whole group in the next column when it doesn't fit in this one
                 if (inColumn > 0 && inColumn + size > step)
                 {
-#pragma warning disable CS0618 // Columns is the view's own layout (recorded as a row), not a factory's part
-                    column = KodeWindow.PartOf(KodeWindow.Panel(columns));
-#pragma warning restore CS0618
+                    column = KodeWindow.Panel(columns);
                     inColumn = 0;
                 }
 
@@ -252,7 +220,7 @@ namespace MuMech.UI
             }
             // the command palette: type to find a window, an autopilot or a node command (a shortcut can open it too, none by default)
             IPart palette = KodeWindow.Button(column, "#MechJeb_NewUI_PaletteMenu", PaletteCommands.Open); //Command palette…
-            KodeWindow.ObjectOf(palette).name = "PaletteButton";
+            KodeWindow.ObjectName(palette, "PaletteButton");
             KodeWindow.Tooltip(palette, "#MechJeb_NewUI_PaletteMenu_tooltip");
             KodeWindow.Button(column, "#MechJeb_OnlineManualbutton", () => Application.OpenURL("https://github.com/MuMech/MechJeb2/wiki")); //"Online Manual"
         }
@@ -279,8 +247,7 @@ namespace MuMech.UI
             if (b == null) return;
             // the check box's part: its row
             if (row == null) return;
-            IPart chord = KodeWindow.Label(row, KodeKit.Shortcuts.Show(b.Chord));
-            KodeWindow.TextOf(chord).raycastTarget = true;
+            IPart chord = KodeWindow.CatchPointer(KodeWindow.Label(row, KodeKit.Shortcuts.Show(b.Chord)));
             w.ToneText(chord, () => b.Live.Ok ? KodeWindow.Tone.Dim : KodeWindow.Tone.Bad);
             KodeWindow.Tooltip(chord, () => b.Live.Ok
                 ? KSP.Localization.Localizer.Format("#MechJeb_NewUI_ShortcutMenuTip")
@@ -290,8 +257,6 @@ namespace MuMech.UI
         // ---- per frame ----
 
         MechJebModuleMenu.WindowStat lastStat;
-        Camera cam;
-        bool haveCam;
 
         protected override void BeforeSync()
         {
@@ -309,19 +274,11 @@ namespace MuMech.UI
                 Window.Behaviour.BringToFront();
             lastStat = menu.windowStat;
 
-            RectTransform root = Window.Root.rectTransform;
-            var canvas = (RectTransform)root.parent;
-            if (!haveCam)
-            {
-                Canvas c = root.GetComponentInParent<Canvas>().rootCanvas;
-                cam = c.renderMode == RenderMode.ScreenSpaceOverlay ? null : c.worldCamera;
-                haveCam = true;
-            }
-
             float scale = GuiUtils.Scale;
             // IMGUI units (screen pixels / MechJeb scale) per local unit
-            float k = root.lossyScale.x / scale;
-            menu.SetMeasuredSize(root.rect.width * k, root.rect.height * k);
+            float k = Window.PixelsPerUnit / scale;
+            Vector2 size = Window.LaidOutSize;
+            menu.SetMeasuredSize(size.x * k, size.y * k);
             menu.SetButtonSize(buttonWidth * k, ButtonHeight * k);
 
             // the panel: displayedPos, or just below the screen while hidden (like IMGUI's "so the mouse can't hover it")
@@ -329,9 +286,8 @@ namespace MuMech.UI
                 ? new Rect(GuiUtils.ScaledScreenWidth, GuiUtils.ScaledScreenHeight, 0, 0)
                 : menu.displayedPos;
             // the screen is the display the menu's canvas is on
-            float height = Displays.HeightOf(root);
-            RectTransformUtility.ScreenPointToLocalPointInRectangle(canvas, new Vector2(pos.x * scale, height - pos.y * scale), cam, out Vector2 local);
-            root.localPosition = new Vector3(local.x, local.y, root.localPosition.z);
+            float height = Window.ScreenHeight;
+            Window.PlaceAt(new Vector2(pos.x * scale, height - pos.y * scale));
 
             // the button: buttonPos is in the rotated space of the left and right edges (GUI.matrix = rotate -90 degrees),
             // where a point (x, y) is at the screen position (y, -x)
@@ -339,19 +295,7 @@ namespace MuMech.UI
             bool vertical = menu.windowSide == MechJebModuleMenu.WindowSide.LEFT || menu.windowSide == MechJebModuleMenu.WindowSide.RIGHT;
             Rect box = vertical ? new Rect(bp.y, -bp.x - bp.width, bp.height, bp.width) : bp;
             var center = new Vector2((box.x + box.width * 0.5f) * scale, height - (box.y + box.height * 0.5f) * scale);
-            RectTransformUtility.ScreenPointToWorldPointInRectangle(canvas, center, cam, out Vector3 world);
-            buttonRect.position = world;
-            buttonRect.localRotation = Quaternion.Euler(0, 0, vertical ? 90 : 0);
-
-            int arrow = (menu.windowStat == MechJebModuleMenu.WindowStat.HIDDEN) ^
-                (menu.windowSide == MechJebModuleMenu.WindowSide.TOP || menu.windowSide == MechJebModuleMenu.WindowSide.LEFT)
-                    ? 0
-                    : 1;
-            if (arrow != shownArrow)
-            {
-                shownArrow = arrow;
-                arrowBefore.sprite = arrowAfter.sprite = Sprites.Arrow(arrow == 0 ? Sprites.Direction.Up : Sprites.Direction.Down);
-            }
+            Window.PlaceAt(edge, center, vertical ? 90 : 0);
         }
 
         // ---- the Menu Position item of the Settings window ----
@@ -371,15 +315,7 @@ namespace MuMech.UI
             KodeWindow.Button(row, "-", () => menu.SetColumns(menu.columns - 1));
             IPart count = w.BoundLabel(row, "99", () => InfoText.Int(menu.columns));
             // a label's cell leaves room for longer text, which two digits don't need: just wide enough, centred between the buttons
-            // (its look only: a headless window has none)
-            if (!KodeWindow.InHeadless(count))
-            {
-                KodeWindow.TextOf(count).alignment = TextAlignmentOptions.Center;
-                // the part is the label's cell
-                GameObject cell = KodeWindow.ObjectOf(count);
-                var size = cell.GetComponent<LayoutElement>();
-                KodeWindow.Styled(cell, th => size.preferredWidth = TextMeasure.Measure("99", th).x + 2);
-            }
+            KodeWindow.WidthOfTexts(KodeWindow.AlignCenter(count), 2, "99");
             KodeWindow.Button(row, "+", () => menu.SetColumns(menu.columns + 1));
         }
     }

@@ -138,7 +138,7 @@ namespace MuMech.UI
             KodeWindow.AlignRight(KodeWindow.Label(hi, "#MechJeb_NewUI_ElectricHiRow")); //Hi
             EditUi.Field(w, hi, () => l.ElectricThrottleHi, width, label: "#MechJeb_NewUI_Label_ElectricHi"); //Electric limit, high
             KodeWindow.Label(hi, "%");
-            g.Dim(KodeWindow.PartOf(lo), loUnit, () => !l.ElectricThrottle);
+            g.Dim(lo, loUnit, () => !l.ElectricThrottle);
             g.Dim(hi, null, () => !l.ElectricThrottle);
             return electric;
         }
@@ -219,8 +219,7 @@ namespace MuMech.UI
             IPart bar = KodeWindow.Row(content);
             w.BoundLabel(bar, Localizer.Format("#MechJeb_NewUI_PayloadFairingsGuessed"), texts.Status, true); //Guessed by MechJeb
             IPart again = null;
-            // the dialog's owner is the button; a headless window's has none, and its dialog is answered in the page
-            again = KodeWindow.Button(bar, "#MechJeb_NewUI_PayloadFairingsGuessAgain", () => Dialogs.Confirm(KodeWindow.ObjectOf(again),
+            again = KodeWindow.Button(bar, "#MechJeb_NewUI_PayloadFairingsGuessAgain", () => Dialogs.ConfirmOn(again,
                 "#MechJeb_NewUI_PayloadFairingsGuessAgain", "#MechJeb_NewUI_PayloadFairingsGuessAgainAsk", "#MechJeb_NewUI_PayloadFairingsGuessAgain",
                 s.GuessPayloadFairings)); //Guess again
             GuidanceUi.Enable(w, again, () => s.PayloadFairingsDecided);

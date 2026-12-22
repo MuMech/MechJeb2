@@ -1,7 +1,6 @@
 using System;
 using KodeKit;
 using KodeKit.Headless;
-using KodeUI;
 using KSP.Localization;
 using MechJebLibBindings;
 
@@ -95,27 +94,13 @@ namespace MuMech.UI
             IPart r = w.RootPart;
 
             // the node creation folds away (folded by default under Principia, which plans its own maneuvers); the fold is saved
-            if (w.IsHeadlessWindow)
+            IPart create = w.SectionPart(r, "#MechJeb_NewUI_CreateManeuver", window.showCreation, c => BuildCreation(w, c)); //Create a maneuver
+            Func<bool> createOpen = KodeWindow.OpenOf(create);
+            w.AddSync(() =>
             {
-                // a headless section's fold is its model's
-                IPart section = w.SectionPart(r, "#MechJeb_NewUI_CreateManeuver", window.showCreation, c => BuildCreation(w, c)); //Create a maneuver
-                if (section.Node.Model is FoldModel fold)
-                    w.AddSync(() =>
-                    {
-                        if (window.showCreation != fold.IsOpen) window.showCreation = fold.IsOpen;
-                    });
-            }
-            else
-            {
-                IPart create = w.Section(r, "#MechJeb_NewUI_CreateManeuver", window.showCreation, c => BuildCreation(w, KodeWindow.PartOf(c))); //Create a maneuver
-                // the fold read from its body
-                UnityEngine.GameObject createBody = KodeWindow.UI(create).gameObject;
-                w.AddSync(() =>
-                {
-                    bool open = createBody.activeSelf;
-                    if (window.showCreation != open) window.showCreation = open;
-                });
-            }
+                bool open = createOpen();
+                if (window.showCreation != open) window.showCreation = open;
+            });
 
             // the node executor's settings, tagged: an undo or redo of them waits while the executor flies a node
             using (w.Commits.Tagging(ExecutorTag))
@@ -158,27 +143,12 @@ namespace MuMech.UI
                 string type = operations[order[k]].GetType().Name;
                 opKeys[k] = type.StartsWith("Operation", System.StringComparison.Ordinal) ? type.Substring("Operation".Length) : type;
             }
-            if (w.IsHeadlessWindow)
-            {
-                // the list's model, grouped, its filter on the shown names (a page picks an entry by its name); the hover preview is a
-                // pointer's gesture on the drawn list
-                SpecRecorders.Combo(r, () => position[planner.OperationId], k => planner.OperationId = order[k], () => names, "#MechJeb_NewUI_Label_Operation", //Operation
-                    out ComboModel list);
-                list.Group = k => groups[Group(operations[order[k]])];
-                list.Filterable = true;
-            }
-            else
-            {
-                var combo = new ComboBox(w, KodeWindow.UI(r), () => position[planner.OperationId], k => planner.OperationId = order[k], () => names, name: "#MechJeb_NewUI_Label_Operation") //Operation
-                {
-                    Group = k => groups[Group(operations[order[k]])],
-                    Filter = true,
-                    Keys = () => opKeys
-                };
-
-                OperationList = combo;
-                PreviewOnHover(w, combo, operations, order, position);
-            }
+            // the list, grouped, with a filter on the shown names and the English keys
+            w.Combo(r, () => position[planner.OperationId], k => planner.OperationId = order[k], () => names, out ComboBox combo, "#MechJeb_NewUI_Label_Operation", //Operation
+                group: k => groups[Group(operations[order[k]])], filter: true, keys: () => opKeys);
+            OperationList = combo;
+            // the hover preview is a pointer's gesture on the drawn list
+            if (combo != null) PreviewOnHover(w, combo, operations, order, position);
 
             OperationPanelsFor(w, r);
 
@@ -203,7 +173,6 @@ namespace MuMech.UI
             }
 
             // destructive on the left, the main action last on the right; the create buttons say what they do to the nodes
-            // the same buttons drawn and headless (the bar's part forms); only their widths are the drawn window's
             KodeWindow.ActionBarRow bar = KodeWindow.ActionBar(r, w);
             IPart removeAll = bar.DangerPart("#MechJeb_Maneu_button3", () => planner.Vessel.RemoveAllManeuverNodes()); //Remove ALL nodes
             GuidanceUi.Enable(w, removeAll, () => AnyNode);
@@ -211,28 +180,18 @@ namespace MuMech.UI
             w.Visible(createExecute, () => HasNode);
             KodeWindow.Tooltip(createExecute, "#MechJeb_NewUI_NodeThenExecute_tooltip"); //Then executes the next node.
             IPart create = bar.PrimaryPart(createKeys[0], () => CreateNodes(false));
-            UIButton createDrawn = KodeWindow.ObjectOf(create)?.GetComponent<UIButton>();
-            UIButton createExecuteDrawn = KodeWindow.ObjectOf(createExecute)?.GetComponent<UIButton>();
             int shown = 0;
             w.AddSync(() =>
             {
                 int m = planner.PlannerNodeCount() > 0 ? (int)planner.Mode : 0;
                 if (m == shown) return;
                 shown = m;
-                Relabel(create, createDrawn, Localizer.Format(createKeys[m]));
-                Relabel(createExecute, createExecuteDrawn, Localizer.Format(createExecuteKeys[m]));
+                KodeWindow.SetRawText(create, Localizer.Format(createKeys[m]));
+                KodeWindow.SetRawText(createExecute, Localizer.Format(createExecuteKeys[m]));
             });
-            if (createDrawn == null) return;
             // each button as wide as its longest label, so the window keeps its width when the choice changes
-            WidestLabel(w, createDrawn, createKeys);
-            WidestLabel(w, createExecuteDrawn, createExecuteKeys);
-        }
-
-        // a bar button's text: on the drawn button, else on its node (a headless bar's model reads it)
-        static void Relabel(IPart part, UIButton drawn, string text)
-        {
-            if (drawn != null) drawn.Text(text);
-            else part.Node.Text = text;
+            KodeWindow.WidestLabel(create, createKeys);
+            KodeWindow.WidestLabel(createExecute, createExecuteKeys);
         }
 
         /// <summary>
@@ -283,32 +242,6 @@ namespace MuMech.UI
                 else ct.Append("-");
             });
             if (!planner.PreviewShown) card.Text("#MechJeb_NewUI_PreviewOpenMap", true); //Its orbit shows dashed in the map view. (the text's words: both maps draw it with stock's dotted line)
-        }
-
-        // the button's text gets the width of its longest label, measured again when the theme changes the font or its size, and on a language change
-        static void WidestLabel(KodeWindow w, UIButton b, string[] keys)
-        {
-            TMPro.TMP_Text t = b.ChildText.tmpText;
-            UnityEngine.UI.LayoutElement le = b.ChildText.GetComponent<UnityEngine.UI.LayoutElement>() ?? b.ChildText.gameObject.AddComponent<UnityEngine.UI.LayoutElement>();
-            float size = -1;
-            TMPro.TMP_FontAsset font = null;
-            Theme theme = null;
-            KodeWindow.Styled(b.gameObject, th =>
-            {
-                theme = th;
-                size = -1;
-            });
-            w.Behaviour.AddRelocalize(() => size = -1);
-            w.AddSync(() =>
-            {
-                if (theme == null || t.fontSize == size && t.font == font) return;
-                size = t.fontSize;
-                font = t.font;
-                float widest = 0;
-                for (int i = 0; i < keys.Length; i++)
-                    widest = UnityEngine.Mathf.Max(widest, TextMeasure.MeasureStyled(Localizer.Format(keys[i]), theme, t.fontSize, t.fontStyle).x);
-                le.minWidth = UnityEngine.Mathf.Ceil(widest);
-            });
         }
 
         // why Add to the last node did nothing, then the operation's error or warning

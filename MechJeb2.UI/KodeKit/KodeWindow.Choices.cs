@@ -26,11 +26,11 @@ namespace KodeKit
         /// <param name="deselectable">Single only: a press on the item that is on turns it off.</param>
         /// <param name="loop">The model's arrow moves wrap at the ends of a row (for the bridge and tests).</param>
         /// <param name="label">The group's name (a '#key' or a text; null: the label right before it in its row).</param>
-        [Obsolete("use the IPart overload; see USING Changes")]
-        public Layout ToggleGroup(UIObject parent, string[] items, out Headless.ToggleGroupModel model, bool multiple = false, bool deselectable = false,
-            ToggleGroupStyle style = ToggleGroupStyle.Joined, int columns = 0, bool loop = false, string label = null)
+        // from: the node it is drawn from (its recorder made it); null: its node is recorded here
+        internal Layout ToggleGroup(UIObject parent, string[] items, out Headless.ToggleGroupModel model, bool multiple, bool deselectable,
+            ToggleGroupStyle style, int columns, bool loop, string label, SpecNode from)
         {
-            string rowLabel = label ?? LabelBefore(parent);
+            string rowLabel = from == null ? label ?? LabelBefore(parent) : null;
             Layout box;
             if (style == ToggleGroupStyle.Joined)
             {
@@ -47,10 +47,10 @@ namespace KodeKit
             else box = FlowWrap(parent, 4);
 
             // the behaviour (what is on, what a press does) is Headless.ToggleGroupModel, tested without KSP; this draws it
-            var group = new Headless.ToggleGroupModel(items.Length)
+            Headless.ToggleGroupModel group = from?.Model as Headless.ToggleGroupModel ?? new Headless.ToggleGroupModel(items.Length)
             {
                 Multiple = multiple, Deselectable = deselectable, Loop = loop, Columns = columns, ItemLabels = new string[items.Length],
-                ItemStyle = style == ToggleGroupStyle.Joined ? Headless.StyleParts.Segment : Headless.StyleParts.Chip
+                ItemStyle = ItemStyleOf(style)
             };
             model = group;
             void ItemLabels()
@@ -59,14 +59,14 @@ namespace KodeKit
             }
             ItemLabels();
             // an agent reads and sets it by its items' names; no commit is recorded for a player's press (view state of the group)
-            Headless.CommitTarget<string> target = Target("ToggleGroup", () => group.NamesText, s => group.SetNames(s, Pointer));
+            Headless.CommitTarget<string> target = TargetOf(from, "ToggleGroup", () => group.NamesText, s => group.SetNames(s, Pointer));
             target.Control = box;
             target.Model = group;
-            LabelTarget(target, rowLabel);
+            LabelTarget(from, target, rowLabel);
             Behaviour.AddRelocalize(ItemLabels);
             // the box is the group's node; its cells (recorded inside it) are its items, dropped at the end
             UnrecordIn(parent, box.gameObject);
-            SpecNode node = Record(parent, box.gameObject, target.Kind, group, target: target);
+            SpecNode node = Recorded(from, parent, box.gameObject, target.Kind, group, target: target);
 
             var binder = new Headless.PartBinder(group);
             for (int i = 0; i < items.Length; i++)
@@ -86,24 +86,28 @@ namespace KodeKit
             return box;
         }
 
+        // a toggle group's cells: the segments of a joined bar, or chips
+        internal static string ItemStyleOf(ToggleGroupStyle style) => style == ToggleGroupStyle.Joined ? Headless.StyleParts.Segment : Headless.StyleParts.Chip;
+
         // ---- selection grid on a model ----
 
         /// <summary>
-        /// <see cref="SelectionGrid(UIObject, string[], Func{int}, Action{int}, int, string)"/> in <paramref name="columns"/> columns, with
+        /// A button per item, the selected one tinted green, in <paramref name="columns"/> columns, with
         /// the model it draws (<see cref="Headless.ChoiceModel.Columns"/> is the columns: the model's arrows move by cell, for the agent
         /// bridge and the tests; the view routes no key).
         /// </summary>
-        [Obsolete("use the IPart overload; see USING Changes")]
-        public Layout SelectionGrid(UIObject parent, string[] items, Func<int> get, Action<int> set, int columns, out Headless.ChoiceModel model,
-            int padding = 0, string label = null)
+        // from: the node it is drawn from (its recorder made it); null: its node is recorded here
+        internal Layout SelectionGrid(UIObject parent, string[] items, Func<int> get, Action<int> set, int columns, out Headless.ChoiceModel model,
+            int padding, string label, SpecNode from)
         {
-            string shown = label ?? LabelBefore(parent);
+            string shown = from == null ? label ?? LabelBefore(parent) : null;
             Layout grid = UniformGrid(parent, Math.Max(1, columns));
             // the grid object is the choice's node, not a node of its own: the one the cells' factory records moves onto it
             UnrecordIn(parent, grid.gameObject);
-            SelectionGrid(grid, items, get, set, out model, padding, shown);
+            SelectionGrid(grid, items, get, set, out model, padding, shown, from);
             model.Columns = Math.Max(1, columns);
-            Rebind(NodeOfModel(model), grid.gameObject);
+            if (from != null) Bind(from, grid.gameObject);
+            else Rebind(NodeOfModel(model), grid.gameObject);
             return grid;
         }
     }

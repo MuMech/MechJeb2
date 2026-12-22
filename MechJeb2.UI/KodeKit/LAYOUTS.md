@@ -225,8 +225,8 @@ Every cell has the same size, whatever its label. Used by the SmartASS targets (
 targets), the SmartRcs targets and the joined choice bar.
 
 ```csharp
-Layout grid = KodeWindow.UniformGrid(parent, columns: 3);
-UIButton b = KodeWindow.Button(grid, "PRO", () => ss.target = Target.PROGRADE, true);
+IPart grid = KodeWindow.UniformGrid(parent, columns: 3);
+IPart b = KodeWindow.Button(grid, "PRO", () => ss.target = Target.PROGRADE, true);
 w.BindRole(b, () => ss.target == Target.PROGRADE ? ButtonRole.Selected : ButtonRole.Normal);
 ```
 
@@ -255,7 +255,7 @@ Children wrap to the window's width. Used by the Flight Recorder legend (16 seri
 and option rows, the Delta-V stats options, and the pill style of choices.
 
 ```csharp
-Layout chips = KodeWindow.FlowWrap(parent, spacing: 4);
+IPart chips = KodeWindow.FlowWrap(parent, spacing: 4);
 w.Chip(chips, "Altitude", () => g.displayed[i], v => g.displayed[i] = v, seriesColor);
 ```
 
@@ -281,8 +281,8 @@ g.Field("Min Coast", () => p.MinCoast.Text, s => p.MinCoast.Text = s, 50, "s");
 g.Switch("Electric limit", get, set, suffix: "Lo");    // a word at the label cell's right end, next to the field
 g.Value("Apoapsis", ApoapsisText);
 g.Note("Stage fairings when:");                    // one cell across the grid
-Layout row = g.Row();                              // any cells, in column order
-g.Dim(fieldGo, unitGo, () => !enabled);            // fade cells while a condition holds (a field or button through its own part)
+IPart row = g.RowPart();                           // any cells, in column order
+g.Dim(field, unit, () => !enabled);                // fade cells while a condition holds (a field or button through its own part)
 g.FlexibleColumn = 0;                              // for label | control | unit rows, without a switch
 ```
 
@@ -297,7 +297,7 @@ A scroll list on the left, the selected item's details on the right. Consecutive
 its header. No MechJeb window uses it (the planner picks its operation with the grouped dropdown); it stays as API.
 
 ```csharp
-Layout detail = w.MasterDetail(parent, listWidth: 160, height: 150, ops.Length, i => ops[i].GetName(), i => GroupName(i),
+IPart detail = w.MasterDetail(parent, listWidth: 160, height: 150, ops.Length, i => ops[i].GetName(), i => GroupName(i),
     () => planner.OperationId, i => planner.OperationId = i);
 ```
 
@@ -342,7 +342,7 @@ One window, several pages: underlined tabs over one panel per page, with only th
 the window keeps the selection itself.
 
 ```csharp
-Layout[] pages = w.Tabs(parent, new[] { "Guidance", "Settings", "Path" });
+IPart[] pages = w.Tabs(parent, new[] { "Guidance", "Settings", "Path" });
 ```
 
 The tabs are `Segmented`'s `ChoiceModel` with `ItemRole = PartRole.Tab` (a tab list: exactly one tab on), and the pages follow
@@ -475,9 +475,9 @@ last. Used by the Maneuver Planner.
 
 ```csharp
 KodeWindow.ActionBarRow bar = KodeWindow.ActionBar(parent);
-bar.Danger("#MechJeb_Maneu_button3", RemoveAllNodes);
-bar.Normal("#MechJeb_Maneu_button2", () => CreateNodes(true));
-bar.Primary("#MechJeb_Maneu_button1", () => CreateNodes(false));
+bar.DangerPart("#MechJeb_Maneu_button3", RemoveAllNodes);
+bar.NormalPart("#MechJeb_Maneu_button2", () => CreateNodes(true));
+bar.PrimaryPart("#MechJeb_Maneu_button1", () => CreateNodes(false));
 ```
 
 `bar.Model` is a `Headless.ToolbarModel` (no Unity, tested in MechJebLibTest `ToolbarModelTests`): the bar as a group, and
@@ -749,8 +749,8 @@ Three Unity-free models in `KodeKit/Headless/`, tested in MechJebLibTest, work o
 - `AutoScrollModel`: the pointer within `Edge` (24) of the viewport's top or bottom, or past it, scrolls at 60 to 600 units a
   second (with the square of the depth into the zone), after `Delay` (0.15 s) in the zone, each step capped at `MaxStep` (0.1 s).
 
-`ListDrag.ForReorder(w, list, reorder, i => label)` and `ListDrag.ForTransfer(w, source, target, transfer, i => label)`
-(`KodeKit/ListDrag.cs`) draw them on `VirtualList`s (any row type, through `IVirtualList`): a drag handler on each row of the
+`KodeWindow.ReorderRows(list, reorder, i => label)` and `KodeWindow.TransferRows(source, target, transfer, i => label)`, called on
+the lists' parts, have a `ListDrag` (`KodeKit/ListDrag.cs`) draw them on `VirtualList`s (any row type, through `IVirtualList`): a drag handler on each row of the
 source (rows made later get one too, `RowCreated`), an accent line in the target's content at the gap, a label of the dragged
 row by the pointer, and auto-scroll while the pointer is over the target's column near or past (40 units) its ends.
 
@@ -773,8 +773,15 @@ one call of `MechJebModuleCustomWindowEditor.MoveItem` or `AddItem(item, at)`, t
 
 ```csharp
 reorder = new ReorderModel(() => edited.items.Count, (from, to) => { ed.MoveItem(from, to); list.Removed(from, 1); list.Inserted(to, 1); });
-ListDrag.ForReorder(w, list, reorder, i => edited.items[i].ListName);
+KodeWindow.ReorderRows(node, reorder, i => edited.items[i].ListName);       // node: the list's part, from VirtualList.ListRows(…, out node)
+KodeWindow.TransferRows(registryNode, node, transfer, i => names[i]);       // rows of one list dropped in another
+KodeWindow.CardsOnRows(node, (i, card) => FillCard(card, items[i])); // a hover card on each row, of what it holds then
 ```
+
+A view declares these on the list's part, the same in every window: the call puts a `NodeBehaviour` (`ReorderDrag`,
+`TransferDrag`, `RowCards`; `KodeKit/Headless/NodeBehaviours.cs`) on the list's node, and the renderer attaches the pointer's side
+(`SpecGestures`). The `ReorderDrag` or `TransferDrag` returned tells `Dragging` and takes `Cancel()`; `ListDrag.Of(drag)` is what draws
+it (null in a headless window). `ListDrag.ForReorder` and `ForTransfer` attach one to a list drawn by hand (a `TreeList`'s).
 
 ### Trees (TreeCollection, TreeReorder, TreeList)
 
@@ -853,8 +860,8 @@ across the window, with a coloured edge, a tint of the same colour, and any rows
 - Warnings: PSG Qα limit, planner operation errors, differential throttle, "CONTROL DISABLED".
 
 ```csharp
-Layout bar = w.StatusBar(parent, () => KodeWindow.Tone.Warn);
-w.Visible(GuidanceUi.Wrapped(bar, "#MechJeb_Docking_label2").gameObject, () => noDockingPortControl);
+IPart bar = w.StatusBar(parent, () => KodeWindow.Tone.Warn);
+w.Visible(GuidanceUi.Wrapped(bar, "#MechJeb_Docking_label2"), () => noDockingPortControl);
 ```
 
 The tone and its change rule are in a Unity-free `Headless.StatusModel` (tests: `StatusModelTests`), also used by `ToneText`.
@@ -1008,7 +1015,7 @@ of their series has its own Y range and unit.
 - Series added with `AddSeries` are read through a `WindowedSource`, which adds a point interpolated on each edge of the
   window, so a zoomed line reaches the plot's edges.
 - A view that is rebuilt (a new plot height, a skin, a language) keeps the zoom by passing the same model to the new
-  `LineGraph` (`new LineGraph(..., view)`; the two windows keep theirs per module).
+  `LineGraph` (`LineGraph.On(..., view: view)`; the two windows keep theirs per module).
 - Keys: the model has `Key(ViewportKey)` (pan, zoom, Home/End, reset) for the agent bridge and tests; no key is routed
   from the game (Design notes).
 - `ToFraction`/`FromFraction` map data to the plot's 0..1, and `Show(from, to)` zooms to a range (a burn): the range picker
@@ -1030,8 +1037,9 @@ constructor, and the wheel and zoom keys also to the host's `ZoomLimits` at the 
   does so in `ValueChanged`, and sets a view read again with `Set(view, ChangeSource.Program)`.
 - Keys: `Key(PartKey)` turns (Left, Right), tilts (Up, Down), zooms (PageUp, PageDown) and goes home (Home) for the agent
   bridge and tests; no key is routed from the game (Design notes).
-- The figure is a node of its window's description: a canvas, as a graph's plot, with the model on it
-  (`w.Record(parent, figure, SpecKinds.Canvas, model)`). Buttons laid over it are nodes beside it, so record the figure after them.
+- The figure is a node of its window's description: a canvas, as a graph's plot, with the model on it.
+  `OrbitInput.On(parent, model, draw, out figure)` records it, has `draw` build the figure and puts the pointer on it. What is drawn
+  in a canvas is no node, so buttons laid over it are drawn beside it, then their object is moved over it (the Map window's).
 - The agent bridge lists each `OrbitInput` as an "orbit" control, its value "yaw pitch zoom", with the verbs `set`, `drag`,
   `wheel`, `key`, `reset` and `click <u> <v>`: the model's own agent surface (`IAgentControl`).
 
@@ -1113,7 +1121,7 @@ a MET) and each shown series' value there, with its name, its unit and a swatch 
 
 ### Timeline (`Timeline`, `TimelineModel`)
 
-`new Timeline(w, parent, model, width)` draws a `KodeKit.Headless.TimelineModel` as a horizontal strip: items along one axis
+`Timeline.On(w, parent, model, width, labelText, itemColor, drawn)` draws a `KodeKit.Headless.TimelineModel` as a horizontal strip: items along one axis
 (time or distance) on lanes, with no Unity type in the model, tested in MechJebLibTest (`TimelineModelTests`). The axis is a
 `ViewportModel` (the one a `LineGraph` uses), so a strip made on a graph's `View` pans and zooms with the graph.
 
@@ -2585,7 +2593,10 @@ optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, 
   its `FlexColumn`; `box` a frame; a column, panel, scroll, status or section a `col` inside a row), the texts from the nodes,
   shown by their visibility conditions, and the styles from each control's node (`SpecNode.Part`). The texts are as set, not
   as TMP draws them: a header or badge the theme upper-cases (the page applies `headerUpper` from `/theme`), and a cell TMP cut
-  with "…", are written whole. What only the uGUI view holds stays read from its objects: `width`, `widths` and `icons`, and the
+  with "…", are written whole. One writer serves a drawn, a hidden and a headless window, from the nodes alone: no size is measured, and
+  no object is walked for the layout. Where a drawn part's node says nothing of how the part sits, its view does (whether it
+  takes the width left or was given a width, a text's side, wrap and tone, an icon button's sprite). A control with no node of its
+  own is part of what another node draws and goes in `parts`, not in the layout. Before 2026-12-23 the bridge read from objects the
   inside of a node no node describes (a widget made of parts, a check box's row, the cells of a meter's grid row, what a list,
   a table or a canvas draws, an open popover's panel). **A mod's own widget kind**
   (`Headless.AgentKinds.Register(kind, needs, describe, act)`, USING.md step 6): each shown node of the kind that carries no commit
@@ -2664,12 +2675,22 @@ optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, 
   plain label), `{"header": t}` (a `KodeWindow.Header`, told by its object's name `KodeWindow.HeaderName`), `{"rule": true}`,
   `{"row": [...]}` (a horizontal layout group or a `FlowLayout`), `{"table": [{"cells": [[...], ...]}, ...], "flex": n}` (a `TableLayout`: each shown row's cells, a hidden cell empty so the columns stay, column `n` taking the width left; a property grid; a row that is a control itself, a meter's bar, adds `"control": ref`), `{"box": ref, "items": [...]}` (a control that holds others: a split's panels, a scroll list's or an item list's rows, a table grid's headers and cells; a selectable the bridge doesn't list, an item list's row, is walked when it holds a control), `{"col": [...]}` (a vertical group inside a row), `{"grid": [...]}`, `{"frame": [...]}` (a `KodeWindow.Box`: a framed group),
   `{"fold": ref, "head": [...], "items": [...]}` (a folding header, the controls in its header row such as a summary, and its content, empty when closed), `{"bar": [...]}` first (the title bar's
-  controls) and `{"popover": [...]}` last (an open popover's panel). Only shown objects; walked when the window is written whole, so
-  a label's text that changes while the window's list of controls stays is the one written then. Beside it: `width` (the window's
-  width in pixels), `styles` (ref → the `StyledPart` part of the control's own object; or else, for a control that holds no
+  controls) and `{"popover": [...]}` last (an open popover's panel). A row that wraps (a `FlowLayout`) has `"wrap": true`, a grid of
+  a given number of columns `"cols": n`; `{"space": true}` is room in a row or an empty cell of a grid, `{"sources": ref}` where a list's
+  add sources stand (a registry clicked to add to it, `SpecNode.AddsTo`), and `{"picture": [...]}`
+  read-outs that belong to a picture (a graph's axis labels). How a text, a space, or a row or column inside a row sits, read from
+  its object: `w` (its width), `grow` (a headless node that takes the width left), `align` (`left`, `right` or `center`), `wrap`, and a text's `tone` (`good`, `warn`,
+  `bad`, `caution`, `dim`), each only when it isn't the default. Only shown objects; written with the window whole, which a plain
+  text that changes makes it (`SpecOutline.TextStamp`), for a client that asks for the layout. A control carries what drawing it
+  takes beside its value: `tone`, a table's `align` (a letter per column, `r`, `l` or `c`) and `mark` (the highlighted row), a
+  meter's `shown` and `fraction`, a slider's `log`, and `faded` while the game fades it (`PropertyGrid.Dim`: a setting without
+  effect now, which still takes input). Beside the layout: `parts` (the refs of the controls that are part of another one: a table's cells and headers, a list's
+  rows), `looks` (ref → `grow`, `align`, `wrap`: how a control sits and how a read-out's or a button's text sits), `styles` (ref → the `StyledPart` part of the control's own object; or else, for a control that holds no
   others, the part its model declares for its root (`PartSlot.Style` of slot 0) or the first `StyledPart` inside it; such as
-  `button.primary`, `switch` or `segmented-tab`), `widths` (ref → the control's width in pixels) and `icons` (ref → an index in
-  `/icons`, for each icon button: its content's `Icon` image while shown), so a client draws each control in the game's look and size.
+  `button.primary`, `switch` or `segmented-tab`) and `icons` (ref → an index in
+  `/icons`, for each icon button: its content's `Icon` image while shown), so a client draws each control in the game's look. No
+  `width` or `widths`: a client sizes a window and its controls by what they hold. A `w` in the layout is a width a view gave a
+  cell of a hand-made column (`PreferredWidth`, a fixed layout element), which keeps the columns of rows drawn one by one.
 - **The icons** (`GET /icons?from=n`): the sprites the layouts named, each `{width, height, png}` untinted, from index `n`, with
   `count`. Each sprite is read back once (as the theme's images), the first time a layout names it, and keeps its index; a client
   asks only for those past the ones it has, and tints each with the text colour of the control's style part, as the game tints it.
@@ -2702,9 +2723,9 @@ optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, 
   menu ticks such a window as open, with a "Show in game" button after it (`#MechJeb_NewUI_WebOnly_ShowInGame`).
 - **Headless windows** (`KodeWindow.HeadlessSpec`, `KodeWindow.HeadlessParts.cs`, `Headless/SpecRecorders.cs`): a window shown in
   the page only is built with no uGUI object, from the same view code. `Root` is null; `RootPart` is its root node. Each `IPart`
-  factory checks `InHeadless(parent)` and records its node through `SpecRecorders` instead (the same kind, text, target, model,
-  visibility and enabled conditions, `View` null); a factory with no headless form throws `NotSupportedException` naming it
-  (`SpecRecorders.Unsupported`). `KodeWindow.Draw` in a headless window records its node and runs the kind's recorder
+  factory records its node through `SpecRecorders`, in either kind of window (kind, text, target, model, visibility and enabled
+  conditions), then hands it to `KodeWindow.Render`: in a drawn window the kind's renderer builds its object, in a headless one
+  the node stays as recorded, its `View` null. `KodeWindow.Draw` in a headless window records its node and runs the kind's recorder
   (`SpecRecorders.Draw`); a mod's kind needs one, registered with `SpecRecorders.Register(kind, needs, record)` beside its uGUI
   renderer, else Draw throws `Unsupported`. Buttons keep a
   `ButtonModel` and folding headers a `FoldModel` on their node; `window.EnableWhen(part, cond)` dims a part when drawn and refuses
@@ -2721,14 +2742,14 @@ optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, 
   headless: `SpecRecorders.Table`), `PropertyGrid.InlineEdit` (an `InlineEditModel` headless: `SpecRecorders.InlineEdit`), and
   `ActionBar(IPart, window)`, whose `DangerPart`/`NormalPart`/`PrimaryPart` add its buttons either way (a headless bar's
   `ToolbarModel` reads their nodes; its `UIButton` methods throw; `IsHeadless` says which form it is), and `PropertyGrid.LastRow`
-  (the part of the row made last, the same drawn and headless: a row to hide or tone). A gesture with no headless form gets a model with an act: a
+  (the part of the row made last, the same drawn and headless: a row to hide or tone). What a page can't do with a pointer gets a model with an act: a
   shortcut's key capture is a `ShortcutKeyModel` (`SpecRecorders.ShortcutKey`, kind `key`: `set` takes key names,
   `RightControl+Y`, and `clear`); a dragged list is its `ListEdits` (`select`, `move`, `add`) on a `List` node. A picture (a path,
   a graph, a porkchop plot) is a look: a view leaves it out of its headless build, with what picks on it. Syncs are per window (`WindowSpec.AddSync`, `Sync()`; a failing one is reported once,
   `SyncFailed`), run by the host for open headless windows only, with no allocation per frame.
   The bridge (`UiAgent`) lists a headless window with `"headless": true`, its controls from its shown nodes (targets through
   `ControlActions`, buttons through `ButtonModel.Activate`, folds through `FoldModel.Toggle`, read-outs, meters), and its layout
-  from `SpecOutline` with no title bar, `width`, `widths` or `icons`: the page lays it out with its own CSS (`.win.headless`). A
+  from `SpecOutline`, as a drawn window's: the page lays both out with its own CSS (`.win.headless`). A
   dialog asked by a page act with no owner (`Dialogs.Show(d, null)`, no `StyleFrom`) is answered in the page only
   (`Dialogs.InPageOnly`): no view, no key lock, no blocker on the game's clicks, and a sticky notice in the game
   (`#MechJeb_NewUI_DialogInPage`) until it ends. It is dismissed when no client (the page or an agent) has asked the bridge anything
@@ -2740,8 +2761,14 @@ optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, 
   the poll fail. Its buttons' ids are numbered as the drawn window's (`ControlMatch.ButtonIds`, hidden ones included), so a button
   node keeps its id when the window moves between the game and the page (a plain button a table, list or canvas draws inside
   its own content is no node: one sharing a name with a button node before it can shift that name's `/n` in the drawn form).
-  MechJeb's host (`KodeHost`) builds a `[KodeViewFor(..., Headless = true)]` view headless while its module is `WebOnly` and a
-  page is served; a module whose headless build throws (`NotSupportedException` or any other) is logged and kept as the hidden
+  A headless part's node keeps how it sits and shows, for the page, never read by a model, and no width (the page sizes each
+  part by what it holds): `Flexible` and a factory's `flexible` (`Grow`), `AlignRight`/`AlignCenter` (`Align`),
+  `Wrap`/`WrapToWidth` (`Wraps`), `ToneText`/`ToneTexts` and a toggle's or a badge's tone (`Tone`), an icon button's `Icon` (the
+  sprite, opaque to Headless), a toggle drawn with its text (`ShowsText`), and a title-bar button (`InTitle`: `TitleButtonPart`,
+  `TitleIconPart`, `UndoButtons`, `AddTitleMenuItem`). The bridge writes them in the headless window's `layout`,
+  `looks` and `icons`.
+  MechJeb's host (`KodeHost`) shows a `WebOnly` window as a hidden uGUI window; its layout is written from its nodes, as a headless window's is, so the page draws the two alike. With `KodeHost.HeadlessPages` on, it builds a
+  `[KodeViewFor(..., Headless = true)]` view headless while its module is `WebOnly` and a page is served; a module whose headless build throws (`NotSupportedException` or any other) is logged and kept as the hidden
   uGUI window instead, that module only. `WebOnly` is one saved flag, while `Enabled` is saved per scene: a window web-only in
   flight and closed in the editor loses it on that editor visit, and opens on the game's screen next time.
 - **The menu's windows for the page** (MechJeb's `WebMenu`, added with `AddRoute`): `GET /windows` gives `groups` (the menu's task
@@ -2757,6 +2784,81 @@ optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, 
   are dropped (503), never run in the next scene. A request the game doesn't answer within 15 s is answered 503 and dropped. A
   body is at most 64 KiB, an `/act` at most 100 steps (`UiAgent.MaxSteps`). The server stops when the game quits.
 
+
+## One build for a drawn and a headless window (KodeWindow.Looks)
+
+A view says what its window holds, once, and never asks which kind of window it builds. Its build is a list of calls on parts
+(`IPart`): factories that make them, and helpers that say how one sits or looks. A helper writes the look on the part's node,
+the same in both kinds of window: a drawn window's renderer puts it on the part's uGUI object at once (`SpecLooks`), and a page
+or an agent reads from the node what it can use.
+
+So these belong to KodeKit and never to a view:
+
+- `KodeWindow.InHeadless(part)`, `w.IsHeadlessWindow`, and a view's `IsHeadless`;
+- a part's uGUI object: `KodeWindow.ObjectOf(part)`, `TextOf(part)`, `UI(part)` and a `GetComponent` on what they give. A view
+  draws only on the surface a canvas hands it (`Picture`'s `draw`, the `drawn` of `LineGraph.On` and `Timeline.On`);
+- `part.Node` written by hand (`Node.Text`, `Node.Width`, `Node.EnableWhen`).
+
+When a view needs something a part can't yet say, the helper goes in KodeKit (`KodeWindow.Looks.cs` for how a part sits and
+looks, `KodeWindow.HeadlessParts.cs` for a factory) and takes what the view wants as arguments: it records a node its renderer
+draws, or, for a widget whose two forms are different parts, gives both to `TwoForms`. The
+helpers a view uses most:
+
+| The view wants | Call |
+|---|---|
+| A part's text, as made (no key lookup) | `SetRawText(part, text)`; a buffer filled each frame: `CharsOf(label)` |
+| A part locked but its tooltips kept | `w.LockWhen(part, locked)`; enabled or not: `w.Interactable(part, enabled)` |
+| A width from texts, or a cell's width | `WidthOfTexts(part, padding, texts)`, `CellWidth(element, row, width)`, `MinWidth`, `w.TextWidth(text, padding)`, `w.InnerWidth(windowWidth)` |
+| A part that doesn't stretch, a gap, an alignment | `NoStretch`, `Spacing`, `Insets(group, left, right, top, bottom)`, `AlignTop`, `AlignLeft`, `AlignCenter`, `AlignRight` |
+| A width the theme gives, or the widest of a button's labels | `ThemedWidth(part, th => …)`, `WidestLabel(button, labels)` |
+| A part out of the layout, at a corner or over a picture | `FloatAt(part, new FloatPlace(anchorX, anchorY, x, y))` |
+| Arrows beside a button's text, a right press on a part | `SideArrows(button, () => direction)`, `OnRightPress(part, action)` |
+| Columns side by side over the window's width | `ColumnsRow(parent)`, then a `Panel` for each |
+| A window its host places on the screen, each frame | `w.PlacedByHost(title)`, `w.PlaceAt(screen)`, `w.PlaceAt(part, screen, angle)` |
+| A question asked by a part | `Dialogs.ConfirmOn(part, title, message, confirm, action)` |
+| A row or column made by hand | `TightRow(parent)`, `TightColumn(parent, flexible)`, `FixedCell(row, width)`, `EmptyCell(row)` |
+| Nine places around a centre | `CompassOf(parent, cell)`, then `pad[Dir.N]` |
+| A button whose text follows a state | `w.KeyedButton(parent, text, click)`; with an icon before its text: `LeadingIcon(button, sprite, color, name)` |
+| A text's look | `ToneText`, `w.StrikeWhen(label, when)`, `Overflow(label)`, `w.OwnTextColor(part, color)` |
+| A list with groups and a filter | `w.Combo(parent, get, set, entries, out box, name, group:, filter:, keys:)` |
+| A stepper whose typed value acts when the edit ends | `w.StepperTyped(…, typed)` |
+| A colour to edit | `w.ColorField(parent, get, set, label)`: a picker drawn, `#RRGGBBAA` text headless |
+| A picture (lines, textures) | `KodeWindow.Picture(parent, width, height, name, draw)`: `draw` fills it once it is drawn |
+| Is a section open | `KodeWindow.OpenOf(section)` |
+| A "name … value" row's value (grows, shrinks, ellipsis, wraps) | `new ValueCell(w, row, label, name, first, chars, width, fixedWidth, rowWidth)` |
+| A column that scrolls and holds parts | `KodeWindow.ScrollColumn(parent, height, spacing, fitWidth, label)`, `ScrollToTop(column)` |
+| One width for a hand-made column's parts | `new SharedWidth(least, most, padding, texts)`, `Add(part, text)`, `Bind(w)` |
+| A row's options | `w.Options(row, under, text, tooltip, label, shown, o => …)` with an `OptionList`: a popover drawn, lines under the row headless |
+| A shortcut's key | `w.ShortcutKeyPart(row, under, key, label, chord, capture, name)`: a capture button drawn, a field of key names headless |
+| A key held (Alt) | `w.HeldKeySwitch(parent, text, tooltip, held, get, set)`: the key drawn, a switch headless |
+| The word for a state a colour shows | `w.StateMark(row, text, on)`: nothing drawn, a label headless |
+| A title with live numbers | `w.LiveTitle()`; a title that follows a text: `w.TitleFollows(title)` |
+| A window with its own theme, or a width dragged | `w.OwnTheme(theme)`, `w.ResizableWidth(setWidth, whenDragged, gripShown)` |
+| A grip that sizes the window | `ResizeGrip.Add(w, resized, done)`: its `ResizeModel`, never `Dragging` where there is no size to drag |
+| A menu on a right-click | `KodeWindow.ContextMenuOn(part, label, entries)` |
+| A list's rows dragged, or a hover card on each | `KodeWindow.ReorderRows(list, model, label)`, `TransferRows(list, into, model, label)`, `CardsOnRows(list, fill)` |
+| A list of two-line rows with a detail under the selected one | `DetailList.On(w, parent, height, count, rows, detail)`, then `Sync(count)` each frame |
+| A list of rows | `VirtualList.ListRows(w, part, …, out node)`: where no rows are drawn it keeps its count, and has no `View` |
+| A graph, a timeline | `LineGraph.On(w, parent, width, height, drawn, …)`, `Timeline.On(w, parent, model, width, …, drawn)`: `drawn` is given the graph or the strip |
+| A plot whose points are picked | `PlotView.On(parent, texture, new PlotModel(clicked, zoomBox))`, then `model.UnderPointer` |
+| A tree, a 3D figure | `TreeList<T>.On`, `OrbitInput.On`: null where the window draws none |
+
+**A gesture is declared on the part.** A drag of a list's rows, their hover cards, a menu on a right-click, a grip that sizes the window:
+each is a `NodeBehaviour` on the part's node (`SpecNode.Behave`), plain data with its model. A drawn window's renderer attaches the
+pointer's handling to the part's object (`SpecGestures`), which goes with the object; a headless window keeps the data. What a
+gesture does must also be on a control: a page has no pointer to drag with.
+
+**A picture is a canvas node.** A graph, a timeline, a plot and a picture are recorded in every window and return their part. What
+the view draws on one goes in the `drawn` (or `draw`) function it is given, which runs once it is drawn, so never in a headless window,
+whose page shows no picture: a value or an action a page could use is built outside it.
+
+**A factory that returns null.** `TreeList<T>.On` returns null in a headless window (the view lists the tree flat in its place), and
+`OrbitInput.On`, `NodeCanvas` and `Spinner` leave their node there and give a null view. A list from `VirtualList.ListRows` is never
+null: its `SetCount`, `Rebind`, `Inserted`, `Removed` and `ScrollTo`, `SelectionColumn.Add` and `EmptyLabel` work in every window (with no
+rows drawn the last two do nothing).
+
+`ViewConventionsTests.NoViewAsksWhichKindOfWindowItBuilds` fails on a test in `MechJeb2.UI/src`, with no file excepted
+(`KodeView` and `KodeHost` are the host, which chooses the kind of window).
 
 ## The headless pattern (KodeKit/Headless)
 
@@ -3104,6 +3206,8 @@ Tests: `MechJebLibTest/KodeKitTests/`.
 | `ToastQueue.cs` | `ToastQueue` | short notices, timed, queued, counted | `Toasts` |
 | `DialogModel.cs` | `DialogModel`, `DialogQueue` | modal confirmations and prompts | `Dialogs` |
 | `ViewportModel.cs` | `ViewportModel` | pan and zoom of a graph's axis | `LineGraph.View` |
+| `PlotModel.cs` | `PlotModel`, `PictureModel` | what the pointer picks on a plot (a point, a zoom box); a picture's size | `PlotView`, `KodeWindow.Picture` |
+| `NodeBehaviours.cs` | `NodeBehaviour`, `ReorderDrag`, `TransferDrag`, `RowCards`, `ContextMenuOf`, `ResizeDrag` | a gesture declared on a part's node | `SpecGestures` |
 | `OrbitModel.cs` | `OrbitModel`, `OrbitView`, `OrbitZoomLimits` | turn, tilt and zoom of a 3D figure's camera | `OrbitInput` (the Topographic Map) |
 | `ZoomStepsModel.cs` | `ZoomStepsModel`, `ZoomSteps` | a figure's size in steps, automatic or by hand: "+", the automatic size's toggle, "−", greyed at the ends | the Topographic Map's size buttons (`TopoMapView`) |
 | `RangeModel.cs`, `SampleStats.cs` | `RangeModel`, `SampleStats` | a range and points on a graph, their values | `LineGraph.EnableRanges` |

@@ -241,7 +241,7 @@ namespace MuMech.UI
         {
             KodeWindow.PropertyGrid g = w.Properties(parent);
             g.FlexibleColumn = -1;
-            if (!KodeWindow.InHeadless(parent)) g.Table.FlexibleLayout(false, false);
+            KodeWindow.Flexible(g.Part, false, false);
             return g;
         }
 
@@ -253,7 +253,7 @@ namespace MuMech.UI
             KodeWindow.Header(r, "#MechJeb_NewUI_PlanOptions"); //Plan options
             // two blocks side by side, each field next to its label: the burns and coasts on the left, ullage and spin on the right
             IPart blocks = KodeWindow.Row(r);
-            if (!KodeWindow.InHeadless(blocks)) KodeWindow.ObjectOf(blocks).GetComponent<Layout>().ChildAlignment(TextAnchor.UpperLeft).Spacing(24);
+            KodeWindow.Spacing(KodeWindow.AlignTop(blocks), 24);
             KodeWindow.PropertyGrid left = Block(w, blocks), right = Block(w, blocks);
             KodeWindow.FlexibleSpace(blocks);
             Tip(OptionRows.Field(left, "#MechJeb_NewUI_PsgMinDv", psgs.MinDeltaV, "m/s", 50), "#MechJeb_NewUI_PsgMinDv_tooltip"); //Min ΔV
@@ -302,19 +302,8 @@ namespace MuMech.UI
             w.Visible(asl, () => psgs.HasAtmosphere && !psgs.MinAltitudeOverSurface);
 
             // the locked plan keeps the altitude it was locked with, and a single burn has nothing to hold: the group turns the row's
-            // controls off, and they fade themselves (its tooltip still shows); a headless row refuses input
-            if (KodeWindow.InHeadless(row))
-            {
-                w.EnableWhen(row, () => m.CanSetMinAltitude(ed));
-                return;
-            }
-            GameObject rowObject = KodeWindow.ObjectOf(row);
-            CanvasGroup group = rowObject.GetComponent<CanvasGroup>() ?? rowObject.AddComponent<CanvasGroup>();
-            w.AddSync(() =>
-            {
-                bool on = m.CanSetMinAltitude(ed);
-                if (group.interactable != on) group.interactable = on;
-            });
+            // controls off, and they fade themselves (its tooltip still shows)
+            w.LockWhen(row, () => !m.CanSetMinAltitude(ed));
         }
 
         // a coast flown after this burn (AFTER, or DURING it) is drawn above its row; one flown before it (BEFORE) below
@@ -365,8 +354,7 @@ namespace MuMech.UI
             if (!row.Planned)
             {
                 Blank(line, 2 + (spinColumn ? 1 : 0) + (minAltColumn ? 1 : 0));
-                if (!KodeWindow.InHeadless(line))
-                    foreach (UIText t in KodeWindow.ObjectOf(line).GetComponentsInChildren<UIText>()) KodeWindow.ToneText(t, Tone.Dim);
+                KodeWindow.ToneTexts(line, Tone.Dim);
                 IPart planHere = Action(line);
                 if (m.CanEdit) KodeWindow.Button(planHere, "#MechJeb_NewUI_PsgPlanUpToHere", () => Edit(e => e.EndAt(burn))); //Plan up to here
                 KodeWindow.FlexibleSpace(line);
@@ -438,9 +426,8 @@ namespace MuMech.UI
             TableColumn c = columns?.ColumnOf((int)col);
             // named by the column's English name (Guided, Full, Spin): an agent's name is the same in every language
             IPart box = w.CheckBox(line, "", get, set, name: $"{col} ({where})");
-            // the check box's commit target, which the column describes: a headless node's, or found from the drawn toggle (the part is its row)
-            CommitTarget target = KodeWindow.InHeadless(box) ? box.Node.Target
-                : w.Commits.Find(KodeWindow.ObjectOf(box).GetComponentInChildren<UnityEngine.UI.Toggle>(true));
+            // the check box's commit target, which the column describes
+            CommitTarget target = w.ToggleTarget(box);
             if (describe && c?.Tooltip != null && target != null) target.Description = c.Tooltip;
             FixWidth(box, line, OptionWidth);
             return box;
@@ -453,7 +440,7 @@ namespace MuMech.UI
             // the description runs over the Stage to TWR cells (the same four cells as a stage row, so the next columns line up),
             // and the coast's Guided sits in the Guided column
             IPart label = Cell(line, "   " + where, NameWidth);
-            if (!KodeWindow.InHeadless(label)) KodeWindow.TextOf(label).overflowMode = TMPro.TextOverflowModes.Overflow;
+            KodeWindow.Overflow(label);
             KodeWindow.ToneText(label, Tone.Caution);
             for (int i = 0; i < 3; i++) Cell(line, "", NumberWidth);
 
@@ -492,22 +479,12 @@ namespace MuMech.UI
 
             int at = ed.SlotIndex(c);
             IPart buttons = Action(line);
-            if (KodeWindow.InHeadless(buttons))
-            {
-                // the arrow and cross icons are a look: named buttons, off where the coast can't move
-                IPart moveUp = KodeWindow.Button(buttons, "#MechJeb_NewUI_WpUp", () => Edit(e => e.MoveCoast(+1))); //Up
-                moveUp.Node.EnableWhen(() => at < ed.Slots.Count - 1);
-                IPart moveDown = KodeWindow.Button(buttons, "#MechJeb_NewUI_WpDown", () => Edit(e => e.MoveCoast(-1))); //Down
-                moveDown.Node.EnableWhen(() => at > 0);
-                KodeWindow.Button(buttons, "#MechJeb_NewUI_WpRemove", () => Edit(e => e.RemoveCoast())); //Remove
-                return;
-            }
-            // the table is top-down: up is later in the flight
-            IPart up = KodeWindow.IconButton(buttons, Sprites.Arrow(Sprites.Direction.Up), () => Edit(e => e.MoveCoast(+1)));
-            KodeWindow.ObjectOf(up).GetComponent<UnityEngine.UI.Button>().interactable = at < ed.Slots.Count - 1;
-            IPart down = KodeWindow.IconButton(buttons, Sprites.Arrow(Sprites.Direction.Down), () => Edit(e => e.MoveCoast(-1)));
-            KodeWindow.ObjectOf(down).GetComponent<UnityEngine.UI.Button>().interactable = at > 0;
-            KodeWindow.IconButton(buttons, Sprites.Cross, () => Edit(e => e.RemoveCoast()));
+            // the table is top-down: up is later in the flight; a button is off where the coast can't move
+            IPart up = KodeWindow.IconButtonPart(buttons, Sprites.Arrow(Sprites.Direction.Up), "#MechJeb_NewUI_WpUp", () => Edit(e => e.MoveCoast(+1))); //Up
+            w.Interactable(up, () => at < ed.Slots.Count - 1);
+            IPart down = KodeWindow.IconButtonPart(buttons, Sprites.Arrow(Sprites.Direction.Down), "#MechJeb_NewUI_WpDown", () => Edit(e => e.MoveCoast(-1))); //Down
+            w.Interactable(down, () => at > 0);
+            KodeWindow.IconButtonPart(buttons, Sprites.Cross, "#MechJeb_NewUI_WpRemove", () => Edit(e => e.RemoveCoast())); //Remove
             KodeWindow.FlexibleSpace(line);
         }
 
@@ -524,12 +501,7 @@ namespace MuMech.UI
         // the width goes on the element's ancestor that is the row's own child: the one the row's layout sizes; a look only
         static void FixWidth(IPart element, IPart parent, float width)
         {
-            if (KodeWindow.InHeadless(element)) return;
-            Transform cell = KodeWindow.ObjectOf(element).transform;
-            while (cell.parent != null && cell.parent != KodeWindow.UI(parent).transform) cell = cell.parent;
-            var le = cell.GetComponent<UnityEngine.UI.LayoutElement>() ?? cell.gameObject.AddComponent<UnityEngine.UI.LayoutElement>();
-            le.minWidth = le.preferredWidth = width;
-            le.flexibleWidth = 0;
+            KodeWindow.CellWidth(element, parent, width);
         }
 
         // a KSP stage with two burn rows (boosters, then the core alone): the rows say which part they are

@@ -20,7 +20,6 @@ namespace MuMech.UI
         readonly KodeWindow w;
         readonly MechJebStageStatsHelper h;
         readonly TableModel model;
-        readonly TableGrid grid;
         double gee;
 
         public StageStatsTable(KodeWindow w, IPart parent, MechJebStageStatsHelper helper)
@@ -42,9 +41,7 @@ namespace MuMech.UI
                 c.Name = all[i].ToString(); // Col_<StageData>, as before
                 c.Hideable = all[i] != StageData.KSPStage;
             }
-            // headless: the model's node, which the page draws (no grid, no hover cards)
-            KodeWindow.TableGridPart(parent, model, out grid);
-            grid?.RowCards(StageCard);
+            KodeWindow.TableGridPart(parent, model, StageCard);
 
             Refresh();
         }
@@ -166,41 +163,31 @@ namespace MuMech.UI
                 if (v != get()) toggle();
                 Refresh();
             });
-            if (KodeWindow.InHeadless(row)) KodeWindow.Tooltip(row, tooltip);
-            else Tooltips.Add(KodeWindow.ObjectOf(row).GetComponentInChildren<UnityEngine.UI.Toggle>(true).transform.parent.gameObject, tooltip);
+            KodeWindow.SwitchTooltip(row, tooltip, around: true);
         }
 
         // body combo + altitude and mach sliders (editor only)
         void EditorEnvironment(IPart parent)
         {
             IPart row = KodeWindow.Row(parent);
-            if (KodeWindow.InHeadless(row))
-            {
-                EditorEnvironmentHeadless(row);
-                return;
-            }
-            new ComboBox(w, KodeWindow.UI(row), () => h.TwrBody, i =>
+            w.Combo(row, () => h.TwrBody, i =>
             {
                 h.TwrBody = i;
                 h.ApplyEnvironment();
-            }, () => h.Bodies, false) { Filter = true }; // typeable once long: a planet pack's bodies
+            }, () => h.Bodies, out _, flexible: false, filter: true); // typeable once long: a planet pack's bodies
 
-            Layout sliders = KodeWindow.UI(row).Add<Layout>("Sliders");
-            sliders.Vertical().ControlChildSize(true, true).ChildForceExpand(true, false);
-            sliders.FlexibleLayout(true, false);
-            sliders.Finish();
-            KodeWindow.RecordIn(KodeWindow.UI(row), sliders.gameObject, KodeKit.Headless.SpecKinds.Column);
-
-#pragma warning disable CS0618 // the sliders column is a uGUI object the view built (recorded as a column above), not a factory's part
-            Layout alt = KodeWindow.Row(sliders);
+            // the two sliders one under the other, beside the body
+            IPart sliders = KodeWindow.StretchColumn(row);
+            IPart alt = KodeWindow.Row(sliders);
             w.Slider(alt, () => h.AltSLTScale, v =>
             {
                 h.AltSLTScale = v;
                 h.ApplyEnvironment();
             });
-            float altShown = -1;
-            string altText = "";
-            UIText altLabel = w.BoundLabel(alt, () =>
+            // the texts made again only when their value changes
+            float altShown = -1, machShown = -1;
+            string altText = "", machText = "";
+            KodeWindow.CellWidth(w.BoundLabel(alt, () =>
             {
                 if (h.AltSLTScale != altShown)
                 {
@@ -208,18 +195,15 @@ namespace MuMech.UI
                     altText = MechJebLib.Utils.Statics.ToSI(h.AltSLT) + "m";
                 }
                 return altText;
-            });
-            altLabel.transform.parent.GetComponent<LayoutElement>().preferredWidth = 80;
+            }), alt, 80, false);
 
-            Layout mach = KodeWindow.Row(sliders);
+            IPart mach = KodeWindow.Row(sliders);
             w.Slider(mach, () => h.MachScale, v =>
             {
                 h.MachScale = v;
                 h.ApplyEnvironment();
             });
-            float machShown = -1;
-            string machText = "";
-            UIText machLabel = w.BoundLabel(mach, () =>
+            KodeWindow.CellWidth(w.BoundLabel(mach, () =>
             {
                 if (h.MachScale != machShown)
                 {
@@ -227,52 +211,7 @@ namespace MuMech.UI
                     machText = h.Mach.ToString("F1") + " M";
                 }
                 return machText;
-            });
-            machLabel.transform.parent.GetComponent<LayoutElement>().preferredWidth = 80;
-#pragma warning restore CS0618
-        }
-
-        // the same controls in a headless window: the body as a drop-down, each slider with its read-out
-        void EditorEnvironmentHeadless(IPart row)
-        {
-            w.Combo(row, () => h.TwrBody, i =>
-            {
-                h.TwrBody = i;
-                h.ApplyEnvironment();
-            }, () => h.Bodies, out _);
-            IPart alt = KodeWindow.Row(row);
-            w.Slider(alt, () => h.AltSLTScale, v =>
-            {
-                h.AltSLTScale = v;
-                h.ApplyEnvironment();
-            });
-            // the texts made again only when their value changes, as the drawn labels are
-            double altShown = double.NaN, machShown = double.NaN;
-            string altText = "", machText = "";
-            w.BoundLabel(alt, () =>
-            {
-                if (!h.AltSLT.Equals(altShown))
-                {
-                    altShown = h.AltSLT;
-                    altText = MechJebLib.Utils.Statics.ToSI(altShown) + "m";
-                }
-                return altText;
-            });
-            IPart mach = KodeWindow.Row(row);
-            w.Slider(mach, () => h.MachScale, v =>
-            {
-                h.MachScale = v;
-                h.ApplyEnvironment();
-            });
-            w.BoundLabel(mach, () =>
-            {
-                if (!h.Mach.Equals(machShown))
-                {
-                    machShown = h.Mach;
-                    machText = h.Mach.ToString("F1") + " M";
-                }
-                return machText;
-            });
+            }), mach, 80, false);
         }
 
         /// <summary>UpdateStageStats plus what AllStageStats draws, at the owning window's refresh rate.</summary>
@@ -282,7 +221,6 @@ namespace MuMech.UI
             h.UpdateStagesOnly();
             gee = h.GeeASL;
             model.Sync();
-            grid?.Draw();
         }
 
         /// <summary>The row of the stage that burns now: the highest stage at or below the vessel's current stage (none in the editor).</summary>
@@ -299,13 +237,11 @@ namespace MuMech.UI
 
         // ---- for tests ----
 
-        public int VisibleColumns => grid?.VisibleColumns ?? model.VisibleColumns;
+        public int VisibleColumns => model.VisibleColumns;
 
         public int Rows => model.RowCount;
 
         /// <summary>The table's model (columns, rows, the highlighted stage, the selection).</summary>
         public TableModel Model => model;
-
-        public TableGrid Grid => grid;
     }
 }

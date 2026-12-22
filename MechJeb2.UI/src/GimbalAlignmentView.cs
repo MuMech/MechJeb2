@@ -1,10 +1,8 @@
 using System.Collections.Generic;
 using KodeKit;
 using KodeKit.Headless;
-using KodeUI;
 using KSP.Localization;
 using UnityEngine;
-using UnityEngine.UI;
 using Row = MuMech.MechJebModuleGimbalAlignment.EngineRow;
 using State = MuMech.MechJebModuleGimbalAlignment.EngineState;
 
@@ -42,8 +40,9 @@ namespace MuMech.UI
 
         sealed class RowUi
         {
-            public GameObject Root;
-            public TMPro.TMP_Text Name;
+            public System.Action<bool> Show;
+            public IPart Name;
+            public string Label;
             public CharText Value;
             public Row Shown;
         }
@@ -88,7 +87,7 @@ namespace MuMech.UI
 
         protected override void BuildContents(KodeWindow w)
         {
-            IPart r = KodeWindow.PartOf(w.Root);
+            IPart r = w.RootPart;
             stageNames.Clear();
             alignLabels.Clear();
             rows.Clear();
@@ -121,7 +120,7 @@ namespace MuMech.UI
                 // which stage is shown is view state: no undo step. A stage with an engine left to align is in the warn tone
                 IPart tabs = w.Segmented(r, tabNames, () => shownTab, i => shownTab = i, ChoiceStyle.Tabs,
                     i => i < builtStages.Length && window.TurnedCount(builtStages[i]) > 0, "#MechJeb_NewUI_GimbalAlign_Stages");
-                CommitTarget tabTarget = w.Commits.Find(KodeWindow.UI(tabs));
+                CommitTarget tabTarget = w.TargetOf(tabs);
                 if (tabTarget != null) tabTarget.Undoable = false;
             }
             else if (builtStages.Length == 1)
@@ -136,17 +135,16 @@ namespace MuMech.UI
                 w.Meter(r, "#MechJeb_NewUI_GimbalAlign_Torque", torque, "100 %");
             }
 
-            IPart body = KodeWindow.Row(r);
-            KodeWindow.ObjectOf(body).GetComponent<Layout>().ChildAlignment(TextAnchor.UpperLeft);
+            IPart body = KodeWindow.AlignTop(KodeWindow.Row(r));
             w.Visible(body, () => builtStages.Length > 0);
 
             // the map: the shown stage seen from the nose, pitch across and yaw up
-            RectTransform surfaceRect = Graphs.Surface(KodeWindow.UI(body), MapSize, MapSize, "GimbalMap");
-            ShapeGraphic map = ShapeGraphic.In(surfaceRect);
+            ShapeGraphic map = null;
+            KodeWindow.Picture(body, MapSize, MapSize, "GimbalMap", surfaceRect => map = ShapeGraphic.In(surfaceRect));
 
             // the list
             IPart list = KodeWindow.Panel(body);
-            GameObject listObject = KodeWindow.ObjectOf(list);
+            System.Func<bool> listShown = KodeWindow.ShownOf(list);
             KodeWindow.Label(list, "#MechJeb_NewUI_GimbalAlign_Engines", true);
 
             CommitTarget<int> alignTarget = w.Target("GimbalAlign", () => window.TurnedCount(ShownStage), _ => { }, "#MechJeb_NewUI_GimbalAlign_Align");
@@ -154,20 +152,19 @@ namespace MuMech.UI
             // the window's undo on labelled buttons beside Align, rather than the title bar's small icons
             w.Undo.Recording = true;
             KodeWindow.ActionBarRow bar = KodeWindow.ActionBar(list, w);
-            UIButton undo = bar.Normal("#MechJeb_NewUI_GimbalAlign_Undo", () => w.UndoOrRedo(false));
-            KodeWindow.Tooltip(KodeWindow.PartOf(undo), "#MechJeb_NewUI_Undo_tooltip");
+            IPart undo = bar.NormalPart("#MechJeb_NewUI_GimbalAlign_Undo", () => w.UndoOrRedo(false));
+            KodeWindow.Tooltip(undo, "#MechJeb_NewUI_Undo_tooltip");
             GuidanceUi.Enable(w, undo, () => w.Undo.CanUndo());
-            UIButton redo = bar.Normal("#MechJeb_NewUI_GimbalAlign_Redo", () => w.UndoOrRedo(true));
-            KodeWindow.Tooltip(KodeWindow.PartOf(redo), "#MechJeb_NewUI_Redo_tooltip");
+            IPart redo = bar.NormalPart("#MechJeb_NewUI_GimbalAlign_Redo", () => w.UndoOrRedo(true));
+            KodeWindow.Tooltip(redo, "#MechJeb_NewUI_Redo_tooltip");
             GuidanceUi.Enable(w, redo, () => w.Undo.CanRedo());
-            UIButton align = bar.Primary(AlignLabel(0), () => alignTarget.Apply(0, _ =>
+            IPart align = bar.PrimaryPart(AlignLabel(0), () => alignTarget.Apply(0, _ =>
             {
                 int n = window.AlignAll(ShownStage);
                 Toasts.Show(Localizer.Format("#MechJeb_NewUI_GimbalAlign_Done", n), ToastSeverity.Success);
             }, KodeWindow.Pointer));
-            KodeWindow.Tooltip(KodeWindow.PartOf(align), "#MechJeb_NewUI_GimbalAlign_Align_tooltip");
+            KodeWindow.Tooltip(align, "#MechJeb_NewUI_GimbalAlign_Align_tooltip");
             GuidanceUi.Enable(w, align, () => window.TurnedCount(ShownStage) > 0);
-            Transform barRow = align.transform.parent.parent;
             int alignShown = -1;
 
             IPart legend = KodeWindow.Paragraph(r, "#MechJeb_NewUI_GimbalAlign_Legend");
@@ -193,11 +190,11 @@ namespace MuMech.UI
                 if (turned != alignShown)
                 {
                     alignShown = turned;
-                    align.Text(AlignLabel(turned));
+                    KodeWindow.SetRawText(align, AlignLabel(turned));
                 }
 
                 if (window.Version == shownVersion && shownTab == shownForTab) return;
-                if (!listObject.activeInHierarchy) return;
+                if (!listShown()) return;
                 shownVersion = window.Version;
                 shownForTab = shownTab;
 
@@ -207,43 +204,39 @@ namespace MuMech.UI
                     if (e.Stage == stage)
                         shown.Add(e);
 
-                DrawMap(map);
+                if (map != null) DrawMap(map);
                 for (int i = 0; i < shown.Count; i++)
                 {
-                    if (i == rows.Count) rows.Add(CreateRow(w, list, barRow.GetSiblingIndex() - 1)); // above the bar and its rule
+                    if (i == rows.Count) rows.Add(CreateRow(w, bar.Above(KodeWindow.Row(list))));
                     BindRow(rows[i], shown[i]);
                 }
 
                 for (int i = 0; i < rows.Count; i++)
                 {
                     bool on = i < shown.Count;
-                    if (rows[i].Root.activeSelf != on) rows[i].Root.SetActive(on);
+                    rows[i].Show(on);
                     if (!on) rows[i].Shown = null;
                 }
             });
         }
 
-        RowUi CreateRow(KodeWindow w, IPart list, int before)
+        RowUi CreateRow(KodeWindow w, IPart row)
         {
-            IPart row = KodeWindow.Row(list);
-            var ui = new RowUi { Root = KodeWindow.ObjectOf(row) };
-            ui.Root.transform.SetSiblingIndex(before);
+            var ui = new RowUi { Show = KodeWindow.Shower(row) };
             w.CheckBox(row, "", () => ui.Shown != null && ui.Shown.Included, v =>
             {
                 if (ui.Shown != null) window.SetIncluded(ui.Shown.Part, v);
             }, name: "#MechJeb_NewUI_Label_GimbalAlign_Include");
-            ui.Name = KodeWindow.TextOf(KodeWindow.Label(row, " ", true));
-            IPart value = KodeWindow.LiveLabel(row, "excluded, -45.0°", false);
-            TMPro.TMP_Text valueText = KodeWindow.TextOf(value);
-            valueText.alignment = TMPro.TextAlignmentOptions.Right;
-            ui.Value = new CharText(valueText);
+            ui.Name = KodeWindow.Label(row, " ", true);
+            ui.Value = KodeWindow.LiveText(row, "excluded, -45.0°", false, out IPart value);
+            KodeWindow.AlignRight(value);
             return ui;
         }
 
         void BindRow(RowUi ui, Row e)
         {
             ui.Shown = e;
-            if (!ReferenceEquals(ui.Name.text, e.Label)) ui.Name.text = e.Label;
+            if (ui.Label != e.Label) KodeWindow.SetRawText(ui.Name, ui.Label = e.Label);
             CharText v = ui.Value.Clear();
             switch (e.State)
             {

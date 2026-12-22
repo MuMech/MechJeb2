@@ -24,9 +24,7 @@ namespace MuMech.UI
         float nextRefresh;
         MechJebModuleCustomInfoWindow.CompactMode builtCompact;
         bool builtFixed, builtClickThrough;
-        LayoutElement rootSize;
-        ResizeGrip grip;
-        int shownWidth = -1;
+        WindowWidth width;
         Theme windowTheme;
         int windowThemeVersion = -1;
 
@@ -68,21 +66,9 @@ namespace MuMech.UI
 
             builtCompact = window.Compact;
             // the window's own Compact and its title's renames are its title bar's and its look: a headless window has neither
-            if (!w.IsHeadlessWindow)
-            {
-                w.Behaviour.ThemeOverride = WindowTheme;
-                w.Behaviour.Restyle(); // the frame and title bar were styled before the override existed
-
-                // the title follows renames from the editor
-                TMP_Text title = w.TitleRow.GetComponentInChildren<TMP_Text>();
-                string shownTitle = window.title;
-                w.AddSync(() =>
-                {
-                    if (window.title == shownTitle) return;
-                    shownTitle = window.title;
-                    title.text = shownTitle;
-                });
-            }
+            w.OwnTheme(WindowTheme);
+            // the title follows renames from the editor
+            w.TitleFollows(() => window.title);
 
             // edit this window, copy its sharing string: icons beside the close button
             if (window.Core.GetComputerModule<MechJebModuleCustomWindowEditor>() is { TechLocked: false } editor)
@@ -101,13 +87,13 @@ namespace MuMech.UI
             // its read-outs as a Markdown table, from the title's menu (the editor's Copy as Markdown is the second path)
             KodeKit.Headless.MenuEntry markdown = KodeKit.Headless.MenuEntry.Item("#MechJeb_NewUI_CopyValuesMarkdown", s => InfoItemMenu.CopyWindowMarkdown(window, widgets.ShownText)); //Copy values as Markdown
             markdown.Name = "copy-markdown";
-            w.AddTitleMenuItem(markdown);
+            w.AddTitleMenuItem(markdown, Sprites.Table);
 
             // IMGUI's window is 250 wide and wraps long values: same width for the rows (minus the window's side padding)
             builtFixed = window.WidthFixed;
             widgets = new InfoItemWidgets(w)
             {
-                TextColor = () => window.text, RowWidth = w.IsHeadlessWindow ? 0 : MinWidth - 2 * w.Behaviour.Theme.Padding, FixedWidth = builtFixed,
+                TextColor = () => window.text, RowWidth = w.InnerWidth(MinWidth), FixedWidth = builtFixed,
                 ValueTooltips = !window.IsOverlay // the view rebuilds when that changes
             };
             // what it draws, for the editor's Copy values as Markdown while this window is open
@@ -140,51 +126,23 @@ namespace MuMech.UI
             KodeWindow.Label(rate, "Hz");
             w.Visible(rate, () => GuiUtils.ShowAdvancedWindowSettings);
 
-            if (w.IsHeadlessWindow)
-            {
-                // the window's width and its grip are looks
-                widgets.Refresh();
-                return;
-            }
-
-            // the bottom-right corner resizes the window, and fixes its width
-            rootSize = w.Root.GetComponent<LayoutElement>();
-            shownWidth = -1;
-            grip = ResizeGrip.Add(w, (width, _) => window.FixedWidth = Mathf.RoundToInt(width), () => window.WidthFixed = true);
-            // a Locked window keeps its size as well as its place: no grip, as no title bar drag
-            w.Visible(grip.gameObject, () => !window.WindowLocked);
+            // the bottom-right corner resizes the window, and fixes its width; a Locked window keeps its size as well as its place:
+            // no grip, as no title bar drag
+            width = w.ResizableWidth(v => window.FixedWidth = v, () => window.WidthFixed = true, () => !window.WindowLocked);
 
             widgets.Refresh();
         }
 
-        // the window's width: its values' (Auto), or the fixed one, also while the grip is dragged in Auto
-        void ApplyWidth()
-        {
-            if (!builtFixed && !grip.Dragging)
-            {
-                if (shownWidth == 0) return;
-                shownWidth = 0;
-                rootSize.minWidth = MinWidth;
-                rootSize.preferredWidth = -1;
-                return;
-            }
-            if (window.FixedWidth == 0) window.FixedWidth = Mathf.RoundToInt(Window.Root.rectTransform.rect.width);
-            if (window.FixedWidth == shownWidth) return;
-            shownWidth = window.FixedWidth;
-            rootSize.minWidth = rootSize.preferredWidth = shownWidth;
-        }
-
         protected override void BeforeSync()
         {
-            bool headless = IsHeadless;
-            // a headless window has no look to rebuild for (Compact, its width, click through): only its items
-            if (Changed() || !headless && (window.Compact != builtCompact || window.WidthFixed != builtFixed && !grip.Dragging ||
-                    window.ClickThrough != builtClickThrough))
+            if (Changed() || window.Compact != builtCompact || window.WidthFixed != builtFixed && !width.Dragging ||
+                window.ClickThrough != builtClickThrough)
             {
                 RebuildRequested = true;
                 return;
             }
-            if (!headless) ApplyWidth();
+            // the window's width: its values' (Auto), or the fixed one, also while the grip is dragged in Auto
+            width.Apply(builtFixed, MinWidth, () => window.FixedWidth, v => window.FixedWidth = v);
 
             if (Time.realtimeSinceStartup < nextRefresh) return;
             nextRefresh = Time.realtimeSinceStartup + 1f / Mathf.Max(1, window.refreshRate);

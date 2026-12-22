@@ -107,7 +107,8 @@ namespace MuMech.UI
             EditUi.Field(w, shape, Autopilot.TurnShapeExponent, 50, label: "#MechJeb_AscentPathEd_label10");
             KodeWindow.Label(shape, "%");
 
-            BuildPathPicture(w, r);
+            // the picture: atmosphere texture, planned path (red), flown trajectory (white)
+            KodeWindow.Picture(r, PictureWidth, PictureHeight, "PathPicture", surface => DrawPathPicture(w, surface));
         }
 
         // the label and the value the slider gives on one row, the slider on the next, across the window
@@ -157,12 +158,9 @@ namespace MuMech.UI
             public double Y(int i) => menu.Recorder.History[i].AltitudeASL;
         }
 
-        // the picture: atmosphere texture, planned path (red), flown trajectory (white)
-        void BuildPathPicture(KodeWindow w, IPart parent)
+        // what the picture's surface holds, in a drawn window
+        void DrawPathPicture(KodeWindow w, RectTransform surface)
         {
-            // a picture is a look: a headless window (the web page) shows the rows above it only
-            if (w.IsHeadlessWindow) return;
-            RectTransform surface = Graphs.Surface(KodeWindow.UI(parent), PictureWidth, PictureHeight, "PathPicture");
             surface.gameObject.AddComponent<UnityEngine.UI.RectMask2D>();
             var atmosphere = Graphs.Fill<UnityEngine.UI.RawImage>(surface, "Atmosphere");
             atmosphere.texture = MechJebModuleAscentClassicPathMenu.PathTexture;

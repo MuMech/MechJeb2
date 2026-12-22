@@ -213,19 +213,9 @@ namespace MuMech.UI
                     AscentPhase now = menu._autopilot.Phase;
                     return now == phase ? Tone.Good : now > phase ? Tone.Normal : Tone.Dim;
                 });
-                // the centring and the strike-through are the drawn label's look
-                if (KodeWindow.InHeadless(t)) continue;
-                // the label's text, its style written by the sync below
-                TMPro.TMP_Text text = KodeWindow.TextOf(t);
-                text.alignment = TMPro.TextAlignmentOptions.Center;
-                // read against the label's own style each frame, so a restyle that resets it is struck through again
-                w.AddSync(() =>
-                {
-                    bool s = menu._autopilot.Skips(phase);
-                    if (s == ((text.fontStyle & TMPro.FontStyles.Strikethrough) != 0)) return;
-                    if (s) text.fontStyle |= TMPro.FontStyles.Strikethrough;
-                    else text.fontStyle &= ~TMPro.FontStyles.Strikethrough;
-                });
+                // centred, and struck through while the ascent skips the phase
+                KodeWindow.AlignCenter(t);
+                w.StrikeWhen(t, () => menu._autopilot.Skips(phase));
             }
 
             KodeWindow.Tooltip(bar, () => menu.autopilotStatus + "\n" + menu._autopilot.Diagnostics);
@@ -260,23 +250,8 @@ namespace MuMech.UI
             KodeWindow.Tooltip(type, () => menu._autopilot.Enabled
                 ? KodeWindow.Loc("#MechJeb_NewUI_AscentTypeLocked") //The ascent type can't change while the ascent autopilot is engaged.
                 : KodeWindow.Loc("#MechJeb_NewUI_AscentTypeTooltip")); //Classic: the Classic Ascent Profile. PSG: Polynomial SQP Guidance (RSS/RO).
-            // locked: the group turns the cells' interaction off, and the cells fade themselves (their skin's disabled look); a
-            // headless choice refuses input while locked
-            if (KodeWindow.InHeadless(type))
-            {
-                w.EnableWhen(type, () => !menu._autopilot.Enabled);
-                return;
-            }
-            GameObject typeObject = KodeWindow.ObjectOf(type);
-            CanvasGroup group = typeObject.GetComponent<CanvasGroup>() ?? typeObject.AddComponent<CanvasGroup>();
-            bool locked = false;
-            w.AddSync(() =>
-            {
-                bool l = menu._autopilot.Enabled;
-                if (l == locked) return;
-                locked = l;
-                group.interactable = !l;
-            });
+            // locked: the choice refuses input, and its cells fade themselves (their skin's disabled look); its tooltip still shows
+            w.LockWhen(type, () => menu._autopilot.Enabled);
         }
 
         // ShowTargetingGUIElements
@@ -402,7 +377,7 @@ namespace MuMech.UI
             w.OnRelocalize(() => launchNames = null);
             // each entry's card in the open list (a drawn box's), and the chosen one's text on the row (its label's key is the header's too)
             if (choice != null) choice.EntryCard = (i, card) => card.Text(LaunchTooltips[(int)launchKinds[i]]);
-            if (!KodeWindow.InHeadless(choiceLabel)) KodeWindow.TextOf(choiceLabel).raycastTarget = true;
+            KodeWindow.CatchPointer(choiceLabel);
             KodeWindow.Tooltip(choiceLabel, () => LaunchTooltips[(int)Choice]);
             KodeWindow.Tooltip(choicePart, () => LaunchTooltips[(int)Choice]);
 

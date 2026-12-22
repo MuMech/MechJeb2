@@ -29,14 +29,7 @@ namespace MuMech.UI
         /// <summary>A horizontal group that does not take the free width of its row.</summary>
         public static IPart Group(IPart parent)
         {
-            // a headless window's group is a row node (taking no free width is its look)
-            if (KodeWindow.InHeadless(parent)) return SpecRecorders.Container(parent, SpecKinds.Row);
-            UIObject parentObject = KodeWindow.UI(parent);
-            Layout g = parentObject.Add<Layout>("Group");
-            g.Horizontal().ControlChildSize(true, true).ChildForceExpand(false, false).Spacing(4).ChildAlignment(TextAnchor.MiddleLeft);
-            g.Finish();
-            KodeWindow.RecordIn(parentObject, g.gameObject, KodeKit.Headless.SpecKinds.Row);
-            return KodeWindow.PartOf(g);
+            return KodeWindow.TightRow(parent);
         }
 
         /// <summary>
@@ -91,7 +84,7 @@ namespace MuMech.UI
         public static void AngleRow(KodeWindow w, IPart parent, Func<EditableAngle> angle, EditableAngle.Direction direction, bool ownRow = true,
             string label = null)
         {
-            string name = KodeWindow.ShownLabel(label ?? (KodeWindow.InHeadless(parent) ? SpecRecorders.LabelBefore(parent) : KodeWindow.LabelBefore(KodeWindow.UI(parent))));
+            string name = KodeWindow.ShownLabel(label ?? KodeWindow.LabelBeforeIn(parent));
             // with no name, the parts' own names (degrees, minutes, ...): never a bare unit
             string Named(string unit, string key) => name != null ? name + " " + unit : key;
             IPart row = ownRow ? KodeWindow.Row(parent) : parent;
@@ -105,7 +98,7 @@ namespace MuMech.UI
             string[] hemispheres = direction == EditableAngle.Direction.NS ? northSouth : eastWest;
             IPart hemisphere = w.Segmented(row, hemispheres, () => angle().Negative ? 1 : 0, i => angle().Negative = i == 1,
                 label: Named(direction == EditableAngle.Direction.NS ? "N/S" : "E/W", "#MechJeb_NewUI_Label_Hemisphere"));
-            if (!KodeWindow.InHeadless(hemisphere)) KodeWindow.UI(hemisphere).FlexibleLayout(0f, 0f);
+            KodeWindow.Flexible(hemisphere, false, false);
         }
 
         /// <summary>A wrapping text that changes (warnings, descriptions); re-laid out only when the text changes.</summary>
@@ -114,16 +107,13 @@ namespace MuMech.UI
             string shown = text();
             IPart part = KodeWindow.Paragraph(parent, string.IsNullOrEmpty(shown) ? " " : shown);
             if (warn) KodeWindow.ToneText(part, KodeWindow.Tone.Warn);
-            // a headless window's paragraph is its node's text
-            UIText p = KodeWindow.InHeadless(part) ? null : KodeWindow.TextOf(part).GetComponent<UIText>();
 
             w.AddSync(() =>
             {
                 string s = text();
                 if ((object)s == shown || s == shown) return;
                 shown = s;
-                if (p != null) p.Text(s);
-                else part.Node.Text = s;
+                KodeWindow.SetRawText(part, s);
             });
             return part;
         }

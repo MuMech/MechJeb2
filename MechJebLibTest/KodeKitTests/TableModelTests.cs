@@ -295,6 +295,33 @@ namespace MechJebLibTest.KodeKitTests
         }
 
         [Fact]
+        public void EachSyncTellsWhatDrawsTheTableOnceItIsDone()
+        {
+            // the drawn table pushes its cells then: after the cells are formatted, whether or not anything changed
+            int value = 1, synced = 0;
+            string seen = null;
+            var t = new TableModel(() => 1, (int r, int k, CharBuffer b, ref string u) => b.AppendInt(value));
+            t.AddColumn(0, "A").SortWith((a, b) => a.CompareTo(b));
+            t.Synced += () =>
+            {
+                synced++;
+                seen = t.Cell(0, 0).ToString();
+            };
+            t.Sync();
+            Assert.Equal(1, synced);
+            Assert.Equal("1", seen);
+            value = 2;
+            t.Sync();
+            Assert.Equal(2, synced);
+            Assert.Equal("2", seen);
+            t.Sync();
+            Assert.Equal(3, synced);
+            // a sort syncs the model itself
+            Assert.True(t.SortBy(0, ChangeSource.Agent));
+            Assert.Equal(4, synced);
+        }
+
+        [Fact]
         public void FormattingAllocatesNothingOnceTheBuffersExist()
         {
             var s = new Stats();

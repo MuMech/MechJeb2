@@ -103,8 +103,7 @@ namespace MuMech.UI
             TMPro.TMP_InputField maxAoA = EditFields.Field(w, aoa, () => Classic.MaxAoA.Text, s => Classic.MaxAoA.Text = s, 50,
                 () => Classic.MaxAoA.IsParsed, range: EditUi.Range(Classic.MaxAoA));
             IPart current = w.BoundLabel(aoa, "° (99.9°)", CurrentMaxAoA);
-            // the part is the label's cell
-            steer.Dim(KodeWindow.PartOf(maxAoA), current, () => !Classic.LimitAoA);
+            steer.Dim(maxAoA, current, () => !Classic.LimitAoA);
             IPart fadeout = OptionRows.Field(steer, "#MechJeb_Ascent_label24", Classic.AOALimitFadeoutPressure, "Pa", 60); //Dynamic Pressure Fadeout
             w.Visible(aoa, () => !psg);
             w.Visible(fadeout, () => !psg && Classic.LimitAoA);

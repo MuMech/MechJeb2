@@ -245,6 +245,95 @@ namespace MechJebLibTest.KodeKitTests
         }
 
         [Fact]
+        public void ATimeFieldIsANodeOnItsModelWhoseSetIsOneCommitAndRefusedWhileItIsOff()
+        {
+            WindowSpec spec = Headless(out CommitPath path);
+            double value = 60;
+            bool on = true;
+            SpecNode n = SpecRecorders.TimeField(spec.Root, "Lead time", () => value, x => value = x, KspCalendar.Kerbin, TimeFieldMode.Duration, true,
+                out TimeFieldModel model);
+            Assert.Equal("TimeField", n.Kind);
+            Assert.Equal("TimeField", n.Target.Kind);
+            Assert.Equal(StyleParts.Field, n.Part);
+            Assert.Same(model, n.Model);
+            Assert.Same(model, n.Target.Model);
+            Assert.Equal("Lead time", n.Target.Label);
+            Assert.True(model.AllowNone);
+            Assert.Equal(SpecNeeds.None, n.Missing);
+            int commits = 0;
+            path.Committed += _ => commits++;
+            Assert.Null(ControlActions.Run(n.Target, "set", new[] { "1:00:05" }));
+            Assert.Equal(3605, value);
+            Assert.Equal(1, commits);
+            n.EnableWhen(() => on);
+            on = false;
+            spec.Sync();
+            ControlActions.Run(n.Target, "set", new[] { "10" });
+            Assert.Equal(3605, value);
+        }
+
+        [Fact]
+        public void AWidgetOfItsOwnIsACustomNodeOnItsModelWithNoTarget()
+        {
+            WindowSpec spec = Headless(out _);
+            var split = new SplitButtonModel(new[] { MenuEntry.Item("Go", _ => { }) }) { Label = "Do" };
+            SpecNode n = SpecRecorders.Custom(spec.Root, split, "Do");
+            Assert.Equal(SpecKinds.Custom, n.Kind);
+            Assert.Same(split, n.Model);
+            Assert.Equal("Do", n.Text);
+            Assert.Null(n.Target);
+            Assert.Same(n, spec.Find(split));
+            Assert.Throws<ArgumentNullException>(() => SpecRecorders.Custom(spec.Root, null, null));
+            Assert.Single(spec.Root.Children);
+        }
+
+        [Fact]
+        public void ABreadcrumbIsACustomNodeWhosePartsFollowItsEnabledFunctionEachFrame()
+        {
+            WindowSpec spec = Headless(out _);
+            bool on = true;
+            var path = new BreadcrumbModel(4, () => on);
+            path.SetPath(new[] { "a", "b" });
+            SpecNode n = SpecRecorders.Breadcrumb(spec.Root, path);
+            Assert.Equal(SpecKinds.Custom, n.Kind);
+            Assert.Same(path, n.Model);
+            Assert.Null(n.Text);
+            spec.Sync();
+            int version = path.PartsVersion;
+            spec.Sync();
+            Assert.Equal(version, path.PartsVersion);
+            on = false;
+            spec.Sync();
+            Assert.NotEqual(version, path.PartsVersion);
+        }
+
+        [Fact]
+        public void ARangeSliderIsANodeOnItsModelNamedByTheLabelBeforeItAndRefusedWhileItIsOff()
+        {
+            WindowSpec spec = Headless(out _);
+            var value = new FloatRange(2, 8);
+            bool given = true, node = true;
+            SpecRecorders.Label(spec.Root, "Altitude:");
+            SpecNode n = SpecRecorders.RangeSlider(spec.Root, () => value, r => value = r, 0, 10, 1, 2, null, ScaleKind.Linear, () => given, out RangeSliderModel model);
+            Assert.Equal("RangeSlider", n.Kind);
+            Assert.Equal("RangeSlider", n.Target.Kind);
+            Assert.Equal(StyleParts.RangeSlider, n.Part);
+            Assert.Same(model, n.Model);
+            Assert.Same(model, n.Target.Model);
+            Assert.Equal("Altitude", n.Target.Label);
+            Assert.Equal(SpecNeeds.None, n.Missing);
+            Assert.True(model.SetThumb(0, 3, ChangeSource.Pointer));
+            Assert.Equal(3, value.Low);
+            n.EnableWhen(() => node);
+            node = false;
+            Assert.False(model.SetThumb(0, 4, ChangeSource.Pointer));
+            node = true;
+            given = false;
+            Assert.False(model.SetThumb(0, 4, ChangeSource.Pointer));
+            Assert.Equal(3, value.Low);
+        }
+
+        [Fact]
         public void ATableIsItsModelsNodeNamedByItsLabel()
         {
             WindowSpec spec = Headless(out _);
@@ -370,9 +459,8 @@ namespace MechJebLibTest.KodeKitTests
         sealed class NoView : IOutlineSource
         {
             public string TextOf(SpecNode n) => n.Value != null ? n.Value() : n.Text;
-            public bool Interior(IOutlineWriter j, SpecNode n, bool inRow, bool asNode) => false;
-            public bool Cells(IOutlineWriter j, SpecNode row) => false;
             public bool Shown(SpecNode n) => true;
+            public void Look(IOutlineWriter j, SpecNode n) => SpecOutline.WriteLook(j, n);
         }
 
         [Fact]
@@ -398,6 +486,120 @@ namespace MechJebLibTest.KodeKitTests
             // every control is placed once, by its ref
             for (int k = 0; k < i; k++) Assert.Equal(1, CountOf(json, "\"w1.c" + k + "\""));
             Assert.NotNull(n["section"]);
+        }
+
+        [Fact]
+        public void ASplitsNodeHoldsItsModelWhichIsOffWhileTheNodeOrItsCallerIs()
+        {
+            WindowSpec spec = Headless(out _);
+            bool on = true, group = true;
+            SpecNode panel = SpecRecorders.Container(spec.Root, SpecKinds.Panel);
+            panel.EnableWhen(() => group);
+            SpecNode n = SpecRecorders.Split(panel, 3, true, "id", null, null, () => on, out SplitModel model);
+            Assert.Equal(SpecKinds.Split, n.Kind);
+            Assert.Same(model, n.Model);
+            Assert.Equal(3, model.PanelCount);
+            Assert.True(model.Enabled);
+            on = false;
+            Assert.False(model.Enabled);
+            on = true;
+            group = false;
+            Assert.False(model.Enabled);
+        }
+
+        [Fact]
+        public void ASectionsSummaryIsAReadOutBesideItsBodyReadWhileItIsFolded()
+        {
+            WindowSpec spec = Headless(out _);
+            SpecNode n = SpecRecorders.Fold(spec.Root, SpecKinds.Section, "#Sec", new Disclosure<string>(), "w/#Sec", false, out FoldModel fold, () => "3 fairings");
+            Assert.Equal(new[] { SpecKinds.Panel, SpecKinds.Readout }, new[] { n.Children[0].Kind, n.Children[1].Kind });
+            Assert.Same(n.Children[0], n.Body);
+            Assert.False(n.Body.Shown);
+            Assert.True(n.Children[1].Shown);
+            Assert.Equal("3 fairings", n.Children[1].Value());
+            fold.Open(ChangeSource.Agent);
+            Assert.True(n.Body.Shown);
+        }
+
+        [Fact]
+        public void ADrawnSectionsSummaryComesBeforeItsBodyAsItsHeaderIsDrawnFirst()
+        {
+            WindowSpec spec = Headless(out _);
+            SpecNode n = SpecRecorders.Fold(spec.Root, SpecKinds.Section, "#Sec", new Disclosure<string>(), "w/#Sec", true, out _, () => "3 fairings");
+            SpecNode inBody = n.Body.Add(SpecKinds.Readout);
+            SpecNode summary = SpecRecorders.HeaderSummary(n);
+            Assert.Equal(new[] { summary, n.Body }, n.Children);
+            Assert.Equal("3 fairings", summary.Value());
+            Assert.Same(n.Body, inBody.Parent);
+            // a section with no summary has none, whatever its body holds
+            SpecNode plain = SpecRecorders.Fold(spec.Root, SpecKinds.Section, "#B", new Disclosure<string>(), "w/#B", true, out _);
+            plain.Body.Add(SpecKinds.Readout);
+            Assert.Null(SpecRecorders.HeaderSummary(plain));
+            Assert.Equal(new[] { plain.Body }, plain.Children);
+        }
+
+        [Fact]
+        public void AMasterDetailsListIsAChoiceOfOptionsWhoseCommitIsNoEditToSave()
+        {
+            WindowSpec spec = Headless(out CommitPath path);
+            int picked = -1;
+            string[] names = { "Circularize", "Hohmann" };
+            SpecNode n = SpecRecorders.MasterList(spec.Root, names.Length, i => names[i], () => picked, v => picked = v, "Operations", out ChoiceModel model);
+            Assert.Equal("MasterDetail", n.Kind);
+            Assert.Same(model, n.Model);
+            Assert.Contains(n.Target, path.Targets);
+            Assert.Same(model, n.Target.Model);
+            Assert.False(n.Target.Persist);
+            Assert.Equal("Operations", n.Target.Label);
+            Assert.Equal(names, model.ItemLabels);
+            Assert.Equal(PartRole.Option, model.ItemRole);
+            Assert.Equal(StyleParts.ListRow, model.ItemStyle);
+            Assert.Equal(SpecNeeds.None, n.Missing);
+            // nothing is chosen at first; a pick goes through the target
+            Assert.False(model.IsOn(0));
+            model.Select(1, ChangeSource.Agent);
+            Assert.Equal(1, picked);
+            // changed elsewhere: the model follows at the window's next update
+            picked = 0;
+            spec.Sync();
+            Assert.True(model.IsOn(0));
+            // a disabled node takes no pick
+            n.EnableWhen(() => false);
+            model.Select(1, ChangeSource.Agent);
+            Assert.Equal(0, picked);
+        }
+
+        [Fact]
+        public void ACanvasNodeHoldsTheModelItIsDrawnFrom()
+        {
+            WindowSpec spec = Headless(out _);
+            var view = new ViewportModel(0, 100, 10);
+            SpecNode graph = SpecRecorders.Canvas(spec.Root, view);
+            Assert.Equal(SpecKinds.Canvas, graph.Kind);
+            Assert.Same(view, graph.Model);
+            Assert.Null(graph.Part);
+            Assert.Null(graph.Text);
+            Assert.Same(spec.Root, graph.Parent);
+            Assert.Equal(SpecNeeds.None, graph.Missing);
+            var nodes = new CanvasModel(new CanvasNode[0], new CanvasLink[0], null, null, null, null);
+            Assert.Equal(StyleParts.CanvasArea, SpecRecorders.Canvas(spec.Root, nodes, StyleParts.CanvasArea).Part);
+            // a canvas is drawn from its model: none is an error, not an empty picture
+            Assert.Throws<ArgumentNullException>(() => SpecRecorders.Canvas(spec.Root, null));
+            Assert.Equal(2, spec.Root.Children.Count);
+        }
+
+        [Fact]
+        public void AFormsNodeHoldsItsModelAndItsTargetNamedByItsLabel()
+        {
+            WindowSpec spec = Headless(out CommitPath path);
+            SpecNode n = SpecRecorders.Form(spec.Root, "#Form", out FormModel model);
+            Assert.Equal("Form", n.Kind);
+            Assert.Same(model, n.Model);
+            Assert.Same(model.Target, n.Target);
+            Assert.Contains(model.Target, path.Targets);
+            Assert.Equal("#Form", n.Text);
+            Assert.Equal("#Form", model.Target.Label);
+            Assert.Equal(SpecNeeds.None, n.Missing);
         }
 
         [Fact]

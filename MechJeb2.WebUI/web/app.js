@@ -156,7 +156,9 @@ function ctlOf(c) {
       const b = el("button");
       ui = el("ui-toggle", { class: "ctl chip" }, b);
       ui.addEventListener("pressedchange", e => actOn(c, "set", [e.detail.value]));
-      set = c => { ui.pressed = c.value === "true"; b.textContent = c.label || ""; b.disabled = !!c.disabled; };
+      const icon = c.icon != null ? iconEl(c.icon) : null;
+      if (icon) { b.append(icon); b.classList.add("iconbtn"); }
+      set = c => { ui.pressed = c.value === "true"; if (!icon) b.textContent = c.label || ""; b.disabled = !!c.disabled; };
       break;
     }
     case "switch": case "checkbox": {
@@ -259,8 +261,57 @@ function ctlOf(c) {
       };
       return finish(c, ui, set);
     }
+    case "slider": {
+      const [lo, hi] = (c.range || "").split("..").map(numberOf);
+      if (numberOf(c.value) === null || lo === undefined || lo === null || hi === undefined || hi === null || !(hi > lo)) return textCtl(c);
+      // a logarithmic slider's track is in decades, as the game's
+      const log = !!c.log && lo > 0, to = v => (log ? Math.log10(v) : v), from = v => (log ? 10 ** v : v);
+      const input = el("input", { type: "range", min: to(lo), max: to(hi), step: "any" });
+      ui = el("div", { class: "ctl slider" }, input);
+      // while it is dragged the game follows a few times a second, and the game's value doesn't move the knob under the pointer
+      let sent = 0, held = false;
+      const send = () => { sent = Date.now(); actOn(c, "set", [+from(+input.value).toPrecision(6)]); };
+      input.addEventListener("pointerdown", () => { held = true; });
+      for (const e of ["pointerup", "pointercancel", "blur"]) input.addEventListener(e, () => { held = false; });
+      input.addEventListener("input", () => { if (Date.now() - sent > 150) send(); });
+      input.addEventListener("change", send);
+      set = c => {
+        const v = numberOf(c.value);
+        if (!held && v !== null) input.value = String(to(log ? Math.max(lo, v) : v));
+        input.disabled = !!c.disabled;
+      };
+      return finish(c, ui, set, input);
+    }
+    case "meter": {
+      if (c.shown == null) break;
+      // its label, a bar filled to its fraction (none: not available) and its value, as the game draws it
+      const label = el("span", { class: "meter-label" }), fill = el("span", { class: "meter-fill" }), shown = el("span", { class: "meter-value" });
+      ui = el("div", { class: "ctl meter" }, label, el("span", { class: "meter-bar" }, fill), shown);
+      set = c => {
+        label.textContent = c.label || "";
+        shown.textContent = c.shown || "";
+        fill.style.width = Math.max(0, Math.min(1, c.fraction || 0)) * 100 + "%";
+      };
+      return finish(c, ui, set);
+    }
+    case "table": {
+      ui = el("table", { class: "ctl mtable" });
+      set = c => drawTable(ui, c);
+      return finish(c, ui, set);
+    }
+    case "items": {
+      // a list: a click selects its row
+      ui = el("div", { class: "ctl listbox", role: "listbox" });
+      let last = -1;
+      set = c => {
+        const items = c.items || [];
+        last = itemIndex(items, c.value, last);
+        listRows(ui, items, i => { last = i; actOn(c, "select", ["#" + i]); }, last);
+      };
+      return finish(c, ui, set);
+    }
     // a shortcut's key: its key names (RightControl+Y), set as text
-    case "text": case "time": case "inline": case "key": case "slider": case "range":
+    case "text": case "time": case "inline": case "key": case "range":
       return textCtl(c);
   }
   if (!ui) {
@@ -279,6 +330,63 @@ function ctlOf(c) {
     }
   }
   return finish(c, ui, set);
+}
+
+// A table: its headers (the control's items), a row per line of its value, its cells split by tabs, each column on the game's side
+// (align: r, l or c). mark is the row the game highlights; a row picked in the game ends with "(selected)". Only what changed is written.
+function drawTable(t, c) {
+  const items = c.items || [], align = c.align || "";
+  const lines = c.value ? String(c.value).split("\n") : [];
+  while (t.rows.length > lines.length + 1) t.deleteRow(-1);
+  while (t.rows.length < lines.length + 1) t.insertRow();
+  const fill = (tr, texts, tag) => {
+    while (tr.cells.length > texts.length) tr.lastElementChild.remove();
+    texts.forEach((s, i) => {
+      let cell = tr.cells[i];
+      if (!cell) tr.append(cell = document.createElement(tag));
+      const side = align[i] === "l" ? "left" : align[i] === "c" ? "center" : "right";
+      if (cell.dataset.side !== side) cell.dataset.side = side;
+      if (cell.textContent !== s) cell.textContent = s;
+    });
+  };
+  fill(t.rows[0], items.map(s => s.trim()), "th");
+  lines.forEach((line, i) => {
+    const cells = line.split("\t"), picked = cells.length > items.length && cells[cells.length - 1] === "(selected)";
+    if (picked) cells.pop();
+    const tr = t.rows[i + 1];
+    fill(tr, cells.map(s => s.replace(/ +/g, " ")), "td");
+    tr.classList.toggle("marked", picked || c.mark === i);
+  });
+}
+
+// The rows of a list box, made again only when its items change; the selected one marked
+function listRows(box, items, press, selected = -1) {
+  const key = items.join("\u0001");
+  if (box.dataset.key !== key) {
+    box.dataset.key = key;
+    box.replaceChildren(...items.map((it, i) => {
+      const b = el("button", { type: "button", role: "option" }, it);
+      b.addEventListener("click", () => press(i));
+      return b;
+    }));
+  }
+  [...box.children].forEach((b, i) => b.setAttribute("aria-selected", i === selected ? "true" : "false"));
+}
+
+// a text's or a control's tone in the game (good, warn, bad, caution, dim; none: normal)
+function setTone(e, tone) {
+  if (tone) { if (e.dataset.tone !== tone) e.dataset.tone = tone; } else if ("tone" in e.dataset) delete e.dataset.tone;
+}
+
+// the element a control takes its place in a row with: ui-button and ui-toggle draw no box, their button does
+const itemOf = ui => (ui.localName === "ui-button" || ui.localName === "ui-toggle" ? ui.firstElementChild : ui);
+
+// how an element sits in its row or column: w its width there, grow it takes the width left, its text's side, its text wrapped
+function sit(e, look) {
+  if (look.w > 0) { e.style.setProperty("--w", look.w + "px"); e.classList.add("sz"); }
+  if (look.grow) e.classList.add("grow");
+  if (look.align) e.dataset.side = look.align;
+  if (look.wrap) e.classList.add("wraps");
 }
 
 // a text field: the game gets it when it's committed (Enter, or leaving it typed in and different from the game's value); from
@@ -314,26 +422,35 @@ function textCtl(c) {
 function finish(c, ui, set, named) {
   const err = el("div", { class: "err", hidden: true });
   if (c.style) ui.dataset.mj = c.style;
-  // a field as wide as the game draws it, its digits on the right as the game shows them
-  if (c.width && fieldKinds.has(c.kind)) { ui.style.width = c.width + "px"; ui.classList.add("sized"); }
-  // a button's width in the game, its share of a row (ui-button draws no box: its button is the row's item)
-  if (c.width) ui.style.setProperty("--w", c.width + "px");
+  // its width in the game, and how it sits there (a switch, a check box and an icon button have their own size)
+  const item = itemOf(ui), look = c.look || {};
+  if (c.kind !== "switch" && c.kind !== "checkbox" && !item.classList.contains("iconbtn")) sit(item, { ...look, w: c.width });
+  // a check box or a switch in a column wider than it: the column's room is after it
+  const own = c.kind === "switch" ? 25 : 16;
+  if (ui.classList.contains("tick") && c.width > own + 4) ui.style.marginInlineEnd = c.width - own + "px";
+  if (fieldKinds.has(c.kind) || c.kind === "key") ui.classList.add("fieldbox");
+  // the longest text a read-out is sized for keeps its width as the value changes
+  // a number on the right of its field, as the game shows it
   if (fieldKinds.has(c.kind) && numberOf(c.value) !== null) ui.classList.add("num");
   if (c.id === "Close") ui.classList.add("close");
   let drawn = false;
   return {
-    el: ui, err, kind: c.kind, items: c.items || null,
-    update: c => {
+    el: ui, err, kind: c.kind, items: c.items || null, seen: [],
+    update(c) {
       // a snapshot from before the person's act leaves the value shown (the next one brings the game's answer); a control just
       // built shows it all the same, as it shows nothing yet
       if (!drawn || !olderThanAct(c.ref)) set(c);
       drawn = true;
       (named || ui).setAttribute("aria-label", c.label || iconText(c));
       ui.title = c.error || c.description || "";
-      ui.classList.toggle("disabled", !!c.disabled);
-      ui.classList.toggle("has-err", !!c.error);
+      item.classList.toggle("disabled", !!c.disabled);
+      item.classList.toggle("faded", !!c.faded);
+      item.classList.toggle("has-err", !!c.error);
+      setTone(item, c.tone);
       err.textContent = c.error || "";
       err.hidden = !c.error;
+      // what its row shows of it (its label's tone, a field off with its switch)
+      for (const f of this.seen) f(c);
     },
   };
 }
@@ -402,7 +519,9 @@ function apply(snap) {
       held.styles = w.styles || null;
       held.width = w.width || null;
       held.widths = w.widths || null;
+      held.looks = w.looks || null;
       held.icons = w.icons || null;
+      held.parts = w.parts || null;
       held.view = null;
     } else for (const c of w.controls || []) {
       held.controls.set(c.ref, c);
@@ -424,10 +543,11 @@ function build(held) {
   if (held.width) box.style.width = held.width + "px";
   const title = el("span", { class: "title" });
   const head = el("div", { class: "head" }, title);
-  // a headless window (shown in this page only, no view in the game): no title bar, width or widths of the game's; its own CSS
-  // layout (.win.headless), and the page's buttons in its title row: back to the game's screen, and ✕
+  // a headless window (shown in this page only, no view in the game): as wide as what it holds (.win.headless), and the page's buttons in its title row, after its own: back to the game's screen, and ✕
+  const headBtns = [];
+  // a window the bridge gives no width for is as wide as what it holds too
+  if (!held.width) box.classList.add("headless");
   if (held.head.headless) {
-    box.classList.add("headless");
     const id = held.head.id;
     const hb = (text, tip, run) => {
       const b = el("button", { class: "hbtn headbtn", title: tip }, text);
@@ -435,7 +555,7 @@ function build(held) {
       b.addEventListener("pointerdown", e => e.stopPropagation());
       return b;
     };
-    head.append(hb("Game", "Show this window in the game", menu.showInGame), hb("✕", "Close", menu.close));
+    headBtns.push(hb("Game", "Show this window in the game", menu.showInGame), hb("✕", "Close", menu.close));
   }
   const body = el("div", { class: "body" });
   box.append(head, body);
@@ -443,38 +563,77 @@ function build(held) {
   const place = ref => {
     const c = held.controls.get(ref);
     if (!c || v.ctls.has(ref)) return null;
-    const x = ctlOf({ ...c, style: held.styles?.[ref], width: held.widths?.[ref], icon: held.icons?.[ref] });
+    // a mark on a picture (a map's icon): a button with nothing to show
+    if (c.kind === "button" && !c.label && !c.description && held.icons?.[ref] == null) { skip(ref); return null; }
+    const x = ctlOf({ ...c, style: held.styles?.[ref], width: held.widths?.[ref], look: held.looks?.[ref], icon: held.icons?.[ref] });
     v.ctls.set(ref, x);
     return x;
   };
+  // a control known, drawn by something else or not at all
+  const skip = ref => { if (held.controls.has(ref) && !v.ctls.has(ref)) v.ctls.set(ref, { el: null, err: null, update() {} }); };
+  const skipAll = n => {
+    if (typeof n === "string") skip(n);
+    else if (Array.isArray(n)) n.forEach(skipAll);
+    else if (n && typeof n === "object") Object.values(n).forEach(x => { if (typeof x === "object") skipAll(x); });
+  };
+  const isTick = ref => typeof ref === "string" && ["switch", "checkbox"].includes(held.controls.get(ref)?.kind);
   const nodes = (list, into) => { for (const n of list || []) { const e = node(n); if (e) into.append(e); } };
   const group = (cls, list) => {
     const g = el("div", { class: cls });
     nodes(list, g);
     if (g.childElementCount === 0) return null;
-    // a row of one is that one
-    if (cls === "lrow" && g.childElementCount === 1 && !g.firstElementChild.classList.contains("err")) return g.firstElementChild;
+    // the text right after a switch or a check box is its label: a click on it is one on the control
+    if (list && isTick(list[0]) && list[1]?.text != null && g.children[1]) labelOf(list[0], g.children[1]);
     return g;
   };
+  function labelOf(ref, text) {
+    const x = v.ctls.get(ref);
+    if (!x || !x.el) return;
+    text.classList.add("ticklabel");
+    text.addEventListener("click", () => { if (!held.controls.get(ref)?.disabled) x.el.click(); });
+    const own = text.dataset.tone;
+    x.seen.push(c => { setTone(text, c.tone || own); text.classList.toggle("disabled", !!c.disabled); text.classList.toggle("faded", !!c.faded); if (c.description) text.title = c.description; });
+  }
+  // a row's or a column's place in the row it is in
+  const placed = (g, n) => { if (g) { if (n.w > 0) { g.style.setProperty("--w", n.w + "px"); g.classList.add("sz"); } if (n.grow) g.classList.add("grow"); } return g; };
   function node(n) {
     if (typeof n === "string") {
+      // a map is the game's picture: a note in its place
+      const pc = held.controls.get(n);
+      if (pc && pc.kind === "orbit") { skip(n); return el("div", { class: "picture" }, (pc.label ? pc.label + ": " : "") + "drawn in the game"); }
       const x = place(n);
       if (!x) return null;
       // with the game's error, which takes a line of its own when shown (the cell is no box: the control sits in the row itself)
       return el("div", { class: "cell" }, x.el, x.err);
     }
-    if (n.text != null) return el("div", { class: "txt" }, n.text);
-    if (n.header != null) return el("div", { class: "hdr" }, n.header);
+    if (n.text != null || n.header != null) {
+      const t = n.text != null ? el("div", { class: "txt" }, n.text) : el("div", { class: "hdr" }, n.header);
+      sit(t, n);
+      setTone(t, n.tone);
+      return t;
+    }
+    if (n.space) { const s = el("div", { class: "space" }); sit(s, n); return s; }
     if (n.rule) return el("hr");
-    if (n.row) return group("lrow", n.row);
-    if (n.col) return group("lcol", n.col);
+    if (n.row) return placed(group(n.wrap ? "lrow flow" : "lrow", n.row), n);
+    if (n.col) return placed(group("lcol", n.col), n);
     if (n.grid) {
-      // as many columns as the game's cells fit, at their width there
       const g = group("lgrid", n.grid);
       const first = n.grid.find(x => typeof x === "string");
       const w = first && held.widths?.[first];
-      if (g && w) g.style.gridTemplateColumns = `repeat(auto-fill, minmax(${Math.max(24, w - 4)}px, 1fr))`;
+      // the game's columns, else as many as its cells fit, at their width there
+      if (g && n.cols > 0) g.style.gridTemplateColumns = `repeat(${n.cols}, minmax(0, 1fr))`;
+      else if (g && w) g.style.gridTemplateColumns = `repeat(auto-fill, minmax(${Math.max(24, w - 4)}px, 1fr))`;
       return g;
+    }
+    // what is part of a picture the page doesn't draw (a graph's axis labels)
+    if (n.picture) { skipAll(n.picture); return null; }
+    // what a list adds from (a registry): a click adds the row at the list's end
+    if (n.sources != null) {
+      const s = el("div", { class: "listbox sources", role: "listbox" });
+      const list = v.ctls.get(n.sources);
+      if (!list || !list.el) return null;
+      list.seen.push(c => listRows(s, c.sources || [], i => actOn(c, "add", ["#" + i])));
+      return s;
     }
     if (n.popover) return group("popover", n.popover);
     if (n.frame) return group("frame", n.frame);
@@ -484,8 +643,34 @@ function build(held) {
       // a container (a table grid, a split, a scroll or item list) is what it holds: its own value (the whole table's text, the
       // panels' sizes, the scroll position) is left out; another control (a list with rows) is drawn above them
       const c = held.controls.get(n.box);
-      const container = c && ["table", "split", "scroll", "items"].includes(c.kind);
-      if (container) v.ctls.set(n.box, { el: null, err: null, update() {} });
+      // a table is drawn whole from its own headers and rows; its cells' read-outs and headers' buttons are it
+      if (c && c.kind === "table" && (c.items || []).length) {
+        const x = place(n.box);
+        skipAll(n.items);
+        return x && el("div", { class: "cell" }, x.el, x.err);
+      }
+      // a map is the game's picture: a note in its place, its toolbar once
+      if (c && c.kind === "orbit") {
+        skip(n.box);
+        skipAll(n.items);
+        return el("div", { class: "picture" }, (c.label ? c.label + ": " : "") + "drawn in the game");
+      }
+      // a list with a check box per row: its rows, a click on a row's name selects it
+      if (c && c.kind === "items") {
+        const names = [], rows = el("div", { class: "listbox rows" });
+        skip(n.box);
+        nodes(n.items, rows);
+        if (!rows.childElementCount) return null;
+        for (const r of rows.children) names.push([...r.children].find(e => e.classList.contains("txt")));
+        names.forEach((t, i) => t?.addEventListener("click", () => actOn(c, "select", ["#" + i])));
+        v.ctls.get(n.box).update = c => {
+          const k = (c.items || []).indexOf(c.value);
+          [...rows.children].forEach((r, i) => r.classList.toggle("marked", i === k));
+        };
+        return rows;
+      }
+      const container = c && ["split", "scroll"].includes(c.kind);
+      if (container) skip(n.box);
       const x = container ? null : place(n.box);
       const items = group("box-items", n.items);
       if (!x) return items;
@@ -508,31 +693,64 @@ function build(held) {
   function table(n) {
     const cols = Math.max(1, ...n.table.map(r => r.cells.length));
     const t = el("div", { class: "ltable" });
-    t.style.gridTemplateColumns = Array.from({ length: cols }, (_, i) => (i === n.flex ? "minmax(min(7em, 40%), 1fr)" : "minmax(0, max-content)")).join(" ");
+    // with no column taking the rest, a meter still spans the window: an empty column does
+    const spare = !(n.flex >= 0 && n.flex < cols) && n.table.some(r => r.control != null) ? " 1fr" : "";
+    t.style.gridTemplateColumns = Array.from({ length: cols }, (_, i) => (i === n.flex ? "minmax(min-content, 1fr)" : "minmax(min-content, max-content)")).join(" ") + spare;
     // each cell at its own row and column: a row with fewer cells ends its line, as in the game
     let row = 0;
     for (const r of n.table) {
-      const cells = r.cells.map(list => { const c = el("div", { class: "tcell" }); nodes(list, c); return c; });
-      // a row that is a control itself (a meter's bar): in its first empty cell, as the game draws the bar between label and value
+      // a row that is a control itself (a meter): its label, bar and value, across the columns
       const own = r.control != null ? place(r.control) : null;
-      if (own) (cells.find(c => c.childElementCount === 0) || cells[cells.length - 1] || t).append(own.el);
+      if (own) {
+        own.el.style.gridRow = String(++row);
+        own.el.style.gridColumn = "1 / -1";
+        t.append(own.el);
+        continue;
+      }
+      const cells = r.cells.map(list => {
+        const c = el("div", { class: "tcell" });
+        nodes(list, c);
+        // a cell's only control or text takes the cell
+        if (c.childElementCount === 1) c.classList.add("one");
+        return c;
+      });
       if (cells.every(c => c.childElementCount === 0)) continue;
+      tick(r, cells);
       row++;
       cells.forEach((c, i) => { c.style.gridRow = String(row); c.style.gridColumn = cells.length === 1 ? "1 / -1" : String(i + 1); });
       t.append(...cells);
     }
     return t.childElementCount ? t : null;
   }
+  // a property row that starts with a switch: its label is the switch's, and what it sets (the field and its unit) is dimmed while off
+  function tick(r, cells) {
+    const ref = r.cells[0]?.[0];
+    if (!isTick(ref)) {
+      // a row the game fades: its label and unit with its control
+      const x = v.ctls.get(r.cells.flat().find(n => typeof n === "string"));
+      if (x?.el) x.seen.push(c => { for (const e of cells) e.classList.toggle("off", !!c.faded); });
+      return;
+    }
+    const x = v.ctls.get(ref), label = cells[1]?.querySelector(".txt");
+    if (!x || !x.el) return;
+    if (label) labelOf(ref, label);
+    const rest = cells.slice(2);
+    if (rest.length) x.seen.push(c => { for (const e of rest) e.classList.toggle("off", c.value !== "true"); });
+  }
   if (held.layout) {
     nodes(held.layout, body);
+    // the controls that are part of another one (a table's cells, a list's rows): drawn by it
+    skipAll(held.parts);
     for (const ref of held.order) { const x = place(ref); if (x) body.append(el("div", { class: "cell" }, x.el, x.err)); }
   } else {
     for (const ref of held.order) {
       const c = held.controls.get(ref), x = place(ref);
       const wide = c.kind === "button" || c.kind === "disclosure" || !c.label;
-      body.append(el("div", { class: "lrow" }, wide ? null : el("div", { class: "txt" }, c.label), x.el), x.err);
+      if (!x) continue;
+      body.append(el("div", { class: "lrow" }, wide ? null : el("div", { class: "txt grow" }, c.label), x.el), x.err);
     }
   }
+  head.append(...headBtns);
   return v;
 }
 
@@ -608,6 +826,11 @@ function render() {
   }
   if (fresh.length) placeWindows(main, fresh);
   else fitMain(main);
+  // a headless window follows what it holds, but doesn't shrink as its values change: only a new layout makes it narrower
+  for (const [, held] of windows) if (!held.width && !held.view.box.hidden) {
+    const w = held.view.box.offsetWidth;
+    if (w > (held.view.wide || 0)) { held.view.wide = w; held.view.box.style.setProperty("--minw", w + "px"); }
+  }
 }
 
 // The game's dialog (a confirmation, a prompt, a message), as a ui-sdk alert dialog. While it is open the game takes acts only
