@@ -58,9 +58,6 @@ env:
   # from GitHub's own per-workflow run number (which would also count PR and non-dev runs).
   DEV_BUILD_BASE: 1791
   DEV_BUILD_BASE_SHA: 16fc9bf7c51368c4cb7cf4061d49f67d67e2a86f
-  # Range advertised in the dev builds' CKAN entries; matches the KSP version build.yml itself targets.
-  KSP_VERSION_MIN: '1.12.0'
-  KSP_VERSION_MAX: '1.12.90'
 
 jobs:
   build:
@@ -242,6 +239,41 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
+  # Checks the CKAN metadata that publish-ckan-dev-repo makes from .github/ckan/packages.json, on this build's files: it follows
+  # CKAN's schema, and each file of the zip is installed by exactly one package. Not run for a release (workflow_call), whose
+  # CKAN package is made by CKAN's own bot.
+  ckan-metadata:
+    needs: build
+    if: ${{ github.event_name == 'pull_request' || github.event_name == 'push' || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      CKAN_SHA: c0650d4502b1aa718d6cb1cf68fa7ec1d7fd678b # the CKAN commit whose schema is used
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download the build
+        uses: actions/download-artifact@v8
+        with:
+          name: MechJeb2-${{ needs.build.outputs.label }}
+          path: package
+
+      # the version and the download are made up: a pull request's build has neither
+      - name: Make the metadata
+        run: |
+          bash .github/scripts/make-ckan.sh 0.0.0.0-0 https://github.com/MuMech/MechJeb2/releases/download/none/none.zip 1 "$(printf '0%.0s' {1..64})" ckan
+          cat ckan/*.ckan
+
+      - name: Check it against CKAN's schema
+        run: |
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o CKAN.schema "https://raw.githubusercontent.com/KSP-CKAN/CKAN/$CKAN_SHA/CKAN.schema"
+          pipx run --spec check-jsonschema==0.40.0 check-jsonschema --schemafile CKAN.schema ckan/*.ckan
+
+      - name: Check that each file is in exactly one package
+        run: python3 .github/scripts/check-ckan-files.py ckan package
+
   # Publishes every dev build as a public pre-release (dev-<AssemblyFileVersion>-<build>) and keeps the most recent ones.
   # No concurrency group: a group holds one pending job, and the next job to queue cancels it, even when the pending job
   # is the newer commit's (queue: max avoids that, but act refuses it: nektos/act#6095). So these jobs can overlap and
@@ -320,7 +352,7 @@ jobs:
   # client). Rebuilt from scratch each run from whichever dev-<version>-<build> releases are still live (see KEEP
   # in publish-dev above), so it never lists a build whose download link has already been pruned away.
   publish-ckan-dev-repo:
-    needs: [build, publish-dev]
+    needs: [publish-dev, ckan-metadata]
     if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -333,15 +365,17 @@ jobs:
       cancel-in-progress: false
     env:
       GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }} # this job has no checkout, so gh can not get the repository from a git directory
+      GH_REPO: ${{ github.repository }}
     steps:
+      - uses: actions/checkout@v7
+
       - name: Build the CKAN dev repository
         run: |
           repo_dir="$RUNNER_TEMP/MechJeb2-dev"
           rm -rf "$repo_dir"
           mkdir -p "$repo_dir"
 
-          # every dev build still published (see KEEP in publish-dev): each becomes one .ckan entry below
+          # every dev build still published (see KEEP in publish-dev): each gets the packages of .github/ckan/packages.json below
           tags=$(gh release list --exclude-drafts --limit $((KEEP + 20)) --json tagName --jq \
             "[.[].tagName | select(test(\"^dev-[0-9.]+-[0-9]+\$\"))] | .[]")
 
@@ -349,40 +383,10 @@ jobs:
             IFS=- read -r _ version build <<< "$tag"
             # GitHub computes this sha256 itself at upload time, no need to download the zip to hash it
             # the publish-dev job of a later merge may delete the oldest builds while this runs (KEEP): leave those out
-            asset=$(gh release view "$tag" --json assets --jq '.assets[0] | "\(.name)\t\(.url)\t\(.size)\t\(.digest)"') ||
+            asset=$(gh release view "$tag" --json assets --jq '.assets[0] | "\(.url)\t\(.size)\t\(.digest)"') ||
               { echo "::notice::$tag was deleted while this job ran"; continue; }
-            IFS=$'\t' read -r asset_name asset_url asset_size asset_digest <<< "$asset"
-            sha256=$(printf '%s' "${asset_digest#sha256:}" | tr a-f A-F)
-
-            jq -n \
-              --arg version "$version-$build" \
-              --arg download "$asset_url" \
-              --argjson size "$asset_size" \
-              --arg sha256 "$sha256" \
-              --arg ksp_min "$KSP_VERSION_MIN" \
-              --arg ksp_max "$KSP_VERSION_MAX" \
-              '{
-                spec_version: "v1.34",
-                identifier: "MechJeb2-dev",
-                name: "MechJeb 2 - DEV RELEASE",
-                abstract: "Anatid Robotics and Multiversal Mechatronics proudly presents the first flight assistant autopilot: MechJeb",
-                author: "sarbian",
-                license: "GPL-3.0",
-                ksp_version_min: $ksp_min,
-                ksp_version_max: $ksp_max,
-                provides: ["MechJeb2"],
-                conflicts: [{name: "MechJeb2"}, {name: "MechJeb2-RO"}],
-                install: [{find: "MechJeb2", install_to: "GameData"}],
-                resources: {
-                  ci: "https://github.com/MuMech/MechJeb2/actions/workflows/build.yml",
-                  homepage: "https://forum.kerbalspaceprogram.com/index.php?/topic/154834-*",
-                  repository: "https://github.com/MuMech/MechJeb2/"
-                },
-                version: $version,
-                download: $download,
-                download_size: $size,
-                download_hash: {sha256: $sha256}
-              }' > "$repo_dir/MechJeb2-dev-$version-$build.ckan"
+            IFS=$'\t' read -r asset_url asset_size asset_digest <<< "$asset"
+            bash .github/scripts/make-ckan.sh "$version-$build" "$asset_url" "$asset_size" "${asset_digest#sha256:}" "$repo_dir"
           done
 
           count=$(find "$repo_dir" -name '*.ckan' | wc -l)
