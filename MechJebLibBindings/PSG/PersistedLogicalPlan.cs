@@ -20,6 +20,10 @@ namespace MechJebLibBindings.PSG
 
         [UsedImplicitly]
         [Persistent]
+        public double MinRadius;
+
+        [UsedImplicitly]
+        [Persistent]
         public int KSPStage;
 
         [UsedImplicitly]
@@ -35,13 +39,17 @@ namespace MechJebLibBindings.PSG
             AllowShutdown = stage.AllowShutdown;
             Unguided      = stage.Unguided;
             Spinup        = stage.Spinup;
+            MinRadius     = stage.MinRadius;
             KSPStage      = stage.KSPStage;
             StageType     = stage.StageType;
         }
 
         // SkipToNextBurn is not persisted, LogicalPlan.Sanitize() recomputes it
         public LogicalPlanStage ToLogicalPlanStage() =>
-            new LogicalPlanStage { AllowShutdown = AllowShutdown, Unguided = Unguided, Spinup = Spinup, KSPStage = KSPStage, StageType = StageType };
+            new LogicalPlanStage
+            {
+                AllowShutdown = AllowShutdown, Unguided = Unguided, Spinup = Spinup, MinRadius = MinRadius, KSPStage = KSPStage, StageType = StageType
+            };
     }
 
     // KSP ConfigNode persistence for the LogicalPlan, which lives in MechJebLib and can't see the KSP attributes.

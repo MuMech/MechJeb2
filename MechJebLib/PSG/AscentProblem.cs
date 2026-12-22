@@ -103,6 +103,8 @@ namespace MechJebLib.PSG
 
             ci = HandoverConstraints(f, j, ci);
 
+            ci = MinRadiusConstraints(f, j, ci);
+
             ci = ControlNormConstraints(f, j, ci);
 
             for (int p = 0; p < _optimizer.Phases.Count; p++)
@@ -267,6 +269,28 @@ namespace MechJebLib.PSG
                     Dual rm = rd.magnitude;
 
                     return 2 * DualV3.Dot(vr, ar) / vr.sqrMagnitude + LogDensitySlope(rm, problem.RBody, problem.H0) * DualV3.Dot(rd, vd) / rm;
+                }
+            }
+
+            return ci;
+        }
+
+        // The distance from the planet's center where a phase has a least one (PhaseCollection.HoldsMinRadius), an inequality
+        // bounded by Phase.MinRadius.  Its linearization is a plane outside the sphere, so a step that meets it meets the limit.
+        private int MinRadiusConstraints(double[] f, alglib.sparsematrix j, int ci)
+        {
+            for (int p = 0; p < _optimizer.Phases.Count; p++)
+            {
+                PhaseProxy thisPhase = _vars[p];
+
+                for (int k = 0; k < _optimizer.K; k++)
+                {
+                    if (!_optimizer.Phases.HoldsMinRadius(p, k))
+                        continue;
+
+                    if (_firstPass) ConstraintNames[ci] = $"Minimum radius constraint for phase {p} grid {k}";
+
+                    ci = ApplyScalarConstraintV3(f, j, ci, x => x[0].magnitude, new[] { thisPhase.R[k] }, new[] { thisPhase.R.Idx(k) });
                 }
             }
 

@@ -464,7 +464,7 @@ namespace MuMech.UI
             w.Badge(settingsButton, () => psg && (PsgAttention.ArefUnset(Core) || PsgAttention.QaClamped(Core)));
             IPart stages = WindowButton(w, buttons, "#MechJeb_NewUI_Stages", Core.GetComputerModule<MechJebModuleAscentPSGStagesMenu>()); //Stages
             w.Visible(stages, () => psg);
-            w.Badge(stages, () => PsgAttention.CoastTimesInverted(Core) || PsgAttention.CoastNoRelight(Core));
+            w.Badge(stages, () => PsgAttention.CoastTimesInverted(Core) || PsgAttention.CoastNoRelight(Core) || Core.PSGSimulation.MinAltitudeOverTarget);
             IPart solution = WindowButton(w, buttons, "#MechJeb_NewUI_SolutionButton", Core.GetComputerModule<MechJebModulePSGSolutionGraph>()); //Solution
             w.Visible(solution, () => psg);
             IPart path = WindowButton(w, buttons, "#MechJeb_NewUI_PathButton", menu._classicPathMenu); //Path

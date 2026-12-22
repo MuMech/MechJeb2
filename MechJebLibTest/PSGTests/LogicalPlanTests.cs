@@ -569,6 +569,72 @@ namespace MechJebLibTest.PSGTests
             Assert.Equal(new uint[] { 2 }, Jettisoned(plan, 2));
         }
 
+        // the plan's stages, top-down: their minimum radii
+        private static string MinRadii(LogicalPlan plan) => string.Join(" ", plan.Stages.Select(s => s.MinRadius));
+
+        private static LogicalPlan PlanWithMinRadii(StageType[] types, params double[] minRadii)
+        {
+            LogicalPlan plan = Plan(types);
+            for (int i = 0; i < minRadii.Length; i++)
+                plan.Stages[i].MinRadius = minRadii[i];
+            return plan;
+        }
+
+        // the list is top-down, so a radius carries on to the stages before it in the list, and the last one is the first burn
+        [Theory]
+        [InlineData("0 0 0 0", 0, 0, 0, 0)]
+        [InlineData("7 7 0 0", 0, 7, 0, 0)]
+        [InlineData("7 7 7 0", 0, 0, 7, 0)]
+        [InlineData("0 0 0 0", 0, 0, 0, 7)]
+        [InlineData("7 7 7 0", 7, 0, 7, 7)]
+        public void MinRadiusHoldsToTheEndButNotTheFirstBurn(string expected, double d0, double d1, double d2, double d3)
+        {
+            LogicalPlan plan = PlanWithMinRadii(new[] { StageType.BURN, StageType.COAST_DURING, StageType.BURN, StageType.BURN }, d0, d1, d2, d3);
+            plan.Sanitize();
+            Assert.Equal(expected, MinRadii(plan));
+            Assert.Equal(expected != "0 0 0 0", plan.HoldsMinRadius());
+
+            // the setting changed: only the stages that have one take the new one
+            plan.UpdateMinRadius(9);
+            Assert.Equal(expected.Replace('7', '9'), MinRadii(plan));
+        }
+
+        // a coast during the only burn: the part of the burn after it can be held, though it is the first burn's stage
+        [Fact]
+        public void MinRadiusOfACoastDuringTheOnlyBurn()
+        {
+            LogicalPlan plan = PlanWithMinRadii(new[] { StageType.BURN, StageType.COAST_DURING, StageType.BURN }, 0, 7, 0);
+            plan.Sanitize();
+            Assert.Equal("7 7 0", MinRadii(plan));
+        }
+
+        [Fact]
+        public void FlightPlanTakesTheMinRadius()
+        {
+            LogicalPlan plan = PlanWithMinRadii(new[] { StageType.BURN, StageType.COAST_DURING, StageType.BURN, StageType.BURN }, 0, 7, 0, 0);
+            plan.Sanitize();
+            List<FuelStats> rows = ThreeStages().Skip(1).ToList();
+            FlightPlan flight = FlightPlan.FromLogicalPlan(plan, rows, rows, MIN_DV)!;
+
+            Assert.Equal(new double[] { 7, 7, 0, 0 }, flight.Stages.Select(s => s.MinRadius));
+            Assert.Equal(new double[] { 7, 7, 0, 0 }, flight.DeepCopy().Stages.Select(s => s.MinRadius));
+        }
+
+        // The stage being flown keeps its limit only if it still can: a coast is ballistic, and a burn may have started under it.
+        // Any other stage keeps it, wherever the vessel is now.
+        [Theory]
+        [InlineData(StageType.BURN, 8, true, 7)]
+        [InlineData(StageType.BURN, 6, true, 0)]
+        [InlineData(StageType.BURN, 6, false, 7)]
+        [InlineData(StageType.COAST_DURING, 8, true, 0)]
+        [InlineData(StageType.COAST_BEFORE, 6, true, 0)]
+        [InlineData(StageType.COAST_DURING, 6, false, 7)]
+        public void MinRadiusOfTheStageBeingFlown(StageType type, double r, bool flying, double expected)
+        {
+            var stage = new FlightPlanStage(0, new FuelStats(), false, true, type, 0, false, -1, 7);
+            Assert.Equal(expected, stage.MinRadiusFrom(r, flying));
+        }
+
         [Fact]
         public void NoCoastAfterBurn()
         {

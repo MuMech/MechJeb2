@@ -13,6 +13,10 @@ namespace MechJebLib.PSG
         // only on a guided coast, not one during a stage: spin the vessel up during it, at the spin-up rate, before the next stage
         public bool Spinup;
 
+        // the least distance from the planet's center the stage is flown at, in meters, 0 for no limit: a radius, so nothing here
+        // knows about the surface or the atmosphere
+        public double MinRadius;
+
         // This leaks KSPStage information into the logical plan and is only valid for COAST_DEDICATED
         public int KSPStage;
 
@@ -31,6 +35,8 @@ namespace MechJebLib.PSG
                 sb.Append(" (unguided)");
             if (Spinup)
                 sb.Append(" (spin-up)");
+            if (MinRadius > 0)
+                sb.Append($" (min radius: {MinRadius:F0})");
             sb.Append(!AllowShutdown ? " (no shutdown)" : " (allow shutdown)");
             if (!SkipToNextBurn)
                 sb.Append(" (no advance)");
@@ -56,6 +62,7 @@ namespace MechJebLib.PSG
             RemoveInvalidCoasts();
             ComputeSkipToNextBurn();
             GuideFirstBurn();
+            CarryMinRadius();
 
             // the spin-up rides on a guided coast only, and not on one during a stage, whose stage burns on guided after it
             foreach (LogicalPlanStage stage in Stages)
@@ -84,6 +91,38 @@ namespace MechJebLib.PSG
             Stages[last].Unguided = false;
             if (last >= 2 && Stages[last - 1].StageType == StageType.COAST_DURING)
                 Stages[last - 2].Unguided = false;
+        }
+
+        // A minimum radius holds from a stage to the end of the flight: every stage flown after one that has it gets it too.  The
+        // first burn, at the bottom of the list, never has it, since it starts on the pad.  A coast during that burn splits it,
+        // and the part after the coast can have it.
+        private void CarryMinRadius()
+        {
+            double minRadius = 0;
+
+            for (int i = Stages.Count - 1; i >= 0; i--)
+            {
+                if (i < Stages.Count - 1 && Stages[i].MinRadius > 0)
+                    minRadius = Stages[i].MinRadius;
+                Stages[i].MinRadius = minRadius;
+            }
+        }
+
+        /// <summary>Gives the stages that have a minimum radius this one, as the setting or the planet it is made from changes.</summary>
+        public void UpdateMinRadius(double minRadius)
+        {
+            foreach (LogicalPlanStage stage in Stages)
+                if (stage.MinRadius > 0)
+                    stage.MinRadius = minRadius;
+        }
+
+        /// <summary>Whether any stage has a minimum radius.</summary>
+        public bool HoldsMinRadius()
+        {
+            foreach (LogicalPlanStage stage in Stages)
+                if (stage.MinRadius > 0)
+                    return true;
+            return false;
         }
 
         private void ComputeSkipToNextBurn()

@@ -97,14 +97,17 @@ namespace MuMech
 
         /// <summary>
         ///     A known reason for "Target unreachable", to follow the failure message, or empty: the same test as the window's red
-        ///     "inc below current latitude" line.
+        ///     "inc below current latitude" line, else the altitude in m the plan holds its last stages above (0 for none).
         /// </summary>
-        internal static string UnreachableCause(string? failure, double belowLatitude)
+        internal static string UnreachableCause(string? failure, double belowLatitude, double minAltitude)
         {
             if (failure == null || failure.IndexOf("unreachable", StringComparison.OrdinalIgnoreCase) < 0)
                 return string.Empty;
 
-            return belowLatitude > 2.001 ? $" (the target inclination is {belowLatitude:F1}° below the launch latitude)" : string.Empty;
+            if (belowLatitude > 2.001)
+                return $" (the target inclination is {belowLatitude:F1}° below the launch latitude)";
+
+            return minAltitude > 0 ? $" (the plan holds a minimum altitude of {minAltitude / 1000:0.#} km: try a lower one, or start it later)" : string.Empty;
         }
 
         /// <summary>

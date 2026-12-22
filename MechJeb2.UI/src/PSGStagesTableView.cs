@@ -14,7 +14,8 @@ namespace MuMech.UI
     /// <summary>
     /// The PSG Stages window, mockup A: the stage table. The vessel's stages top-down like KSP's staging list (the first burn at
     /// the bottom), one row per stage stats row, in fixed-width columns: ΔV, burn time and TWR, then a checkbox column for each
-    /// option (Guided, a plain "yes" on the first burn, which is always guided; Full burn; and the coast's Spin), then the
+    /// option (Guided, a plain "yes" on the first burn, which is always guided; Full burn; the coast's Spin; and, while Min
+    /// altitude under Plan options is on, Min alt: the stages held above it, always up to the end of the flight), then the
     /// row's button: "End here" on a planned burn, "Plan up to here" on one above the plan's end (dimmed). A stage under Min
     /// ΔV is a dimmed line. The coast is a row of its own where it falls, its Guided in the Guided column and its spin-up in
     /// the Spin column, with up and down arrows to move it through the places a coast can go and a cross to remove it; without
@@ -31,14 +32,14 @@ namespace MuMech.UI
 
         PlanEditor ed;
         string builtShape;
-        bool spinColumn;
+        bool spinColumn, minAltColumn;
         float nextRead;
 
         // what the table's rows depend on: a change rebuilds the window
         string Shape(PlanEditor e, bool canEdit, bool edited)
         {
             var sb = new StringBuilder();
-            sb.Append(canEdit).Append(edited).Append(e.Fits).Append(e.PlannedCount).Append(e.Coast?.ToString() ?? "-").Append('|');
+            sb.Append(canEdit).Append(edited).Append(e.Fits).Append(e.PlannedCount).Append(e.Coast?.ToString() ?? "-").Append(e.HoldsMinRadius).Append('|');
             foreach (PlanEditor.Row r in e.Rows) sb.Append(r.VacIndex).Append((int)r.Kind).Append(',');
             return sb.ToString();
         }
@@ -93,6 +94,8 @@ namespace MuMech.UI
             IPart head = KodeWindow.Row(table);
             // the Spin column is the coast's only: without a coast (the default plan) it would stand empty
             spinColumn = ed.Coast.HasValue;
+            // and Min alt only stands while something is held above it
+            minAltColumn = ed.HoldsMinRadius;
             columns.Sync();
             for (int i = 0; i < columns.Columns.Count; i++)
             {
@@ -119,7 +122,7 @@ namespace MuMech.UI
         }
 
         // the table's columns, in order: their headers, widths and meanings, and the numbers of the stage rows
-        enum Col { Stage, DeltaV, Time, Twr, Guided, Full, Spin, Action }
+        enum Col { Stage, DeltaV, Time, Twr, Guided, Full, Spin, MinAlt, Action }
 
         TableModel columns;
 
@@ -129,7 +132,7 @@ namespace MuMech.UI
         TableModel Columns(PlanEditor e)
         {
             var t = new TableModel(() => lines.Count, FormatCell) { Label = "PSG Stages" }
-               .WithColumnState(key => key != (int)Col.Spin || spinColumn, null);
+               .WithColumnState(key => key == (int)Col.Spin ? spinColumn : key != (int)Col.MinAlt || minAltColumn, null);
             Add(t, Col.Stage, L("#MechJeb_NewUI_PsgColStage"), NameWidth, null, L("#MechJeb_NewUI_PsgColStage_tooltip")); //Stage
             Add(t, Col.DeltaV, "ΔV", NumberWidth, " m/s", L("#MechJeb_NewUI_PsgColDv_tooltip"));
             Add(t, Col.Time, L("#MechJeb_NewUI_PsgColTime"), NumberWidth, " s", L("#MechJeb_NewUI_PsgColTime_tooltip")); //Time
@@ -137,6 +140,7 @@ namespace MuMech.UI
             Add(t, Col.Guided, L("#MechJeb_NewUI_PsgColGuided"), OptionWidth, null, L("#MechJeb_NewUI_PsgColGuided_tooltip")); //Guided
             Add(t, Col.Full, L("#MechJeb_NewUI_PsgColFull"), OptionWidth, null, L("#MechJeb_NewUI_PsgColFull_tooltip")); //Full
             Add(t, Col.Spin, L("#MechJeb_NewUI_PsgColSpin"), OptionWidth, null, L("#MechJeb_NewUI_PsgColSpin_tooltip")); //Spin
+            Add(t, Col.MinAlt, L("#MechJeb_NewUI_PsgColMinAlt"), OptionWidth, null, L("#MechJeb_NewUI_PsgColMinAlt_tooltip")); //Min alt
             TableColumn actions = Add(t, Col.Action, "", ActionWidth, null, null);
             actions.Name = "Actions"; // no header text: its description's label
             actions.Copied = false;
@@ -159,7 +163,7 @@ namespace MuMech.UI
         {
             PsgTableRow drawn = lines[line];
             PlanEditor.Row r = ed.Rows[drawn.Row];
-            // the coast's line: its text in the Stage cell, its Guided and Spin
+            // the coast's line: its text in the Stage cell, its Guided, Spin and Min alt
             if (drawn.Coast)
             {
                 unit = null;
@@ -167,6 +171,7 @@ namespace MuMech.UI
                 if ((Col)key == Col.Stage) into.Append(L(PsgTableRows.CoastKey(c.Kind), r.KSPStage));
                 else if ((Col)key == Col.Guided) into.Append(YesNo(ed.CoastGuided));
                 else if ((Col)key == Col.Spin) into.Append(YesNo(ed.CoastSpinup));
+                else if ((Col)key == Col.MinAlt) into.Append(YesNo(ed.CoastHasMinRadius));
                 return;
             }
             // a stage that doesn't burn is drawn as one dim line (StageRow): for the copies, its name says why, and only a skipped
@@ -202,6 +207,9 @@ namespace MuMech.UI
                     break;
                 case Col.Full:
                     if (r.Kind == PlanEditor.RowKind.BURN && r.Planned) into.Append(YesNo(r.FullBurn));
+                    break;
+                case Col.MinAlt:
+                    if (r.Kind == PlanEditor.RowKind.BURN && r.Planned) into.Append(YesNo(r.HasMinRadius));
                     break;
             }
         }
@@ -255,13 +263,58 @@ namespace MuMech.UI
             w.Attention(maxCoast, () => PsgAttention.CoastTimesInverted(core));
             Tip(OptionRows.Field(right, "#MechJeb_NewUI_PsgUllageLead", core.PSGAutopilot.UllageLeadTime, "s", 50), "#MechJeb_NewUI_PsgUllageLead_tooltip"); //Ullage lead time
             Tip(OptionRows.Field(right, "ω", core.AscentSettings.SpinupAngularVelocity, "rpm", 50), "#MechJeb_NewUI_PsgSpin_tooltip");
-            // the note under both blocks, across the window
+            MinAltitudeRow(w, r, psgs);
+            // the notes under both blocks, across the window
             KodeWindow.PropertyGrid g = w.Properties(r);
+            IPart unreachable = g.NotePart("#MechJeb_NewUI_PsgMinAltOverTarget"); //The target orbit is under the minimum altitude…
+            KodeWindow.ToneText(unreachable, Tone.Caution);
+            KodeWindow.WrapToWidth(unreachable);
+            // the note's row, which holds the note across the grid
+            w.Visible(g.LastRow, () => psgs.MinAltitudeOverTarget);
             IPart relight = g.NotePart("#MechJeb_NewUI_PsgRelightNote"); //An engine of the coast stage can't light again…
             KodeWindow.ToneText(relight, Tone.Caution);
             KodeWindow.WrapToWidth(relight);
-            // the note's row, which holds the note across the grid
             w.Visible(g.LastRow, () => PsgAttention.CoastNoRelight(core));
+        }
+
+        // [switch] Min altitude [alt] km [above the atmosphere] = alt over the surface: which stages it holds is the Min alt column
+        void MinAltitudeRow(KodeWindow w, IPart r, MechJebModulePSGSimulation psgs)
+        {
+            KodeWindow.PropertyGrid g = Block(w, r);
+            IPart row = Tip(OptionRows.Switch(g, "#MechJeb_NewUI_PsgMinAlt", () => ed.HoldsMinRadius, v => Edit(e => e.HoldMinRadius(v)), //Min altitude
+                psgs.MinAltitude, "km", 50), "#MechJeb_NewUI_PsgMinAlt_tooltip");
+            w.Attention(row, () => psgs.MinAltitudeOverTarget);
+
+            // what it is over: a choice where there is an atmosphere, and the height that makes over the surface
+            IPart over = KodeWindow.Row(row);
+            string[] names = null;
+            // in a row of its own, which is what hides: the drop-down shows and hides its own button and arrows
+            IPart choice = KodeWindow.Row(over);
+            w.Combo(choice, () => psgs.MinAltitudeOverSurface ? 1 : 0, i => psgs.SetMinAltitudeOverSurface(i == 1),
+                () => names ??= new[] { L("#MechJeb_NewUI_PsgAboveAtmosphere"), L("#MechJeb_NewUI_PsgAboveSurface") }, //above the atmosphere, above the surface
+                out _, "#MechJeb_NewUI_Label_MinAltOver"); //Min altitude is above
+            w.OnRelocalize(() => names = null);
+            w.Visible(choice, () => psgs.HasAtmosphere);
+            IPart surface = KodeWindow.Label(over, "#MechJeb_NewUI_PsgAboveSurface"); //above the surface
+            w.Visible(surface, () => !psgs.HasAtmosphere);
+            IPart asl = w.BoundLabel(over, "= 0000.0 km", Memo.Of(() => psgs.MinAltitudeASL, a => $"= {a / 1000:0.#} km"));
+            KodeWindow.ToneText(asl, Tone.Dim);
+            w.Visible(asl, () => psgs.HasAtmosphere && !psgs.MinAltitudeOverSurface);
+
+            // the locked plan keeps the altitude it was locked with, and a single burn has nothing to hold: the group turns the row's
+            // controls off, and they fade themselves (its tooltip still shows); a headless row refuses input
+            if (KodeWindow.InHeadless(row))
+            {
+                w.EnableWhen(row, () => m.CanSetMinAltitude(ed));
+                return;
+            }
+            GameObject rowObject = KodeWindow.ObjectOf(row);
+            CanvasGroup group = rowObject.GetComponent<CanvasGroup>() ?? rowObject.AddComponent<CanvasGroup>();
+            w.AddSync(() =>
+            {
+                bool on = m.CanSetMinAltitude(ed);
+                if (group.interactable != on) group.interactable = on;
+            });
         }
 
         // a coast flown after this burn (AFTER, or DURING it) is drawn above its row; one flown before it (BEFORE) below
@@ -311,7 +364,7 @@ namespace MuMech.UI
 
             if (!row.Planned)
             {
-                Blank(line, spinColumn ? 3 : 2);
+                Blank(line, 2 + (spinColumn ? 1 : 0) + (minAltColumn ? 1 : 0));
                 if (!KodeWindow.InHeadless(line))
                     foreach (UIText t in KodeWindow.ObjectOf(line).GetComponentsInChildren<UIText>()) KodeWindow.ToneText(t, Tone.Dim);
                 IPart planHere = Action(line);
@@ -336,6 +389,15 @@ namespace MuMech.UI
             }
             Option(w, line, Col.Full, where, () => ed.BurnRows.Count > burn && ed.BurnRows[burn].FullBurn, v => Edit(e => e.SetFullBurn(burn, v)));
             if (spinColumn) Blank(line, 1);
+            if (minAltColumn && PlanEditor.CanHaveMinRadius(burn))
+                Option(w, line, Col.MinAlt, where, () => ed.BurnRows.Count > burn && ed.BurnRows[burn].HasMinRadius, v => Edit(e => e.SetMinRadius(burn, v)));
+            else if (minAltColumn)
+            {
+                // the first burn starts on the pad: no check box. In flight the first one left can be held, and its cell says so
+                IPart first = Cell(line, Shown(at, Col.MinAlt), OptionWidth);
+                KodeWindow.ToneText(first, Tone.Dim);
+                if (m.CanEdit) KodeWindow.Tooltip(first, "#MechJeb_NewUI_PsgFirstBurnMinAlt_tooltip"); //The first burn starts on the ground…
+            }
 
             // the plan's last burn says so in plain text; the others can become the last
             if (burn == ed.PlannedCount - 1)
@@ -410,6 +472,16 @@ namespace MuMech.UI
                 IPart never = Cell(line, "#MechJeb_NewUI_PsgNo", OptionWidth); //no
                 KodeWindow.ToneText(never, Tone.Dim);
                 KodeWindow.Tooltip(never, "#MechJeb_NewUI_PsgCoastDuringSpin_tooltip"); //A coast during a stage can't spin up…
+            }
+
+            if (minAltColumn)
+            {
+                // a coast during a stage has the rest of the stage's burn with it, which has no row of its own: its tooltip says so
+                bool during = c.Kind == PlanEditor.CoastKind.DURING;
+                IPart minAlt = Option(w, line, Col.MinAlt, "coast", () => ed.CoastHasMinRadius, v => Edit(e => e.SetCoastMinRadius(v)), !during);
+                int split = row.KSPStage;
+                if (during)
+                    KodeWindow.Tooltip(minAlt, () => L("#MechJeb_NewUI_PsgCoastDuringMinAlt_tooltip", split)); //Hold the coast, the rest of stage <<1>>'s burn after it…
             }
 
             if (!m.CanEdit)
