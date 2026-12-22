@@ -239,8 +239,7 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
-  # Checks the CKAN metadata that publish-ckan-dev-repo makes from .github/ckan/packages.json, on this build's files: it follows
-  # CKAN's schema, and each file of the zip is installed by exactly one package. Not run for a release (workflow_call), whose
+  # Checks the CKAN metadata that publish-dev makes from .github/ckan/packages.json, on this build's files: it follows CKAN's schema, and each file of the zip is installed by exactly one package. Not run for a release (workflow_call), whose
   # CKAN package is made by CKAN's own bot.
   ckan-metadata:
     needs: build
@@ -263,7 +262,7 @@ jobs:
       # the version and the download are made up: a pull request's build has neither
       - name: Make the metadata
         run: |
-          bash .github/scripts/make-ckan.sh 0.0.0.0-0 https://github.com/MuMech/MechJeb2/releases/download/none/none.zip 1 "$(printf '0%.0s' {1..64})" ckan
+          bash .github/scripts/make-ckan.sh .github/ckan/packages.json 0.0.0.0-0 https://github.com/MuMech/MechJeb2/releases/download/none/none.zip 1 "$(printf '0%.0s' {1..64})" ckan
           cat ckan/*.ckan
 
       - name: Check it against CKAN's schema
@@ -274,12 +273,13 @@ jobs:
       - name: Check that each file is in exactly one package
         run: python3 .github/scripts/check-ckan-files.py ckan package
 
-  # Publishes every dev build as a public pre-release (dev-<AssemblyFileVersion>-<build>) and keeps the most recent ones.
+  # Publishes every dev build as a public pre-release (dev-<AssemblyFileVersion>-<build>) and keeps the most recent ones. Each
+  # holds the zip and that build's CKAN metadata, which stays as published: so it waits for ckan-metadata's checks.
   # No concurrency group: a group holds one pending job, and the next job to queue cancels it, even when the pending job
   # is the newer commit's (queue: max avoids that, but act refuses it: nektos/act#6095). So these jobs can overlap and
   # finish in any order: each only writes its own release, and nothing here can assume that this build is the newest.
   publish-dev:
-    needs: build
+    needs: [build, ckan-metadata]
     if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -287,9 +287,11 @@ jobs:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }} # this job has no checkout, so gh can not get the repository from a git directory
+      GH_REPO: ${{ github.repository }}
       LABEL: ${{ needs.build.outputs.label }}
     steps:
+      - uses: actions/checkout@v7
+
       - name: Download the build
         uses: actions/download-artifact@v8
         with:
@@ -301,6 +303,15 @@ jobs:
           test -f package/MechJeb2/Plugins/MechJeb2.dll
           (cd package && zip -q -9 -r "$GITHUB_WORKSPACE/MechJeb2-$LABEL.zip" MechJeb2)
           unzip -tq "MechJeb2-$LABEL.zip"
+
+      # publish-ckan-dev-repo collects these. The URL is the one the zip gets in the release below.
+      - name: Make the CKAN metadata
+        run: |
+          zip="MechJeb2-$LABEL.zip"
+          bash .github/scripts/make-ckan.sh .github/ckan/packages.json "${LABEL#dev-}" \
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$LABEL/$zip" \
+            "$(stat -c %s "$zip")" "$(sha256sum "$zip" | cut -d ' ' -f 1)" ckan
+          tar -czf "ckan-$LABEL.tar.gz" -C ckan .
 
       # Skipped when the workflow is run locally with act
       - name: Publish the dev pre-release
@@ -332,11 +343,11 @@ jobs:
               echo "::error::$tag is already the release of $release_sha: raise DEV_BUILD_BASE past it"
               exit 1
             fi
-            # re-run of a job: replace the zip and refresh the notes
-            gh release upload "$tag" "MechJeb2-$LABEL.zip" --clobber
+            # re-run of a job: replace the zip and its metadata, and refresh the notes
+            gh release upload "$tag" "MechJeb2-$LABEL.zip" "ckan-$LABEL.tar.gz" --clobber
             gh release edit "$tag" --notes-file "$notes_file"
           else
-            gh release create "$tag" "MechJeb2-$LABEL.zip" --prerelease --latest=false --target "$GITHUB_SHA" --title "$title" --notes-file "$notes_file"
+            gh release create "$tag" "MechJeb2-$LABEL.zip" "ckan-$LABEL.tar.gz" --prerelease --latest=false --target "$GITHUB_SHA" --title "$title" --notes-file "$notes_file"
           fi
 
           # keep the $KEEP most recent dev builds: delete the older ones with their tags
@@ -352,7 +363,7 @@ jobs:
   # client). Rebuilt from scratch each run from whichever dev-<version>-<build> releases are still live (see KEEP
   # in publish-dev above), so it never lists a build whose download link has already been pruned away.
   publish-ckan-dev-repo:
-    needs: [publish-dev, ckan-metadata]
+    needs: publish-dev
     if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -375,18 +386,26 @@ jobs:
           rm -rf "$repo_dir"
           mkdir -p "$repo_dir"
 
-          # every dev build still published (see KEEP in publish-dev): each gets the packages of .github/ckan/packages.json below
+          # every dev build still published (see KEEP in publish-dev): each has its own metadata, or gets it below
           tags=$(gh release list --exclude-drafts --limit $((KEEP + 20)) --json tagName --jq \
             "[.[].tagName | select(test(\"^dev-[0-9.]+-[0-9]+\$\"))] | .[]")
 
           for tag in $tags; do
-            IFS=- read -r _ version build <<< "$tag"
-            # GitHub computes this sha256 itself at upload time, no need to download the zip to hash it
             # the publish-dev job of a later merge may delete the oldest builds while this runs (KEEP): leave those out
-            asset=$(gh release view "$tag" --json assets --jq '.assets[0] | "\(.url)\t\(.size)\t\(.digest)"') ||
+            assets=$(gh release view "$tag" --json assets --jq '.assets[] | "\(.name)\t\(.url)\t\(.size)\t\(.digest)"') ||
               { echo "::notice::$tag was deleted while this job ran"; continue; }
-            IFS=$'\t' read -r asset_url asset_size asset_digest <<< "$asset"
-            bash .github/scripts/make-ckan.sh "$version-$build" "$asset_url" "$asset_size" "${asset_digest#sha256:}" "$repo_dir"
+
+            if grep -q "^ckan-$tag\.tar\.gz"$'\t' <<< "$assets"; then
+              gh release download "$tag" --pattern "ckan-$tag.tar.gz" --output "$RUNNER_TEMP/ckan.tar.gz" --clobber ||
+                { echo "::notice::$tag was deleted while this job ran"; continue; }
+              tar -xzf "$RUNNER_TEMP/ckan.tar.gz" -C "$repo_dir"
+            else
+              # published before the builds had their own metadata. This branch and packages-older-builds.json can go once $KEEP
+              # builds have it. GitHub computed this sha256 itself at upload time, no need to download the zip to hash it
+              IFS=$'\t' read -r _ url size digest < <(grep "^MechJeb2-$tag\.zip"$'\t' <<< "$assets") ||
+                { echo "::error::$tag has no MechJeb2-$tag.zip"; exit 1; }
+              bash .github/scripts/make-ckan.sh .github/ckan/packages-older-builds.json "${tag#dev-}" "$url" "$size" "${digest#sha256:}" "$repo_dir"
+            fi
           done
 
           count=$(find "$repo_dir" -name '*.ckan' | wc -l)

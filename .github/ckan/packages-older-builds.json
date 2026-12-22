@@ -1,0 +1,24 @@
+{
+  "common": {
+    "spec_version": "v1.34",
+    "author": "sarbian",
+    "license": "GPL-3.0",
+    "ksp_version_min": "1.12.0",
+    "ksp_version_max": "1.12.90",
+    "resources": {
+      "ci": "https://github.com/MuMech/MechJeb2/actions/workflows/build.yml",
+      "homepage": "https://forum.kerbalspaceprogram.com/index.php?/topic/154834-*",
+      "repository": "https://github.com/MuMech/MechJeb2/"
+    }
+  },
+  "packages": [
+    {
+      "identifier": "MechJeb2-dev",
+      "name": "MechJeb 2 - DEV RELEASE",
+      "abstract": "Anatid Robotics and Multiversal Mechatronics proudly presents the first flight assistant autopilot: MechJeb",
+      "provides": ["MechJeb2"],
+      "conflicts": [{ "name": "MechJeb2" }, { "name": "MechJeb2-RO" }],
+      "install": [{ "find": "MechJeb2", "install_to": "GameData" }]
+    }
+  ]
+}
