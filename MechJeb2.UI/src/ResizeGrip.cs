@@ -66,6 +66,32 @@ namespace MuMech.UI
             return g;
         }
 
+        /// <summary>
+        /// A grip that resizes a part of the window (a plot, a map) with the window's right and bottom edges: at the drag's start it reads the
+        /// part's size (<paramref name="size"/>), then hands <paramref name="resize"/> that size plus the window's change since the start. The
+        /// part clamps and applies it; <paramref name="done"/> runs at the drag's end.
+        /// </summary>
+        public static ResizeGrip AddFor(KodeWindow w, Func<Vector2> size, Action<Vector2> resize, Action done)
+        {
+            Vector2 start = default, startWindow = default;
+            bool dragging = false;
+            return Add(w, (width, height) =>
+            {
+                if (!dragging)
+                {
+                    dragging = true;
+                    start = size();
+                    startWindow = new Vector2(width, height);
+                }
+
+                resize(start + new Vector2(width, height) - startWindow);
+            }, () =>
+            {
+                dragging = false;
+                done();
+            });
+        }
+
         // an event's raw screen position from the window's top-left corner, x right and y down
         bool Local(Vector2 raw, Camera cam, out Vector2 p)
         {

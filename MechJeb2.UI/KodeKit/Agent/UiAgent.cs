@@ -55,7 +55,7 @@ namespace KodeKit.Agent
 
         /// <summary>
         /// The model a control with no commit target is read from and acted on through (<see cref="IAgentControl"/>, asked with no
-        /// target): a table's, a split's, a scroll list's, a canvas's, a meter's, pips', the dialog's, a headless button's or folding
+        /// target): a table's, a split's, a scroll list's, a canvas's, a 3D figure's camera's, a meter's, pips', the dialog's, a headless button's or folding
         /// header's. Null for a commit target's control (<see cref="ControlActions.Run"/> asks its model), a read-out, the palette and a menu.
         /// </summary>
         public IAgentControl Model;
@@ -209,6 +209,9 @@ namespace KodeKit.Agent
                 // a node canvas (KodeWindow.NodeCanvas): its selection as the value, the verbs of ControlActions.Canvas
                 foreach (NodeCanvasView.CanvasAreaHandler h in found.Canvases)
                     if (Under(h, root) && h.View != null) list.Add(FromCanvas(w, refs.Of(w.Serial, 'c', h.GetInstanceID()), h.View));
+                // a 3D figure's camera (OrbitInput on the figure): "yaw pitch zoom" as the value, its model's verbs
+                foreach (OrbitInput o in found.Orbits)
+                    if (Under(o, root) && o.Model != null) list.Add(FromOrbit(w, refs.Of(w.Serial, 'o', o.GetInstanceID()), o));
                 for (int i = 0; i < found.Cells.Count; i++)
                 {
                     Transform cell = found.Cells[i];
@@ -313,6 +316,7 @@ namespace KodeKit.Agent
             AddOwn(go, c.Splits);
             AddOwn(go, c.Scrolls);
             AddOwn(go, c.Canvases);
+            AddOwn(go, c.Orbits);
             if (cells && go.name == "LiveCell" && !Owned(go.transform))
             {
                 TMP_Text tx = go.GetComponentInChildren<TMP_Text>(true);
@@ -354,6 +358,7 @@ namespace KodeKit.Agent
             AppendRegion(w, node, t, c.Splits);
             AppendRegion(w, node, t, c.Scrolls);
             AppendRegion(w, node, t, c.Canvases);
+            AppendRegion(w, node, t, c.Orbits);
             if (cells)
             {
                 t.GetComponentsInChildren(true, cellScan);
@@ -433,7 +438,7 @@ namespace KodeKit.Agent
 
         /// <summary>
         /// What <see cref="Collect"/> finds in a window (<see cref="Walk"/>), kept for a snapshot: the window's buttons, headers, tables, splits,
-        /// scroll lists, canvases, read-out cells, meters, pips and a mod's nodes (hidden ones included, in the description's order, a commit target's own
+        /// scroll lists, canvases, 3D figures' cameras, read-out cells, meters, pips and a mod's nodes (hidden ones included, in the description's order, a commit target's own
         /// left out), with one <see cref="Control"/> per control, made the first time it is listed, whose changing fields are read
         /// again on each snapshot (a text only made again when the characters TMP shows changed). Built again when the window's
         /// widgets may have changed: a lazy part built or a button named again (<see cref="KodeWindow.AnyContentsChanged"/>), a
@@ -456,6 +461,7 @@ namespace KodeKit.Agent
             public readonly List<SplitView> Splits = new List<SplitView>();
             public readonly List<ScrollAreaView> Scrolls = new List<ScrollAreaView>();
             public readonly List<NodeCanvasView.CanvasAreaHandler> Canvases = new List<NodeCanvasView.CanvasAreaHandler>();
+            public readonly List<OrbitInput> Orbits = new List<OrbitInput>();
             public readonly List<Transform> Cells = new List<Transform>();
             public readonly List<TMP_Text> CellTexts = new List<TMP_Text>();
 
@@ -487,6 +493,7 @@ namespace KodeKit.Agent
                 Splits.Clear();
                 Scrolls.Clear();
                 Canvases.Clear();
+                Orbits.Clear();
                 Cells.Clear();
                 CellTexts.Clear();
                 CellNodes.Clear();
@@ -653,7 +660,7 @@ namespace KodeKit.Agent
         static bool SameLists(WindowCache a, WindowCache b) =>
             Same(a.Buttons, b.Buttons) && SameNames(a.ButtonNames, b.ButtonNames) && Same(a.Disclosures, b.Disclosures) && Same(a.Tables, b.Tables) &&
             Same(a.Splits, b.Splits) && Same(a.Scrolls, b.Scrolls) && Same(a.Canvases, b.Canvases) && Same(a.Meters, b.Meters) && Same(a.Pips, b.Pips) &&
-            Same(a.Nodes, b.Nodes);
+            Same(a.Orbits, b.Orbits) && Same(a.Nodes, b.Nodes);
 
         static bool Same<T>(List<T> a, List<T> b) where T : class
         {
@@ -822,6 +829,8 @@ namespace KodeKit.Agent
                     list.Add(FromScroll(w, refs.Of(w.Serial, 's', v.GetInstanceID()), v));
             foreach (NodeCanvasView.CanvasAreaHandler h in k.Canvases)
                 if (On(h) && (root == null || h.transform.IsChildOf(root)) && h.View != null) list.Add(FromCanvas(w, refs.Of(w.Serial, 'c', h.GetInstanceID()), h.View));
+            foreach (OrbitInput o in k.Orbits)
+                if (On(o) && (root == null || o.transform.IsChildOf(root)) && o.Model != null) list.Add(FromOrbit(w, refs.Of(w.Serial, 'o', o.GetInstanceID()), o));
             for (int i = 0; i < k.Cells.Count; i++)
             {
                 Transform cell = k.Cells[i];
@@ -1170,6 +1179,15 @@ namespace KodeKit.Agent
         {
             Control c = FromModel(v.Model, new Control { Ref = r, Window = w, Canvas = v, Anchor = v.Area.gameObject });
             c.Enabled = c.Enabled && GroupsAllow(v.Area.transform);
+            return c;
+        }
+
+        // a 3D figure's camera: its model's (OrbitModel: the view, "yaw pitch zoom", as the value; set, drag, wheel, key, reset); off with its groups
+        static Control FromOrbit(KodeWindow w, string r, OrbitInput o)
+        {
+            Control c = FromModel(o.Model, new Control { Ref = r, Window = w, Anchor = o.gameObject });
+            c.Label = Clean(KodeWindow.ShownLabel(o.Model.Label ?? ""));
+            c.Enabled = c.Enabled && GroupsAllow(o.transform);
             return c;
         }
 

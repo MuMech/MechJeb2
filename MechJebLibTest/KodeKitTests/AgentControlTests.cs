@@ -39,7 +39,7 @@ namespace MechJebLibTest.KodeKitTests
                 typeof(InlineEditModel), typeof(TimeFieldModel), typeof(ComboModel), typeof(ToggleGroupModel), typeof(SliderModel),
                 typeof(RangeSliderModel), typeof(ColorModel), typeof(FormModel), typeof(ListEdits), typeof(ButtonModel), typeof(FoldModel),
                 typeof(GaugeModel), typeof(PipsModel), typeof(TableModel), typeof(SplitModel), typeof(ScrollAreaModel), typeof(CanvasModel),
-                typeof(DialogModel)
+                typeof(DialogModel), typeof(OrbitModel)
             };
             var missing = new List<string>();
             foreach (Type t in models)
