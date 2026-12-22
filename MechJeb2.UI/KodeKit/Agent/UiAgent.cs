@@ -1827,6 +1827,8 @@ namespace KodeKit.Agent
             if (w.ModuleName != null) j.Prop("module", w.ModuleName).Prop("id", w.ModuleName);
             // no uGUI view (KodeWindow.HeadlessSpec): its layout has no widths, a page lays it out itself
             if (w.IsHeadlessWindow) j.Prop("headless", true);
+            // not on the game's screen: the windows a page draws (an agent gets them all)
+            if (w.InPageOnly) j.Prop("pageOnly", true);
             // the open dialog's own window: its controls (what its content drew) take steps; the other windows are behind it, and
             // their controls refuse until it is answered
             if (InDialog(w)) j.Prop("dialog", true);
