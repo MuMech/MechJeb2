@@ -418,7 +418,7 @@ void Format(int row, int key, CharBuffer into, ref string unit)   // the value i
 - **Finding a grid:** `window.Root.GetComponentInChildren<TableGridHandle>().Grid` (a test, the agent bridge).
 
 PSG Stages draws its own rows (stage rows with check boxes and buttons, a coast row, skipped stages): its headers, widths,
-tooltips and the Spin column's visibility come from a `TableModel` with fixed columns, and its stage cells (name, Δv, time,
+tooltips and the Spin and Min alt columns' visibility come from a `TableModel` with fixed columns, and its stage cells (name, Δv, time,
 TWR) are that model's formatted cells. The model's rows are the table's lines top-down as drawn (`PsgTableRows.TopDown`, tested
 in MechJebLibTest): the stage rows, the coast as its own line above its burn (after, during) or below it (before), a dedicated
 coast in place of its engine-less row, and no other engine-less row. Guided, Full and Spin are formatted "yes"/"no" for the

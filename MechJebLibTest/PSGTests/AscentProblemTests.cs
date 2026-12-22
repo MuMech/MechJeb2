@@ -4,6 +4,7 @@
  */
 
 using System;
+using System.Linq;
 using MechJebLib.Primitives;
 using MechJebLib.PSG;
 using Xunit;
@@ -15,6 +16,40 @@ namespace MechJebLibTest.PSGTests
         // normalized Earth with the RSS scale height
         private const double R_BODY = 1.0;
         private const double H0 = 7566.61914736748 / 6371000;
+
+        // the minimum radius is held at the collocation points of the phases that have one, and at the start of the first of
+        // them, but not where the problem itself starts
+        [Theory]
+        [InlineData("----------  111-11-11-  -11-11-11-", 0, 7, 7)]
+        [InlineData("-11-11-11-  -11-11-11-  -11-11-11-", 7, 7, 7)]
+        [InlineData("----------  111-11-11-  111-11-11-", 0, 7, 8)]
+        [InlineData("-11-11-11-  ----------  ----------", 7, 0, 0)]
+        public void MinRadiusGridPoints(string expected, double r0, double r1, double r2)
+        {
+            var phases = new PhaseCollection();
+            foreach (double r in new[] { r0, r1, r2 })
+            {
+                Phase phase = Phase.NewStage(2000, 1000, 10000, 300, 0, 0);
+                phase.MinRadius = r;
+                phases.Add(phase);
+            }
+
+            string held = string.Join("  ", Enumerable.Range(0, 3).Select(p =>
+                string.Concat(Enumerable.Range(0, 10).Select(k => phases.HoldsMinRadius(p, k) ? "1" : "-"))));
+            Assert.Equal(expected, held);
+        }
+
+        [Fact]
+        public void MinRadiusScalesAsALength()
+        {
+            Phase phase = Phase.NewStage(2000, 1000, 10000, 300, 0, 0);
+            phase.MinRadius = 6523145;
+            var scale = new Scale(6378145, 7900, 2000);
+
+            Phase normalized = phase.Rescale(scale);
+            normalized.MinRadius.ShouldEqual(6523145.0 / 6378145.0, 1e-15);
+            normalized.DeNormalize(scale).MinRadius.ShouldEqual(6523145, 1e-15);
+        }
 
         [Fact]
         public void NormalizedDensityIsExponentialAboveGround()

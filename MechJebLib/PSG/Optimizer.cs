@@ -696,6 +696,17 @@ namespace MechJebLib.PSG
                 _nu[ci++] = 0;
             }
 
+            // minimum radius inequality constraints
+            for (int p = 0; p < Phases.Count; p++)
+                for (int k = 0; k < K; k++)
+                {
+                    if (!Phases.HoldsMinRadius(p, k))
+                        continue;
+
+                    _nl[ci] = Phases[p].MinRadius;
+                    _nu[ci++] = double.PositiveInfinity;
+                }
+
             alglib.sparsecreatecrsempty(_vars.TotalVariables, out alglib.sparsematrix j2);
             _ascentProblem.ConstraintFunction(f, j2, _xGuess, new AscentProblem.ConstraintArgs(true));
 

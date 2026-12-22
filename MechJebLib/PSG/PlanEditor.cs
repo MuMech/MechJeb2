@@ -52,6 +52,10 @@ namespace MechJebLib.PSG
             // fixed burn time: the whole stage burns (no optimized shutdown)
             public bool FullBurn;
 
+            // held above the minimum radius from its start: a coast during it can start the hold part way instead
+            // (CoastHasMinRadius)
+            public bool HasMinRadius;
+
             public int KSPStage => Stats.KSPStage;
         }
 
@@ -93,6 +97,19 @@ namespace MechJebLib.PSG
         // The coast can take the spin-up: not one during a stage, whose stage burns on guided after it, so the spin would start
         // only in the unguided burns, under thrust (PSG keeps the spin-up to a guided coast right before them).
         public bool CanSpinup => Coast.HasValue && Coast.Value.Kind != CoastKind.DURING;
+
+        // The coast is held above the minimum radius, and with it the rest of the stage's burn after a coast during one, which
+        // has no row of its own.  The hold runs to the end of the flight: every row flown after one that has it has it too.
+        public bool CoastHasMinRadius { get; private set; }
+
+        /// <summary>
+        ///     The radius the plan's held stages get, in meters: the one the plan was read with, until the caller sets the one its
+        ///     setting makes now.
+        /// </summary>
+        public double MinRadius { get; set; }
+
+        /// <summary>Whether anything planned is held above the minimum radius.</summary>
+        public bool HoldsMinRadius => CoastHasMinRadius || PlannedCount > 0 && BurnRows[PlannedCount - 1].HasMinRadius;
 
         // false when the LogicalPlan it was read from can't be mapped onto these stage stats (the vessel changed)
         public bool Fits { get; private set; } = true;
@@ -160,6 +177,9 @@ namespace MechJebLib.PSG
                 if (at.Done)
                     continue;
 
+                bool held = stage.MinRadius > 0;
+                if (held) MinRadius = stage.MinRadius;
+
                 if (stage.StageType == StageType.BURN)
                 {
                     Row? row = BurnRowAt(at.MJStage);
@@ -173,6 +193,11 @@ namespace MechJebLib.PSG
                     row.Planned = true;
                     row.Guided = !stage.Unguided;
                     row.FullBurn = !stage.AllowShutdown;
+
+                    // the burn after a coast during the stage is held with the coast: the row is the burn before it, next in the list
+                    bool afterCoastDuring = i + 1 < plan.Stages.Count && plan.Stages[i + 1].StageType == StageType.COAST_DURING && !mapped.Stages[i + 1].Done;
+                    if (afterCoastDuring) CoastHasMinRadius = held;
+                    else row.HasMinRadius                   = held;
                     continue;
                 }
 
@@ -183,6 +208,7 @@ namespace MechJebLib.PSG
                 Coast       = new CoastSlot(KindOf(stage.StageType), at.MJStage);
                 CoastGuided = !stage.Unguided;
                 CoastSpinup = stage.Spinup && CoastGuided && CanSpinup;
+                if (held) CoastHasMinRadius = true;
             }
 
             PlannedCount = planned;
@@ -253,6 +279,7 @@ namespace MechJebLib.PSG
             PlannedCount = System.Math.Max(1, System.Math.Min(burnIndex + 1, BurnRows.Count));
             MarkPlanned();
             BuildSlots();
+            CarryMinRadius();
             Fits = true;
         }
 
@@ -277,9 +304,24 @@ namespace MechJebLib.PSG
             if (_slots.Count == 0) return;
             Row last = BurnRows[PlannedCount - 1];
             var before = new CoastSlot(CoastKind.BEFORE, last.VacIndex);
-            Coast       = SlotIndex(before) >= 0 ? before : _slots[_slots.Count - 1];
+            PutCoast(SlotIndex(before) >= 0 ? before : _slots[_slots.Count - 1]);
             CoastGuided = true;
             CoastSpinup = false;
+        }
+
+        // every change of the coast's place: a minimum radius held from the coast on moves with it, and the coast takes one held
+        // from a burn before it
+        private void PutCoast(CoastSlot? slot)
+        {
+            bool fromCoast = HeldFromCoast;
+            Coast = slot;
+
+            if (!fromCoast)
+                CoastHasMinRadius = BurnHeld(BurnBeforeCoast());
+            else if (slot.HasValue)
+                SetCoastMinRadius(true);
+            else
+                HoldMinRadius(false);
         }
 
         /// <summary>Puts the coast in slot, one of Slots; false (and no change) for a slot the plan doesn't have.</summary>
@@ -292,14 +334,14 @@ namespace MechJebLib.PSG
                 CoastSpinup = false;
             }
 
-            Coast = slot;
+            PutCoast(slot);
             if (!CanSpinup) CoastSpinup = false;
             return true;
         }
 
         public void RemoveCoast()
         {
-            Coast       = null;
+            PutCoast(null);
             CoastSpinup = false;
         }
 
@@ -309,7 +351,7 @@ namespace MechJebLib.PSG
             if (!Coast.HasValue) return false;
             int i = SlotIndex(Coast.Value) + direction;
             if (i < 0 || i >= _slots.Count) return false;
-            Coast = _slots[i];
+            PutCoast(_slots[i]);
             if (!CanSpinup) CoastSpinup = false;
             return true;
         }
@@ -329,6 +371,89 @@ namespace MechJebLib.PSG
             if (spinup) CoastGuided = true;
         }
 
+        // The burn the coast comes after, or splits in two, or -1 for one before every burn left (in flight).  The burns up to it
+        // start before the coast, and the ones after it start after the coast.
+        private int BurnBeforeCoast()
+        {
+            if (!Coast.HasValue) return -1;
+            CoastSlot c = Coast.Value;
+
+            int before = -1;
+            foreach (Row r in BurnRows)
+                if (r.VacIndex > c.VacIndex || r.VacIndex == c.VacIndex && c.Kind != CoastKind.BEFORE)
+                    before = r.BurnIndex;
+            return before;
+        }
+
+        private bool BurnHeld(int burnIndex) => burnIndex >= 0 && BurnRows[burnIndex].HasMinRadius;
+
+        // the coast is the first thing flown that is held
+        private bool HeldFromCoast => CoastHasMinRadius && !BurnHeld(BurnBeforeCoast());
+
+        /// <summary>Whether burn row burnIndex (in flight order) can be held above a minimum radius: not the first burn, off the pad.</summary>
+        public static bool CanHaveMinRadius(int burnIndex) => burnIndex > 0;
+
+        /// <summary>There is something to hold above a minimum radius: a coast, or a burn after the first.</summary>
+        public bool CanHoldMinRadius => Coast.HasValue || PlannedCount > 1;
+
+        /// <summary>
+        ///     Holds burn row burnIndex and everything flown after it above the minimum radius, or lets go of it and everything
+        ///     flown before it, so that what is held always runs to the end of the flight.  Refused on the first burn
+        ///     (CanHaveMinRadius).
+        /// </summary>
+        public void SetMinRadius(int burnIndex, bool hold)
+        {
+            if (!CanHaveMinRadius(burnIndex)) return;
+            for (int i = hold ? burnIndex : 0; hold ? i < PlannedCount : i <= burnIndex; i++)
+                BurnRows[i].HasMinRadius = hold;
+            if (Coast.HasValue && hold == BurnBeforeCoast() >= burnIndex)
+                CoastHasMinRadius = hold;
+        }
+
+        /// <summary>SetMinRadius for the coast, and with it the rest of the stage's burn after a coast during one.</summary>
+        public void SetCoastMinRadius(bool hold)
+        {
+            if (!Coast.HasValue) return;
+            CoastHasMinRadius = hold;
+            int before = BurnBeforeCoast();
+            for (int i = 0; i < PlannedCount; i++)
+                if (hold)
+                    BurnRows[i].HasMinRadius = i > before;
+                else if (i <= before)
+                    BurnRows[i].HasMinRadius = false;
+        }
+
+        /// <summary>
+        ///     Turns the minimum radius off, or on where it is most often wanted: from the coast on.  A coast right after the first
+        ///     burn starts where the booster burns out, too low to hold, so it then holds from the burn after that coast, and
+        ///     without a coast from the last burn.
+        /// </summary>
+        public void HoldMinRadius(bool hold)
+        {
+            CoastHasMinRadius = false;
+            foreach (Row r in BurnRows)
+                r.HasMinRadius = false;
+            if (!hold) return;
+
+            int before = BurnBeforeCoast();
+            if (Coast.HasValue && (Coast.Value.Kind == CoastKind.DURING || before > 0))
+                SetCoastMinRadius(true);
+            else
+                SetMinRadius(Coast.HasValue ? before + 1 : PlannedCount - 1, true);
+        }
+
+        // the planned rows changed: the hold runs to the end of the plan, and the rows left out have none
+        private void CarryMinRadius()
+        {
+            int before = BurnBeforeCoast();
+            bool held = false;
+            for (int i = 0; i < BurnRows.Count; i++)
+            {
+                held |= BurnRows[i].HasMinRadius || CoastHasMinRadius && i > before;
+                BurnRows[i].HasMinRadius = held && BurnRows[i].Planned;
+            }
+        }
+
         /// <summary>The LogicalPlan this description makes, top-down like VacStats, sanitized.</summary>
         public LogicalPlan Plan()
         {
@@ -344,11 +469,11 @@ namespace MechJebLib.PSG
 
                 if (coast is { Kind: CoastKind.DURING } du && du.VacIndex == r.VacIndex)
                 {
-                    plan.Stages.Add(BurnStage(r));
+                    plan.Stages.Add(BurnStage(r, CoastHasMinRadius));
                     plan.Stages.Add(CoastStage(StageType.COAST_DURING, r));
                 }
 
-                plan.Stages.Add(BurnStage(r));
+                plan.Stages.Add(BurnStage(r, r.HasMinRadius));
 
                 if (coast is { Kind: CoastKind.BEFORE } b && b.VacIndex == r.VacIndex) plan.Stages.Add(CoastStage(StageType.COAST_BEFORE, r));
 
@@ -373,11 +498,14 @@ namespace MechJebLib.PSG
             return null;
         }
 
-        private static LogicalPlanStage BurnStage(Row r) =>
-            new LogicalPlanStage { StageType = StageType.BURN, Unguided = !r.Guided, AllowShutdown = !r.FullBurn };
+        private LogicalPlanStage BurnStage(Row r, bool held) =>
+            new LogicalPlanStage { StageType = StageType.BURN, Unguided = !r.Guided, AllowShutdown = !r.FullBurn, MinRadius = held ? MinRadius : 0 };
 
         private LogicalPlanStage CoastStage(StageType type, Row r) =>
-            new LogicalPlanStage { StageType = type, Unguided = !CoastGuided, Spinup = CoastSpinup, AllowShutdown = !r.FullBurn };
+            new LogicalPlanStage
+            {
+                StageType = type, Unguided = !CoastGuided, Spinup = CoastSpinup, AllowShutdown = !r.FullBurn, MinRadius = CoastHasMinRadius ? MinRadius : 0
+            };
 
         /// <summary>The plan of a vessel nobody planned yet: every burn row, guided and optimized, with no coast.</summary>
         public static LogicalPlan DefaultPlan(List<FuelStats> vacStats, double minDeltaV) =>

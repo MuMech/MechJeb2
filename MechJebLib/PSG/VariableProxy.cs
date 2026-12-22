@@ -36,6 +36,11 @@ namespace MechJebLib.PSG
                 if (phases.HandsOverToGuidance(p))
                     cons += 2; // the dynamic pressure and its rate at the handover to guidance
 
+            for (int p = 0; p < phases.Count; p++)
+                for (int k = 0; k < 3 * n + 1; k++)
+                    if (phases.HoldsMinRadius(p, k))
+                        cons += 1; // minimum radius
+
             cons += terminal.NumConstraints; // terminal constraints
 
             cons += 0;

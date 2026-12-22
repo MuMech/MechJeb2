@@ -445,6 +445,161 @@ namespace MechJebLibTest.PSGTests
             Assert.True(editor.CoastSpinup);
         }
 
+        // what is held above the minimum radius, in flight order: each planned burn row's KSP stage and C for the coast
+        private static string Held(PlanEditor editor)
+        {
+            // the plan it makes says the same after a round trip, as every edit in the window makes one
+            editor.MinRadius = 7;
+            var again = new PlanEditor(editor.Plan(), editor.Rows.Select(r => r.Stats).Reverse().ToList(), MIN_DV);
+            Assert.Equal(HeldRows(editor), HeldRows(again));
+            Assert.Equal(editor.HoldsMinRadius, again.HoldsMinRadius);
+            Assert.Equal(editor.HoldsMinRadius, HeldRows(editor) != "");
+            return HeldRows(editor);
+        }
+
+        private static string HeldRows(PlanEditor editor) =>
+            string.Join(" ", editor.BurnRows.Where(r => r.HasMinRadius).Select(r => $"S{r.KSPStage}").Concat(editor.CoastHasMinRadius ? new[] { "C" } : new string[0]));
+
+        private static PlanEditor WithCoast(PlanEditor.CoastKind kind, int row, List<FuelStats>? rows = null)
+        {
+            PlanEditor editor = Editor(rows ?? ThreeStages());
+            Assert.True(editor.SetCoast(new PlanEditor.CoastSlot(kind, row)));
+            return editor;
+        }
+
+        // turned on, it starts at the coast, but at the burn after a coast that starts at the first burn's end
+        [Theory]
+        [InlineData(PlanEditor.CoastKind.DURING, 2, "S1 S0 C")]
+        [InlineData(PlanEditor.CoastKind.AFTER, 2, "S1 S0")]
+        [InlineData(PlanEditor.CoastKind.BEFORE, 1, "S1 S0")]
+        [InlineData(PlanEditor.CoastKind.DURING, 1, "S0 C")]
+        [InlineData(PlanEditor.CoastKind.AFTER, 1, "S0 C")]
+        [InlineData(PlanEditor.CoastKind.BEFORE, 0, "S0 C")]
+        [InlineData(PlanEditor.CoastKind.DURING, 0, "C")]
+        public void MinRadiusStartsAtTheCoast(PlanEditor.CoastKind kind, int row, string held)
+        {
+            PlanEditor editor = WithCoast(kind, row);
+            Assert.Equal("", Held(editor));
+            editor.HoldMinRadius(true);
+            Assert.Equal(held, Held(editor));
+            editor.HoldMinRadius(false);
+            Assert.Equal("", Held(editor));
+        }
+
+        [Fact]
+        public void MinRadiusStartsAtTheBurnAfterADedicatedCoast()
+        {
+            PlanEditor editor = WithCoast(PlanEditor.CoastKind.DEDICATED, 1, WithDecoupler());
+            editor.HoldMinRadius(true);
+            Assert.Equal("S0", Held(editor));
+            editor.SetCoastMinRadius(true);
+            Assert.Equal("S0 C", Held(editor));
+        }
+
+        [Fact]
+        public void MinRadiusStartsAtTheLastBurnWithoutACoast()
+        {
+            PlanEditor editor = Editor(ThreeStages());
+            Assert.True(editor.CanHoldMinRadius);
+            editor.HoldMinRadius(true);
+            Assert.Equal("S0", Held(editor));
+
+            // a single burn has nothing to hold until it has a coast
+            editor.EndAt(0);
+            Assert.False(editor.CanHoldMinRadius);
+            editor.HoldMinRadius(true);
+            Assert.Equal("", Held(editor));
+            editor.AddCoast();
+            Assert.True(editor.CanHoldMinRadius);
+            editor.HoldMinRadius(true);
+            Assert.Equal("C", Held(editor));
+        }
+
+        // checking a row takes in everything flown after it, and unchecking it lets go of everything flown before it
+        [Fact]
+        public void MinRadiusHoldsFromARowOn()
+        {
+            PlanEditor editor = WithCoast(PlanEditor.CoastKind.DURING, 1);
+            editor.SetMinRadius(1, true);
+            Assert.Equal("S1 S0 C", Held(editor));
+            editor.SetMinRadius(1, false);
+            Assert.Equal("S0 C", Held(editor));
+            editor.SetCoastMinRadius(false);
+            Assert.Equal("S0", Held(editor));
+            editor.SetMinRadius(2, false);
+            Assert.Equal("", Held(editor));
+
+            editor.SetCoastMinRadius(true);
+            Assert.Equal("S0 C", Held(editor));
+            editor.SetMinRadius(2, false);
+            Assert.Equal("", Held(editor));
+
+            // the first burn starts on the pad
+            editor.SetMinRadius(0, true);
+            Assert.Equal("", Held(editor));
+        }
+
+        // a hold that starts at the coast moves with it and ends with it; one that starts at a burn stays there
+        [Fact]
+        public void MinRadiusFollowsTheCoast()
+        {
+            PlanEditor editor = WithCoast(PlanEditor.CoastKind.DURING, 1);
+            editor.HoldMinRadius(true);
+            Assert.True(editor.SetCoast(new PlanEditor.CoastSlot(PlanEditor.CoastKind.DURING, 2)));
+            Assert.Equal("S1 S0 C", Held(editor));
+            Assert.True(editor.SetCoast(new PlanEditor.CoastSlot(PlanEditor.CoastKind.DURING, 0)));
+            Assert.Equal("C", Held(editor));
+            editor.RemoveCoast();
+            Assert.Equal("", Held(editor));
+
+            editor.SetMinRadius(1, true);
+            Assert.True(editor.SetCoast(new PlanEditor.CoastSlot(PlanEditor.CoastKind.BEFORE, 1)));
+            Assert.Equal("S1 S0", Held(editor));
+            Assert.True(editor.MoveCoast(+1));
+            Assert.Equal("S1 S0 C", Held(editor));
+            editor.RemoveCoast();
+            Assert.Equal("S1 S0", Held(editor));
+        }
+
+        [Fact]
+        public void EndAtKeepsTheMinRadiusToTheEnd()
+        {
+            PlanEditor editor = Editor(ThreeStages());
+            editor.SetMinRadius(1, true);
+            editor.EndAt(1);
+            Assert.Equal("S1", Held(editor));
+            editor.EndAt(2);
+            Assert.Equal("S1 S0", Held(editor));
+
+            // the end of the plan before where it starts turns it off, and it stays off
+            editor.SetMinRadius(1, false);
+            editor.EndAt(1);
+            Assert.Equal("", Held(editor));
+            editor.EndAt(2);
+            Assert.Equal("", Held(editor));
+        }
+
+        // in flight, past the coast, the rest of the stage's burn is a row of its own, and shows that it is held
+        [Fact]
+        public void LockedPlanShowsTheMinRadiusAfterTheCoast()
+        {
+            List<FuelStats> rows = ThreeStages();
+            PlanEditor made = WithCoast(PlanEditor.CoastKind.DURING, 0);
+            made.MinRadius = 7;
+            made.HoldMinRadius(true);
+            LogicalPlan plan = made.Plan();
+            FlightPlan flight = Fly(plan, rows);
+            foreach (FlightPlanStage stage in flight.Stages.Skip(1))
+                stage.Done = true;
+            List<FuelStats> flying = rows.Take(1).ToList();
+            flight.ReconcileStages(flying, flying, MIN_DV);
+
+            var editor = new PlanEditor(plan, flying, MIN_DV, flight);
+            Assert.Null(editor.Coast);
+            Assert.Equal("S0", HeldRows(editor));
+            Assert.True(editor.HoldsMinRadius);
+        }
+
         [Fact]
         public void SetCoastOnlyTakesTheEditorsSlots()
         {

@@ -26,6 +26,10 @@ namespace MechJebLib.PSG
         // burntime of the stage
         public double Bt;
 
+        // the least distance from the planet's center the optimizer flies the phase at, 0 for no limit
+        // (PhaseCollection.HoldsMinRadius)
+        public double MinRadius;
+
         // minimum coast/burn time of the phase
         public double MinT;
 
@@ -128,6 +132,7 @@ namespace MechJebLib.PSG
             phase.M0 = 0;
             phase.Mf = 0;
             phase.MinM = 0;
+            phase.MinRadius = 0;
             phase.Bt = 0;
             phase.MaxT = 0;
             phase.MinT = 0;
@@ -201,6 +206,7 @@ namespace MechJebLib.PSG
             M0 /= scale.MassScale;
             Mf /= scale.MassScale;
             MinM /= scale.MassScale;
+            MinRadius /= scale.LengthScale;
             Normalized = true;
         }
 
@@ -221,6 +227,7 @@ namespace MechJebLib.PSG
             phase.M0 = M0 * scale.MassScale;
             phase.Mf = Mf * scale.MassScale;
             phase.MinM = MinM * scale.MassScale;
+            phase.MinRadius = MinRadius * scale.LengthScale;
             phase.Normalized = false;
 
             return phase;
@@ -296,6 +303,8 @@ namespace MechJebLib.PSG
             if (ZeroLift)
                 sb.Append(" (zero-lift)");
             sb.Append(!AllowShutdown ? " (no shutdown)" : " (allow shutdown)");
+            if (MinRadius > 0)
+                sb.Append($" (min radius: {MinRadius:F4})");
             if (MassContinuity)
                 sb.Append(" (mass-continuity)");
             if (ControlContinuity)

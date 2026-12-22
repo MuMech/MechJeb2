@@ -45,6 +45,19 @@ namespace MechJebLib.PSG
         // the zero-lift gravity turn ends where guidance takes over the rest of its stage, at the handover's dynamic pressure
         public bool HandsOverToGuidance(int p) => this[p].ZeroLift && ContinuesStage(p);
 
+        /// <summary>
+        ///     Phase p's MinRadius is a constraint at its grid point k: at its collocation points, as the throttle's are, and at
+        ///     its start when the phase before it isn't held as high, whose end it is.  The first collocation point is a fifth
+        ///     of the way into the first node, half a minute into a long coast, so without its start the phase could begin
+        ///     kilometers under the limit on its way up.  The other ends of the nodes have none: a phase's end is the next one's
+        ///     start, or the terminal constraints', and two active limits on one point would be linearly dependent (LICQ).  The
+        ///     first phase starts at the problem's initial position, which nothing can move.  The path can dip under the limit
+        ///     between these points, so it needs a margin.  This is the only place that decides: the rows (AscentProblem.
+        ///     MinRadiusConstraints), their count (VariableProxy) and their bounds (Optimizer) all ask it.
+        /// </summary>
+        public bool HoldsMinRadius(int p, int k) =>
+            this[p].MinRadius > 0 && (k % 3 != 0 || (k == 0 && p > 0 && this[p].MinRadius > this[p - 1].MinRadius));
+
         // A burn next to a burn with a fixed control has its control tied to that one at the boundary: a burn after the
         // pitchover starts at the thrust the pitchover ends at.  A zero-lift gravity turn has no control of its own, but carries
         // on the pitch program's turn from the pitchover, or from the gravity turn of the stage before it (AscentProblem.

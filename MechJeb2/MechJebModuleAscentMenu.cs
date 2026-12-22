@@ -148,7 +148,8 @@ namespace MuMech
             PSGFeedback.InclinationBelowLatitude(VesselState.Latitude, inclinationSetting);
 
         private string UnreachableCause() =>
-            PSGFeedback.UnreachableCause(Core.PSGSimulation.LastFailureMessage, InclinationBelowLatitude(Core.PSGSimulation.Inc));
+            PSGFeedback.UnreachableCause(Core.PSGSimulation.LastFailureMessage, InclinationBelowLatitude(Core.PSGSimulation.Inc),
+                Core.PSGSimulation.HoldsMinAltitude ? Core.PSGSimulation.MinAltitudeASL : 0);
 
         internal bool AutoWarpTargetExists => Core.Target.NormalTargetExists && Core.Target.TargetOrbit?.referenceBody == MainBody;
 

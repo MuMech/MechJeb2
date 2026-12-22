@@ -144,6 +144,16 @@ namespace MechJebLibTest.PSGTests
             Assert.Throws<ArgumentException>(() => Ascent.Builder().AddCoast(1000, 1000, mint, maxt, 0, 0));
 
         [Theory]
+        [InlineData(-1)]
+        [InlineData(double.NaN)]
+        [InlineData(double.PositiveInfinity)]
+        public void BadMinRadius(double minRadius)
+        {
+            Assert.Throws<ArgumentException>(() => Ascent.Builder().AddStage(2000, 1000, 10000, 300, 0, 0, minRadius: minRadius));
+            Assert.Throws<ArgumentException>(() => Ascent.Builder().AddCoast(1000, 1000, 0, 450, 0, 0, minRadius: minRadius));
+        }
+
+        [Theory]
         [InlineData(0)]
         [InlineData(-2)]
         public void BadOptimizerTimeout(int milliseconds) =>
