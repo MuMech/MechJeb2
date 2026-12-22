@@ -24,14 +24,10 @@ namespace MuMech.UI
         static Dictionary<Type, Func<DisplayModule, KodeView>> FindViews()
         {
             var found = new Dictionary<Type, Func<DisplayModule, KodeView>>();
-            foreach (Type t in typeof(KodeHost).Assembly.GetTypes())
+            foreach (KeyValuePair<Type, KodeViewForAttribute> v in KodeView.Marked())
             {
-                if (t.IsAbstract || !typeof(KodeView).IsAssignableFrom(t)) continue;
-                foreach (KodeViewForAttribute a in t.GetCustomAttributes(typeof(KodeViewForAttribute), false))
-                {
-                    Type view = t;
-                    found[a.Module] = m => (KodeView)Activator.CreateInstance(view, m);
-                }
+                Type view = v.Key;
+                found[v.Value.Module] = m => (KodeView)Activator.CreateInstance(view, m);
             }
             return found;
         }

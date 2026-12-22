@@ -155,6 +155,9 @@ build/MechJeb2.WebUI.dll: ${MECHJEBWEBUIFILES} build/MechJeb2.UI.dll
 		/reference:"${MANAGED}/System.dll" \
 		/reference:"${MANAGED}/UnityEngine.dll" \
 		/reference:"${MANAGED}/UnityEngine.CoreModule.dll" \
+		/reference:"${MANAGED}/Assembly-CSharp-firstpass.dll" \
+		/reference:"${MANAGED}/UnityEngine.UI.dll" \
+		/reference:"build/MechJeb2.dll" \
 		/reference:"build/MechJeb2.UI.dll" \
 		/recurse:"MechJeb2.WebUI/src/*.cs" \
 		$(foreach f,$(shell find MechJeb2.WebUI/web -type f),-resource:$(f),$(patsubst MechJeb2.WebUI/%,%,$(f))) \

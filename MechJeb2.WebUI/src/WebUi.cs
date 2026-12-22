@@ -11,7 +11,7 @@ namespace MuMech.WebUI
     /// Serves the web page (web/, compiled in) at <see cref="Prefix"/> on the agent bridge, once, when the game starts. The page
     /// reads the windows through the bridge's diff snapshot, with the bridge's token, which it takes from its URL's fragment
     /// (<c>http://127.0.0.1:&lt;port&gt;/ui/#token=…</c>) or asks for. The files are served whether or not the bridge runs; with it off
-    /// (the default), nothing listens and nothing changes.
+    /// (the default), nothing listens and nothing changes. The player turns it on in the Web UI window (<see cref="WebServer"/>).
     /// </summary>
     [KSPAddon(KSPAddon.Startup.Instantly, true)]
     public class WebUi : MonoBehaviour

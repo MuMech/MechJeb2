@@ -247,7 +247,8 @@ that doesn't change with the language, `window.ModuleName = "MyMod.Planner"`, so
 language; without one it names the window by its title or ref.
 
 A separate assembly can add paths to it (`AgentServer.AddRoute`) and serve a web page from it (`AgentServer.ServeFiles`), a
-browser UI for instance (LAYOUTS.md, "The agent bridge").
+browser UI for instance (LAYOUTS.md, "The agent bridge"). `AgentServer.Start(port, network)` and `StopSoon()` turn it on and off from
+a window of yours.
 
 ### Your own widget on the bridge
 

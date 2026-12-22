@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Net;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -11,7 +12,8 @@ using UnityEngine;
 namespace KodeKit.Agent
 {
     /// <summary>
-    /// UiAgent over HTTP on 127.0.0.1 only, for an agent outside the game (an MCP server, a test script, curl). Off unless
+    /// UiAgent over HTTP, for an agent outside the game (an MCP server, a test script, curl), on 127.0.0.1 only unless
+    /// <see cref="Start"/> is asked for the network, which the launch never does. Off unless
     /// started; the host starts it when KSP is launched with its argument and a port (<see cref="KodeKitHost.AgentArgument"/>: MechJeb's
     /// <c>-mechjeb-ui-agent &lt;port&gt;</c> or <c>-mechjeb-ui-agent=&lt;port&gt;</c>), or, failing that, when its environment variable
     /// (<see cref="KodeKitHost.AgentPortVariable"/>, MechJeb's MECHJEB_UI_AGENT_PORT) holds a port.
@@ -20,7 +22,8 @@ namespace KodeKit.Agent
     /// MECHJEB_UI_AGENT_TOKEN) if set (16 characters at least),
     /// else a random one written to PluginData/agent-token next to this DLL, with that folder's permissions (on most installs every
     /// account of the machine can read it), and deleted when the game quits. 127.0.0.1 is reachable by every local account: the token
-    /// is what keeps another account's process out.</item>
+    /// is what keeps another account's process out. Listening on the network, it is what keeps every other device out too, and it
+    /// travels unencrypted.</item>
     /// <item>A request with an Origin header (a web page's) is refused, so a page open in a browser can't drive the game. The one
     /// exception: once another assembly serves a page's files here (<see cref="ServeFiles"/>), a request whose Origin is the server's
     /// own address, that page's, goes on to the token check like any other.</item>
@@ -133,6 +136,32 @@ namespace KodeKit.Agent
 
         public static int Port { get; private set; }
 
+        /// <summary>The server listens on every IPv4 address of the machine, not on 127.0.0.1 alone.</summary>
+        public static bool OnNetwork { get; private set; }
+
+        /// <summary>Why the last <see cref="Start"/> failed.</summary>
+        public enum StartFailure
+        {
+            None,
+            PortInUse,
+            Other
+        }
+
+        /// <summary>Why the last <see cref="Start"/> failed; <see cref="StartFailure.None"/> when it didn't.</summary>
+        public static StartFailure Failure { get; private set; }
+
+        /// <summary>The port the last <see cref="Start"/> asked for, whether it succeeded or not.</summary>
+        public static int AskedPort { get; private set; }
+
+        // when StopSoon asked for the stop (unscaled seconds); negative: it didn't
+        static float stopAskedAt = -1;
+
+        // the time the answer of the act that asked for the stop gets to be sent
+        const float StopDelay = 0.25f;
+
+        /// <summary><see cref="StopSoon"/> was called and the server is about to stop.</summary>
+        public static bool Stopping => Running && stopAskedAt >= 0;
+
         /// <summary>The token a client sends in X-Agent-Token.</summary>
         public static string Token { get; private set; }
 
@@ -144,16 +173,20 @@ namespace KodeKit.Agent
 
         /// <summary>
         /// Starts the server when KSP was launched with <see cref="LaunchArgument"/> and a port, or else when <see cref="KodeKitHost.AgentPortVariable"/>
-        /// holds one. A port that isn't a number in 1-65535 is logged and the server stays off.
+        /// holds one. A port that isn't a number in 1-65535 is logged and the server stays off. A host calls it in each scene: once it has
+        /// started the server it does nothing more, so a server the player stopped stays off.
         /// </summary>
         public static void StartFromLaunch()
         {
-            if (Running) return;
+            if (Running || launchDone) return;
             string p = PortArgument(Environment.GetCommandLineArgs()) ?? Environment.GetEnvironmentVariable(KodeKitHost.AgentPortVariable);
             if (string.IsNullOrEmpty(p)) return;
-            if (int.TryParse(p, out int port) && port > 0 && port < 65536) Start(port);
+            if (int.TryParse(p, out int port) && port > 0 && port < 65536) launchDone = Start(port);
             else KodeLog.Warning("agent server: \"" + p + "\" is not a port; the server stays off");
         }
+
+        // StartFromLaunch started the server once
+        static bool launchDone;
 
         /// <summary>The port given after <see cref="LaunchArgument"/> ("-arg 8765" or "-arg=8765"); null when the argument isn't there.</summary>
         public static string PortArgument(IList<string> args)
@@ -194,8 +227,9 @@ namespace KodeKit.Agent
         /// <summary>
         /// Serves a web page's files under <paramref name="prefix"/> ("/ui": "/ui/app.js" asks <paramref name="source"/> for "app.js"),
         /// for GET only, answered on a worker thread with no token, as a browser loads a page. Once a prefix is served, a request whose
-        /// Origin is the server's own (<c>http://127.0.0.1:&lt;port&gt;</c>, the page's) is let through to the token check; every
-        /// other Origin is still refused. The files must hold nothing secret: every account of the machine can read them. The page
+        /// Origin is the server's own (<c>http://&lt;address&gt;:&lt;port&gt;</c>, the page's, with the address the request came in on) is let
+        /// through to the token check; every other Origin is still refused. The files must hold nothing secret: every account of the
+        /// machine, and every device when the server listens on the network, can read them. The page
         /// gets the token from its own URL (a fragment, which the browser never sends) and sends it as any client does.
         /// </summary>
         public static void ServeFiles(string prefix, FileSource source)
@@ -233,8 +267,11 @@ namespace KodeKit.Agent
             return prefix;
         }
 
-        /// <summary>The Origin a page served by <see cref="ServeFiles"/> sends.</summary>
-        static string OwnOrigin => "http://127.0.0.1:" + Port;
+        /// <summary>
+        /// The Origin a page served by <see cref="ServeFiles"/> sends: the address this request came in on. Not the Host header's name: a
+        /// page of another site whose name was made to resolve to this machine sends that name in both.
+        /// </summary>
+        static string OwnOrigin(HttpListenerRequest q) => "http://" + q.LocalEndPoint.Address + ":" + Port;
 
         // the mount serving this path and the file's path under it; null when no prefix matches or the path climbs (..)
         static Mount MountFor(string absolutePath, out string file)
@@ -281,16 +318,26 @@ namespace KodeKit.Agent
             ctx.Response.OutputStream.Close();
         }
 
-        public static void Start(int port)
+        /// <summary>
+        /// Starts the server with a new token, on 127.0.0.1, or with <paramref name="network"/> on every IPv4 address of the machine.
+        /// True when it runs; false when it couldn't start (<see cref="Failure"/> says why). A server already running is left as it is,
+        /// and a <see cref="StopSoon"/> not yet done is called off.
+        /// </summary>
+        public static bool Start(int port, bool network = false)
         {
-            if (Running) return;
+            stopAskedAt = -1;
+            if (Running) return true;
+            Failure = StartFailure.None;
+            AskedPort = port;
             try
             {
-                MakeToken();
                 listener = new HttpListener();
-                listener.Prefixes.Add("http://127.0.0.1:" + port + "/");
+                listener.Prefixes.Add("http://" + (network ? "*" : "127.0.0.1") + ":" + port + "/");
                 listener.Start();
+                // once the port is ours: the token file may be another game's from this install, which holds the port
+                MakeToken();
                 Port = port;
+                OnNetwork = network;
                 UiAgent.Listen();
                 incoming = new BlockingCollection<HttpListenerContext>(new ConcurrentQueue<HttpListenerContext>(), MaxWaiting);
                 new Thread(Listen) { IsBackground = true, Name = "KodeKit agent server" }.Start();
@@ -300,14 +347,34 @@ namespace KodeKit.Agent
                     quitHooked = true;
                     Application.quitting += Stop;
                 }
-                KodeLog.Info("agent server on http://127.0.0.1:" + port + "/ (snapshot, query, changes, act, undo), token " +
+                KodeLog.Info("agent server on http://127.0.0.1:" + port + "/ " + (network ? "and the network " : "") +
+                          "(snapshot, query, changes, act, undo), token " +
                           (TokenFile != null ? "in " + TokenFile : "from " + KodeKitHost.AgentTokenVariable));
+                return true;
             }
             catch (Exception e)
             {
                 KodeLog.Error("agent server could not start on port " + port + ": " + e.Message);
-                listener = null;
+                Failure = PortTaken(e) ? StartFailure.PortInUse : StartFailure.Other;
+                Stop();
+                return false;
             }
+        }
+
+        static bool PortTaken(Exception e)
+        {
+            for (; e != null; e = e.InnerException)
+                if (e is SocketException s && s.SocketErrorCode == SocketError.AddressAlreadyInUse) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// Stops the server a moment later, in <see cref="Pump"/>: a stop asked by an act from a client, whose answer is still to be sent.
+        /// <see cref="Start"/> before then calls it off.
+        /// </summary>
+        public static void StopSoon()
+        {
+            if (Running && stopAskedAt < 0) stopAskedAt = UnityEngine.Time.unscaledTime;
         }
 
         static void MakeToken()
@@ -341,6 +408,8 @@ namespace KodeKit.Agent
                 // closing
             }
             listener = null;
+            stopAskedAt = -1;
+            OnNetwork = false;
             // the token dies with the server: a stale file would let a client think the game still listens
             try
             {
@@ -350,6 +419,8 @@ namespace KodeKit.Agent
             {
                 // read-only install: the next launch writes a new token anyway
             }
+            TokenFile = null;
+            Token = null;
             incoming?.CompleteAdding();
             incoming = null;
             HostGone();
@@ -470,7 +541,7 @@ namespace KodeKit.Agent
             {
                 HttpListenerRequest q = ctx.Request;
                 string origin = q.Headers["Origin"];
-                if (origin != null && !(mounts.Length > 0 && origin == OwnOrigin))
+                if (origin != null && !(mounts.Length > 0 && origin == OwnOrigin(q)))
                 {
                     Answer(ctx, 403, Err("requests from web pages are refused"));
                     return;
@@ -490,7 +561,9 @@ namespace KodeKit.Agent
                         return;
                     }
                 }
-                if (q.Headers["X-Agent-Token"] != Token)
+                // no token once the server stopped: a request still being read then must not pass with no header
+                string token = Token;
+                if (token == null || q.Headers["X-Agent-Token"] != token)
                 {
                     Answer(ctx, 403, Err("missing or wrong X-Agent-Token"));
                     return;
@@ -623,6 +696,7 @@ namespace KodeKit.Agent
                 else r.Response = UiAgent.Handle(r.Path, r.Query, r.Body);
                 r.Done.Set();
             }
+            if (stopAskedAt >= 0 && UnityEngine.Time.unscaledTime - stopAskedAt >= StopDelay) Stop();
         }
     }
 }

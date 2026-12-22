@@ -233,14 +233,43 @@ namespace MuMech.UI
             if (headlessModules == null)
             {
                 headlessModules = new System.Collections.Generic.HashSet<System.Type>();
-                foreach (System.Type t in typeof(KodeView).Assembly.GetTypes())
+                foreach (System.Collections.Generic.KeyValuePair<System.Type, KodeViewForAttribute> v in Marked())
+                    if (v.Value.Headless) headlessModules.Add(v.Value.Module);
+            }
+            return module != null && headlessModules.Contains(module);
+        }
+
+        /// <summary>
+        /// Every view marked [KodeViewFor], with its mark: this assembly's, then those of the loaded assemblies that reference it
+        /// (MechJeb2.WebUI's window). An assembly whose types don't load is logged and left out.
+        /// </summary>
+        internal static System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<System.Type, KodeViewForAttribute>> Marked()
+        {
+            System.Reflection.Assembly own = typeof(KodeView).Assembly;
+            string name = own.GetName().Name;
+            var assemblies = new System.Collections.Generic.List<System.Reflection.Assembly> { own };
+            foreach (AssemblyLoader.LoadedAssembly loaded in AssemblyLoader.loadedAssemblies)
+                if (loaded.assembly != own && System.Array.Exists(loaded.assembly.GetReferencedAssemblies(), r => r.Name == name))
+                    assemblies.Add(loaded.assembly);
+            foreach (System.Reflection.Assembly assembly in assemblies)
+            {
+                System.Type[] types;
+                try
+                {
+                    types = assembly.GetTypes();
+                }
+                catch (System.Reflection.ReflectionTypeLoadException e)
+                {
+                    Debug.LogError("[MechJeb2.UI] the views of " + assembly.GetName().Name + " could not be read: " + e.Message);
+                    continue;
+                }
+                foreach (System.Type t in types)
                 {
                     if (t.IsAbstract || !typeof(KodeView).IsAssignableFrom(t)) continue;
                     foreach (KodeViewForAttribute a in t.GetCustomAttributes(typeof(KodeViewForAttribute), false))
-                        if (a.Headless) headlessModules.Add(a.Module);
+                        yield return new System.Collections.Generic.KeyValuePair<System.Type, KodeViewForAttribute>(t, a);
                 }
             }
-            return module != null && headlessModules.Contains(module);
         }
 
         /// <summary>

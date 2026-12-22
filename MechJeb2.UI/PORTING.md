@@ -10,7 +10,8 @@ Generated from the code: [KodeKit/REFERENCE.md](KodeKit/REFERENCE.md) (each mode
 ## How a view is wired
 
 1. Create `src/<Name>View.cs`: a class deriving from `KodeView`, marked `[KodeViewFor(typeof(MechJebModuleX))]`,
-   with a public constructor taking the module. `KodeHost` finds it by reflection; nothing else to register.
+   with a public constructor taking the module. `KodeHost` finds it by reflection; nothing else to register. A view in another
+   DLL that references MechJeb2.UI is found too (`MechJeb2.WebUI/src/WebUiView.cs`).
 2. Override `MinWidth` and `BuildContents(KodeWindow w)`,
    called **once**. Build every row there; things that come and go use `w.Visible(go, () => condition)`.
 3. Per-frame work goes in `protected override void BeforeSync()`. Work on module state (selecting a node, refreshing a

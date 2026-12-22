@@ -2497,8 +2497,8 @@ point stays under the pointer. The frame's public API is what a program or a tes
 ## The agent bridge (KodeKit/Agent)
 
 For tests and full control of MechJeb from an agent (an MCP client, a test, curl): `UiAgent` lists and drives the windows on
-screen, `AgentServer` serves it over HTTP on 127.0.0.1. **Off unless KSP is launched with `-mechjeb-ui-agent <port>`** (or `-mechjeb-ui-agent=<port>`, or the environment variable `MECHJEB_UI_AGENT_PORT`): `KodeHost` starts the
-server from it, and while it is off the bridge costs one `Running` check a frame. No confirmation step (`UiAgent.Allow` is an
+screen, `AgentServer` serves it over HTTP on 127.0.0.1. **Off unless KSP is launched with `-mechjeb-ui-agent <port>`** (or `-mechjeb-ui-agent=<port>`, or the environment variable `MECHJEB_UI_AGENT_PORT`), or the player turns it on in MechJeb2.WebUI's window: `KodeHost` starts the
+server from the launch, once (one the player stopped stays off in the next scene), and while it is off the bridge costs one `Running` check a frame. No confirmation step (`UiAgent.Allow` is an
 optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, `ui_query`, `ui_act`, `ui_changes`, `ui_undo`;
 `--port`, `--token-file`, `--token-variable` and `--name` for another mod's copy, USING.md step 6).
 
@@ -2645,7 +2645,13 @@ optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, 
   first answer costs 13 to 31 ms on the main thread (Spike 268), the next ones nothing.
 - **The wire** (protocol `version` 2 in every answer, `GET /` gives it with the launch's `session`): `GET /snapshot` (`?since=n`: the diff above; `?layout=true`: the layout above), `/theme`, `/icons`, `/query`, `/changes?since=n`, `POST /act {"steps": [...]}`, `POST /undo`; the token in
   `X-Agent-Token` (`MECHJEB_UI_AGENT_TOKEN`, at least 16 characters, or the file `PluginData/agent-token`); a request with an `Origin` header is
-  refused, except the server's own (`http://127.0.0.1:<port>`) once a page's files are served (below).
+  refused, except the server's own (`http://<address>:<port>`, the address the request came in on, never the `Host` header's name)
+  once a page's files are served (below).
+- **Starting and stopping it from code** (a settings window): `AgentServer.Start(port, network)` makes a new token and returns
+  whether it runs; when not, `Failure` says why (`PortInUse`, `Other`) and `AskedPort` which port. `network: true` listens on every
+  IPv4 address of the machine, not on 127.0.0.1 alone: the token then travels unencrypted, so only a player's explicit choice may ask
+  for it (`OnNetwork` tells). `StopSoon()` stops a quarter of a second later, in `Pump`, so an act that asked for the stop is
+  answered; `Stopping` is true until then, and a `Start` in between calls it off.
 - **Extending it from another assembly** (a web page's DLL): `AgentServer.AddRoute(path, post, handler)` adds a path answered
   on the main thread in `Pump` under the same rules (token, method, 64 KiB body, 503 with no host); the handler returns the JSON,
   and its exception is answered as an error. `AgentServer.ServeFiles(prefix, source)` serves a page's files under a prefix
