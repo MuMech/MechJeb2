@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using KSP.Localization;
 using KSP.UI.Screens;
 using MechJebLib.Functions;
+using MechJebLib.Utils;
 
 namespace MuMech
 {
@@ -29,8 +30,15 @@ namespace MuMech
 
         public double TMinus => _launchTime - VesselState.Time;
 
-        /// <summary>The target's LAN when a launch into its plane or to its LAN started: the LAN that launch flies to.</summary>
+        /// <summary>
+        ///     The LAN a launch into the target's plane or to its LAN flies to: the target's when the launch started, and then as it
+        ///     drifts during the countdown (FollowTargetPlane).
+        /// </summary>
         public double TargetLan { get; private set; }
+
+        // the target that launch started for, and its inclination, both to follow its plane
+        private ITargetable _launchTarget;
+        private double      _targetInclination;
 
         // the users holding T-0, the staging, until they are ready to fly
         private readonly HashSet<object> _launchHolds = new HashSet<object>();
@@ -60,7 +68,7 @@ namespace MuMech
             _launchKind                     = LaunchKind.PLANE_OF_TARGET;
 
             Orbit targetOrbit = Core.Target.TargetOrbit;
-            TargetLan = targetOrbit.LAN;
+            SetTargetPlane(targetOrbit);
             (double timeToPlane, double inclination) = Astro.MinimumTimeToPlane(
                 MainBody.rotationPeriod,
                 VesselState.Latitude,
@@ -77,7 +85,7 @@ namespace MuMech
         {
             AscentSettings.LaunchingToMatchLan = true;
             _launchKind                        = LaunchKind.TARGET_LAN;
-            TargetLan = Core.Target.TargetOrbit.LAN;
+            SetTargetPlane(Core.Target.TargetOrbit);
             return Start(TimeToPlane(TargetLan - AscentSettings.LaunchLANDifference));
         }
 
@@ -87,6 +95,36 @@ namespace MuMech
             AscentSettings.LaunchingToLan = true;
             _launchKind                   = LaunchKind.LAN;
             return Start(TimeToPlane(Core.PSGSimulation.LAN));
+        }
+
+        private void SetTargetPlane(Orbit targetOrbit)
+        {
+            _launchTarget      = Core.Target.Target;
+            TargetLan          = targetOrbit.LAN;
+            _targetInclination = targetOrbit.inclination;
+        }
+
+        // Under Principia a target's orbit precesses, by several degrees a day around Earth: until T-0 the launch follows its plane,
+        // and moves by the time the drift is worth, within the same launch window.  When the target is gone, or the player targets
+        // something else, the launch keeps the last plane it had.
+        private void FollowTargetPlane()
+        {
+            if (_launchKind == LaunchKind.LAN || !Core.Target.NormalTargetExists || Core.Target.Target != _launchTarget)
+                return;
+
+            Orbit targetOrbit = Core.Target.TargetOrbit;
+            if (targetOrbit.referenceBody != MainBody || (targetOrbit.LAN == TargetLan && targetOrbit.inclination == _targetInclination))
+                return;
+
+            double before = TimeToPlane(TargetLan - AscentSettings.LaunchLANDifference);
+            SetTargetPlane(targetOrbit);
+            // the sign is the way the launch goes, north or south, chosen when it started
+            if (_launchKind == LaunchKind.PLANE_OF_TARGET)
+                InclinationSetting.Val = InclinationSetting < 0 ? -_targetInclination : _targetInclination;
+            double after = TimeToPlane(TargetLan - AscentSettings.LaunchLANDifference);
+
+            // the shorter way around, for a window that passes between the two
+            _launchTime += Statics.Clamp180((after - before) / MainBody.rotationPeriod * 360) / 360 * MainBody.rotationPeriod;
         }
 
         // whether the countdown asked the warp controller for a warp, so Abort (also on Disengage) and unticking Auto-warp end it
@@ -143,7 +181,13 @@ namespace MuMech
         // to the next launch of the same kind, rather than launch at once, off the window it was timed for.
         protected override void OnModuleEnabled()
         {
-            if (!Active || TMinus >= 0)
+            if (!Active)
+                return;
+
+            // the target's plane may have drifted since the countdown was started, with no autopilot engaged to run it
+            FollowTargetPlane();
+
+            if (TMinus >= 0)
                 return;
 
             switch (_launchKind)
@@ -166,6 +210,8 @@ namespace MuMech
         {
             if (!Active)
                 return;
+
+            FollowTargetPlane();
 
             if (TMinus < 3 * VesselState.DeltaT || (TMinus > 10.0 && _lastTMinus < 1.0))
             {
