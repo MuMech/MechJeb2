@@ -73,6 +73,14 @@ namespace MechJebLibTest.PSGTests
             }
         }
 
+        // from just above the equatorial cutoff to just short of it on the retrograde side
+        public static IEnumerable<object[]> InclinedTargets()
+        {
+            foreach (Kind kind in Enum.GetValues(typeof(Kind)))
+            foreach (double incT in new[] { 1.1e-3, 0.0175, 0.5, PI / 2, 2.5, PI - 1.1e-3 })
+                yield return new object[] { kind, incT };
+        }
+
         [Theory]
         [MemberData(nameof(Targets))]
         public void EquatorialTargetsUseTwoPlanarRows(Kind kind, double incT, bool equatorial)
@@ -91,6 +99,19 @@ namespace MechJebLibTest.PSGTests
 
             foreach (double fi in f)
                 fi.ShouldBeZero(1e-15);
+        }
+
+        // the row of the other targets moves by the tilt itself, however close to the equator: h_z/|h| - cos(incT) alone moves
+        // by sin(incT) times that, and the optimizer never scales a small row up
+        [Theory]
+        [MemberData(nameof(InclinedTargets))]
+        public void InclinationRowMovesByTheTilt(Kind kind, double incT)
+        {
+            (V3 r, V3 v) = StateAtInclination(incT + DELTA);
+
+            double[] f = Evaluate(Create(kind, incT), r, v, out _);
+
+            (f[OtherConstraints(kind)] / DELTA).ShouldEqual(-1.0, 1e-3);
         }
 
         // the PSG-9 regression: tilting the orbit by DELTA must show up to first order in the inclination rows (the

@@ -9,6 +9,7 @@ using MechJebLib.Primitives;
 using MechJebLib.PSG;
 using Xunit;
 using static MechJebLib.Utils.Statics;
+using static System.Math;
 
 namespace MechJebLibTest.PSGTests.AscentTests
 {
@@ -648,6 +649,46 @@ namespace MechJebLibTest.PSGTests.AscentTests
             lanf.ShouldEqual(Deg2Rad(270), 1e-2);
             argpf.ShouldEqual(1.6625138637074874, 1e-2);
             ClampPi(tanof).ShouldEqual(0.095809701921327317, 1e-2);
+        }
+
+        // A dogleg from 1 degree of latitude down to 0.1 degrees of inclination, just above where it counts as equatorial.  The
+        // inclination row has to be divided by sin(incT) for this: without it it takes over a thousand iterations.
+        [Fact]
+        public void Kepler3LowInclinationDogleg()
+        {
+            double lat = Deg2Rad(1.0);
+            double PeR = 6.371e+6 + 185e+3;
+            double ApR = 6.371e+6 + 4306022;
+            double rbody = 6.371e+6;
+            double incT = Deg2Rad(0.1);
+            double mu = 3.986004418e+14;
+            V3 r0 = rbody * new V3(Cos(lat), 0, Sin(lat));
+            var v0 = new V3(0, 464.58 * Cos(lat), 0);
+
+            Ascent ascent = Ascent.Builder()
+               .AddStage(157355.487476332, 40267.56108456338, 2340000, 301.817977905273, 4, 4)
+               .AddStage(32758.6353093992, 6384.144733613521, 456100.006103516, 315.000112652779, 3, 3)
+               .Initial(r0, v0, r0.normalized, 0, mu, rbody)
+               .SetTarget(PeR, ApR, PeR, incT, 0, 0, 0, false, false, false)
+               .Build();
+
+            ascent.Run();
+
+            Optimizer psg = ascent.GetOptimizer() ?? throw new Exception("null optimizer");
+            using Solution solution = (psg.Solution ?? throw new Exception("null solution")).DeNormalized();
+
+            (V3 rf, V3 vf) = solution.TerminalStateVectors();
+
+            (double smaf, double eccf, double incf, _, _, _, _) = Astro.KeplerianFromStateVectors(mu, rf, vf);
+
+            psg.PrimalFeasibility.ShouldBeZero(1e-5);
+            Assert.InRange(psg.Iterations, 1, 200);
+
+            solution.Tgo(0).ShouldEqual(330.17860224122268, 1e-5);
+
+            Astro.PeriapsisFromKeplerian(smaf, eccf).ShouldEqual(PeR, 1e-6);
+            Astro.ApoapsisFromKeplerian(smaf, eccf).ShouldEqual(ApR, 1e-6);
+            incf.ShouldEqual(incT, 1e-6);
         }
 
         [Fact]

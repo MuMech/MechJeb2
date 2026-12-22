@@ -11,7 +11,9 @@ namespace MechJebLib.PSG.Terminal
 {
     /// <summary>
     ///     The inclination constraint for terminal conditions without a LAN target.  Away from the equator it is the single
-    ///     row h_z/|h| - cos(incT).  At incT = 0 or PI that row is -tilt^2/2, which has a vanishing gradient at the solution,
+    ///     row (h_z/|h| - cos(incT)) / sin(incT), which moves by the tilt itself.  Undivided it moves by sin(incT) times that,
+    ///     and the SQP scales large rows down but never small ones up, so its solves for low inclinations crawl.  At
+    ///     incT = 0 or PI h_z/|h| - cos(incT) is -tilt^2/2, which has a vanishing gradient at the solution that no scale fixes,
     ///     so the SQP can't linearize it: a feasibility tolerance of tol only bounds the tilt by sqrt(2*tol), and warm-started
     ///     solves can stall a couple of iterations in once the row reads as satisfied.  Equatorial targets are instead
     ///     constrained to the equatorial plane with the two linear rows r.z = 0 and v.z = 0 (the plane-orthogonality rows of
@@ -38,12 +40,13 @@ namespace MechJebLib.PSG.Terminal
             }
 
             double cosIncT = Cos(Abs(incT));
+            double sinIncT = Sin(Abs(incT));
 
             return ApplyScalarConstraintV3(f, j, ci, InclinationConstraint, new[] { rf, vf }, new[] { ri, vi });
 
             static Dual ZComponent(DualV3[] p) => p[0].z;
 
-            Dual InclinationConstraint(DualV3[] p) => DualV3.Cross(p[0], p[1]).normalized.z - cosIncT;
+            Dual InclinationConstraint(DualV3[] p) => (DualV3.Cross(p[0], p[1]).normalized.z - cosIncT) / sinIncT;
         }
     }
 }
