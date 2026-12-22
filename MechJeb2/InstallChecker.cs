@@ -57,6 +57,36 @@ namespace MuMech
                     Localizer.Format("#MechJeb_InstallCheckC_title"), Localizer.Format("#MechJeb_InstallCheckC_msg"), "OK", false,
                     HighLogic.UISkin); //"MechJeb2.UI is missing""MechJeb2.UI.dll is not in GameData/MechJeb2/Plugins."
             }
+
+            CheckBuilds();
         }
+
+        // MechJeb's DLLs share internals, so one left over from another build fails in ways that are hard to trace back to it
+        private static void CheckBuilds()
+        {
+            string build = BuildOf(Assembly.GetExecutingAssembly());
+            if (build == null) return; // built by hand, without a stamp
+
+            List<string> others = AssemblyLoader.loadedAssemblies
+               .Where(a => a.url == "MechJeb2/Plugins")
+               .Select(a => a.assembly)
+               .Where(a => a.GetName().Name.StartsWith("MechJeb", StringComparison.Ordinal) || a.GetName().Name == "alglib")
+               .Where(a => BuildOf(a) != build)
+               .Select(a => $"{a.GetName().Name}.dll: {BuildOf(a) ?? "?"}")
+               .ToList();
+            if (others.Count == 0) return;
+
+            string list = string.Join("\n", others);
+            Debug.LogWarning($"[MechJeb2] MechJeb2.dll is from build {build}, but these are not:\n{list}");
+            PopupDialog.SpawnPopupDialog(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), "InstallCheckerD",
+                Localizer.Format("#MechJeb_InstallCheckD_title"), Localizer.Format("#MechJeb_InstallCheckD_msg", build) + "\n\n" + list, "OK", false,
+                HighLogic.UISkin); //"MechJeb2's files are from different builds""MechJeb2.dll is from build <<1>>, but the files below are not..."
+        }
+
+        // the build an assembly was stamped with (MechJebBuild in Directory.Build.targets), or null
+        private static string BuildOf(Assembly assembly) =>
+            assembly.GetCustomAttributes(typeof(AssemblyMetadataAttribute), false)
+               .Cast<AssemblyMetadataAttribute>()
+               .FirstOrDefault(a => a.Key == "MechJebBuild")?.Value;
     }
 }

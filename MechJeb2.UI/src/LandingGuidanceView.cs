@@ -93,8 +93,8 @@ namespace MuMech.UI
         void Move(bool latitude, double meters)
         {
             double alt = TargetAsl();
-            if (latitude) guidance.MoveByMeter(ref Core.Target.targetLatitude, meters, alt, false);
-            else guidance.MoveByMeter(ref Core.Target.targetLongitude, meters, alt, true);
+            if (latitude) guidance.MoveByMeter(Core.Target.targetLatitude, meters, alt, false);
+            else guidance.MoveByMeter(Core.Target.targetLongitude, meters, alt, true);
         }
 
         /// <summary>ASL, ground slope and biome of the target, filled every frame without allocating; returns the labels.</summary>

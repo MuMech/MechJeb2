@@ -151,6 +151,7 @@ jobs:
         run: >
           dotnet msbuild -m:1
           -p:Configuration=Release
+          -p:MechJebBuild=${{ steps.meta.outputs.label }}
           -p:KspData=/tmp/ksp/KSP_x64_Data
           -p:KspDir=/tmp/ksp
           MechJeb2.sln
@@ -165,6 +166,8 @@ jobs:
           --filter "FullyQualifiedName!~PSGTests.AscentTests.KerbinTests.MainSailTinCan"
 
       - name: Package
+        env:
+          LABEL: ${{ steps.meta.outputs.label }}
         run: |
           stage="$RUNNER_TEMP/package"
           rm -rf "$stage"
@@ -183,6 +186,12 @@ jobs:
           # copy_build.sh carries on when a copy fails: check that every assembly MechJeb2 needs at runtime made it
           for dll in MechJeb2 MechJeb2.UI MechJeb2.WebUI MechJebLib MechJebLibBindings alglib; do
             test -f "$stage/MechJeb2/Plugins/$dll.dll" || { echo "::error::$dll.dll is missing from the package"; exit 1; }
+          done
+
+          # InstallChecker warns the player when one of MechJeb's DLLs has another build's stamp, or none. In the assembly the
+          # attribute is the key and the label, each after a byte with its length (-z and (?s): that byte can be a line feed).
+          for dll in "$stage"/MechJeb2/Plugins/*.dll; do
+            LC_ALL=C grep -qazP "(?s)MechJebBuild.\Q$LABEL\E" "$dll" || { echo "::error::$(basename "$dll") is not stamped with $LABEL"; exit 1; }
           done
 
           ls -l "$stage/MechJeb2/Plugins"

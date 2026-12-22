@@ -81,7 +81,7 @@ namespace MuMech
         public readonly EditableDouble AutostagePostDelay = EditableRanges.Min(new EditableDouble(PhysicsGlobals.StagingCooldownTimer), 0);
 
         [UsedImplicitly, Persistent]
-        public readonly EditableInt AutostageLimit = 0;
+        public readonly EditableInt AutostageLimit = EditableRanges.Min(new EditableInt(0), 0);
 
         [UsedImplicitly, Persistent]
         public bool FairingMaxDynamicPressureEnabled = true;

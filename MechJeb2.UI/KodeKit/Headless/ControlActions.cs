@@ -221,6 +221,17 @@ namespace KodeKit.Headless
             }
         }
 
+        /// <summary>Why a stepper refuses <paramref name="s"/>: the bound it passed, when it has a range.</summary>
+        public static string StepperRefusal(StepperModel m, string s)
+        {
+            switch (m.Check(s))
+            {
+                case NumberProblem.BelowMin: return $"the field does not accept \"{s}\": below its minimum {m.Range.TextOf(m.Range.Min)}";
+                case NumberProblem.AboveMax: return $"the field does not accept \"{s}\": above its maximum {m.Range.TextOf(m.Range.Max)}";
+                default: return $"the field does not accept \"{s}\"";
+            }
+        }
+
         /// <summary>A list's row (<see cref="ListEdits"/>): its label, "#n", or a plain number; -1 with the error.</summary>
         internal static int Row(string[] rows, string s, out string error)
         {

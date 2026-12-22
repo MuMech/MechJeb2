@@ -1718,6 +1718,9 @@ A field whose number must stay in [min, max]. A number out of the range is `Inva
 (`EditableRanges.Min(new EditableDouble(20), 0)`, `EditableRanges.Of(ed, -180, 180)`, in the stored unit), and `EditUi.Range(ed)`
 hands it to every field on that editable (`EditUi.Field`, `Row`, `Grid`, `OptionRows.Field` and `Switch` draw the number model;
 `EditUi.Inline`, written at the end, takes the range in its `parses` check and refuses such a text at Enter); views don't repeat it.
+A whole number takes one too (`EditableRanges.Min(new EditableInt(10), 1)`: read by its own parse, which drops a point, so "1.5" is
+15), and an angle's parts (`EditableRanges.Of(new EditableAngle(0), 90)`: degrees ±90, minutes and seconds ±60, each part checked
+alone). The range is the instance's: code sets `.Val` (an angle `.Set(x)`), never a new editable.
 
 ```csharp
 EditFields.Field(w, row, () => text, s => text = s, 50, range: new NumberRange { Min = 0, Parser = ed.TryParse });
@@ -1740,6 +1743,12 @@ commit target's model is the `NumberModel`: the bridge lists a `number` control 
 into the field, and a number out of the range is refused with no commit ("below its minimum 0"). The bounds in `range` and in a
 refusal are the formatter's text (`NumberModel.TextOf`), so they read in the unit typed: `EditUi.Range`'s formatter divides by the
 editable's `Multiplier`, and a percent stored as 0..1 lists `0..100`.
+
+**A stepper with a range:** `w.Stepper(...).Range(EditUi.Range(ed))` on the part `Stepper` returns, drawn or headless (`StepperModel.Range`, null by default). The range is in the
+stepper model's unit: its text's, and `add`'s deltas (the editable's stored value, so `ed.Val += d`). A typed number out of it is not
+handed to the model: the open edit shows it red until a good text, a nudge or the edit's end. A nudge, scrub or wheel stops at the end,
+writing the end as the range's formatter's text (no `add` that lands a hair off), and does nothing there; with a range, a text that is
+no number takes no step. The bridge's `stepper` lists the `range`, and a `set` out of it is refused naming the bound.
 
 ### Multi-line text (`EditFields.Field(...).MultiLine(lines)`)
 

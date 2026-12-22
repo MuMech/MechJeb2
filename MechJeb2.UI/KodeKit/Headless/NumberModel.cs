@@ -50,11 +50,22 @@ namespace KodeKit.Headless
         public bool WriteAtEnd;
 
         /// <summary>Whether <paramref name="text"/> is a number in the range.</summary>
-        public bool Takes(string text)
+        public bool Takes(string text) => Check(text, out _) == NumberProblem.None;
+
+        /// <summary>What is wrong with <paramref name="text"/> for this range, and its number (NaN when it is none).</summary>
+        public NumberProblem Check(string text, out double value)
         {
-            if (!(Parser ?? NumberModel.ParseInvariant)(text ?? "", out double v) || double.IsNaN(v)) return false;
-            return v >= Min && v <= Max;
+            if (!(Parser ?? NumberModel.ParseInvariant)(text ?? "", out value) || double.IsNaN(value))
+            {
+                value = double.NaN;
+                return NumberProblem.NotANumber;
+            }
+            if (value < Min) return NumberProblem.BelowMin;
+            return value > Max ? NumberProblem.AboveMax : NumberProblem.None;
         }
+
+        /// <summary><paramref name="value"/> as the formatter writes it (invariant culture without one): a bound in the unit typed.</summary>
+        public string TextOf(double value) => (Format ?? NumberModel.FormatInvariant)(value);
 
         /// <summary>A model with these settings on the text read by <paramref name="text"/> and written by <paramref name="write"/>.</summary>
         public NumberModel Make(Func<string> text, Action<string, ChangeSource> write, Func<bool> enabled = null, Action beginSession = null,

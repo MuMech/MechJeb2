@@ -23,4 +23,21 @@
     <AssemblySearchPaths>$(AssemblySearchPaths);$(ReferencePath)</AssemblySearchPaths>
   </PropertyGroup>
 
+  <!--
+      MechJebBuild=<label> stamps every assembly with the build it comes from (AssemblyMetadata "MechJebBuild"), which
+      InstallChecker compares at the main menu: MechJeb's DLLs share internals, so they only work with those of their own
+      build. build.yml passes it. A build without it has no stamp, and is not checked.
+  -->
+  <Target Name="MechJebStampBuild" BeforeTargets="BeforeBuild" Condition=" '$(MechJebBuild)' != '' ">
+    <PropertyGroup>
+      <MechJebBuildFile>$(IntermediateOutputPath)MechJebBuild.cs</MechJebBuildFile>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(MechJebBuildFile)" Overwrite="true" WriteOnlyWhenDifferent="true"
+                      Lines="[assembly: System.Reflection.AssemblyMetadata(&quot;MechJebBuild&quot;, &quot;$(MechJebBuild)&quot;)]"/>
+    <ItemGroup>
+      <Compile Include="$(MechJebBuildFile)"/>
+      <FileWrites Include="$(MechJebBuildFile)"/>
+    </ItemGroup>
+  </Target>
+
 </Project>

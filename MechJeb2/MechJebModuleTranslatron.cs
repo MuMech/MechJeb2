@@ -38,8 +38,15 @@ namespace MuMech
         /// <summary>True while another module drives the thrust controller and the Translatron is not one of its users.</summary>
         internal bool AutoMode => Core.Thrust != null && Core.Thrust.Users.Count > 1 && !Core.Thrust.Users.Contains(this);
 
-        /// <summary>Makes the speed typed in <see cref="trans_spd" /> the speed the thrust controller holds.</summary>
-        internal void ApplySpeed() => Core.Thrust.TransSpdAct = (float)trans_spd.Val;
+        // the typed speed as it is, fractions and signs kept; a value that is not a finite number gives 0
+        private float TypedSpeed()
+        {
+            float speed = (float)trans_spd.Val;
+            return float.IsNaN(speed) || float.IsInfinity(speed) ? 0 : speed;
+        }
+
+        /// <summary>Makes the speed typed in <see cref="trans_spd" /> the speed the thrust controller holds (0 when it is not finite).</summary>
+        internal void ApplySpeed() => Core.Thrust.TransSpdAct = TypedSpeed();
 
         /// <summary>Adds <paramref name="delta" /> to the speed setting and applies it at once.</summary>
         internal void StepSpeed(double delta)
@@ -53,7 +60,7 @@ namespace MuMech
             MechJebModuleThrustController.TMode oldMode = Core.Thrust.Tmode;
             Core.Thrust.Tmode = newMode;
             if (Core.Thrust.Tmode != oldMode)
-                Core.Thrust.TransSpdAct = Convert.ToInt16(trans_spd);
+                ApplySpeed();
 
             // Membership follows the mode picked, also when it was already set: another autopilot's ThrustOff sets OFF without
             // removing the Translatron, and OFF then still releases the throttle
@@ -181,7 +188,9 @@ namespace MuMech
                 Core.Attitude.Users.Add(this);
             }
 
-            if (Core.Attitude.Users.Contains(this) && !killHAttitude)
+            // the PANIC burn-up points up through the Translatron's own attitude user, with Kill H/S on or off: removing it here
+            // each tick would disable and re-enable the attitude controller, and reset it, every tick
+            if (Core.Attitude.Users.Contains(this) && !killHAttitude && abort != AbortStage.BURNUP)
             {
                 Core.Attitude.Users.Remove(this);
             }

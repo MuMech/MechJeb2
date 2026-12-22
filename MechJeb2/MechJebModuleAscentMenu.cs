@@ -177,7 +177,7 @@ namespace MuMech
 
         [UsedImplicitly]
         [Persistent(pass = (int)Pass.GLOBAL)]
-        public EditableInt _refreshRate = 10;
+        public EditableInt _refreshRate = EditableRanges.Min(new EditableInt(10), 1);
 
         // the persisted rate is the one source: a loaded value counts as much as an edited one
         private TimeSpan RefreshInterval => TimeSpan.FromSeconds(1d / Math.Max(_refreshRate, 1));
@@ -279,7 +279,7 @@ namespace MuMech
         internal void RefreshRateChanged(int oldRate)
         {
             if (oldRate != _refreshRate)
-                _refreshRate = Math.Max(_refreshRate, 1);
+                _refreshRate.Val = Math.Max(_refreshRate, 1);
         }
 
         private string PhaseString(Solution solution, double t, int psgPhase)
