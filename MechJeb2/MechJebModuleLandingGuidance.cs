@@ -52,11 +52,11 @@ namespace MuMech
         }
 
         // a step in longitude is divided by cos(latitude): the parallels shrink towards the poles
-        internal void MoveByMeter(ref EditableAngle angle, double distance, double alt, bool longitude)
+        internal void MoveByMeter(EditableAngle angle, double distance, double alt, bool longitude)
         {
             double radius = alt + MainBody.Radius;
             if (longitude) radius *= MechJebLandingSites.ParallelScale(Core.Target.targetLatitude);
-            angle += distance * UtilMath.Rad2Deg / radius;
+            angle.Set(angle + distance * UtilMath.Rad2Deg / radius);
         }
 
         /// <summary>

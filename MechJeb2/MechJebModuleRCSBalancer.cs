@@ -122,7 +122,7 @@ namespace MuMech
         internal double ComError => comTracker.Error;
 
         [EditableInfoItem("#MechJeb_RCSBalancerPrecision", InfoItem.Category.Thrust)] //RCS balancer precision
-        public readonly EditableInt calcPrecision = 3;
+        public readonly EditableInt calcPrecision = EditableRanges.Of(new EditableInt(3), RCSSolverKey.MIN_PRECISION, RCSSolverKey.MAX_PRECISION);
 
         [GeneralInfoItem("#MechJeb_RCSBalancerInfo", InfoItem.Category.Thrust)] //RCS balancer info
         public void RCSBalancerInfoItem() { }

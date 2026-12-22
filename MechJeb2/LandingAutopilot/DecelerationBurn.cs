@@ -97,7 +97,7 @@ namespace MuMech
                     Status = Localizer.Format("#MechJeb_LandingGuidance_Status6",
                         noLimit ? "∞" : speed.ToString("F1")); //"Braking: target speed = " +  + " m/s"
                     Detail = noLimit
-                        ? Localizer.Format("#MechJeb_NewUI_LandingBraking") //Braking
+                        ? Localizer.Format("#MechJeb_NewUI_LandingBrakingNow") //Braking
                         : Localizer.Format("#MechJeb_NewUI_LandingBrakingTo", speed.ToString("F0"),
                             VesselState.SpeedSurface.ToString("F0")); //Braking to <<1>> m/s (now <<2>> m/s)
                 }

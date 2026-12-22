@@ -24,13 +24,13 @@ namespace MuMech
         public bool DeployGears = true;
 
         [Persistent(pass = (int)(Pass.LOCAL | Pass.TYPE | Pass.GLOBAL))]
-        public readonly EditableInt LimitGearsStage = 0;
+        public readonly EditableInt LimitGearsStage = EditableRanges.Min(new EditableInt(0), 0);
 
         [Persistent(pass = (int)(Pass.LOCAL | Pass.TYPE | Pass.GLOBAL))]
         public bool DeployChutes = true;
 
         [Persistent(pass = (int)(Pass.LOCAL | Pass.TYPE | Pass.GLOBAL))]
-        public readonly EditableInt LimitChutesStage = 0;
+        public readonly EditableInt LimitChutesStage = EditableRanges.Min(new EditableInt(0), 0);
 
         [Persistent(pass = (int)(Pass.LOCAL | Pass.TYPE | Pass.GLOBAL))]
         public bool RCSAdjustment = true;

@@ -202,6 +202,20 @@ namespace MuMech
             _rounded = FieldValue;
         }
 
+        /// <summary>
+        /// Sets the angle in this editable, as a new one would hold it: its parts stay the same objects, so their ranges
+        /// (<see cref="EditableRanges.Of(EditableAngle, double)"/>) stay too.
+        /// </summary>
+        public void Set(double angle)
+        {
+            Exact = Clamp180(angle);
+            Split(Exact, out Negative, out double degrees, out double minutes, out double seconds);
+            Degrees.Val = degrees;
+            Minutes.Val = minutes;
+            Seconds.Val = seconds;
+            _rounded    = FieldValue;
+        }
+
         private static void Split(double angle, out bool negative, out double degrees, out double minutes, out double seconds)
         {
             negative = angle < 0;
@@ -276,6 +290,14 @@ namespace MuMech
 
         /// <summary>Whether <paramref name="text"/> would parse if it were typed, without changing this value.</summary>
         public bool Parses(string text) => int.TryParse(Normalise(text), out _);
+
+        /// <summary>The number <paramref name="text"/> would set if it were typed, without changing this value.</summary>
+        public bool TryParse(string text, out double value)
+        {
+            bool parsed = int.TryParse(Normalise(text), out int n);
+            value = n;
+            return parsed;
+        }
 
         /// <summary>The text as <see cref="Text"/> would keep it, its junk characters thrown away, without changing this value.</summary>
         public string Normalise(string text) => Regex.Replace(text ?? "", INT_JUNK, "");

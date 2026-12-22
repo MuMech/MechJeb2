@@ -177,7 +177,7 @@ namespace MuMech.UI
 
         // why an action can't run now, as a row's line: "Can't run now: <reason>", or "Can't run now." for none; read twice a second
         static ActionReasonLine ReasonLine(UiAction a) =>
-            new ActionReasonLine(a, () => Time.unscaledTime, () => Localizer.Format("#MechJeb_NewUI_ShortcutCantRun"),
+            new ActionReasonLine(a, () => Time.unscaledTime, () => Localizer.Format("#MechJeb_NewUI_ShortcutCantRunNow"),
                 reason => Localizer.Format("#MechJeb_NewUI_ShortcutNotNow", reason));
 
         Row BuildRowHeadless(KodeWindow w, IPart parent, string id, UiAction a)
