@@ -173,7 +173,7 @@ namespace MuMech.UI
             string n = m.GetType().Name;
             if (n.Contains("Ascent") || n.Contains("PSG") || n.Contains("Landing") || n.Contains("Hoverslam") || n.Contains("Spaceplane") ||
                 n.Contains("Rover") || n.Contains("Waypoint")) return 0;
-            if (n.Contains("Maneuver") || n.Contains("NodeEditor") || n.Contains("Warp")) return 1;
+            if (n.Contains("Maneuver") || n.Contains("NodeEditor") || n.Contains("Warp") || n.Contains("MapWindow")) return 1;
             if (n.Contains("Rendezvous") || n.Contains("Docking")) return 2;
             if (n.Contains("SmartASS") || n.Contains("SmartRcs") || n.Contains("Translatron") || n.Contains("Attitude") || n.Contains("RCSBalancer") ||
                 n.Contains("ThrustWindow")) return 3;

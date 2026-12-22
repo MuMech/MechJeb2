@@ -435,6 +435,7 @@ namespace MuMech
             // OnStart re-adds these, and the new modules re-add their draw callbacks
             RemoveGameEvents();
             _postDrawQueue.Clear();
+            _mapDrawings.Clear();
 
             //Start fresh
             OnLoad(null);
@@ -1346,28 +1347,61 @@ namespace MuMech
         }
 
         /// <summary>
-        /// A GL drawing (map markers, trajectories, the docking boxes) run once per frame, after the camera the player sees
-        /// renders: the planetarium camera in the map view, the near flight camera otherwise. It draws over the scene and
-        /// under the UI.
+        /// A GL drawing in the flight view (the docking boxes, Landing Guidance's trajectory seen from the flight camera) run once per
+        /// frame after the near flight camera renders, while the stock map is closed. It draws over the scene and under the UI. The
+        /// maps draw what the modules add with <see cref="AddMapDrawing"/>.
         /// </summary>
         internal void AddToPostDrawQueue(Callback c) => _postDrawQueue.Add(c);
 
+        private readonly List<Action<MapDrawings>> _mapDrawings = new List<Action<MapDrawings>>();
+
+        /// <summary>
+        /// A module's drawing on the maps: <paramref name="draw"/> is called once a frame by each map that is shown (the stock map, the Map
+        /// window) and adds the module's lines, orbits and points as they are now, or nothing.
+        /// </summary>
+        internal void AddMapDrawing(Action<MapDrawings> draw) => _mapDrawings.Add(draw);
+
+        // the windows' conditions for drawing (the post-draw queues' too): this core is the active vessel's master MechJeb
+        private bool DrawsMap => _ready && FlightGlobals.ready && vessel != null && vessel == FlightGlobals.ActiveVessel && part.State != PartStates.DEAD &&
+                                 this == vessel.GetMasterMechJeb();
+
+        /// <summary>
+        /// Clears <paramref name="into"/> and fills it with what every module draws on the map now. Only the active vessel's master MechJeb
+        /// draws: another core gives nothing. A module that throws is logged, and the others still draw.
+        /// </summary>
+        internal void CollectMapDrawings(MapDrawings into)
+        {
+            into.Clear();
+            if (!DrawsMap) return;
+            for (int i = 0; i < _mapDrawings.Count; i++)
+            {
+                into.Source = _mapDrawings[i].Target;
+                try
+                {
+                    _mapDrawings[i](into);
+                }
+                catch (Exception e)
+                {
+                    Debug.LogException(e);
+                }
+            }
+        }
+
         private void OnCameraPostRender(Camera cam)
         {
-            if (_postDrawQueue.Count == 0 || !HighLogic.LoadedSceneIsFlight) return;
-            Camera shown = MapView.MapIsEnabled ? PlanetariumCamera.Camera : FlightCamera.fetch != null ? FlightCamera.fetch.mainCamera : null;
-            if (cam != shown) return;
+            if (!HighLogic.LoadedSceneIsFlight || MapView.MapIsEnabled) return;
+            List<Callback> queue = _postDrawQueue;
+            if (queue.Count == 0) return;
+            if (FlightCamera.fetch == null || cam != FlightCamera.fetch.mainCamera) return;
             // the windows' conditions (see Update): F2 hides the drawings with the windows
-            if (!ShowGui || !_ready || !FlightGlobals.ready || vessel != FlightGlobals.ActiveVessel || part.State == PartStates.DEAD ||
-                this != vessel.GetMasterMechJeb())
-                return;
+            if (!ShowGui || !DrawsMap) return;
 
             Profiler.BeginSample("MechJebCore.OnCameraPostRender");
-            for (int i = 0; i < _postDrawQueue.Count; i++)
+            for (int i = 0; i < queue.Count; i++)
             {
                 try
                 {
-                    _postDrawQueue[i]();
+                    queue[i]();
                 }
                 catch (Exception e)
                 {

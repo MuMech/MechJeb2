@@ -178,11 +178,47 @@ namespace MechJebLibTest.KodeKitTests
             Assert.Equal("orbit", info.Kind);
             Assert.Equal("Topographic Map", info.Label);
             Assert.Equal("22 38 1", info.Value);
-            Assert.Equal(new[] { "set", "drag", "wheel", "key", "reset" }, info.Actions);
+            Assert.Equal(new[] { "set", "drag", "wheel", "key", "reset", "click" }, info.Actions);
             Assert.True(info.Enabled);
             m.Enabled = false;
             a.Read(null, info);
             Assert.False(info.Enabled);
+        }
+
+        [Fact]
+        public void AClickOnTheFigureIsToldWithItsPlaceAndChangesNoView()
+        {
+            OrbitModel m = Map();
+            double cu = double.NaN, cv = double.NaN;
+            ChangeSource cs = ChangeSource.Program;
+            int clicks = 0, changes = 0;
+            m.Clicked += (u, v, s) =>
+            {
+                clicks++;
+                cu = u;
+                cv = v;
+                cs = s;
+            };
+            m.ValueChanged += e => changes++;
+            Assert.True(m.Click(0.25, 0.75, ChangeSource.Pointer));
+            Assert.Equal(1, clicks);
+            Assert.Equal(0.25, cu);
+            Assert.Equal(0.75, cv);
+            Assert.Equal(ChangeSource.Pointer, cs);
+            Assert.Equal(0, changes);
+            // off the figure, not a number, or disabled: no click
+            Assert.False(m.Click(1.5, 0.5, ChangeSource.Pointer));
+            Assert.False(m.Click(double.NaN, 0.5, ChangeSource.Pointer));
+            m.Enabled = false;
+            Assert.False(m.Click(0.5, 0.5, ChangeSource.Pointer));
+            Assert.Equal(1, clicks);
+            m.Enabled = true;
+            Assert.Null(Act(m, "click", "0.5", "0.4"));
+            Assert.Equal(2, clicks);
+            Assert.Equal(ChangeSource.Agent, cs);
+            Assert.NotNull(Act(m, "click", "2", "0.4"));
+            Assert.NotNull(Act(m, "click", "0.5"));
+            Assert.Equal(2, clicks);
         }
 
         [Fact]

@@ -10,11 +10,12 @@ namespace MuMech
     /// The Maneuver Planner's preview of an operation hovered in its list (the new UI's <c>PreviewModel</c> says when): the orbits its
     /// burns would give, drawn dashed on the map, with the burns' total Δv and the first burn's time for the row's card. A display
     /// only: it computes through <see cref="Operation.PreviewNodes"/>, which places no node, changes no message and logs nothing, with
-    /// the operation's current settings, and it draws with <see cref="GLUtils"/> from MechJeb's post-draw queue.
+    /// the operation's current settings. A shown map (the stock map, the Map window) calls <see cref="DrawOnMap"/> each frame, which does its upkeep.
     /// <list type="bullet">
     /// <item>Only an operation that opts in (<see cref="Operation.Previewable"/>) and only with the setting on
     /// (<see cref="MechJebModuleSettings.UiPlannerPreview"/>, off by default).</item>
-    /// <item>Drawn only in the map view, only while the planner's window is shown, for the vessel it was computed for.</item>
+    /// <item>Drawn only on a map that is shown (the stock map, the Map window), only while the planner's window is shown, for the vessel
+    /// it was computed for.</item>
     /// <item>Removed on <see cref="Clear"/> (the list's popup closes, its owner is disabled or destroyed), on a vessel change and
     /// on a scene change.</item>
     /// <item>Computed again when its inputs change: the orbit it starts from, the target, the planner's nodes or mode, and once a
@@ -82,11 +83,6 @@ namespace MuMech
         public int Computes { get; private set; }
 
         public double LastComputeMs { get; private set; }
-
-        /// <summary>How many frames drew the ghost, and the last draw's time (ms).</summary>
-        public int Draws { get; private set; }
-
-        public double LastDrawMs { get; private set; }
 
         private bool On => _planner.Core.Settings != null && _planner.Core.Settings.UiPlannerPreview;
 
@@ -187,8 +183,8 @@ namespace MuMech
                    System.Math.Abs(o.inclination - _inc) > 0.01 || System.Math.Abs(o.LAN - _lan) > 0.01 || System.Math.Abs(o.argumentOfPeriapsis - _argPe) > 0.01;
         }
 
-        /// <summary>The post-draw queue's call (each frame of the camera shown): draws the ghost in the map view.</summary>
-        internal void Draw()
+        /// <summary>The planner window's drawing on the maps: the ghost, computed again when its inputs changed.</summary>
+        internal void DrawOnMap(MapDrawings map)
         {
             if (Operation == null) return;
             // the owner closed, the vessel changed, the setting went off: the ghost goes
@@ -198,19 +194,10 @@ namespace MuMech
                 return;
             }
 
-            if (!MapView.MapIsEnabled) return;
             if (Stale()) Compute();
-            if (_orbits.Count == 0) return;
-            // a burn timed from now that is past by now: dropped (the next computation finds the next one)
+            // a burn timed from now that is past by now: not drawn (the next computation finds the next one)
             if (BurnUT < Planetarium.GetUniversalTime() - 1) return;
-
-            _watch.Reset();
-            _watch.Start();
-            for (int i = 0; i < _orbits.Count; i++)
-                GLUtils.DrawOrbit(_orbits[i], GhostColor, true);
-            _watch.Stop();
-            LastDrawMs = _watch.Elapsed.TotalMilliseconds;
-            Draws++;
+            foreach (Orbit o in _orbits) map.Orbit(o, GhostColor, true);
         }
     }
 }

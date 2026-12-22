@@ -809,6 +809,27 @@ namespace KodeKit
         }
 
         /// <summary>
+        /// An on/off chip that shows a sprite in place of its label (a toolbar over a picture). <paramref name="textOrKey"/> still names it for
+        /// agents and is its tooltip; its behaviour is <see cref="Chip(IPart, string, Func{bool}, Action{bool}, Color?)"/>'s. In a headless
+        /// window it is that chip, with its label.
+        /// </summary>
+        public IPart IconChip(IPart parent, Sprite icon, string textOrKey, Func<bool> get, Action<bool> set)
+        {
+            IPart chip = Chip(parent, textOrKey, get, set);
+            // null in a headless window, or for a chip another renderer draws, which keeps its label
+            UIButton b = ObjectOf(chip)?.GetComponent<UIButton>();
+            if (b != null)
+            {
+                b.GetComponentInChildren<TMP_Text>(true).gameObject.SetActive(false);
+                AddIcon(b, icon, true);
+                b.Content.Padding(5, 5, 3, 3);
+            }
+
+            Tooltip(chip, textOrKey);
+            return chip;
+        }
+
+        /// <summary>
         /// A text coloured by a state (MechJeb's green, yellow and red labels). Normal is the plain text colour, or a
         /// button's text colour with <paramref name="button"/>. Call it after the widget is built: its restyle runs later and wins.
         /// </summary>

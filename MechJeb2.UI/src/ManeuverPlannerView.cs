@@ -282,7 +282,7 @@ namespace MuMech.UI
                 if (p.Operation == op && p.Valid) ct.AppendDHMS(System.Math.Max(0, p.BurnUT - Planetarium.GetUniversalTime()), 0);
                 else ct.Append("-");
             });
-            if (!MapView.MapIsEnabled) card.Text("#MechJeb_NewUI_PreviewOpenMap", true); //Its orbit shows dashed in the map view.
+            if (!planner.PreviewShown) card.Text("#MechJeb_NewUI_PreviewOpenMap", true); //Its orbit shows dashed in the map view. (the text's words: both maps draw it with stock's dotted line)
         }
 
         // the button's text gets the width of its longest label, measured again when the theme changes the font or its size, and on a language change

@@ -259,6 +259,9 @@ Layout chips = KodeWindow.FlowWrap(parent, spacing: 4);
 w.Chip(chips, "Altitude", () => g.displayed[i], v => g.displayed[i] = v, seriesColor);
 ```
 
+`w.IconChip(parent, sprite, "#key", get, set)` is the same chip with a sprite in place of its label, for a toolbar over a picture
+(the Map window's buttons): the key still names it for agents and is its tooltip.
+
 ### PropertyGrid
 
 ![](doc/Flat_Property_grid.jpg)
@@ -1020,6 +1023,9 @@ constructor, and the wheel and zoom keys also to the host's `ZoomLimits` at the 
 
 - `OrbitInput.Add(figure, model)` puts the pointer on the figure's raycast target: a left drag turns and tilts (the ground
   follows the pointer), the wheel zooms, a double-click goes back to `Home`. It takes the drag, so the window doesn't move.
+- A click (a press and release with no drag, not the second of a double-click) raises `Clicked(u, v, source)`, (u, v) the
+  point as fractions of the figure from its bottom-left corner, and changes no view: what it does is the host's (the Map
+  window picks a position there). `OrbitInput.PointerOver` says whether the pointer is over the figure, for a host that follows it.
 - View state, as a graph's pan and zoom: no commit. A host that keeps the view (a module's settings, as the window's size)
   does so in `ValueChanged`, and sets a view read again with `Set(view, ChangeSource.Program)`.
 - Keys: `Key(PartKey)` turns (Left, Right), tilts (Up, Down), zooms (PageUp, PageDown) and goes home (Home) for the agent
@@ -1027,7 +1033,7 @@ constructor, and the wheel and zoom keys also to the host's `ZoomLimits` at the 
 - The figure is a node of its window's description: a canvas, as a graph's plot, with the model on it
   (`w.Record(parent, figure, SpecKinds.Canvas, model)`). Buttons laid over it are nodes beside it, so record the figure after them.
 - The agent bridge lists each `OrbitInput` as an "orbit" control, its value "yaw pitch zoom", with the verbs `set`, `drag`,
-  `wheel`, `key` and `reset`: the model's own agent surface (`IAgentControl`).
+  `wheel`, `key`, `reset` and `click <u> <v>`: the model's own agent surface (`IAgentControl`).
 
 ### A figure's size in steps (`ZoomStepsModel`)
 
@@ -2560,7 +2566,7 @@ optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, 
   the value, `select node|link <id>|none`, `link <port id> <port id>`, `move <node id> <x> <y>` (world units, one `move` call),
   `remove`, `zoom <factor> [x y]`, `pan <dx> <dy>`, `reset`: `ControlActions.Canvas`, protocol 2, additive), 3D figures' cameras
   (`OrbitInput` on the figure, `w3.o<n>`: kind `orbit`, `yaw pitch zoom` as the value, `set <yaw> <pitch> <zoom>`, `drag <dx> <dy>`,
-  `wheel <notches>`, `key <part key>`, `reset`: `OrbitModel`'s own surface, view state, no commit, protocol 2, additive) and the open command palette (`palette`: its query as the value, its results as the items; `type`,
+  `wheel <notches>`, `key <part key>`, `reset`, `click <u> <v>`: `OrbitModel`'s own surface, view state, no commit, protocol 2, additive) and the open command palette (`palette`: its query as the value, its results as the items; `type`,
   `enter`, `pick <n>`, `up`, `down`, `close`; a flight command runs on the second `enter`, as for a person; while it is open the
   windows' controls refuse, as behind a dialog), the open menus (`menu`, `menu.1` for its open submenu, in the snapshot's `menus`:
   the entries as items with their state; `pick <label|#n>` as a click on the entry, `close`; it blocks nothing, as a person's menu

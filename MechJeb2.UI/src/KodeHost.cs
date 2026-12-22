@@ -86,6 +86,8 @@ namespace MuMech.UI
             MechJebCommands.Start();
             // the command palette's "open" action, which a shortcut can be bound to (none by default)
             PaletteCommands.Start();
+            // MechJeb's map drawings on the stock map (destroyed with this host)
+            if (HighLogic.LoadedSceneIsFlight) StockMap = gameObject.AddComponent<Map.StockMapDrawings>();
             // the font is searched again in each scene when the last search found none
             arialMetricSearched = false;
             Debug.Log("[MechJeb2.UI] KodeHost registered");
@@ -114,6 +116,9 @@ namespace MuMech.UI
         void OnInputHistoryChanged() => InputHistorySettings.Save(settings);
 
         // ---- IMechJebUiHost ----
+
+        /// <summary>The stock map's drawer of MechJeb's map drawings, in flight (for tests).</summary>
+        internal Map.StockMapDrawings StockMap { get; private set; }
 
         /// <summary>The live view of a module, if it has one (for tests and screenshots).</summary>
         public KodeView ViewOf(DisplayModule module) => views.TryGetValue(module, out KodeView v) ? v : null;

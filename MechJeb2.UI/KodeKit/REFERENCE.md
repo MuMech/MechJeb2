@@ -220,7 +220,7 @@ Agent: `number`: set.
 
 Describes its parts (`IDescribeParts`), no part props; 1 sample.
 
-Agent: `orbit`: set, drag, wheel, key, reset.
+Agent: `orbit`: set, drag, wheel, key, reset, click.
 
 | Slot | Role | Focusable | Keys | Style part | Flags seen |
 |---|---|---|---|---|---|
