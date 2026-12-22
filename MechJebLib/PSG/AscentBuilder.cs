@@ -202,12 +202,10 @@ namespace MechJebLib.PSG
                         // nearly circular targets insert at the periapsis, the Kepler terminals decide that (CircularTargets)
                         (double smaT, double eccT) = Astro.SmaEccFromApsides(_peR, _apR);
 
-                        // Kepler5 is the only terminal with an argument of periapsis, and it fixes the LAN as well: there
-                        // is none for a fixed argument of periapsis with a free LAN (such as a Molniya orbit)
-                        Check.True(!_argpflag || _lanflag, "an argument of periapsis target needs a LAN target too");
-
-                        if (_argpflag)
+                        if (_argpflag && _lanflag)
                             terminal = new Kepler5(smaT, eccT, _incT, _lanT, _argpT);
+                        else if (_argpflag)
+                            terminal = new Kepler4Argp(smaT, eccT, _incT, _argpT);
                         else if (_lanflag)
                             terminal = new Kepler4(smaT, eccT, _incT, _lanT);
                         else
