@@ -55,6 +55,31 @@ namespace KodeKit.Headless
             return this;
         }
 
+        /// <summary>
+        /// The rows of the window built last have a check box each (<see cref="RowsHaveChecks"/>): what is selected shows there.
+        /// </summary>
+        public bool HasChecks { get; private set; }
+
+        /// <summary>
+        /// Told by the toggle column of each window built whether its rows have check boxes. A list with no rows drawn has none (a
+        /// page shows the row chosen, not the rows checked): nothing stays selected, as an action would take rows nobody sees checked.
+        /// </summary>
+        public void RowsHaveChecks(bool drawn)
+        {
+            HasChecks = drawn;
+            if (!drawn) Clear(ChangeSource.Program);
+        }
+
+        /// <summary>
+        /// Offers <paramref name="allBox"/>, the "all" check box's node, only while the rows have check boxes: the node's condition
+        /// alone, as a drawn box is made before its column and doesn't go away meanwhile.
+        /// </summary>
+        public void OffersAll(SpecNode allBox)
+        {
+            if (allBox == null) throw new ArgumentNullException(nameof(allBox));
+            allBox.AddVisible(() => HasChecks);
+        }
+
         /// <summary>Bumped at every change.</summary>
         public int Version { get; private set; }
 

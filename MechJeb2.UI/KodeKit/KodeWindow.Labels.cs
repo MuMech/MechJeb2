@@ -51,6 +51,19 @@ namespace KodeKit
             if (label.Length > 1 && label[0] == '#' && target.Label == label) keyLabelled.Add(target);
         }
 
+        // a control's target labelled by its factory, or, drawn from its node, by its recorder already: a '#key' label still follows
+        // a language switch
+        internal void LabelTarget(Headless.SpecNode from, Headless.CommitTarget target, string label)
+        {
+            if (from == null)
+            {
+                LabelTarget(target, label);
+                return;
+            }
+            string l = target?.Label;
+            if (l != null && l.Length > 1 && l[0] == '#' && target.Model is Headless.IDescribeParts) keyLabelled.Add(target);
+        }
+
         /// <summary>
         /// Gives <paramref name="part"/>, a model a widget is made of (a stepper's field), the label of the widget's target, as shown; it
         /// follows a language switch with it.

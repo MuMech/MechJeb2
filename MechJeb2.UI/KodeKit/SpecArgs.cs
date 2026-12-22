@@ -1,5 +1,6 @@
 using System;
 using KodeKit.Headless;
+using KodeUI;
 using UnityEngine;
 
 namespace KodeKit
@@ -14,6 +15,30 @@ namespace KodeKit
     /// </summary>
     public sealed class SpecArgs
     {
+        /// <summary>What a node drawn from its recorder carries when its factory was given nothing more.</summary>
+        public static readonly SpecArgs None = new SpecArgs();
+
+        /// <summary>The text a switch row or a check box shows beside it (its node's text is what it is called, which may be a name).</summary>
+        public string Caption;
+
+        /// <summary>A column with no backdrop (a group drawn without its header).</summary>
+        public bool Plain;
+
+        /// <summary>The height of a scroll list or a split.</summary>
+        public float Height;
+
+        /// <summary>A scroll list that asks for its rows' width, so a long row widens the window.</summary>
+        public bool FitWidth;
+
+        /// <summary>A row, a column, a panel, a space or a meter made in another shape than its kind's (<see cref="GroupShape"/>); None: the kind's own.</summary>
+        public GroupShape Shape;
+
+        /// <summary>For a label: the switch a click on it flips (null: none).</summary>
+        public IPart Flips;
+
+        /// <summary>A label in the theme's dim colour (a property grid's note).</summary>
+        public bool DimText;
+
         // ---- values ----
 
         /// <summary>An on/off value: a switch's, a check box's, a chip's.</summary>
@@ -43,12 +68,18 @@ namespace KodeKit
         public ButtonRole? Role;
 
         public Sprite Icon;
+
+        /// <summary>A button of the window's title bar, before its close button; with an icon, the node's text is its tooltip.</summary>
+        public bool Title;
         public bool Repeat;
 
         /// <summary>A label's tone read each frame (a toggle's, a check box's, a status strip's), or a fixed one (a badge's).</summary>
         public Func<KodeWindow.Tone> Tone;
 
         public KodeWindow.Tone FixedTone;
+
+        /// <summary>A badge drawn as a shortcut's keys, a framed chip for each key of its text (<c>RCtrl+F8</c>).</summary>
+        public bool KeyChips;
 
         /// <summary>A switch's or a check box's label green while this holds.</summary>
         public Func<bool> Green;
@@ -62,18 +93,25 @@ namespace KodeKit
         public bool Select;
 
         /// <summary>
-        /// A grid's columns (a toggle group's: 0, one per item), the spacing of a grid or a flow, a fixed space's width (null: a flexible
-        /// space) or a stepper's value width (null: 60).
+        /// A grid's columns (a toggle group's: 0, one per item), and the spacing of a grid or a flow.
         /// </summary>
         public int Columns;
 
         public float Spacing;
+
+        /// <summary>
+        /// A fixed space's width (null: a flexible space), a stepper's value width or a field's (null: 60), or the width a button's cell
+        /// asks for (null: its text's).
+        /// </summary>
         public float? Width;
 
         /// <summary>A section's or a group's open state when first built, and the key its state is kept under (null: its title).</summary>
         public bool Open = true;
 
         public string Key;
+
+        /// <summary>A section whose contents are made when it first opens: its body starts inactive while folded.</summary>
+        public bool Lazy;
 
         /// <summary>A choice's items ('#key's or texts), its style, a tab's attention, a selection grid's cell padding.</summary>
         public string[] Items;
@@ -112,5 +150,102 @@ namespace KodeKit
 
         /// <summary>The pips' model (a pips node drawn from it).</summary>
         public PipsModel Pips;
+
+        /// <summary>
+        /// What a field holds and a number field's range (null: any text); its width is <see cref="Width"/> (null: 60), its check
+        /// <see cref="Valid"/>.
+        /// </summary>
+        public FieldKind FieldKind;
+
+        public NumberRange Range;
+
+        /// <summary>
+        /// An inline edit's check of a typed text, its read-out's colour and its clean-up of a typed text (null: none); it takes an edit
+        /// while <see cref="Enabled"/> holds.
+        /// </summary>
+        public Func<string, bool> Parses;
+
+        public Func<Color?> ReadOutColor;
+        public Func<string, string> Normalise;
+
+        /// <summary>A time field's value in seconds, its calendar (unset: the host's for <see cref="KodeWindow.Draw"/>), a duration or a date, and whether "-" is a value.</summary>
+        public ValueBinding<double> Seconds;
+
+        public KspCalendar Calendar;
+        public TimeFieldMode TimeMode;
+        public bool AllowNone;
+
+        /// <summary>A range slider's two values, its step (0: none) and the least distance between its thumbs (its range is <see cref="Min"/> and <see cref="Max"/>).</summary>
+        public ValueBinding<FloatRange> Span;
+
+        public float StepSize, MinGap;
+
+        /// <summary>A colour: a colour picker's, or the one a field holds as a text, which is then drawn as a picker named <see cref="Name"/>.</summary>
+        public ValueBinding<Color> Picked;
+
+        /// <summary>When the control takes input, beside its node's own conditions (a drop-down's, an inline edit's, a range slider's, a colour picker's; null: always).</summary>
+        public Func<bool> Enabled;
+
+        /// <summary>
+        /// A drop-down's entries, their colours, their groups, its filter field and the more words that filter matches
+        /// (<see cref="KodeKit.ComboBox"/>'s own; null: none).
+        /// </summary>
+        public Func<string[]> Entries;
+
+        public Func<int, Color> Dots;
+        public Func<int, string> GroupOf;
+        public bool Filter;
+        public Func<string[]> Keys;
+
+        /// <summary>The drop-down the renderer drew, set by it: what the factory hands out (null: a renderer that makes none).</summary>
+        public ComboBox ComboBox;
+
+        /// <summary>
+        /// What builds the object of a widget that is a class of its own, in the parent's object and from the node it is given (a
+        /// <see cref="ValueCell"/>'s read-out, a <see cref="VirtualList{TRow}"/>'s view); null: the kind's own.
+        /// </summary>
+        public Func<UIObject, SpecNode, GameObject> Build;
+
+        /// <summary>The virtual list drawn for a list's node, set as it is drawn: what a gesture on its rows attaches to (null: none drawn).</summary>
+        internal IVirtualList List;
+
+        /// <summary>What fills the hover card of a table's row (<see cref="KodeKit.TableGrid.RowCards"/>; null: none).</summary>
+        public Action<int, HoverCard> RowCard;
+
+        /// <summary>The grid the renderer drew a table as, set by it: what the factory hands out (null: a renderer that makes none).</summary>
+        public TableGrid TableGrid;
+    }
+
+    /// <summary>The shapes a container is drawn in, in place of its kind's own (<see cref="SpecArgs.Shape"/>): the rows and columns of a table laid out by hand, a property grid's rows, a column that scrolls.</summary>
+    public enum GroupShape
+    {
+        None,
+
+        /// <summary>A column that doesn't stretch what it holds, with no gap between its rows.</summary>
+        TightColumn,
+
+        /// <summary>A column that takes the width left in its row and gives each of its rows its whole width.</summary>
+        StretchColumn,
+
+        /// <summary>A row that doesn't take the width left in its parent's row.</summary>
+        TightRow,
+
+        /// <summary>A row of columns that takes the window's width: each column its share, from the top.</summary>
+        ColumnsRow,
+
+        /// <summary>A cell of a fixed width in a row, whose widget takes its width.</summary>
+        FixedCell,
+
+        /// <summary>A row of a property grid (a row or a meter): its cells sit in the grid's columns.</summary>
+        GridRow,
+
+        /// <summary>An empty cell of a property grid's row (a space), which keeps its column.</summary>
+        EmptyCell,
+
+        /// <summary>A column that scrolls past a height (<see cref="SpecArgs.Height"/>): its parts go in the scroll view's content.</summary>
+        Scroll,
+
+        /// <summary>One of a compass's nine places (a panel), at least <see cref="SpecArgs.Width"/> wide and high.</summary>
+        CompassSlot
     }
 }

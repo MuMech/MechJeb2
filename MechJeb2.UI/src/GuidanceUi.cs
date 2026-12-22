@@ -1,11 +1,7 @@
 using System;
 using KodeKit;
 using KodeKit.Headless;
-using KodeUI;
 using KSP.Localization;
-using TMPro;
-using UnityEngine;
-using UnityEngine.UI;
 
 namespace MuMech.UI
 {
@@ -80,14 +76,6 @@ namespace MuMech.UI
         /// A fixed-size label sized from <paramref name="template"/>, refilled every frame by <paramref name="fill"/> without
         /// allocating (CharText). Nothing runs while <paramref name="active"/> is false, and a throwing fill keeps the last text.
         /// </summary>
-        public static UIText Live(KodeWindow w, IPart parent, string template, bool flexible, Action<CharText> fill, Func<bool> active = null)
-        {
-            IPart cell = LivePart(w, parent, template, flexible, fill, active);
-            // a headless window's read-out has no text object: its node reads the characters
-            return KodeWindow.InHeadless(parent) ? null : KodeWindow.TextOf(cell).GetComponent<UIText>();
-        }
-
-        /// <summary><see cref="Live"/>, returning the read-out's part (its cell) in a drawn or a headless window.</summary>
         public static IPart LivePart(KodeWindow w, IPart parent, string template, bool flexible, Action<CharText> fill, Func<bool> active = null)
         {
             CharText text = KodeWindow.LiveText(parent, template, flexible, out IPart cell);
@@ -104,14 +92,12 @@ namespace MuMech.UI
         }
 
         /// <summary>A label on the left, a live value on the right.</summary>
-        public static UIText Pair(KodeWindow w, IPart parent, string key, string template, Action<CharText> fill, Func<bool> active = null)
+        public static IPart Pair(KodeWindow w, IPart parent, string key, string template, Action<CharText> fill, Func<bool> active = null)
         {
             IPart row = KodeWindow.Row(parent);
             KodeWindow.Label(row, key, true);
             // the value flush right (the cell is as wide as the template, often wider than the value)
-            UIText value = Live(w, row, template, false, fill, active);
-            if (value != null) value.tmpText.alignment = TextAlignmentOptions.Right;
-            return value;
+            return KodeWindow.AlignRight(LivePart(w, row, template, false, fill, active));
         }
 
         /// <summary>The text before and after the &lt;&lt;1&gt;&gt; of a localized string, so a number can be appended without Localizer.Format.</summary>
@@ -167,27 +153,8 @@ namespace MuMech.UI
             };
         }
 
-        /// <summary>Enable or disable a button (GUI.enabled = ...) following a condition.</summary>
-        public static void Enable(KodeWindow w, UIButton b, Func<bool> enabled)
-        {
-            var button = b.GetComponent<UnityEngine.UI.Button>();
-            button.interactable = enabled();
-            w.AddSync(() =>
-            {
-                bool e = enabled();
-                if (button.interactable != e) button.interactable = e;
-            });
-        }
-
-        /// <summary>Enable or disable a button part following a condition, in a drawn or a headless window.</summary>
+        /// <summary>Enable or disable a button following a condition (GUI.enabled = ...).</summary>
         public static void Enable(KodeWindow w, IPart button, Func<bool> enabled) => w.Interactable(button, enabled);
-
-        /// <summary>Make a button at least this wide (GUILayout.Width on a button).</summary>
-        public static void MinWidth(UIButton b, float width)
-        {
-            var le = b.GetComponent<LayoutElement>() ?? b.gameObject.AddComponent<LayoutElement>();
-            le.minWidth = width;
-        }
 
         /// <summary>
         /// The "AUTO" state: while <paramref name="auto"/> holds, <paramref name="body"/> stays in view but inert, its controls each in

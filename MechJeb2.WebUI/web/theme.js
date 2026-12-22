@@ -15,7 +15,8 @@ const PARTS = {
   // a choice's segments, a row of pills, tabs: the part is the control's (data-mj), its look on each segment
   "segmented": segments("segmented"),
   "segmented-pill": segments("segmented-pill"),
-  "segmented-tab": segments("segmented-tab"),
+  // (segmented-tab-attention, a tab the game marks in another colour, is one tab's, not the control's: it looks as the others)
+  "segmented-tab": { ...segments("segmented-tab"), sel: `ui-segmented-control[data-mj^="segmented-tab"] > ui-segmented-control-item` },
   "stepper-field": { sel: "ui-number-input.stepper > ui-number-input-group", focus: ":focus-within" },
   "stepper-button": { sel: "ui-number-input-decrement > button, ui-number-input-increment > button", disabled: ":disabled" },
   "chip": { sel: "ui-toggle[data-mj=chip] > button", on: "[data-pressed]", onHost: true, disabled: ":disabled" },
@@ -104,7 +105,8 @@ export function themeCss(t) {
   css += elementCss(t, ".win", el.window);
   // a window's own text is the theme's (the window style's text colour is KSP's, for its own windows)
   css += `${W(".win")}{color:${c.text};}`;
-  css += elementCss(t, "ui-button > button, ui-select-trigger > button", el.button, ":disabled");
+  // a list's rows (list-row and its variants) are plain texts: no button sprite
+  css += elementCss(t, `ui-button:not([data-mj^="list-row"]) > button, ui-select-trigger > button`, el.button, ":disabled");
   for (const [part, role] of Object.entries(ROLE))
     if (role !== "button") css += elementCss(t, `ui-button[data-mj="${part}"] > button`, el[role], ":disabled");
   css += elementCss(t, "ui-checkbox", el.toggle);
@@ -133,6 +135,9 @@ export function themeCss(t) {
     });
     css += `${W(sels.join(", "))}{${look}}`;
   }
+  // a disabled button of any role fades as the game's plain one: a role's own rules set its look, not its fading
+  const faded = t.rules.find(r => r.part === "button" && r.need === FLAG.disabled && "alpha" in r);
+  if (faded) css += `${W("ui-button > button:disabled")}{opacity:${faded.alpha};}`;
   return css;
 }
 

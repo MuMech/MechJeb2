@@ -115,9 +115,7 @@ namespace KodeKit.Headless
         static SpecNode In(IPart parent)
         {
             if (parent == null) throw new ArgumentNullException(nameof(parent), "no part (a popup's content has no window to record in)");
-            SpecNode p = parent.Node;
-            if (!p.Spec.Headless) throw new InvalidOperationException("a headless recorder in a drawn window's part");
-            return p.Body;
+            return parent.Node.Body;
         }
 
         static CommitPath PathOf(SpecNode n) => n.Spec.Commits;
@@ -242,9 +240,112 @@ namespace KodeKit.Headless
         {
             SpecNode n = Node(parent, SpecKinds.Button, part: part ?? StyleParts.Button, text: text);
             SpecNode node = n;
-            model = new ButtonModel(onClick, node.EnabledNowFunc, () => Shown(node.Spec, node.Text));
+            model = new ButtonModel(onClick, node.EnabledNowFunc, () => node.ShownText != null ? node.ShownText() : Shown(node.Spec, node.Text));
             n.Model = model;
             if (text != null && text.Length > 1 && text[0] == '#') n.Name = n.Spec.Commits.NameScope + text;
+            return n;
+        }
+
+        /// <summary>
+        /// A button that repeats while held (<see cref="Button"/> with a <see cref="HoldRepeat"/> of <paramref name="action"/>): a press
+        /// runs the action once.
+        /// </summary>
+        public static SpecNode RepeatButton(IPart parent, string text, Action action, string part, out ButtonModel model)
+        {
+            SpecNode n = Button(parent, text, () => { }, part, out model);
+            model.AttachHold(new HoldRepeat(action));
+            return n;
+        }
+
+        /// <summary>
+        /// A switch with three positions (<paramref name="names"/>, the right one "on"): a <see cref="Switch3Model"/> on a target of
+        /// kind "Switch3". The position's name beside it is a read-out of its own (the model's <see cref="Switch3Model.ShownName"/>).
+        /// </summary>
+        public static SpecNode Switch3(IPart parent, string[] names, Func<int> get, Action<int> set, string label, out Switch3Model model)
+        {
+            label = label ?? LabelBefore(parent);
+            CommitTarget<int> t = In(parent).Spec.Commits.Target("Switch3", get, set);
+            SpecNode n = Node(parent, "Switch3", null, t, StyleParts.Switch);
+            var made = new Switch3Model(names, get, t.Set, n.EnabledNowFunc);
+            model = made;
+            t.Model = n.Model = made;
+            Labelled(n, t, label);
+            AddSync(n, made.Sync);
+            return n;
+        }
+
+        /// <summary>
+        /// A row or a grid of buttons, one chosen (a selection grid): a <see cref="ChoiceModel"/> listed as a grid, on a target of kind
+        /// "SelectionGrid". <paramref name="columns"/>: its columns (0: one row).
+        /// </summary>
+        public static SpecNode Grid(IPart parent, string[] items, Func<int> get, Action<int> set, string label, int columns, out ChoiceModel model)
+        {
+            if (items == null) throw new ArgumentNullException(nameof(items));
+            label = label ?? LabelBefore(parent);
+            CommitTarget<int> t = In(parent).Spec.Commits.Target("SelectionGrid", get, set);
+            SpecNode n = Node(parent, "SelectionGrid", null, t);
+            var choice = new ChoiceModel(items.Length, get, t.Set)
+            {
+                ItemLabels = new string[items.Length], ItemStyle = StyleParts.ButtonChosen, Listing = ChoiceListing.Grid
+            };
+            for (int i = 0; i < items.Length; i++) choice.ItemLabels[i] = Shown(n.Spec, items[i]) ?? "";
+            if (columns > 0) choice.Columns = columns;
+            choice.EnabledWhen = n.EnabledNowFunc;
+            model = choice;
+            t.Model = n.Model = choice;
+            Labelled(n, t, label);
+            AddSync(n, choice.Sync);
+            return n;
+        }
+
+        /// <summary>
+        /// [&lt;] entry [&gt;]: a <see cref="ChoiceModel"/> that steps through its entries (<paramref name="countOf"/>, read when asked;
+        /// null: <paramref name="count"/>), wrapping around, on a target of kind "ArrowSelector". Its entries are named by their number;
+        /// <paramref name="shown"/>, the text of the entry it is on, is a read-out inside it (null: none).
+        /// </summary>
+        public static SpecNode Arrows(IPart parent, Func<int> get, Action<int> set, int count, Func<int> countOf, Func<string> shown, string name,
+            out ChoiceModel model)
+        {
+            name = name ?? LabelBefore(parent);
+            CommitTarget<int> t = In(parent).Spec.Commits.Target("ArrowSelector", get, set);
+            SpecNode n = Node(parent, "ArrowSelector", null, t);
+            ChoiceModel choice = countOf != null ? new ChoiceModel(countOf, get, t.Set) : new ChoiceModel(Math.Max(0, count), get, t.Set);
+            choice.ItemLabel = i => "#" + i;
+            choice.Listing = ChoiceListing.Cycle;
+            // its entries have no part of their own on screen
+            choice.ItemStyle = null;
+            choice.EnabledWhen = n.EnabledNowFunc;
+            model = choice;
+            t.Model = n.Model = choice;
+            Labelled(n, t, name);
+            AddSync(n, choice.Sync);
+            if (shown != null) n.Add(SpecKinds.Readout).ReadsValue(shown);
+            return n;
+        }
+
+        /// <summary>
+        /// A group of toggle buttons: a <see cref="ToggleGroupModel"/> of <paramref name="items"/> (<paramref name="itemStyle"/>: their
+        /// style part), on a target of kind "ToggleGroup" whose value is the names of the items that are on.
+        /// </summary>
+        public static SpecNode ToggleGroup(IPart parent, string[] items, bool multiple, bool deselectable, bool loop, int columns, string itemStyle,
+            string label, out ToggleGroupModel model)
+        {
+            if (items == null) throw new ArgumentNullException(nameof(items));
+            label = label ?? LabelBefore(parent);
+            SpecNode at = In(parent);
+            var group = new ToggleGroupModel(items.Length)
+            {
+                Multiple = multiple, Deselectable = deselectable, Loop = loop, Columns = columns, ItemLabels = new string[items.Length], ItemStyle = itemStyle
+            };
+            for (int i = 0; i < items.Length; i++) group.ItemLabels[i] = Shown(at.Spec, items[i]) ?? "";
+            model = group;
+            // read and set by its items' names; a press makes no commit of its own (view state of the group)
+            CommitTarget<string> t = at.Spec.Commits.Target("ToggleGroup", () => group.NamesText, s => group.SetNames(s, CommitPath.Resolve(ChangeSource.Pointer)));
+            t.Model = group;
+            SpecNode n = Node(parent, "ToggleGroup", group, t);
+            group.EnabledWhen = n.EnabledNowFunc;
+            Labelled(n, t, label);
+            AddSync(n, group.Sync);
             return n;
         }
 
@@ -279,6 +380,26 @@ namespace KodeKit.Headless
             for (int i = 0; i < items.Length; i++) choice.ItemLabels[i] = Shown(n.Spec, items[i]) ?? "";
             SpecNode node = n;
             choice.EnabledWhen = node.EnabledNowFunc;
+            model = choice;
+            t.Model = n.Model = choice;
+            Labelled(n, t, label);
+            AddSync(n, choice.Sync);
+            return n;
+        }
+
+        /// <summary>
+        /// The list of a master-detail, in its scroll: a <see cref="ChoiceModel"/> of <paramref name="count"/> options named by
+        /// <paramref name="name"/> (a '#key' or a text), where nothing chosen is allowed. A selection rather than a setting: its commit
+        /// is no edit for the owner to save.
+        /// </summary>
+        public static SpecNode MasterList(IPart parent, int count, Func<int, string> name, Func<int> get, Action<int> set, string label, out ChoiceModel model)
+        {
+            if (name == null) throw new ArgumentNullException(nameof(name));
+            CommitTarget<int> t = In(parent).Spec.Commits.Target("MasterDetail", get, set, null, null, false);
+            SpecNode n = Node(parent, "MasterDetail", null, t);
+            var choice = new ChoiceModel(count, get, t.Set) { ItemLabels = new string[count], ItemRole = PartRole.Option, ItemStyle = StyleParts.ListRow };
+            for (int i = 0; i < count; i++) choice.ItemLabels[i] = Shown(n.Spec, name(i)) ?? "";
+            choice.EnabledWhen = n.EnabledNowFunc;
             model = choice;
             t.Model = n.Model = choice;
             Labelled(n, t, label);
@@ -350,6 +471,24 @@ namespace KodeKit.Headless
         }
 
         /// <summary>
+        /// A time in seconds: a <see cref="TimeFieldModel"/> in <paramref name="calendar"/>, a duration or a date, where "-" is a value
+        /// (NaN) with <paramref name="allowNone"/>. Its model takes input only while the node is enabled.
+        /// </summary>
+        public static SpecNode TimeField(IPart parent, string label, Func<double> get, Action<double> set, KspCalendar calendar, TimeFieldMode mode,
+            bool allowNone, out TimeFieldModel model)
+        {
+            label = label ?? LabelBefore(parent);
+            CommitTarget<double> t = In(parent).Spec.Commits.Target("TimeField", get, set);
+            SpecNode n = Node(parent, "TimeField", null, t, StyleParts.Field);
+            var made = new TimeFieldModel(get, t.Set, calendar, mode, n.EnabledNowFunc) { AllowNone = allowNone };
+            model = made;
+            t.Model = n.Model = made;
+            Labelled(n, t, label);
+            AddSync(n, made.Sync);
+            return n;
+        }
+
+        /// <summary>
         /// A shortcut's key: a field node on a <see cref="ShortcutKeyModel"/> (a target of kind "ShortcutKey" whose value is the chord's
         /// key names), whose set binds the keys it names, as a drawn window's key capture binds the key pressed.
         /// </summary>
@@ -389,6 +528,43 @@ namespace KodeKit.Headless
             return n;
         }
 
+        /// <summary>
+        /// A widget of its own (<see cref="SpecKinds.Custom"/>: a menu bar, a split button), which its <paramref name="model"/> describes;
+        /// <paramref name="label"/>: the text its factory was given (null: none).
+        /// </summary>
+        public static SpecNode Custom(IPart parent, object model, string label)
+        {
+            if (model == null) throw new ArgumentNullException(nameof(model));
+            return Node(parent, SpecKinds.Custom, model, text: label);
+        }
+
+        /// <summary>A breadcrumb: a <see cref="SpecKinds.Custom"/> node on its model, whose enabled function is read once a frame.</summary>
+        public static SpecNode Breadcrumb(IPart parent, BreadcrumbModel model)
+        {
+            SpecNode n = Custom(parent, model, null);
+            AddSync(n, model.Sync);
+            return n;
+        }
+
+        /// <summary>
+        /// A slider with two thumbs from <paramref name="min"/> to <paramref name="max"/>: a <see cref="RangeSliderModel"/>, refusing while
+        /// <paramref name="enabled"/> is false (null: never) or the node is off.
+        /// </summary>
+        public static SpecNode RangeSlider(IPart parent, Func<FloatRange> get, Action<FloatRange> set, float min, float max, float step, float minGap,
+            string label, ScaleKind scale, Func<bool> enabled, out RangeSliderModel model)
+        {
+            label = label ?? LabelBefore(parent);
+            CommitTarget<FloatRange> t = In(parent).Spec.Commits.Target("RangeSlider", get, set);
+            SpecNode n = Node(parent, "RangeSlider", null, t, StyleParts.RangeSlider);
+            Func<bool> on = enabled == null ? n.EnabledNowFunc : () => enabled() && n.EnabledNow;
+            var made = new RangeSliderModel(get, t.Set, min, max, step, minGap, () => t.BeginGroup(true), t.EndGroup, on, scale);
+            model = made;
+            t.Model = n.Model = made;
+            Labelled(n, t, label);
+            AddSync(n, made.Sync);
+            return n;
+        }
+
         /// <summary>A drop-down: a <see cref="ComboModel"/> of <paramref name="entries"/> (read when asked), refusing while the node is off.</summary>
         public static SpecNode Combo(IPart parent, Func<int> get, Action<int> set, Func<string[]> entries, string label, out ComboModel model)
         {
@@ -410,9 +586,10 @@ namespace KodeKit.Headless
         /// <summary>
         /// A folding section or group (<paramref name="kind"/>): its <see cref="FoldModel"/> on <paramref name="store"/> under
         /// <paramref name="key"/> (a drawn window of the same title shares it), and its body, a panel shown while it is open, where its
-        /// children go (<see cref="SpecNode.Body"/>).
+        /// children go (<see cref="SpecNode.Body"/>). <paramref name="summary"/>: a read-out in its header, outside its body (null: none).
         /// </summary>
-        public static SpecNode Fold(IPart parent, string kind, string title, Disclosure<string> store, string key, bool open, out FoldModel model)
+        public static SpecNode Fold(IPart parent, string kind, string title, Disclosure<string> store, string key, bool open, out FoldModel model,
+            Func<string> summary = null)
         {
             SpecNode n = Node(parent, kind, part: StyleParts.FoldHeader, text: title);
             var fold = new FoldModel(store, key, open) { Label = Shown(n.Spec, title) };
@@ -421,7 +598,21 @@ namespace KodeKit.Headless
             SpecNode body = n.Add(SpecKinds.Panel);
             body.AddVisible(() => fold.IsOpen);
             n.Body = body;
+            if (summary != null) n.Add(SpecKinds.Readout).ReadsValue(summary);
             return n;
+        }
+
+        /// <summary>
+        /// The summary read-out in the header of a section <see cref="Fold"/> recorded (null: none), for its renderer: moved before the
+        /// body, as the header is drawn, so an agent lists a drawn window's read-outs in the order they show.
+        /// </summary>
+        public static SpecNode HeaderSummary(SpecNode section)
+        {
+            SpecNode summary = null;
+            foreach (SpecNode c in section.Children)
+                if (c != section.Body && c.Kind == SpecKinds.Readout) summary = c;
+            summary?.MoveBefore(section.Body);
+            return summary;
         }
 
         /// <summary>A meter: its <see cref="GaugeModel"/>, synced each frame while shown (a hidden one is not read, as drawn).</summary>
@@ -435,6 +626,44 @@ namespace KodeKit.Headless
             {
                 if (node.Shown) model.Sync();
             });
+            return n;
+        }
+
+        /// <summary>
+        /// A split: a <see cref="SplitModel"/> of <paramref name="panels"/> panels, whose sizes are saved under <paramref name="id"/>
+        /// and which takes input while <paramref name="enabled"/> holds (null: always) and its node is enabled. Its panels are nodes
+        /// its renderer adds in it.
+        /// </summary>
+        public static SpecNode Split(IPart parent, int panels, bool horizontal, string id, Func<string, float[]> load,
+            Action<string, float[], ChangeSource, ChangeReason> save, Func<bool> enabled, out SplitModel model)
+        {
+            SpecNode n = Node(parent, SpecKinds.Split);
+            Func<bool> on = enabled == null ? n.EnabledNowFunc : () => enabled() && n.EnabledNow;
+            model = new SplitModel(panels, horizontal, id, load, save, on);
+            n.Model = model;
+            return n;
+        }
+
+        /// <summary>
+        /// A canvas, a picture drawn from its <paramref name="model"/>: a graph (its <see cref="ViewportModel"/>), a timeline, a node
+        /// canvas, a 3D figure (its <see cref="OrbitModel"/>). What is drawn in it is its model's, no node. <paramref name="part"/>: the
+        /// style part of its area (null: none).
+        /// </summary>
+        public static SpecNode Canvas(IPart parent, object model, string part = null)
+        {
+            if (model == null) throw new ArgumentNullException(nameof(model));
+            return Node(parent, SpecKinds.Canvas, model, part: part);
+        }
+
+        /// <summary>
+        /// A form: a <see cref="FormModel"/> on the window's commit path (one Apply is one commit), named by <paramref name="label"/>.
+        /// Its fields are nodes in it.
+        /// </summary>
+        public static SpecNode Form(IPart parent, string label, out FormModel model)
+        {
+            model = new FormModel(In(parent).Spec.Commits);
+            SpecNode n = Node(parent, model.Target.Kind, model, model.Target);
+            Labelled(n, model.Target, label);
             return n;
         }
 

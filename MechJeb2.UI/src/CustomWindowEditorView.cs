@@ -4,9 +4,6 @@ using KodeKit;
 using KodeKit.Headless;
 using KodeUI;
 using KSP.Localization;
-using TMPro;
-using UnityEngine;
-using UnityEngine.UI;
 
 namespace MuMech.UI
 {
@@ -92,7 +89,7 @@ namespace MuMech.UI
             if (!RebuildRequested && !ReferenceEquals(ed.itemFilter, appliedFilter))
             {
                 appliedFilter = ed.itemFilter;
-                if (registryList != null || registryFilter != null) ApplyRegistryFilter();
+                if (registryList != null) ApplyRegistryFilter();
             }
         }
 
@@ -102,15 +99,17 @@ namespace MuMech.UI
         ReorderModel reorder;
         TransferModel transfer;
         ListEdits listEdits;
-        ListDrag contentsDrag, registryDrag;
+        ReorderDrag contentsDrag;
+        TransferDrag registryDrag;
         int shownSelected = -1;
         string shownHeaderText;
 
         /// <summary>The window contents' virtual list, its reorder and the registry's transfer into it (for tests and the agent bridge).</summary>
         public VirtualList<UIButton> ContentsList => contentsList;
 
-        public ListDrag ContentsDrag => contentsDrag;
-        public ListDrag RegistryDrag => registryDrag;
+        /// <summary>What draws the two lists' drags (for tests; null where no rows are drawn).</summary>
+        public ListDrag ContentsDrag => ListDrag.Of(contentsDrag);
+        public ListDrag RegistryDrag => ListDrag.Of(registryDrag);
 
         /// <summary>The items changed (a drop, a click, the buttons, an agent): bind the rows again, the view's place kept.</summary>
         void SyncContents()
@@ -120,8 +119,6 @@ namespace MuMech.UI
             registryDrag?.Cancel();
             builtItems = Edited.items.ToArray();
             checkedItems.Prune();
-            // a headless window's list is its node, read through its edits
-            if (contentsList == null) return;
             contentsList.SetCount(builtItems.Length);
             contentsList.Rebind();
         }
@@ -206,11 +203,8 @@ namespace MuMech.UI
         void MoveItem(int from, int to)
         {
             itemsTarget.Apply(to, _ => ed.MoveItem(from, to), reorder.LastSource);
-            if (contentsList != null)
-            {
-                contentsList.Removed(from, 1);
-                contentsList.Inserted(to, 1);
-            }
+            contentsList.Removed(from, 1);
+            contentsList.Inserted(to, 1);
             builtItems = Edited.items.ToArray();
         }
 
@@ -219,7 +213,7 @@ namespace MuMech.UI
         {
             InfoItem item = RegistryItemAt(rank);
             itemsTarget.Apply(at, _ => ed.AddItem(item, at), transfer.LastSource);
-            contentsList?.Inserted(Math.Min(at, contentsList.Count), 1);
+            contentsList.Inserted(Math.Min(at, contentsList.Count), 1);
             builtItems = Edited.items.ToArray();
         }
 
@@ -311,7 +305,7 @@ namespace MuMech.UI
         {
             MechJebModuleCustomInfoWindow doomed = Edited;
             if (doomed == null) return;
-            Dialogs.Confirm(KodeWindow.ObjectOf(from), "#MechJeb_NewUI_DeleteWindowTitle", //Delete window?
+            Dialogs.ConfirmOn(from,"#MechJeb_NewUI_DeleteWindowTitle", //Delete window?
                 Localizer.Format("#MechJeb_NewUI_DeleteWindowMessage", doomed.GetName()), //The custom window "<<1>>" and its items will be deleted...
                 "#MechJeb_NewUI_Delete", () => //Delete
                 {
@@ -351,13 +345,8 @@ namespace MuMech.UI
                 edited.Dirty = true;
             }, 120, label: "#MechJeb_WindowEd_Edtitle", kind: FieldKind.Text); //Title
 
-        // what writes a button's text: a drawn button's, or a headless one's node
-        static Action<string> TextOf(IPart button)
-        {
-            if (KodeWindow.InHeadless(button)) return s => button.Node.Text = s;
-            UIButton b = KodeWindow.ObjectOf(button).GetComponent<UIButton>();
-            return s => b.Text(s);
-        }
+        // what writes a button's text
+        static Action<string> WriterOf(IPart button) => s => KodeWindow.SetText(button, s);
 
         string[] titles = new string[0];
 
@@ -421,7 +410,7 @@ namespace MuMech.UI
                 edited.WidthFixed = true;
             }
             // four digits at most (MAX_FIXED_WIDTH)
-            float digits = w.IsHeadlessWindow ? 0 : TextMeasure.Measure("0000", w.Behaviour.Theme).x + 10;
+            float digits = w.TextWidth("0000", 10);
             // the typed text stays until it is a width in range ("3" on the way to "320"); a nudge or the grip replaces it
             string typed = null;
             int seen = edited.FixedWidth;
@@ -458,63 +447,27 @@ namespace MuMech.UI
                 ed.editingBackground = v;
                 if (v) ed.editingText = false;
             });
-            bool headless = w.IsHeadlessWindow;
-            // the picker (and its textures) is made the first time a colour is edited; a headless window edits the colour as
-            // #RRGGBBAA text (the picker's square and bars are its look)
-            if (headless)
-            {
-                // the colour's text, made again only when the colour changes
-                Color shownColor = Color.clear;
-                string colorText = null;
-                string ColorText()
+            // the picker (and its textures) is made the first time a colour is edited
+            w.LazyPanelPart(r, () => ed.editingText || ed.editingBackground, picker =>
+                w.ColorField(picker, () => ed.editingText ? edited.text : edited.backgroundColor, c =>
                 {
-                    Color c = ed.editingText ? edited.text : edited.backgroundColor;
-                    if (colorText != null && c == shownColor) return colorText;
-                    shownColor = c;
-                    return colorText = "#" + ColorUtility.ToHtmlStringRGBA(c);
-                }
-                w.LazyPanelPart(r, () => ed.editingText || ed.editingBackground, picker =>
-                    EditFields.Field(w, picker, ColorText, s =>
-                    {
-                        if (!ColorUtility.TryParseHtmlString(s, out Color c)) return;
-                        if (ed.editingText) ed.SetTextColor(c);
-                        else ed.SetBackgroundColor(c);
-                    }, 90, label: "#MechJeb_WindowEd_label2", kind: FieldKind.Text)); //Color
-            }
-            else
-                w.LazyPanel(r, () => ed.editingText || ed.editingBackground, picker =>
-                    new KodeKit.ColorPicker(w, picker, () => ed.editingText ? edited.text : edited.backgroundColor, c =>
-                    {
-                        if (ed.editingText) ed.SetTextColor(c);
-                        else ed.SetBackgroundColor(c);
-                    }));
+                    if (ed.editingText) ed.SetTextColor(c);
+                    else ed.SetBackgroundColor(c);
+                }, "#MechJeb_WindowEd_label2")); //Color
 
             // the window's items: click to select, drag to reorder (the buttons stay, for one place at a time and for the bridge)
             // the label, and the toggle column's "all" box at the end of its line: check rows to remove or move them together (a
             // click, no modifier key)
             IPart checkAll = KodeWindow.Row(r);
             KodeWindow.Label(checkAll, "#MechJeb_WindowEd_label3", true); //Window contents (click to edit):
-            // a headless list has no check column: its edits select, move and add one row at a time
-            if (!headless)
-                KodeWindow.Tooltip(KodeWindow.PartOf(KodeWindow.RowOf(SelectionColumn.AllBox(w, KodeWindow.UI(checkAll), checkedItems, "#MechJeb_NewUI_SelectAll"))), "#MechJeb_NewUI_SelectItems_tooltip"); //All
+            KodeWindow.Tooltip(SelectionColumn.AllBox(w, checkAll, checkedItems, "#MechJeb_NewUI_SelectAll"), "#MechJeb_NewUI_SelectItems_tooltip"); //All
             shownSelected = -1;
             shownHeaderText = null;
-            KodeKit.Headless.SpecNode listNode = null;
-            if (headless)
-            {
-                contentsList = null;
-                listNode = SpecRecorders.Container(r, SpecKinds.List);
-            }
-            else
-                contentsList = VirtualList.ListRows(w, KodeWindow.UI(r), 200, edited.items.Count, i => edited.items[i].ListName, i => ed.selectedItemIndex = i, BindContentsRow);
+            contentsList = VirtualList.ListRows(w, r, 200, edited.items.Count, i => edited.items[i].ListName, i => ed.selectedItemIndex = i,
+                out KodeKit.Headless.SpecNode listNode, BindContentsRow);
             itemsTarget = w.Target("ItemList", ItemCount, _ => { }, "#MechJeb_WindowEd_label3");
-            if (!headless)
-            {
-                itemsTarget.Control = contentsList.View;
-                listNode = w.NodeOf(contentsList.View.gameObject);
-            }
             // the list's node in the window's description carries the edits' target
-            if (listNode != null) listNode.Target = itemsTarget;
+            contentsList.EditedBy(itemsTarget);
             itemsTarget.State = new ItemsState(this);
             reorder = new ReorderModel(() => edited.items.Count, MoveItem);
             // the list's edits, for a host (the agent bridge): moves, and adds from the registry list (made below)
@@ -523,20 +476,18 @@ namespace MuMech.UI
                 Reorder = reorder, Count = () => edited.items.Count, Label = i => edited.items[i].ListName, Selected = () => ed.selectedItemIndex,
                 Select = i => ed.selectedItemIndex = i
             };
-            if (!headless)
-            {
-                contentsDrag = ListDrag.ForReorder(w, contentsList, reorder, i => edited.items[i].ListName);
-                ItemCards(contentsList, i => i >= 0 && i < edited.items.Count ? edited.items[i] : null);
-                SelectionColumn.Add(w, contentsList, checkedItems, "#MechJeb_NewUI_SelectItem", //Select
-                    i => i < edited.items.Count ? edited.items[i].ListName : null, "#MechJeb_NewUI_SelectRow"); //Select <<1>>
-                w.AddSync(SyncSelection);
-            }
+            // the rows' gestures and looks: the drag, the hover cards, the check column, the selected row's colour
+            contentsDrag = KodeWindow.ReorderRows(listNode, reorder, i => edited.items[i].ListName);
+            ItemCards(listNode, i => i >= 0 && i < edited.items.Count ? edited.items[i] : null);
+            SelectionColumn.Add(w, contentsList, checkedItems, "#MechJeb_NewUI_SelectItem", //Select
+                i => i < edited.items.Count ? edited.items[i].ListName : null, "#MechJeb_NewUI_SelectRow"); //Select <<1>>
+            w.AddSync(SyncSelection);
 
             IPart edit = KodeWindow.Row(r);
             // the buttons, whose texts the sync writes
-            Action<string> remove = TextOf(KodeWindow.Button(edit, "#MechJeb_WindowEd_button3", RemoveSelected, true)); //Remove
-            Action<string> up = TextOf(KodeWindow.Button(edit, "#MechJeb_WindowEd_button4", () => MoveSelected(-1), true)); //Move up
-            Action<string> down = TextOf(KodeWindow.Button(edit, "#MechJeb_WindowEd_button5", () => MoveSelected(1), true)); //Move down
+            Action<string> remove = WriterOf(KodeWindow.Button(edit, "#MechJeb_WindowEd_button3", RemoveSelected, true)); //Remove
+            Action<string> up = WriterOf(KodeWindow.Button(edit, "#MechJeb_WindowEd_button4", () => MoveSelected(-1), true)); //Move up
+            Action<string> down = WriterOf(KodeWindow.Button(edit, "#MechJeb_WindowEd_button5", () => MoveSelected(1), true)); //Move down
             // with rows checked, the buttons act on them and say how many: "Remove (3)"
             int shownChecked = 0;
             w.AddSync(() =>
@@ -555,16 +506,7 @@ namespace MuMech.UI
                 int i = ed.selectedItemIndex;
                 return i >= 0 && i < edited.items.Count && edited.items[i] is ValueInfoItem;
             }
-            if (headless) copy.Node.EnableWhen(Copyable);
-            else
-            {
-                var copyButton = KodeWindow.ObjectOf(copy).GetComponent<UnityEngine.UI.Button>();
-                w.AddSync(() =>
-                {
-                    bool value = Copyable();
-                    if (copyButton.interactable != value) copyButton.interactable = value;
-                });
-            }
+            w.Interactable(copy, Copyable);
 
             // the selected header's text
             IPart header = KodeWindow.Row(r);
@@ -592,52 +534,28 @@ namespace MuMech.UI
                 ApplyRegistryFilter();
             }, 150, kind: FieldKind.Text);
 
-            // a click adds the item at the end; a drag drops it where the indicator shows in the window's list; a headless window's
-            // registry is the list's add sources (the filter's results), with no list of its own
-            Func<int> registryCount = () => registryList?.Count ?? registryFilter.Results.Count;
+            // a click adds the item at the end; a drag drops it where the indicator shows in the window's list. "All" is a tree where
+            // the window draws one, and else the flat list of every item, as one category's is
+            Func<int> registryCount = () => registryList.Count;
             transfer = new TransferModel(registryCount, () => edited.items.Count, InsertItem);
             listEdits.Transfer = transfer;
             listEdits.SourceCount = registryCount;
             listEdits.SourceLabel = RegistryLabelAt;
-            if (headless)
-            {
-                BuildRegistryFilter(ed.itemCategoryAll ? null : (InfoItem.Category?)ed.itemCategory);
-                return;
-            }
-            if (ed.itemCategoryAll) BuildRegistryTree(w, r, edited);
-            else BuildRegistryList(w, r, edited);
+            KodeKit.Headless.SpecNode sources = ed.itemCategoryAll ? BuildRegistryTree(w, r, edited) : null;
+            if (registryTree == null) sources = BuildRegistryList(w, r, edited, ed.itemCategoryAll ? null : (InfoItem.Category?)ed.itemCategory);
+            // the registry is the list's add sources
+            sources.AddsTo = listNode;
             registryList.EmptyLabel("#MechJeb_NewUI_FilterNone"); //No item matches.
-            registryDrag = ListDrag.ForTransfer(w, registryList, contentsList, transfer, RegistryLabelAt);
-            ItemCards(registryList, row => row >= 0 && row < registryList.Count ? RegistryItemAt(row) : null);
+            registryDrag = KodeWindow.TransferRows(sources, listNode, transfer, RegistryLabelAt);
+            ItemCards(sources, row => row >= 0 && row < registryList.Count ? RegistryItemAt(row) : null);
         }
 
         /// <summary>
-        /// A hover card on each row of an item list (rows made later get one too): the item's name, its live value when a shown
-        /// window or a running module computes it ("not computed" otherwise), its description and tooltip, beside the window.
+        /// A hover card on each row of an item list: the item's name, its live value when a shown window or a running module computes
+        /// it ("not computed" otherwise), its description and tooltip.
         /// </summary>
-        void ItemCards(VirtualList<UIButton> list, Func<int, InfoItem> itemAt)
-        {
-            // the row whose card is open and the index it was built for: a scroll or a rebind that gives that row another index
-            // closes the card (it would show the item the row showed before)
-            GameObject cardRow = null;
-            int cardIndex = -1;
-            void Attach(GameObject row) =>
-                Tooltips.Add(row, card =>
-                {
-                    cardRow = row;
-                    cardIndex = list.IndexOfObject(row);
-                    InfoItemCard.Build(card, itemAt(cardIndex), ed.Core);
-                }, null, Tooltips.BesideWindow((RectTransform)row.transform));
-            foreach (GameObject row in list.RowObjects) Attach(row);
-            list.RowCreated += Attach;
-            list.RowBound += (row, i) =>
-            {
-                if (row != cardRow || i == cardIndex) return;
-                TooltipTrigger t = row.GetComponent<TooltipTrigger>();
-                if (t != null && Tooltips.CardTrigger == t) Tooltips.Close(t);
-                cardRow = null;
-            };
-        }
+        void ItemCards(IPart list, Func<int, InfoItem> itemAt) =>
+            KodeWindow.CardsOnRows(list, (row, card) => InfoItemCard.Build(card, itemAt(row), ed.Core));
 
         // the registry's items of one category (null: every category, in category order) and their filter, ranked by its text
         void BuildRegistryFilter(InfoItem.Category? category)
@@ -664,19 +582,24 @@ namespace MuMech.UI
             registryFilter.Apply(ed.itemFilter);
         }
 
-        // one category: a virtual list (only the rows in view are built) bound to the filter's results by rank
-        void BuildRegistryList(KodeWindow w, IPart r, MechJebModuleCustomInfoWindow edited)
+        // one category (null: every one): a virtual list (only the rows in view are built) bound to the filter's results by rank.
+        // Returns the list's node.
+        KodeKit.Headless.SpecNode BuildRegistryList(KodeWindow w, IPart r, MechJebModuleCustomInfoWindow edited, InfoItem.Category? category)
         {
-            BuildRegistryFilter(ed.itemCategory);
-            registryList = VirtualList.ListRows(w, KodeWindow.UI(r), 160, registryFilter.Results.Count, RegistryLabelAt,
-                rank => transfer.Transfer(rank, edited.items.Count, KodeWindow.Pointer));
+            BuildRegistryFilter(category);
+            registryList = VirtualList.ListRows(w, r, 160, registryFilter.Results.Count, RegistryLabelAt,
+                rank => transfer.Transfer(rank, edited.items.Count, KodeWindow.Pointer), out KodeKit.Headless.SpecNode node);
+            return node;
         }
 
         // "All": every category a branch (closed until clicked), its items the leaves, on a virtual list of the visible rows; the
-        // filter opens the branches with a match and closes the others; a branch row is neither added nor dragged
-        void BuildRegistryTree(KodeWindow w, IPart r, MechJebModuleCustomInfoWindow edited)
+        // filter opens the branches with a match and closes the others; a branch row is neither added nor dragged. Returns the
+        // tree's node; null, with no tree made, where the window draws none.
+        KodeKit.Headless.SpecNode BuildRegistryTree(KodeWindow w, IPart r, MechJebModuleCustomInfoWindow edited)
         {
             registryFilter = null;
+            registryTree = null;
+            registryList = null;
             registryItems.Clear();
             if (!(ed.itemTreeState is TreeState state)) ed.itemTreeState = state = new TreeState();
             var tree = new TreeCollection<InfoItem>(state);
@@ -696,11 +619,13 @@ namespace MuMech.UI
             }
             tree.Find(ed.itemFilter);
             UpdateBranchLabels(tree);
-            registryTree = new TreeList<InfoItem>(w, KodeWindow.UI(r), 160, tree, row => row.Node.IsBranch ? BranchLabel(row.Node) : row.Node.Label,
+            registryTree = TreeList<InfoItem>.On(w, r, 160, tree, row => row.Node.IsBranch ? BranchLabel(row.Node) : row.Node.Label,
                 (node, row) => transfer.Transfer(row, edited.items.Count, KodeWindow.Pointer));
+            if (registryTree == null) return null;
             registryTree.Folded += () => registryDrag?.Cancel();
             registryList = registryTree.List;
             transfer.Allow = row => row < tree.VisibleRows.Count && !tree.VisibleRows[row].Node.IsBranch;
+            return registryList.Node;
         }
 
         // a branch's label: its category and its item count (the matches during a search), made when the search changes
@@ -765,8 +690,6 @@ namespace MuMech.UI
             }
             if (registryFilter == null || !registryFilter.Apply(ed.itemFilter)) return;
             registryDrag?.Cancel();
-            // a headless window's add sources read the results as they are
-            if (registryList == null) return;
             registryList.SetCount(registryFilter.Results.Count);
             registryList.ScrollTo(0, ScrollAlign.Start);
             registryList.Rebind();

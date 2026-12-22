@@ -30,9 +30,24 @@ namespace KodeKit.Headless
 
         public char this[int i] => buf[i];
 
+        /// <summary>How many times it was cleared to be filled (0: never filled).</summary>
+        public int Fills { get; private set; }
+
+        int readyAt = -1;
+
+        /// <summary>Says the fill it holds is whole (a text's commit): what a renderer may show.</summary>
+        public void MarkReady() => readyAt = Fills;
+
+        /// <summary>Whether what it holds is a whole fill: false from a <see cref="Clear"/> until <see cref="MarkReady"/>.</summary>
+        public bool Ready => readyAt == Fills;
+
+        /// <summary>Whether a fill was ever marked whole (false: nothing fills it, its text is set another way).</summary>
+        public bool EverReady => readyAt >= 0;
+
         public CharBuffer Clear()
         {
             len = 0;
+            Fills++;
             return this;
         }
 

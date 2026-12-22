@@ -104,9 +104,8 @@ namespace MuMech.UI
             IPart height = GuidanceUi.LivePart(w, asl, "ASL: -1.234 km", true, ct => ct.Append("ASL: ").AppendSI(TargetAsl()).Append('m'),
                 () => HasPositionTarget);
             IPart slope = GuidanceUi.LivePart(w, asl, "88.8°", false, ct => ct.Append(Core.Target.TargetSlope, 1).Append('°'), () => HasPositionTarget);
-            // on the label inside its cell (the part is the cell); a headless read-out's own tip
-            if (KodeWindow.InHeadless(slope)) KodeWindow.Tooltip(slope, "#MechJeb_NewUI_TargetSlope_tooltip");
-            else Tooltips.Add(KodeWindow.TextOf(slope).gameObject, "#MechJeb_NewUI_TargetSlope_tooltip"); //Steepest slope of the ground at the target.
+            // on the label inside its cell (the part is the cell)
+            KodeWindow.TextTooltip(slope, "#MechJeb_NewUI_TargetSlope_tooltip"); //Steepest slope of the ground at the target.
             IPart biome = GuidanceUi.LivePart(w, asl, "Shores of the Northern Sea", true, ct => ct.Append(TargetBiome()), () => HasPositionTarget);
             return new[] { height, slope, biome };
         }
@@ -178,7 +177,7 @@ namespace MuMech.UI
             {
                 var phase = (MechJebModuleLandingAutopilot.LandingPhase)(i + 1);
                 IPart t = KodeWindow.Label(strip, phaseKeys[i], true);
-                if (!KodeWindow.InHeadless(t)) KodeWindow.TextOf(t).alignment = TextAlignmentOptions.Center;
+                KodeWindow.AlignCenter(t);
                 w.ToneText(t, () =>
                 {
                     MechJebModuleLandingAutopilot.LandingPhase now = Core.Landing?.Phase ?? MechJebModuleLandingAutopilot.LandingPhase.None;
@@ -222,34 +221,20 @@ namespace MuMech.UI
             Autopilot(w, autopilot);
         }
 
-        // the four 10 m nudges as one pad, the step in its centre (in the uGUI slots: a compass slot is not a part); in a headless
-        // window, which has no places, four buttons in a row named by their direction
+        // the four 10 m nudges as one pad, the step in its centre; an arrow with no text is named by its direction for an agent
         void NudgePad(IPart coords)
         {
-            if (KodeWindow.InHeadless(coords))
-            {
-                IPart nudges = KodeWindow.Row(coords);
-                KodeWindow.Tooltip(KodeWindow.Button(nudges, "N", () => Move(true, 10)), "#MechJeb_NewUI_NudgeNorth_tooltip");
-                KodeWindow.Tooltip(KodeWindow.Button(nudges, "W", () => Move(false, -10)), "#MechJeb_NewUI_NudgeWest_tooltip");
-                KodeWindow.Label(nudges, "10m");
-                KodeWindow.Tooltip(KodeWindow.Button(nudges, "E", () => Move(false, 10)), "#MechJeb_NewUI_NudgeEast_tooltip");
-                KodeWindow.Tooltip(KodeWindow.Button(nudges, "S", () => Move(true, -10)), "#MechJeb_NewUI_NudgeSouth_tooltip");
-                return;
-            }
-            KodeWindow.CompassGrid pad = KodeWindow.Compass(coords, 20);
-            pad.Grid.FlexibleLayout(0f, 0f); // 0, not -1: the grid itself asks for flexible width
-#pragma warning disable CS0618 // a compass slot is not a part
-            Tooltips.Add(KodeWindow.IconButton(pad[Dir.N], Sprites.Arrow(Sprites.Direction.Up), () => Move(true, 10)).gameObject,
+            KodeWindow.CompassParts pad = KodeWindow.CompassOf(coords, 20);
+            KodeWindow.NoStretch(pad.Part);
+            KodeWindow.Tooltip(KodeWindow.IconButtonPart(pad[Dir.N], Sprites.Arrow(Sprites.Direction.Up), "N", () => Move(true, 10)),
                 "#MechJeb_NewUI_NudgeNorth_tooltip"); //Move the target 10 m north.
-            Tooltips.Add(KodeWindow.IconButton(pad[Dir.W], Sprites.Arrow(Sprites.Direction.Left), () => Move(false, -10)).gameObject,
+            KodeWindow.Tooltip(KodeWindow.IconButtonPart(pad[Dir.W], Sprites.Arrow(Sprites.Direction.Left), "W", () => Move(false, -10)),
                 "#MechJeb_NewUI_NudgeWest_tooltip");
-            UIText step = KodeWindow.Label(pad[Dir.C], "10m");
-            step.tmpText.alignment = TextAlignmentOptions.Center;
-            Tooltips.Add(KodeWindow.IconButton(pad[Dir.E], Sprites.Arrow(Sprites.Direction.Right), () => Move(false, 10)).gameObject,
+            KodeWindow.AlignCenter(KodeWindow.Label(pad[Dir.C], "10m"));
+            KodeWindow.Tooltip(KodeWindow.IconButtonPart(pad[Dir.E], Sprites.Arrow(Sprites.Direction.Right), "E", () => Move(false, 10)),
                 "#MechJeb_NewUI_NudgeEast_tooltip");
-            Tooltips.Add(KodeWindow.IconButton(pad[Dir.S], Sprites.Arrow(Sprites.Direction.Down), () => Move(true, -10)).gameObject,
+            KodeWindow.Tooltip(KodeWindow.IconButtonPart(pad[Dir.S], Sprites.Arrow(Sprites.Direction.Down), "S", () => Move(true, -10)),
                 "#MechJeb_NewUI_NudgeSouth_tooltip");
-#pragma warning restore CS0618
         }
 
         /// <summary>Lat [d] ° [m] ' [s] " [N|S]: the hemisphere is a two-way choice, not a button that flips.</summary>

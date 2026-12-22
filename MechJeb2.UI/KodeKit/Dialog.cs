@@ -78,6 +78,13 @@ namespace KodeKit
         }
 
         /// <summary>
+        /// <see cref="Confirm"/> asked by the part <paramref name="owner"/> (the button pressed). A headless window's part has nothing on
+        /// the game's screen, so its dialog is answered in the page.
+        /// </summary>
+        public static DialogModel ConfirmOn(IPart owner, string title, string message, string confirmText, Action onConfirm, bool destructive = true) =>
+            Confirm(KodeWindow.ObjectOf(owner), title, message, confirmText, onConfirm, destructive);
+
+        /// <summary>
         /// Asks for a text: a dialog with a field starting at <paramref name="initial"/>; <paramref name="onConfirm"/> gets the text, which
         /// <paramref name="valid"/> (null: any) must accept for the confirm button to work.
         /// </summary>

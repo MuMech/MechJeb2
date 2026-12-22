@@ -145,7 +145,7 @@ export async function createBridge({ root, token = "test", prefix = "", windows 
         if (layout) {
           const l = layoutOf(w);
           if (l) o.layout = l;
-          for (const k of ["styles", "widths", "icons", "width"]) if (w[k]) o[k] = w[k];
+          for (const k of ["styles", "widths", "looks", "icons", "width", "parts"]) if (w[k]) o[k] = w[k];
         }
       }
       o.controls = w.controls.filter(c => full || c.changedAt > since).map(pub);
@@ -213,6 +213,13 @@ export async function createBridge({ root, token = "test", prefix = "", windows 
       case "toggle":
         b.change(c.ref, x => { x.value = x.value === "open" ? "closed" : "open"; });
         return null;
+      case "add": {
+        // a registry's item goes to the end of the list
+        const k = +String(s.args?.[0] ?? "").slice(1);
+        if (!(c.sources || [])[k]) return "no source " + s.args?.[0];
+        b.change(c.ref, x => { x.items = [...(x.items || []), x.sources[k]]; });
+        return null;
+      }
       case "press":
         if (c.onPress) c.onPress(b);
         return null;

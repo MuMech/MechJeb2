@@ -64,6 +64,17 @@ namespace KodeKit
         public static ListDrag ForTransfer(KodeWindow w, IVirtualList source, IVirtualList target, TransferModel model, Func<int, string> label) =>
             new ListDrag(w, source, target, null, model, label);
 
+        /// <summary>
+        /// What draws a drag declared on a list's node (<see cref="KodeWindow.ReorderRows"/>, <see cref="KodeWindow.TransferRows"/>), for
+        /// tests; null: nothing draws it (a headless window, whose rows no pointer drags).
+        /// </summary>
+        public static ListDrag Of(RowDrag drag) => drag?.Attached as ListDrag;
+
+        // a drag declared on a node: a cancel of the declared one clears this one's marks at once
+        internal ListDrag(KodeWindow w, IVirtualList source, IVirtualList target, RowDrag drag)
+            : this(w, source, target, (drag as ReorderDrag)?.Model, (drag as TransferDrag)?.Model, drag.Label) =>
+            drag.Cancelled += Clear;
+
         ListDrag(KodeWindow w, IVirtualList source, IVirtualList target, ReorderModel reorder, TransferModel transfer, Func<int, string> label)
         {
             window = w;

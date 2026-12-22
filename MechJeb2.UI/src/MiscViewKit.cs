@@ -14,7 +14,7 @@ namespace MuMech.UI
         public static IPart BoundButton(KodeWindow w, IPart parent, Func<string> text, Action click, Func<KodeWindow.Tone> tone = null, bool flexible = false)
         {
             IPart b = w.BoundButton(parent, text, click, flexible);
-            if (tone != null && !KodeWindow.InHeadless(b)) w.ToneText(KodeWindow.TextOf(b), tone, true);
+            if (tone != null) w.ToneText(b, tone, true);
             return b;
         }
 

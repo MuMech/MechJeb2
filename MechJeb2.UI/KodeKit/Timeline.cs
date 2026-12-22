@@ -90,14 +90,42 @@ namespace KodeKit
         float shownWidth = -1;
         double shownGroupSpan = double.NaN;
 
+        /// <summary>
+        /// A timeline in <paramref name="parent"/>: a canvas node that holds <paramref name="model"/> (a page or an agent reads its
+        /// items), drawn as the strip.
+        /// </summary>
+        /// <param name="drawn">Given the strip once it is drawn, for what a window sets on it: never where none is, in a headless window
+        /// or by a replaced renderer that makes none.</param>
+        public static IPart On(KodeWindow w, IPart parent, TimelineModel model, float width, Func<TimelineItem, string> labelText = null,
+            Func<TimelineItem, Color> itemColor = null, Action<Timeline> drawn = null)
+        {
+            if (parent == null) throw new ArgumentNullException(nameof(parent));
+            Timeline made = null;
+            IPart part = KodeWindow.Render(SpecRecorders.Canvas(parent, model), new SpecArgs
+            {
+                Build = (ui, n) =>
+                {
+                    made = new Timeline(w, ui, model, width, n) { LabelText = labelText, ItemColor = itemColor };
+                    return made.Strip.gameObject;
+                }
+            });
+            if (made != null) drawn?.Invoke(made);
+            return part;
+        }
+
         /// <param name="width">The strip's preferred width; it takes the row's spare width too.</param>
-        public Timeline(KodeWindow w, UIObject parent, TimelineModel model, float width)
+        public Timeline(KodeWindow w, UIObject parent, TimelineModel model, float width) : this(w, parent, model, width, null)
+        {
+        }
+
+        // from: the node it is drawn from (its recorder made it); null: its node is recorded here
+        Timeline(KodeWindow w, UIObject parent, TimelineModel model, float width, SpecNode from)
         {
             Model = model ?? throw new ArgumentNullException(nameof(model));
             // its description's label: the window's title unless the host named the timeline
             if (string.IsNullOrEmpty(model.Label)) model.Label = w.Behaviour.Frame.Label;
             Strip = Graphs.Surface(parent, width, RowHeight + 2, "Timeline");
-            w.Record(parent, Strip.gameObject, KodeKit.Headless.SpecKinds.Canvas, model);
+            w.Recorded(from, parent, Strip.gameObject, SpecKinds.Canvas, model);
             surface = Strip.GetComponent<UIObject>();
             Size = Strip.GetComponent<LayoutElement>();
             Size.flexibleWidth = 1;
@@ -132,6 +160,33 @@ namespace KodeKit
             KodeWindow.Styled(Strip.gameObject, Restyle);
             w.Behaviour.AddRelocalize(() => labelled = -1);
             w.AddSync(Sync);
+        }
+
+        /// <summary>Runs <paramref name="gone"/> once, when the strip is destroyed (a rebuild of its window's contents, or the window's end).</summary>
+        public void OnDestroyed(Action gone) => DestroyHook.On(Strip.gameObject, gone);
+
+        GameObject gapAfter;
+
+        /// <summary>
+        /// Room kept after the strip in its row (the right labels' of a graph above it, so the strip stays under the plot), shown or
+        /// taken back with <see cref="GapAfterShown"/>. A look: no node of the window's description.
+        /// </summary>
+        public void GapAfter(float width)
+        {
+            if (gapAfter != null) throw new InvalidOperationException("the strip has a gap after it already");
+            UIEmpty gap = Strip.parent.GetComponent<UIObject>().Add<UIEmpty>("RightSpace");
+            gap.PreferredWidth(width).Finish();
+            gapAfter = gap.gameObject;
+        }
+
+        /// <summary>Whether the room of <see cref="GapAfter"/> is there; the strip takes it when not.</summary>
+        public bool GapAfterShown
+        {
+            get => gapAfter != null && gapAfter.activeSelf;
+            set
+            {
+                if (gapAfter != null) Show(gapAfter, value);
+            }
         }
 
         void Restyle(Theme th)

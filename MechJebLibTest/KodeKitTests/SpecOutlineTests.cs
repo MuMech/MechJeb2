@@ -92,16 +92,9 @@ namespace MechJebLibTest.KodeKitTests
         {
             public readonly HashSet<SpecNode> ViewHidden = new HashSet<SpecNode>();
             public bool Shown(SpecNode n) => !ViewHidden.Contains(n);
-            public readonly List<SpecNode> AskedInterior = new List<SpecNode>();
             public string TextOf(SpecNode n) => n.Value != null ? n.Value() : n.Text;
 
-            public bool Interior(IOutlineWriter j, SpecNode n, bool inRow, bool asNode)
-            {
-                AskedInterior.Add(n);
-                return false;
-            }
-
-            public bool Cells(IOutlineWriter j, SpecNode row) => false;
+            public void Look(IOutlineWriter j, SpecNode n) => SpecOutline.WriteLook(j, n);
         }
 
         static string Text(SpecNode n) => n.Value != null ? n.Value() : n.Text;
@@ -134,6 +127,20 @@ namespace MechJebLibTest.KodeKitTests
             o.Anchor(field, "w1.Field#1");
             o.Anchor(alone, "w1.b0");
             Assert.Equal("{\"layout\":[{\"row\":[{\"text\":\"Lead time\"},\"w1.Field#1\"]},\"w1.b0\"]}", Write(o, spec));
+        }
+
+        [Fact]
+        public void APictureAPageDoesNotShowWritesNothingAndThePartsBesideItStay()
+        {
+            var spec = new WindowSpec("w");
+            SpecNode row = spec.Root.Add(SpecKinds.Row);
+            SpecRecorders.Canvas(row, new PictureModel(18, 14, "Swatch"));
+            Label(row, "Node edge");
+            SpecRecorders.Canvas(spec.Root, new PlotModel(null, null));
+            SpecRecorders.Custom(spec.Root, new ResizeModel(), null);
+            // a plot alone in its row and column: groups with nothing in them, which the page drops
+            SpecRecorders.Canvas(spec.Root.Add(SpecKinds.Row).Add(SpecKinds.Column), new ViewportModel(0, 1));
+            Assert.Equal("{\"layout\":[{\"row\":[{\"text\":\"Node edge\"}]},{\"row\":[{\"col\":[]}]}]}", Write(new SpecOutline(), spec));
         }
 
         [Fact]
@@ -278,29 +285,188 @@ namespace MechJebLibTest.KodeKitTests
             spec.Root.Add(SpecKinds.Space);
             Label(spec.Root, "");
             spec.Root.Add(SpecKinds.Button); // a button the bridge doesn't list
-            Assert.Equal("{\"layout\":[{\"row\":[{\"text\":\"f\"}]},{\"grid\":[{\"text\":\"g\"}]},{\"frame\":[{\"text\":\"b\"}]},{\"row\":[{\"col\":[{\"text\":\"c\"}]}]},"
+            Assert.Equal("{\"layout\":[{\"wrap\":true,\"row\":[{\"text\":\"f\"}]},{\"grid\":[{\"text\":\"g\"}]},{\"frame\":[{\"text\":\"b\"}]},{\"row\":[{\"col\":[{\"text\":\"c\"}]}]},"
                          + "{\"text\":\"spliced\"},{\"rule\":true},{\"header\":\"Head\"},{\"row\":[{\"text\":\"ON\"}]}]}", Write(new SpecOutline(), spec));
         }
 
         [Fact]
-        public void AControlThatHoldsOthersIsABoxAndANodeTheTreeDoesntDescribeAsksItsView()
+        public void ATextSaysHowItSitsInItsRow()
+        {
+            var spec = new WindowSpec("w");
+            SpecNode row = spec.Root.Add(SpecKinds.Row);
+            SpecNode name = Label(row, "Mass");
+            name.Grow = true;
+            SpecNode value = Label(row, "12");
+            value.Align = TableAlignment.Right;
+            StatusTone tone = StatusTone.Dim;
+            value.Tone = () => tone;
+            SpecNode note = Label(spec.Root, "a note");
+            note.Wraps = true;
+            Assert.Equal("{\"layout\":[{\"row\":[{\"text\":\"Mass\",\"grow\":true},{\"text\":\"12\",\"align\":\"right\",\"tone\":\"dim\"}]},"
+                         + "{\"text\":\"a note\",\"wrap\":true}]}", Write(new SpecOutline(), spec));
+            tone = StatusTone.Normal;
+            Assert.DoesNotContain("tone", Write(new SpecOutline(), spec));
+        }
+
+        [Fact]
+        public void SpacesKeepTheirPlaceInRowsAndGrids()
+        {
+            var spec = new WindowSpec("w");
+            SpecNode row = spec.Root.Add(SpecKinds.Row);
+            Label(row, "a");
+            row.Add(SpecKinds.Space).Grow = true;
+            row.Add(SpecKinds.Space);
+            Label(row, "b");
+            SpecNode grid = spec.Root.Add(SpecKinds.Grid);
+            grid.Columns = 3;
+            grid.Add(SpecKinds.Space);
+            Label(grid, "N");
+            grid.Add(SpecKinds.Panel);
+            Assert.Equal("{\"layout\":[{\"row\":[{\"text\":\"a\"},{\"space\":true,\"grow\":true},{\"space\":true},{\"text\":\"b\"}]},"
+                         + "{\"cols\":3,\"grid\":[{\"space\":true},{\"text\":\"N\"},{\"space\":true}]}]}", Write(new SpecOutline(), spec));
+        }
+
+        [Fact]
+        public void ACheckBoxGivenAWidthInARowKeepsItsCell()
+        {
+            var spec = new WindowSpec("w");
+            SpecNode row = spec.Root.Add(SpecKinds.Row), box = row.Add("CheckBox"), free = row.Add("CheckBox");
+            box.Width = 52;
+            var o = new SpecOutline();
+            o.Anchor(box, "w1.c0");
+            o.Anchor(free, "w1.c1");
+            Assert.Equal("{\"layout\":[{\"row\":[{\"w\":52,\"row\":[\"w1.c0\"]},\"w1.c1\"]}]}", Write(o, spec, null, new Source()));
+        }
+
+        [Fact]
+        public void ARowInARowWritesTheWidthItWasGivenAndARowOnItsOwnWritesNone()
+        {
+            var spec = new WindowSpec("w");
+            SpecNode row = spec.Root.Add(SpecKinds.Row), drawn = row.Add(SpecKinds.Row), column = row.Add(SpecKinds.Column);
+            Label(drawn, "a");
+            Label(column, "b").Align = TableAlignment.Left;
+            var src = new Source();
+            row.Width = 300;
+            drawn.Width = 251.6f;
+            Assert.Equal("{\"layout\":[{\"row\":[{\"w\":252,\"row\":[{\"text\":\"a\"}]},{\"col\":[{\"text\":\"b\",\"align\":\"left\"}]}]}]}",
+                Write(new SpecOutline(), spec, null, src));
+        }
+
+        [Fact]
+        public void AnEmptyCellGivenAWidthKeepsItsPlace()
+        {
+            var spec = new WindowSpec("w");
+            SpecNode row = spec.Root.Add(SpecKinds.Row), corner = Label(row, "");
+            Label(row, "Velocity");
+            var src = new Source();
+            Assert.Equal("{\"layout\":[{\"row\":[{\"text\":\"Velocity\"}]}]}", Write(new SpecOutline(), spec, null, src));
+            corner.Width = 224;
+            Assert.Equal("{\"layout\":[{\"row\":[{\"space\":true,\"w\":224},{\"text\":\"Velocity\"}]}]}", Write(new SpecOutline(), spec, null, src));
+        }
+
+        [Fact]
+        public void AWindowWithNoTitleBarNodeWritesTheNodesMarkedForIt()
+        {
+            var spec = new WindowSpec("w");
+            Label(spec.Root, "first");
+            SpecNode help = spec.Root.Add(SpecKinds.Button), hidden = spec.Root.Add(SpecKinds.Button);
+            help.InTitle = hidden.InTitle = true;
+            hidden.AddVisible(() => false);
+            var o = new SpecOutline();
+            o.Anchor(help, "w1.b0");
+            o.Anchor(hidden, "w1.b1");
+            Assert.Equal("{\"layout\":[{\"bar\":[\"w1.b0\"]},{\"text\":\"first\"}]}", Write(o, spec));
+        }
+
+        [Fact]
+        public void ASwitchThatShowsItsTextWritesItBesideIt()
+        {
+            var spec = new WindowSpec("w");
+            SpecNode toggle = spec.Root.Add("CheckBox");
+            toggle.Text = "Autostage";
+            toggle.ShowsText = true;
+            toggle.Tone = () => StatusTone.Warn;
+            var o = new SpecOutline();
+            o.Anchor(toggle, "w1.c0");
+            Assert.Equal("{\"layout\":[{\"row\":[\"w1.c0\",{\"text\":\"Autostage\",\"tone\":\"warn\"}]}]}", Write(o, spec));
+            toggle.Text = "";
+            Assert.Equal("{\"layout\":[\"w1.c0\"]}", Write(o, spec));
+        }
+
+        [Fact]
+        public void AListsAddSourcesArePlacedByTheListsRef()
+        {
+            var spec = new WindowSpec("w");
+            SpecNode list = spec.Root.Add(SpecKinds.List);
+            spec.Root.Add(SpecKinds.List).AddsTo = list;
+            var o = new SpecOutline();
+            Assert.Equal("{\"layout\":[]}", Write(o, spec));
+            o.Anchor(list, "w1.l0");
+            Assert.Equal("{\"layout\":[\"w1.l0\",{\"sources\":\"w1.l0\"}]}", Write(o, spec));
+        }
+
+        [Fact]
+        public void TheTextStampFollowsThePlainTextsAndNotTheReadouts()
+        {
+            var spec = new WindowSpec("w");
+            SpecNode row = spec.Root.Add(SpecKinds.Row);
+            SpecNode label = Label(row, "Phase");
+            bool shown = true;
+            StatusTone tone = StatusTone.Dim;
+            label.AddVisible(() => shown);
+            label.Tone = () => tone;
+            string value = "1";
+            row.Add(SpecKinds.Readout).ReadsValue(() => value);
+            int first = SpecOutline.TextStamp(spec.Root);
+            value = "2";
+            Assert.Equal(first, SpecOutline.TextStamp(spec.Root));
+            tone = StatusTone.Good;
+            int toned = SpecOutline.TextStamp(spec.Root);
+            Assert.NotEqual(first, toned);
+            label.Text = "Coast";
+            Assert.NotEqual(toned, SpecOutline.TextStamp(spec.Root));
+            shown = false;
+            Assert.NotEqual(toned, SpecOutline.TextStamp(spec.Root));
+        }
+
+        [Fact]
+        public void APartFadesWithWhatHoldsIt()
+        {
+            var spec = new WindowSpec("w");
+            SpecNode row = spec.Root.Add(SpecKinds.Row);
+            SpecNode label = Label(row, "Lead time"), other = Label(spec.Root, "Other");
+            bool faded = false;
+            row.Faded = () => faded;
+            Assert.False(label.FadedNow);
+            faded = true;
+            Assert.True(row.FadedNow);
+            Assert.True(label.FadedNow);
+            Assert.False(other.FadedNow);
+        }
+
+        [Fact]
+        public void AHeaderDropsItsColon()
+        {
+            var spec = new WindowSpec("w");
+            spec.Root.Add(SpecKinds.Header).Text = "Target: ";
+            Assert.Equal("{\"layout\":[{\"header\":\"Target\"}]}", Write(new SpecOutline(), spec));
+        }
+
+        [Fact]
+        public void AControlThatHoldsOthersIsABoxOfWhatItsNodesHold()
         {
             var spec = new WindowSpec("w");
             SpecNode split = spec.Root.Add(SpecKinds.Split);
             SpecNode left = split.Add(SpecKinds.Panel);
             SpecNode b = left.Add(SpecKinds.Button);
             SpecNode table = spec.Root.Add(SpecKinds.Table);
-            SpecNode custom = spec.Root.Add(SpecKinds.Custom);
+            spec.Root.Add(SpecKinds.Custom);
             var o = new SpecOutline();
             o.Anchor(split, "w1.p0");
             o.Anchor(b, "w1.b0");
             o.Anchor(table, "w1.t0");
-            // a button the table draws, with no node of its own
-            o.Inside(table);
-            var src = new Source();
-            Assert.Equal("{\"layout\":[{\"box\":\"w1.p0\",\"items\":[\"w1.b0\"]},{\"box\":\"w1.t0\",\"items\":[]}]}", Write(o, spec, null, src));
-            // the table's inside and the custom widget are its view's: none here, so the tree's (nothing) is written
-            Assert.Equal(new[] { table, custom }, src.AskedInterior);
+            // the table holds no node: it is the control alone, and the custom widget, which holds none either, writes nothing
+            Assert.Equal("{\"layout\":[{\"box\":\"w1.p0\",\"items\":[\"w1.b0\"]},\"w1.t0\"]}", Write(o, spec, null, new Source()));
         }
 
         [Fact]

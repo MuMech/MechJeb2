@@ -1,4 +1,6 @@
+using System;
 using KodeKit.Headless;
+using KodeUI;
 using UnityEngine;
 using UnityEngine.EventSystems;
 
@@ -8,9 +10,8 @@ namespace KodeKit
     /// The pointer on an <see cref="OrbitModel"/> (a 3D figure's camera): over the figure, a left drag turns and tilts it, the wheel
     /// zooms, a click is told to the model (<see cref="OrbitModel.Click"/>), a double-click puts back its home view. It takes the drag, so
     /// a drag on the figure doesn't move the window. Keys are not routed: in flight every key the camera would use is a flight or camera
-    /// key. The agent bridge lists it as an "orbit" control, read and driven through the model (<see cref="IAgentControl"/>), once the
-    /// figure is a node of its window's description: the view records it as a canvas,
-    /// <c>w.Record(parent, figure, SpecKinds.Canvas, model)</c>.
+    /// key. The agent bridge lists it as an "orbit" control, read and driven through the model (<see cref="IAgentControl"/>): the
+    /// figure is a canvas of its window's description (<see cref="On"/>).
     /// </summary>
     public sealed class OrbitInput : MonoBehaviour, IInitializePotentialDragHandler, IBeginDragHandler, IDragHandler, IEndDragHandler, IScrollHandler,
         IPointerClickHandler, IPointerEnterHandler, IPointerExitHandler
@@ -19,6 +20,31 @@ namespace KodeKit
 
         /// <summary>A left drag is turning the view.</summary>
         public bool Dragging { get; private set; }
+
+        /// <summary>
+        /// A 3D figure in <paramref name="parent"/>: a canvas node on its camera's <paramref name="model"/>, drawn by
+        /// <paramref name="draw"/>, which builds the figure in the object it is given and returns it (its raycast target), and driven by
+        /// the pointer. Null in a headless window, whose figure is its node: <paramref name="draw"/> isn't run there.
+        /// </summary>
+        /// <param name="figure">The figure's part. What is drawn in a canvas is its content, no node: buttons laid over the figure are drawn
+        /// beside it, then their object is moved over it.</param>
+        public static OrbitInput On(IPart parent, OrbitModel model, Func<UIObject, GameObject> draw, out IPart figure)
+        {
+            if (parent == null) throw new ArgumentNullException(nameof(parent));
+            if (draw == null) throw new ArgumentNullException(nameof(draw));
+            OrbitInput input = null;
+            // KodeKit's own always: the view drives the figure its callback makes (SpecKinds.NotRouted)
+            figure = KodeWindow.Render(SpecRecorders.Canvas(parent, model), new SpecArgs
+            {
+                Build = (ui, n) =>
+                {
+                    GameObject go = draw(ui);
+                    if (go != null) input = Add(go, model);
+                    return go;
+                }
+            }, true);
+            return input;
+        }
 
         /// <summary>Puts the pointer's handling of <paramref name="model"/> on <paramref name="figure"/> (its raycast target).</summary>
         public static OrbitInput Add(GameObject figure, OrbitModel model)

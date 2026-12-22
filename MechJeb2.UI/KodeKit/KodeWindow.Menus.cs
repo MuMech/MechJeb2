@@ -24,16 +24,17 @@ namespace KodeKit
         /// <summary>
         /// An entry of the title bar's menu that is no icon's (a custom info window's Copy as Markdown), after the icons and before
         /// Close. Its action must also be reachable elsewhere (a button in another window): a menu is never the only way.
+        /// <paramref name="icon"/>: its icon in a headless window, whose page has no title menu and draws it in the title bar.
         /// </summary>
-        public void AddTitleMenuItem(MenuEntry entry)
+        public void AddTitleMenuItem(MenuEntry entry, Sprite icon = null)
         {
             if (entry == null) return;
-            // a headless window has no title bar: an action entry is a button where it is called in the root, refused while the entry is off
+            // a headless window has no title menu: an action entry is a title-bar button, refused while the entry is off
             if (IsHeadlessWindow)
             {
                 if (entry.Kind != MenuEntryKind.Action) return;
-                IPart b = Button(RootPart, entry.Label, () => entry.Run(Pointer));
-                b.Node.EnableWhen(entry.IsEnabled);
+                SpecNode b = TitleRecorded(entry.Label, icon, () => entry.Run(Pointer));
+                b.EnableWhen(entry.IsEnabled);
                 return;
             }
             titleItems.Add(entry);

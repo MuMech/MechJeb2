@@ -189,6 +189,8 @@ namespace KodeKit.Headless
         {
             refusal = null;
             if (action != "press") refusal = "a button takes press";
+            // a repeat button's action is its hold's: a press is one short hold
+            else if (hold != null) refusal = AgentControl.Refused(Press(0, 0, source));
             else Activate(source);
             return true;
         }

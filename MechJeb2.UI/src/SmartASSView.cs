@@ -107,16 +107,7 @@ namespace MuMech.UI
         /// <summary>Make a widget as wide as the widest of <paramref name="texts"/> plus <paramref name="padding"/>, measured in the window's theme.</summary>
         static void FixedWidth(IPart part, float padding, params string[] texts)
         {
-            // a width is a look: a headless window has none
-            if (KodeWindow.InHeadless(part)) return;
-            GameObject go = KodeWindow.ObjectOf(part);
-            var le = go.GetComponent<LayoutElement>() ?? go.AddComponent<LayoutElement>();
-            KodeWindow.Styled(go, th =>
-            {
-                float width = 0;
-                foreach (string t in texts) width = Mathf.Max(width, TextMeasure.Measure(t, th).x);
-                le.minWidth = le.preferredWidth = Mathf.Ceil(width + padding);
-            });
+            KodeWindow.WidthOfTexts(part, padding, texts);
         }
 
         /// <summary>The surface targets' angle rows, smooth control and EXECUTE.</summary>
@@ -157,62 +148,27 @@ namespace MuMech.UI
         // ---- Tiles with navball markers, the navball cross, a joined mode bar, an AUTO status bar ----
 
         /// <summary>A target tile, selected while it is SmartASS's target; with its navball marker when it has one.</summary>
-        // in a uGUI parent and on the UIButton: a compass slot has no part of its own, and the tile pads its content and adds its icon
-        UIButton Tile(KodeWindow w, UIObject parent, Target bt, Sprites.Marker? marker = null, bool engage = true)
+        IPart Tile(KodeWindow w, IPart parent, Target bt, Sprites.Marker? marker = null, bool engage = true)
         {
-#pragma warning disable CS0618 // a compass slot is not a part
-            UIButton b = KodeWindow.Button(parent, TargetKey(bt), () =>
+            IPart b = KodeWindow.Padded(KodeWindow.Button(parent, TargetKey(bt), () =>
             {
                 ss.target = bt;
                 if (engage) ss.Engage();
-            }, true);
-#pragma warning restore CS0618
-            b.Content.Padding(5, 5, 5, 5);
+            }, true), 5);
             if (marker.HasValue)
             {
                 Sprites.Marker m = marker.Value;
-                b.Content.Spacing(4);
-                Image icon = KodeWindow.AddIcon(b, Sprites.NavballMarker(m), true);
-                icon.name = "Marker"; // keeps its navball colour when the tile is selected
-                var le = icon.GetComponent<LayoutElement>();
-                KodeWindow.Styled(icon.gameObject, th =>
-                {
-                    icon.color = Sprites.MarkerColor(m);
-                    le.minWidth = le.preferredWidth = le.minHeight = le.preferredHeight = th.FontSize + 4;
-                });
+                // named, so it keeps its navball colour when the tile is selected
+                KodeWindow.LeadingIcon(b, Sprites.NavballMarker(m), () => Sprites.MarkerColor(m), "Marker");
             }
             w.BindRole(b, () => ss.target == bt ? ButtonRole.Selected : ButtonRole.Normal);
             return b;
         }
 
-        /// <summary>A target tile in a part: in a headless window, a button selected while it is the target (its marker is a look).</summary>
-        IPart Tile(KodeWindow w, IPart parent, Target bt, Sprites.Marker? marker = null, bool engage = true)
-        {
-            if (!KodeWindow.InHeadless(parent)) return KodeWindow.PartOf(Tile(w, KodeWindow.UI(parent), bt, marker, engage));
-            IPart b = KodeWindow.Button(parent, TargetKey(bt), () =>
-            {
-                ss.target = bt;
-                if (engage) ss.Engage();
-            }, true);
-            w.BindRole(b, () => ss.target == bt ? ButtonRole.Selected : ButtonRole.Normal);
-            return b;
-        }
-
-        // the orbital tiles as on the navball (a compass); in a headless window, which has no places, in the compass's order
+        // the orbital tiles as on the navball (a compass)
         void OrbitalTiles(KodeWindow w, IPart obt)
         {
-            if (KodeWindow.InHeadless(obt))
-            {
-                IPart grid = KodeWindow.UniformGrid(obt, 3);
-                Tile(w, grid, Target.NORMAL_PLUS, Sprites.Marker.Normal);
-                Tile(w, grid, Target.RADIAL_MINUS, Sprites.Marker.RadialIn);
-                Tile(w, grid, Target.PROGRADE, Sprites.Marker.Prograde);
-                Tile(w, grid, Target.RADIAL_PLUS, Sprites.Marker.RadialOut);
-                Tile(w, grid, Target.NORMAL_MINUS, Sprites.Marker.AntiNormal);
-                Tile(w, grid, Target.RETROGRADE, Sprites.Marker.Retrograde);
-                return;
-            }
-            KodeWindow.CompassGrid c = KodeWindow.Compass(obt);
+            KodeWindow.CompassParts c = KodeWindow.CompassOf(obt);
             Tile(w, c[Dir.N], Target.NORMAL_PLUS, Sprites.Marker.Normal);
             Tile(w, c[Dir.W], Target.RADIAL_MINUS, Sprites.Marker.RadialIn);
             Tile(w, c[Dir.C], Target.PROGRADE, Sprites.Marker.Prograde);

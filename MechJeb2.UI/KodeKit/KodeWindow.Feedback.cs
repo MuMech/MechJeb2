@@ -137,8 +137,8 @@ namespace KodeKit
         /// full, or over its left half while it is half full. The model is read once a frame while the pips are shown, and the icons
         /// change only when it did. The tooltip is its sentence ("3.5 of 5").
         /// </summary>
-        [Obsolete("use the IPart overload; see USING Changes")]
-        public Layout Pips(UIObject parent, Headless.PipsModel model)
+        // from: the node it is drawn from (its recorder made it); null: its node is recorded here
+        internal Layout Pips(UIObject parent, Headless.PipsModel model, Headless.SpecNode from)
         {
             Layout row = parent.Add<Layout>("Pips");
             row.Horizontal().ControlChildSize(true, true).ChildForceExpand(false, false).Spacing(2).ChildAlignment(TextAnchor.MiddleLeft);
@@ -230,7 +230,7 @@ namespace KodeKit
                 model.Sync();
             });
             Tooltips.Add(row.gameObject, () => model.Text);
-            Record(parent, row.gameObject, SpecKinds.Pips, model);
+            Recorded(from, parent, row.gameObject, SpecKinds.Pips, model);
             return row;
         }
 
@@ -239,14 +239,6 @@ namespace KodeKit
         static string RawTag(string tag)
         {
             return KSP.Localization.Localizer.TryGetStringByTag(tag, out string s) && !string.IsNullOrEmpty(s) ? s : null;
-        }
-
-        /// <summary>Pips of <paramref name="count"/> with <paramref name="value"/> filled, and their model.</summary>
-        [Obsolete("use the IPart overload; see USING Changes")]
-        public Layout Pips(UIObject parent, Func<double> value, int count, out Headless.PipsModel model, bool halves = false, string label = null)
-        {
-            model = PipsModelOf(value, count, halves, label);
-            return Pips(parent, model);
         }
 
         // the pips' model, named by its label as shown (it follows a language switch)
