@@ -268,6 +268,49 @@ namespace MechJebLibTest.KodeKitTests
             Assert.False(s.IsSelected(1)); // the other x, now the first, is not checked
         }
 
+        // the "all" check box as SelectionColumn.AllBox records it
+        private static SpecNode AllBox(SelectionSet<string> s)
+        {
+            var spec = new WindowSpec("w", new CommitPath("w"));
+            SpecNode box = SpecRecorders.Toggle(spec.Root.Add(SpecKinds.Row), "CheckBox", "All", () => s.AllSelected, v => s.SetAll(v, ChangeSource.Pointer),
+                StyleParts.CheckBox, false);
+            s.OffersAll(box);
+            return box;
+        }
+
+        [Fact]
+        public void AListWithNoCheckBoxesOnItsRowsOffersNoAllBoxAndKeepsNothingChecked()
+        {
+            SelectionSet<string> s = new Host("a", "b", "c").Make();
+            // checked in a drawn window, which is then shown in a page
+            s.RowsHaveChecks(true);
+            s.SelectAll(ChangeSource.Pointer);
+            SpecNode box = AllBox(s);
+            s.RowsHaveChecks(false);
+            Assert.False(s.HasChecks);
+            Assert.False(box.Shown);
+            Assert.Equal(0, s.Count);
+        }
+
+        [Fact]
+        public void AnAllBoxIsNotOfferedBeforeItsColumnIsMade()
+        {
+            Assert.False(AllBox(new Host("a").Make()).Shown);
+        }
+
+        [Fact]
+        public void AListWithCheckBoxesOffersItsAllBoxAndKeepsWhatIsCheckedAcrossABuild()
+        {
+            SelectionSet<string> s = new Host("a", "b", "c").Make();
+            s.RowsHaveChecks(true);
+            s.Set(1, true, ChangeSource.Pointer);
+            SpecNode box = AllBox(s);
+            s.RowsHaveChecks(true);
+            Assert.True(s.HasChecks);
+            Assert.True(box.Shown);
+            Assert.Equal(1, s.Count);
+        }
+
         [Fact]
         public void ReadingTheStateOfARowAllocatesNothing()
         {

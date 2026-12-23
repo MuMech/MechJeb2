@@ -206,14 +206,26 @@ namespace KodeKit.Headless
             s = s.Replace("\u200B", "");
             if (s.IndexOf('<') < 0) return s.Trim();
             var sb = new StringBuilder(s.Length);
-            bool tag = false;
-            foreach (char c in s)
+            for (int i = 0; i < s.Length; i++)
             {
-                if (c == '<') tag = true;
-                else if (c == '>') tag = false;
-                else if (!tag) sb.Append(c);
+                int end = s[i] == '<' ? TagEnd(s, i) : -1;
+                if (end < 0) sb.Append(s[i]);
+                else i = end;
             }
             return sb.ToString().Trim();
+        }
+
+        // the '>' that ends the tag opening at i (<b>, </color>, <#FF8800>, <alpha=#80>), or -1: a "<" that opens none is a character of
+        // the text ("limit < 1 °"), as TMP shows it
+        static int TagEnd(string s, int i)
+        {
+            if (i + 1 >= s.Length || !(char.IsLetter(s[i + 1]) || s[i + 1] == '/' || s[i + 1] == '#')) return -1;
+            for (int k = i + 1; k < s.Length; k++)
+            {
+                if (s[k] == '>') return k;
+                if (s[k] == '<') return -1;
+            }
+            return -1;
         }
 
         /// <summary>

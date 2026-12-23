@@ -29,13 +29,29 @@ namespace KodeKit
     public sealed class VirtualList<TRow> : IVirtualList where TRow : class
     {
         public VirtualListModel Model { get; }
-        public readonly ScrollView View;
-        public readonly Layout Content;
+
+        /// <summary>The scroll view that shows the rows, and what holds them; null in a window that draws none, where the list is its model alone.</summary>
+        public ScrollView View { get; private set; }
+
+        public Layout Content { get; private set; }
+
+        /// <summary>The list's node in its window's description (null: a list outside a window).</summary>
+        public SpecNode Node { get; internal set; }
+
+        /// <summary>Makes <paramref name="target"/> the target of the edits of this list's rows (moves, removals, adds): its node's, and its view the target's control.</summary>
+        public void EditedBy(CommitTarget target)
+        {
+            if (target == null) throw new ArgumentNullException(nameof(target));
+            if (Node == null) throw new InvalidOperationException("the list is outside a window: it has no node to carry a target");
+            target.Control = View;
+            Node.Target = target;
+        }
 
         readonly Func<UIObject, TRow> create;
         readonly Func<TRow, RectTransform> rectOf;
         readonly Action<TRow, int> bind;
-        readonly RectTransform content, viewport;
+        readonly float height;
+        RectTransform content, viewport;
 
         // the pool: rows[s] shows index bound[s] (-1: none, hidden)
         readonly List<TRow> rows = new List<TRow>();
@@ -82,12 +98,8 @@ namespace KodeKit
         /// <param name="spacing">Between rows, as <see cref="KodeWindow.ScrollList"/>'s.</param>
         public VirtualList(KodeWindow w, UIObject parent, float height, int count, Func<UIObject, TRow> create, Func<TRow, RectTransform> rectOf,
             Action<TRow, int> bind, int spacing = 0)
-            : this(w.AddSync, parent, height, count, create, rectOf, bind, spacing)
-        {
-            // a list outside a window (the second constructor) has none to record in; the rows the first sync made are its own
-            w.ForgetNodes(View.transform);
-            w.Record(parent, View.gameObject, KodeKit.Headless.SpecKinds.List, Model);
-        }
+            : this(height, count, create, rectOf, bind, spacing) =>
+            DrawIn(w, parent, null);
 
         /// <summary>
         /// A list outside a window (a drop-down's popup): <paramref name="addSync"/> takes the per-frame sync, which its host runs once a
@@ -95,13 +107,44 @@ namespace KodeKit
         /// </summary>
         public VirtualList(Action<Action> addSync, UIObject parent, float height, int count, Func<UIObject, TRow> create, Func<TRow, RectTransform> rectOf,
             Action<TRow, int> bind, int spacing = 0)
+            : this(height, count, create, rectOf, bind, spacing)
+        {
+            BuildView(parent);
+            Start(addSync);
+        }
+
+        // a list with no view yet, which its node's renderer builds (DrawIn): until then it is its model, which keeps the count
+        internal VirtualList(float height, int count, Func<UIObject, TRow> create, Func<TRow, RectTransform> rectOf, Action<TRow, int> bind, int spacing = 0)
         {
             this.create = create;
             this.rectOf = rectOf;
             this.bind = bind;
+            this.height = height;
             heightOf = i => heightAtWidth(i, measuredWidth);
             Model = new VirtualListModel(count, 0, height, spacing);
+        }
 
+        // Builds the list's view in parent and returns its object. from: the node it is drawn from (its recorder made it); null: its
+        // node is recorded here. The view is the node's before the first row is made: a row's widgets are the list's own, no nodes.
+        internal GameObject DrawIn(KodeWindow w, UIObject parent, SpecNode from)
+        {
+            BuildView(parent);
+            if (from != null) from.Model = Model;
+            SpecNode node = Node = w.Recorded(from, parent, View.gameObject, KodeKit.Headless.SpecKinds.List, Model);
+            if (!(node.Args is SpecArgs args) || args == SpecArgs.None) node.Args = args = new SpecArgs();
+            args.List = this;
+            Start(w.AddSync);
+            return View.gameObject;
+        }
+
+        void Start(Action<Action> addSync)
+        {
+            addSync(Sync);
+            Sync();
+        }
+
+        void BuildView(UIObject parent)
+        {
             View = parent.Add<ScrollView>("VirtualList");
             View.PreferredHeight(height);
             View.FlexibleLayout(true, false);
@@ -150,8 +193,6 @@ namespace KodeKit
             });
 
             sr.onValueChanged.AddListener(OnScrolled);
-            addSync(Sync);
-            Sync();
         }
 
         /// <summary>Called with each row's root as the pool makes it (a drag handler goes on it).</summary>
@@ -289,9 +330,13 @@ namespace KodeKit
             Sync();
         }
 
-        /// <summary>A label shown at the top of the list while it has no row ("No item matches.").</summary>
+        /// <summary>
+        /// A label shown at the top of the list while it has no row ("No item matches."); null, with nothing made, while the list has no
+        /// <see cref="View"/> to show it in.
+        /// </summary>
         public UIText EmptyLabel(string textOrKey)
         {
+            if (View == null) return null;
             UIText t = KodeWindow.Label(Content, textOrKey);
             RectTransform r = t.rectTransform;
             r.anchorMin = new Vector2(0, 1);
@@ -375,6 +420,7 @@ namespace KodeKit
 
         void PushOffset()
         {
+            if (View == null) return;
             Vector2 p = content.anchoredPosition;
             if (Math.Abs(p.y - Model.Offset) < 0.01f) return;
             content.anchoredPosition = new Vector2(p.x, Model.Offset);
@@ -384,6 +430,8 @@ namespace KodeKit
         /// <summary>Once a frame, and after every change: measure, then place and bind the rows in view.</summary>
         void Sync()
         {
+            // no view: nothing to place (it is not built, or it went with the part that held it)
+            if (View == null) return;
             float vh = viewport.rect.height;
             if (vh > 0) Model.SetViewportHeight(vh);
             float width = content.rect.width;
@@ -502,6 +550,7 @@ namespace KodeKit
         RectTransform ViewportRect { get; }
         IEnumerable<GameObject> RowObjects { get; }
         event Action<GameObject> RowCreated;
+        event Action<GameObject, int> RowBound;
         int IndexOfObject(GameObject go);
         void SetOffset(float offset, ChangeSource source = ChangeSource.Program);
     }
@@ -513,13 +562,32 @@ namespace KodeKit
         /// A virtual list of ListRows (KodeWindow.ListRow): flat clickable rows of text, which wraps as in a ScrollList, each row as
         /// high as its text at the list's width (measured once per text with a hidden text, cached until a restyle or a width
         /// change). <paramref name="text"/> gives index i's text and <paramref name="click"/> gets the index clicked.
+        /// <paramref name="node"/> is the list's node in the window's description, which carries its edits' target (a page reads the rows
+        /// through them). Where no rows are drawn the list keeps its count and has no <see cref="VirtualList{TRow}.View"/>.
         /// </summary>
         /// <param name="bound">When set, called after a row is bound to an index (a selected look).</param>
+        public static VirtualList<UIButton> ListRows(KodeWindow w, IPart parent, float height, int count, Func<int, string> text, Action<int> click,
+            out SpecNode node, Action<UIButton, int> bound = null)
+        {
+            VirtualList<UIButton> list = Rows(height, count, text, click, bound);
+            node = list.Node = KodeWindow.Render(SpecRecorders.Container(parent, SpecKinds.List), new SpecArgs { Build = (ui, n) => list.DrawIn(w, ui, n) }).Node;
+            return list;
+        }
+
+        /// <summary><see cref="ListRows(KodeWindow, IPart, float, int, Func{int, string}, Action{int}, out SpecNode, Action{UIButton, int})"/> in a uGUI object.</summary>
         public static VirtualList<UIButton> ListRows(KodeWindow w, UIObject parent, float height, int count, Func<int, string> text, Action<int> click,
             Action<UIButton, int> bound = null)
         {
+            VirtualList<UIButton> list = Rows(height, count, text, click, bound);
+            list.DrawIn(w, parent, null);
+            return list;
+        }
+
+        // the list with no view yet
+        static VirtualList<UIButton> Rows(float height, int count, Func<int, string> text, Action<int> click, Action<UIButton, int> bound)
+        {
             VirtualList<UIButton> list = null;
-            list = new VirtualList<UIButton>(w, parent, height, count, content =>
+            list = new VirtualList<UIButton>(height, count, content =>
             {
                 UIButton b = null;
                 b = KodeWindow.ListRow(content, "", () =>

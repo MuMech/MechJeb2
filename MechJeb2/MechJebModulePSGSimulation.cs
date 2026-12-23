@@ -214,6 +214,61 @@ namespace MuMech
         [Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
         public readonly EditableDouble MinCoast = EditableRanges.Min(new EditableDouble(0), 0);
 
+        /// <summary>
+        ///     The minimum altitude the plan holds its coast and last burns above ("Min altitude" in the PSG Stages window), over
+        ///     the atmosphere or, with MinAltitudeOverSurface, over the surface.  Which stages it holds is the plan's
+        ///     (PlanEditor.HoldMinRadius, off by default), and the plan and the optimizer only know the radius (MinRadius).
+        /// </summary>
+        [Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
+        public readonly EditableDoubleMult MinAltitude = EditableRanges.Min(new EditableDoubleMult(5000, 1000), 0);
+
+        [Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
+        public bool MinAltitudeOverSurface;
+
+        // the body the vessel launches from: the home body in the editor
+        private CelestialBody LaunchBody => Vessel != null ? Vessel.mainBody : FlightGlobals.GetHomeBody();
+
+        /// <summary>Whether over the atmosphere and over the surface are two different altitudes here.</summary>
+        internal bool HasAtmosphere => LaunchBody.atmosphere;
+
+        /// <summary>MinAltitude over the surface (sea level), in m, whichever of the two it is set over.</summary>
+        internal double MinAltitudeASL => Max(MinAltitude, 0) + (MinAltitudeOverSurface ? 0 : LaunchBody.RealMaxAtmosphereAltitude());
+
+        /// <summary>The radius the plan gets for MinAltitude, in m.  Nothing past this knows about the surface or the atmosphere.</summary>
+        internal double MinRadius => LaunchBody.Radius + MinAltitudeASL;
+
+        /// <summary>Sets what MinAltitude is over, and changes its number so that it stays at the same height.</summary>
+        internal void SetMinAltitudeOverSurface(bool overSurface)
+        {
+            if (overSurface == MinAltitudeOverSurface)
+                return;
+
+            double asl = MinAltitudeASL;
+            MinAltitudeOverSurface = overSurface;
+            MinAltitude.Val = overSurface ? asl : Max(asl - LaunchBody.RealMaxAtmosphereAltitude(), 0);
+        }
+
+        /// <summary>Whether the plan holds anything above the minimum altitude.</summary>
+        internal bool HoldsMinAltitude => LogicalPlan != null && LogicalPlan.Plan.HoldsMinRadius();
+
+        /// <summary>
+        ///     Whether the plan holds a minimum altitude higher than any place it may end at (the burnout altitude where that is
+        ///     used, else the apoapsis), so no solve can converge.
+        /// </summary>
+        internal bool MinAltitudeOverTarget
+        {
+            get
+            {
+                if (!HoldsMinAltitude)
+                    return false;
+
+                (_, double apR, double attR) = TargetRadii(LaunchBody);
+                double highest = _attachAltFlag ? attR : apR > 0 ? apR : double.PositiveInfinity;
+                // a meter, for the rounding of the two sums
+                return highest < MinRadius - 1;
+            }
+        }
+
         [Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
         public readonly EditableDouble MinDeltaV = 40;
 
@@ -503,6 +558,8 @@ namespace MuMech
             // once there is one, the flight plan is kept while the plan is locked
             if (PlanLocked && FlightPlan != null)
                 return;
+            // the setting, or the body it is over, may have changed since the plan was made
+            LogicalPlan?.Plan.UpdateMinRadius(MinRadius);
             FlightPlan = LogicalPlan == null ? null : FlightPlan.FromLogicalPlan(LogicalPlan.Plan, Core.StageStats.VacStats, Core.StageStats.AtmoStats, MinDeltaV);
         }
 
@@ -642,6 +699,33 @@ namespace MuMech
 
         private bool _optimizeStageFlag => !LogicalPlan?.AllFixedBurnTimes() ?? true;
 
+        private bool _attachAltFlag => !_optimizeStageFlag || BurnoutAltitudeFlag;
+
+        // the periapsis, apoapsis (negative for a hyperbolic orbit) and attachment radii the solves aim at
+        private (double peR, double apR, double attR) TargetRadii(CelestialBody body)
+        {
+            double peR = body.Radius + PeriapsisAltitude;
+            double apR = body.Radius + ApoapsisAltitude;
+            if (ApoapsisAltitude < 0)
+                apR = ApoapsisAltitude;
+            double attR = body.Radius + BurnoutAltitude;
+
+            if (_optimizeStageFlag)
+            {
+                // Except if we're using AttR for a fixed time rocket;
+                // If 0 < apR < peR then circularize at peR (apR < 0 means hyperbolic orbit)
+                if (apR > 0 && apR < peR)
+                    apR = peR;
+                // Clamp the AttR between peR and apR
+                if (attR < peR)
+                    attR = peR;
+                if (apR > 0 && attR > apR)
+                    attR = apR;
+            }
+
+            return (peR, apR, attR);
+        }
+
         private void MarkReady()
         {
             if (!(_ascent is { IsStopped: true }))
@@ -655,16 +739,12 @@ namespace MuMech
         {
             Core.StageStats.RequestUpdate();
 
-            double peR = MainBody.Radius + PeriapsisAltitude;
-            double apR = MainBody.Radius + ApoapsisAltitude;
-            if (ApoapsisAltitude < 0)
-                apR = ApoapsisAltitude;
-            double attR = MainBody.Radius + BurnoutAltitude;
+            (double peR, double apR, double attR) = TargetRadii(MainBody);
 
             bool lanflag = _ascentSettings.LaunchingToPlane || _ascentSettings.LaunchingToMatchLan || _ascentSettings.LaunchingToLan;
             double lan = _ascentSettings.LaunchingToPlane || _ascentSettings.LaunchingToMatchLan ? TargetLan() : (double)LAN;
 
-            bool attachAltFlag = !_optimizeStageFlag || BurnoutAltitudeFlag;
+            bool attachAltFlag = _attachAltFlag;
 
             double fpa = FPA;
 
@@ -697,19 +777,6 @@ namespace MuMech
 
             // reconcile the flight plan stages with the VacStats, using the EngineSignatures
             FlightPlan.ReconcileStages(Core.StageStats.VacStats, Core.StageStats.AtmoStats, MinDeltaV);
-
-            if (_optimizeStageFlag)
-            {
-                // Except if we're using AttR for a fixed time rocket;
-                // If 0 < apR < peR then circularize at peR (apR < 0 means hyperbolic orbit)
-                if (apR > 0 && apR < peR)
-                    apR = peR;
-                // Clamp the AttR between peR and apR
-                if (attR < peR)
-                    attR = peR;
-                if (apR > 0 && attR > apR)
-                    attR = apR;
-            }
 
             // solves start only while guidance takes their solutions (AscentStateMachine.TakesSolution): one started in any other
             // state would be thrown away (HandleDoneTask)
@@ -849,6 +916,7 @@ namespace MuMech
                         continue;
 
                     FuelStats fuelStats = stage.FuelStats;
+                    double minRadius = stage.MinRadiusFrom(Core.StageStats.VacR.magnitude, i == startingIndex && Vessel.VesselOffGround());
 
                     switch (stage.StageType)
                     {
@@ -859,7 +927,8 @@ namespace MuMech
                                 double ispCurrent = stage.AtmoISP;
 
                                 ascentBuilder.AddStage(fuelStats.StartMass * 1000, fuelStats.EndMass * 1000, fuelStats.MaxThrust * 1000, fuelStats.Isp,
-                                    stage.KSPStage, stage.MJStage, stage.Unguided, stage.AllowShutdown, massContinuity, ispCurrent, minThrottle, flightPlanIndex: i);
+                                    stage.KSPStage, stage.MJStage, stage.Unguided, stage.AllowShutdown, massContinuity, ispCurrent, minThrottle, flightPlanIndex: i,
+                                    minRadius: minRadius);
                                 massContinuity = false;
                                 break;
                             }
@@ -867,16 +936,16 @@ namespace MuMech
                             if (i != startingIndex)
                                 massContinuity = true; // this coast and next burn should be mass continuity.
                             ascentBuilder.AddCoast(fuelStats.StartMass * 1000, fuelStats.EndMass * 1000, mint, maxt, stage.KSPStage, stage.MJStage, stage.Unguided, massContinuity,
-                                flightPlanIndex: i);
+                                flightPlanIndex: i, minRadius: minRadius);
                             break;
                         case StageType.COAST_BEFORE:
                         case StageType.COAST_DEDICATED:
                             ascentBuilder.AddCoast(fuelStats.StartMass * 1000, fuelStats.StartMass * 1000, mint, maxt, stage.KSPStage, stage.MJStage, stage.Unguided, massContinuity,
-                                flightPlanIndex: i);
+                                flightPlanIndex: i, minRadius: minRadius);
                             break;
                         case StageType.COAST_AFTER:
                             ascentBuilder.AddCoast(fuelStats.EndMass * 1000, fuelStats.EndMass * 1000, mint, maxt, stage.KSPStage, stage.MJStage, stage.Unguided, massContinuity,
-                                flightPlanIndex: i);
+                                flightPlanIndex: i, minRadius: minRadius);
                             break;
                         default:
                             throw new ArgumentOutOfRangeException();

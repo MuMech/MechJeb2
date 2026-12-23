@@ -195,13 +195,13 @@ namespace MuMech.UI
         }
 
         /// <summary>label [field] unit in a property grid; the editable is read again on every access (the autopilot replaces it).</summary>
-        static Layout GridField(KodeWindow.PropertyGrid g, string key, Func<EditableDouble> ed, string unit) => EditUi.Grid(g, key, ed, unit, 70);
+        static void GridField(KodeWindow.PropertyGrid g, string key, Func<EditableDouble> ed, string unit) => EditUi.Grid(g, key, ed, unit, 70);
 
         /// <summary>"label: value suffix" refilled every frame without allocating.</summary>
         void ErrorLabel(KodeWindow w, IPart parent, string key, string suffix, Func<double> value)
         {
             var parts = new GuidanceUi.Parts(key);
-            GuidanceUi.Live(w, parent, parts.Pre + "-123.45" + parts.Post + suffix, true,
+            GuidanceUi.LivePart(w, parent, parts.Pre + "-123.45" + parts.Post + suffix, true,
                 ct => ct.Append(parts.Pre).Append(value(), 2).Append(parts.Post).Append(suffix), () => ApEnabled);
         }
 

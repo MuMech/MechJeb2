@@ -134,7 +134,7 @@ namespace KodeUI
             return markers[i] = MakeShape(48, d);
         }
 
-        static Sprite edit, copy;
+        static Sprite edit, copy, table;
 
         static Sprite cross, chevronUp, chevronDown;
 
@@ -154,6 +154,10 @@ namespace KodeUI
         /// <summary>Two overlapping sheets (title-bar "copy" button).</summary>
         public static Sprite Copy => copy ?? (copy = MakeShape(32, p => Mathf.Min(Mathf.Abs(BoxSd(p, new Vector2(0.4f, 0.4f), new Vector2(0.24f, 0.26f))) - 0.045f,
             Mathf.Max(Mathf.Abs(BoxSd(p, new Vector2(0.6f, 0.6f), new Vector2(0.24f, 0.26f))) - 0.045f, -BoxSd(p, new Vector2(0.4f, 0.4f), new Vector2(0.29f, 0.31f))))));
+
+        /// <summary>A small table: a frame with a header line and two columns (title-bar "copy as a table" button).</summary>
+        public static Sprite Table => table ?? (table = MakeShape(32, p => Min(Mathf.Abs(BoxSd(p, new Vector2(0.5f, 0.5f), new Vector2(0.34f, 0.3f))) - 0.045f,
+            Seg(p, 0.18f, 0.6f, 0.82f, 0.6f, 0.08f), Seg(p, 0.5f, 0.22f, 0.5f, 0.78f, 0.08f))));
 
         // stroke distances in unit coordinates (y up); negative inside the stroke
         static float Seg(Vector2 p, float ax, float ay, float bx, float by, float width) =>

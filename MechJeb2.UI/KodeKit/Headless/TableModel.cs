@@ -21,6 +21,9 @@ namespace KodeKit.Headless
         Content
     }
 
+    /// <summary>Where the parts of a row stand in its height.</summary>
+    public enum VerticalAlign { Top, Middle, Bottom }
+
     /// <summary>Where a table column's header and cells sit in it, and its Markdown copy's alignment.</summary>
     public enum TableAlignment
     {
@@ -246,6 +249,18 @@ namespace KodeKit.Headless
             if (sort && ColumnsResizable) into.Actions = new[] { "select", "hide", "sort", "resize" };
             else if (sort) into.Actions = new[] { "select", "hide", "sort" };
             else into.Actions = ColumnsResizable ? new[] { "select", "hide", "resize" } : new[] { "select", "hide" };
+        }
+
+        /// <summary>
+        /// Where each shown column's header and cells sit, a letter each in the order of the agent's items: r (right), l (left) or c (centre).
+        /// </summary>
+        public string AlignmentLetters()
+        {
+            var s = new StringBuilder(Columns.Count);
+            for (int i = 0; i < Columns.Count; i++)
+                if (Columns[i].Visible)
+                    s.Append(Columns[i].Alignment == TableAlignment.Right ? 'r' : Columns[i].Alignment == TableAlignment.Left ? 'l' : 'c');
+            return s.ToString();
         }
 
         bool IAgentControl.Run(CommitTarget target, string action, string[] args, ChangeSource source, out string refusal)
@@ -621,6 +636,9 @@ namespace KodeKit.Headless
         /// <summary>Fires with what changed, at a sync or a call that changed something.</summary>
         public event Action<TableChange> Changed;
 
+        /// <summary>Fires at the end of each <see cref="Sync"/>, whether or not anything changed: what draws the table draws it then.</summary>
+        public event Action Synced;
+
         public int VisibleColumns
         {
             get
@@ -768,6 +786,7 @@ namespace KodeKit.Headless
             if ((change & TableChange.Order) != 0 && Selection.ClearRange()) change |= TableChange.Selection;
             if (Selection.Prune()) change |= TableChange.Selection;
             if (change != TableChange.None) Changed?.Invoke(change);
+            Synced?.Invoke();
             return change;
         }
 

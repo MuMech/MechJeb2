@@ -40,21 +40,6 @@ namespace KodeKit.Agent
             return k;
         }
 
-        // "icons" in a window's layout: each icon button's icon, by ref, an index in /icons
-        static void WriteIcons(JsonWriter j, Dictionary<GameObject, Control> anchors)
-        {
-            j.Open("icons");
-            foreach (KeyValuePair<GameObject, Control> a in anchors)
-            {
-                Sprite s = IconSprite(a.Key);
-                if (s == null) continue;
-                int k = IconIndex(s);
-                if (k >= 0) j.Prop(a.Value.Ref, k);
-            }
-
-            j.Close();
-        }
-
         /// <summary>
         /// GET /icons?from=n: the icons the layouts named ("icons" by ref, an index here), from index n (0 when left out), each a PNG
         /// (base64) of the sprite as it is, untinted, with its size: a client tints it with the colour its style part gives text, as

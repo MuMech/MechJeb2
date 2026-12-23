@@ -232,7 +232,8 @@ namespace MuMech
             random = new Random();
             if (state != PartModule.StartState.None && state != PartModule.StartState.Editor)
             {
-                Core.AddToPostDrawQueue(DoMapView);
+                Core.AddToPostDrawQueue(DrawFlightView);
+                Core.AddMapDrawing(DrawOnMap);
             }
         }
 
@@ -746,16 +747,18 @@ namespace MuMech
             }
         }
 
-        private void DoMapView()
+        // the flight view's drawing (the post-draw queue's, map closed), with camTrajectory: the landing point and the path from the vessel;
+        // the maps have DrawOnMap
+        private void DrawFlightView()
         {
-            if ((MapView.MapIsEnabled || camTrajectory) && !Vessel.LandedOrSplashed && Enabled)
+            if (camTrajectory && !Vessel.LandedOrSplashed && Enabled)
             {
                 ReentrySimulation.Result drawnResult = DisplayResult;
                 if (drawnResult != null)
                 {
                     if (drawnResult.Outcome == ReentrySimulation.Outcome.LANDED)
                         GLUtils.DrawGroundMarker(drawnResult.Body, drawnResult.EndPosition.Latitude, drawnResult.EndPosition.Longitude, Color.blue,
-                            MapView.MapIsEnabled, 60);
+                            false, 60);
 
                     if (showTrajectory && drawnResult.Outcome != ReentrySimulation.Outcome.ERROR &&
                         drawnResult.Outcome != ReentrySimulation.Outcome.NO_REENTRY)
@@ -766,10 +769,29 @@ namespace MuMech
                         double interval = Math.Max(Math.Min((drawnResult.EndUT - now) / 1000, 10), 0.1);
                         using (Disposable<List<Vector3d>> list = drawnResult.TrajectoryFromNow(Orbit, Vessel.CoMD, now, interval, worldTrajectory))
                         {
-                            GLUtils.DrawPath(drawnResult.Body, list.value, Color.red, MapView.MapIsEnabled);
+                            GLUtils.DrawPath(drawnResult.Body, list.value, Color.red, false);
                         }
                     }
                 }
+            }
+        }
+
+        // on the maps: the landing point (blue) and the path from the vessel (red), over the ground, or in space with worldTrajectory
+        private void DrawOnMap(MapDrawings map)
+        {
+            if (!Enabled || Vessel == null || Vessel.LandedOrSplashed) return;
+            ReentrySimulation.Result r = DisplayResult;
+            if (r == null || r.Body == null) return;
+            if (r.Outcome == ReentrySimulation.Outcome.LANDED)
+                map.Point(r.Body, r.EndPosition.Latitude, r.EndPosition.Longitude, MapPointKind.Landing, Color.blue, r.EndUT);
+
+            if (!showTrajectory || r.Outcome == ReentrySimulation.Outcome.ERROR || r.Outcome == ReentrySimulation.Outcome.NO_REENTRY) return;
+            double now = Planetarium.GetUniversalTime();
+            double interval = Math.Max(Math.Min((r.EndUT - now) / 1000, 10), 0.1);
+            List<Vector3d> path = map.Line(r.Body, Color.red);
+            using (Disposable<List<Vector3d>> list = r.TrajectoryFromNow(Orbit, Vessel.CoMD, now, interval, worldTrajectory))
+            {
+                for (int i = 0; i < list.value.Count; i++) path.Add(list.value[i] - r.Body.position);
             }
         }
 

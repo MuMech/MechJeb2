@@ -82,6 +82,8 @@ namespace MuMech.UI
             MechJebCommands.Start();
             // the command palette's "open" action, which a shortcut can be bound to (none by default)
             PaletteCommands.Start();
+            // MechJeb's map drawings on the stock map (destroyed with this host)
+            if (HighLogic.LoadedSceneIsFlight) StockMap = gameObject.AddComponent<Map.StockMapDrawings>();
             // the font is searched again in each scene when the last search found none
             arialMetricSearched = false;
             Debug.Log("[MechJeb2.UI] KodeHost registered");
@@ -110,6 +112,9 @@ namespace MuMech.UI
         void OnInputHistoryChanged() => InputHistorySettings.Save(settings);
 
         // ---- IMechJebUiHost ----
+
+        /// <summary>The stock map's drawer of MechJeb's map drawings, in flight (for tests).</summary>
+        internal Map.StockMapDrawings StockMap { get; private set; }
 
         /// <summary>The live view of a module, if it has one (for tests and screenshots).</summary>
         public KodeView ViewOf(DisplayModule module) => views.TryGetValue(module, out KodeView v) ? v : null;
@@ -234,9 +239,9 @@ namespace MuMech.UI
                 // in a web page only while the bridge serves one; otherwise on the game's screen as usual
                 bool web = pages && m.WebOnly && KodeView.CanBeWebOnlyFor(m);
                 bool want = (web ? ours : show) && m.Enabled && m.ShowInCurrentScene;
-                // in the page only: a view that builds headless has no uGUI object at all; any other (or one whose headless build
-                // failed) is built as a uGUI window and kept hidden
-                bool headless = web && KodeView.BuildsHeadless(m.GetType()) && !headlessFailed.Contains(m);
+                // in the page only: built as a uGUI window and kept hidden, which the page lays out as the game does. With
+                // HeadlessPages, a view that builds headless has no uGUI object at all (one whose headless build failed stays hidden)
+                bool headless = web && HeadlessPages && KodeView.BuildsHeadless(m.GetType()) && !headlessFailed.Contains(m);
                 // the undo entries of a window built again in its other form (Web or Game), for the new one
                 KodeKit.Headless.UndoCarry carry = null;
                 // a headless window not wanted, or wanted on the game's screen now: let go (it has no state on screen to keep)
@@ -309,6 +314,12 @@ namespace MuMech.UI
                 Debug.LogException(e);
             }
         }
+
+        /// <summary>
+        /// Whether a window shown only in a web page is built headless when its view can be (no uGUI object: the page then has no
+        /// widths, sides or tones for it and lays it out roughly). Off: every such window is a hidden uGUI window.
+        /// </summary>
+        public static bool HeadlessPages;
 
         // the modules whose view could not be built headless (a factory with no headless form, or a build that threw): shown in the
         // page as a hidden uGUI window instead, logged once. By module, not type: one custom info window that fails sends only itself

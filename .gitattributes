@@ -20,4 +20,5 @@
 
 bin/* text eol=lf
 MechJeb2/copy_build.sh eol=lf
+.github/scripts/*.sh eol=lf
 .claude/skills/*/scripts/*.sh eol=lf

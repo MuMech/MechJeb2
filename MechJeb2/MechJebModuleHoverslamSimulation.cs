@@ -157,17 +157,16 @@ namespace MuMech
 
         // Off until a user turns it on through Users: the Hoverslam window's prediction switch (also a custom window item), the
         // hoverslam autopilot while engaged, the Warp Helper while it warps to the hoverslam burn, and kOS.
-        public override void OnStart(PartModule.StartState state) => Core.AddToPostDrawQueue(DrawMapViewLanding);
-
-        private void DrawMapViewLanding()
+        public override void OnStart(PartModule.StartState state)
         {
-            if (HighLogic.LoadedSceneIsEditor) return;
-            if (!MapView.MapIsEnabled) return;
-            if (!MapLandingPrediction) return;
-            if (!Vessel.isActiveVessel || Vessel.GetMasterMechJeb() != Core) return;
-            if (!IsFinite(LandingUT)) return;
+            Core.AddMapDrawing(DrawOnMap);
+        }
 
-            GLUtils.DrawGroundMarker(MainBody, Lat, Lng, Color.magenta, true);
+        // on the maps: the predicted landing point
+        private void DrawOnMap(MapDrawings map)
+        {
+            if (HighLogic.LoadedSceneIsEditor || !MapLandingPrediction || !IsFinite(LandingUT)) return;
+            map.Point(MainBody, Lat, Lng, MapPointKind.Hoverslam, Color.magenta, LandingUT);
         }
 
         protected override void OnModuleEnabled() => Reset();

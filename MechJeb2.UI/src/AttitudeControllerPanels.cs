@@ -82,27 +82,14 @@ namespace MuMech.UI
                 this.magnitudeColumn = magnitudeColumn;
             }
 
-            // a column's heading, drawn in a cell as wide as the numbers' template, flush right and dim
-            static void HeadCell(IPart row, string text)
-            {
-                if (KodeWindow.InHeadless(row))
-                {
-                    KodeWindow.Label(row, text);
-                    return;
-                }
-                UIText t = KodeWindow.TextOf(KodeWindow.LiveLabel(row, text, false)).GetComponent<UIText>();
-                t.tmpText.alignment = TMPro.TextAlignmentOptions.Right;
-                t.Text(text);
-                KodeWindow.ToneText(t, KodeWindow.Tone.Dim);
-            }
+            // a column's heading, drawn in a cell as wide as the numbers' template, flush right
+            static void HeadCell(IPart row, string text) => KodeWindow.AlignRight(KodeWindow.Label(row, text));
 
             // a number's cell, sized from its template, flush right, empty until the first fill
             static CharText Cell(IPart row, string template)
             {
                 CharText text = KodeWindow.LiveText(row, template, false, out IPart cell);
-                if (KodeWindow.InHeadless(row)) return text;
-                KodeWindow.AlignRight(cell);
-                KodeWindow.TextOf(cell).GetComponent<UIText>().Text("");
+                KodeWindow.ClearText(KodeWindow.AlignRight(cell));
                 return text;
             }
 
@@ -213,20 +200,10 @@ namespace MuMech.UI
                 w.Toggle(parent, text, Getter(get), Setter(set));
 
             /// <summary>
-            /// A switch alone in a fixed-width column of a grid row (<see cref="Column"/>), named <paramref name="name"/>: drawn in a uGUI
-            /// object with no node of its own, in a headless window in a row node of its own.
+            /// A switch alone in a fixed-width cell of a grid row (<see cref="KodeWindow.FixedCell"/>), named <paramref name="name"/>.
             /// </summary>
-            public void ColumnTog(IPart row, float width, string name, Func<T, bool> get, Action<T, bool> set)
-            {
-                if (KodeWindow.InHeadless(row))
-                {
-                    w.Named(Tog(KodeWindow.Row(row), "", get, set), name);
-                    return;
-                }
-#pragma warning disable CS0618 // a column made by Column has no node of its own: its part would be the row
-                w.Named(w.Toggle(Column(row, width), "", Getter(get), Setter(set)), name);
-#pragma warning restore CS0618
-            }
+            public void ColumnTog(IPart row, float width, string name, Func<T, bool> get, Action<T, bool> set) =>
+                w.Named(Tog(KodeWindow.FixedCell(row, width), "", get, set), name);
 
             public void Tog(string text, Func<T, bool> get, Action<T, bool> set) => Tog(Parent, text, get, set);
 
@@ -499,32 +476,12 @@ namespace MuMech.UI
         static IPart Cell(IPart row, string text, float width, bool flexible)
         {
             IPart t = KodeWindow.Label(row, text, flexible);
-            // its width is the drawn grid's look only
-            if (KodeWindow.InHeadless(t)) return t;
-            GameObject go = KodeWindow.ObjectOf(t);
-            var le = go.GetComponent<LayoutElement>() ?? go.AddComponent<LayoutElement>();
-            le.minWidth = flexible ? 60 : width;
-            if (!flexible) le.preferredWidth = width;
-            return t;
+            return flexible ? KodeWindow.MinWidth(t, 60) : KodeWindow.CellWidth(t, row, width);
         }
 
         /// <summary>The controller's live read-outs, folded under "Diagnostics" (closed at first, remembered for the session per key).</summary>
         static IPart Diagnostics<T>(Panel<T> p, string key) where T : BaseAttitudeController =>
             p.W.Section(p.Parent, KSP.Localization.Localizer.Format("#MechJeb_NewUI_Diagnostics"), false, key); //Diagnostics
-
-        /// <summary>A fixed-width column in a grid row, for a widget that would otherwise stretch (a toggle row); a uGUI object of the view's, recorded as a row.</summary>
-        static Layout Column(IPart row, float width)
-        {
-            Layout col = KodeWindow.UI(row).Add<Layout>("Column");
-            col.Horizontal().ControlChildSize(true, true).ChildForceExpand(true, false);
-            col.Finish();
-            // a row in the description, so the widget in it stays one cell of the grid row
-            KodeWindow.RecordIn(KodeWindow.UI(row), col.gameObject, KodeKit.Headless.SpecKinds.Row);
-            var le = col.gameObject.GetComponent<LayoutElement>() ?? col.gameObject.AddComponent<LayoutElement>();
-            le.minWidth = le.preferredWidth = width;
-            le.flexibleWidth = 0;
-            return col;
-        }
 
         /// <summary>
         /// A label ('#key', its tooltip the key's _tooltip) and the velocity and position fields, named "<paramref name="name"/> (velocity)"

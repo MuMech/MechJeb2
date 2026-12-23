@@ -75,15 +75,13 @@ namespace KodeKit
         public void Visible(IPart part, Func<bool> visible)
         {
             if (part == null) throw NoPart(nameof(part));
-            SpecNode n = part.Node;
-            if (n.Spec.Headless)
-            {
-                // a headless part: its node's condition (a section's body is its child, so it hides with it)
-                n.AddVisible(visible ?? throw new ArgumentNullException(nameof(visible)));
-                return;
-            }
-            GameObject header = ObjectOf(part);
-            Visible(header, visible);
+            part.Node.ShowWhen(visible);
+        }
+
+        // a drawn part shown while its node's condition holds: its object, and a section's body with it
+        internal void ShowPart(SpecNode n, GameObject header, Func<bool> visible)
+        {
+            Show(header, visible);
             SpecNode body = n.Body;
             if (body == n || !(body.View is GameObject bodyObject)) return;
             // the body follows the section (its header, which the sync above just showed or hid: its conditions aren't asked again) and
@@ -99,83 +97,66 @@ namespace KodeKit
             syncs.Add(Apply);
         }
 
-        // A tone, a wrap and a width are a drawn part's look: in a headless window they do nothing.
-
-        /// <summary>A part's text in a tone (<see cref="ToneText(TMP_Text, Func{Tone}, bool)"/>); the part is a label.</summary>
-        public void ToneText(IPart label, Func<Tone> tone)
-        {
-            if (!InHeadless(label)) ToneText(TextOf(label), tone);
-        }
+        /// <summary>A part's text in a tone read each frame; the part is a label, or a button with <paramref name="button"/>.</summary>
+        public void ToneText(IPart label, Func<Tone> tone, bool button = false) => label.Node.SetTone(StatusOf(tone), button);
 
         /// <summary>A part's text in a fixed tone; the part is a label.</summary>
-        public static void ToneText(IPart label, Tone tone)
-        {
-            if (!InHeadless(label)) ToneText(TextOf(label), tone);
-        }
+        public static void ToneText(IPart label, Tone tone) => label.Node.SetTone((StatusTone)tone);
 
-        /// <summary>A label part that wraps to the window width (<see cref="WrapToWidth(UIText)"/>).</summary>
+        /// <summary>A label part that wraps to the window width: it asks for no width of its own and takes what its row has.</summary>
         public static IPart WrapToWidth(IPart label)
         {
-            if (!InHeadless(label)) WrapToWidth(ObjectOf(label).GetComponentInChildren<UIText>(true));
+            label.Node.SetWrap(WrapKind.ToWidth);
             return label;
         }
 
-        /// <summary>A label part that wraps (<see cref="Wrap(UIText)"/>).</summary>
+        /// <summary>A label part that wraps at its cell's width, the cell growing in height with its lines.</summary>
         public IPart Wrap(IPart label)
         {
-            if (!InHeadless(label)) Wrap(ObjectOf(label).GetComponentInChildren<UIText>(true));
+            label.Node.SetWrap(WrapKind.Cell);
             return label;
         }
 
         /// <summary>Every text in a part (a property grid's row: its label, value and unit) in a fixed tone.</summary>
         public static void ToneTexts(IPart part, Tone tone)
         {
-            if (part == null || InHeadless(part)) return;
-            foreach (UIText t in ObjectOf(part).GetComponentsInChildren<UIText>(true)) ToneText(t, tone);
+            part?.Node.SetToneOfTexts((StatusTone)tone);
         }
 
         /// <summary>
-        /// Whether <paramref name="child"/> is the last part in <paramref name="parent"/> now (nothing was added after it): a drawn one's
-        /// object is the last child of the parent's object, a headless one's node the last child of the parent's body.
+        /// Whether <paramref name="child"/> is the last part in <paramref name="parent"/> now (no part was added after it): its node is
+        /// the last child of the parent's body.
         /// </summary>
         public static bool IsLastIn(IPart child, IPart parent)
         {
-            if (InHeadless(parent))
-            {
-                IReadOnlyList<SpecNode> children = parent.Node.Body.Children;
-                return children.Count > 0 && children[children.Count - 1] == child.Node;
-            }
-            return ObjectOf(child).transform.GetSiblingIndex() == UI(parent).transform.childCount - 1;
+            IReadOnlyList<SpecNode> children = parent.Node.Body.Children;
+            return children.Count > 0 && children[children.Count - 1] == child.Node;
         }
 
-        /// <summary>A drawn part's object name (for a test or a log; the agent bridge names controls through <see cref="NameButton(IPart, string)"/>); nothing in a headless window.</summary>
+        /// <summary>A part's object name (for a test or a log; the agent bridge names controls through <see cref="NameButton(IPart, string)"/>).</summary>
         public static IPart ObjectName(IPart part, string name)
         {
-            if (!InHeadless(part)) ObjectOf(part).name = name;
+            part.Node.ObjectName = name;
             return part;
         }
 
         /// <summary>
-        /// The commit target of a control part (a stepper, a field, a toggle): a headless node's, or the one the drawn control
-        /// registered (<see cref="CommitPath.Find"/>); null when it has none.
+        /// The commit target of a control part (a stepper, a field, a toggle), which its node holds; null when it has none.
         /// </summary>
-        public CommitTarget TargetOf(IPart control)
-        {
-            if (control == null) return null;
-            return InHeadless(control) ? control.Node.Target : Commits.Find(UI(control));
-        }
+        public CommitTarget TargetOf(IPart control) => control?.Node.Target;
 
-        /// <summary>Whether a part takes the extra width and height of its parent's layout (<see cref="UIObject.FlexibleLayout"/>).</summary>
+        /// <summary>Whether a part takes the extra width and height of its parent's layout.</summary>
         public static IPart Flexible(IPart part, bool width, bool height)
         {
-            if (!InHeadless(part)) UI(part).FlexibleLayout(width, height);
+            part.Node.Grow = width;
+            part.Node.Body.SetFlex(width, height);
             return part;
         }
 
-        /// <summary>A part's preferred width (a help text's column); its look only, so nothing in a headless window.</summary>
+        /// <summary>The width a part asks for, which its row may still squeeze (a help text's column).</summary>
         public static IPart PreferredWidth(IPart part, float width)
         {
-            if (!InHeadless(part)) UI(part).PreferredWidth(width);
+            part.Node.Body.SetWidth(width, true);
             return part;
         }
 
@@ -183,43 +164,50 @@ namespace KodeKit
         public static void SetText(IPart label, string text)
         {
             if (label == null) throw NoPart(nameof(label));
-            if (InHeadless(label)) label.Node.Text = text;
-            else SetText(TextOf(label), text);
+            label.Node.SetShownText(text, false);
         }
 
         /// <summary>The text a part shows (its label's, or its button's), for a tone or a read-back; null in a headless window.</summary>
         public static TMP_Text TextOf(IPart part) => ObjectOf(part)?.GetComponentInChildren<TMP_Text>(true);
 
-        /// <summary>A tooltip on a part (<see cref="Tooltips.Add(GameObject, string)"/>); a headless node's tip (null returned).</summary>
-        public static TooltipTrigger Tooltip(IPart part, string textOrKey)
+        // the text an object shows: its own or the first one inside it
+        internal static TMP_Text TextIn(GameObject go) => go.GetComponentInChildren<TMP_Text>(true);
+
+        /// <summary>A tooltip on a part: a '#key' or a text.</summary>
+        public static IPart Tooltip(IPart part, string textOrKey)
         {
             if (part == null) throw NoPart(nameof(part));
-            if (!InHeadless(part)) return Tooltips.Add(ObjectOf(part), textOrKey);
-            // localized once: a headless window is built again on a language switch
+            Tip(part, textOrKey, TipPlace.Part);
+            return part;
+        }
+
+        // the node reads the text localized once (a window with no object is built again on a language switch); a drawn part's node
+        // reads what its object's tooltip shows, once the renderer made it
+        static void Tip(IPart part, string textOrKey, TipPlace place)
+        {
+            if (string.IsNullOrEmpty(textOrKey)) return;
             string shown = null;
-            part.Node.ReadsTip(() => shown ?? (shown = Loc(textOrKey)));
-            return null;
+            part.Node.SetTip(() => shown ?? (shown = Loc(textOrKey)), textOrKey, place);
         }
 
         /// <summary>
-        /// A tooltip on a switch row's switch (<paramref name="onLabel"/>: on its label), where the player points at it; a headless
-        /// node's tip (null returned).
+        /// A tooltip on a switch row's switch (<paramref name="onLabel"/>: on its label; <paramref name="around"/>: on what holds the
+        /// switch and its text, in a table's cell), where the player points at it.
         /// </summary>
-        public static TooltipTrigger SwitchTooltip(IPart row, string textOrKey, bool onLabel = false)
+        public static IPart SwitchTooltip(IPart row, string textOrKey, bool onLabel = false, bool around = false)
         {
             if (row == null) throw NoPart(nameof(row));
-            if (InHeadless(row)) return Tooltip(row, textOrKey);
-            UnityEngine.UI.Toggle t = ObjectOf(row).GetComponentInChildren<UnityEngine.UI.Toggle>(true);
-            return Tooltips.Add(onLabel ? LabelOf(t).gameObject : t.gameObject, textOrKey);
+            Tip(row, textOrKey, around ? TipPlace.SwitchAround : onLabel ? TipPlace.SwitchLabel : TipPlace.Switch);
+            return row;
         }
 
-        /// <summary>A tooltip on a part whose text changes (<see cref="Tooltips.Add(GameObject, Func{string})"/>); a headless node's tip.</summary>
-        public static TooltipTrigger Tooltip(IPart part, Func<string> text)
+        /// <summary>A tooltip on a part whose text changes.</summary>
+        public static IPart Tooltip(IPart part, Func<string> text)
         {
             if (part == null) throw NoPart(nameof(part));
-            if (!InHeadless(part)) return Tooltips.Add(ObjectOf(part), text);
-            part.Node.ReadsTip(() => Loc(text()));
-            return null;
+            if (text == null) throw new ArgumentNullException(nameof(text));
+            part.Node.SetTip(() => Loc(text()), text);
+            return part;
         }
     }
 }

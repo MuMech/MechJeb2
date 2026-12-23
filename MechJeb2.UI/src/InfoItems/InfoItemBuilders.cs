@@ -378,9 +378,9 @@ namespace MuMech.UI
             EditUi.Field(w, tf, () => c.Tf, 40);
             IPart pid = KodeWindow.Row(auto);
             KodeWindow.Label(pid, "#MechJeb_NewUI_RcsPidP"); //P
-            GuidanceUi.Live(w, pid, "0.0000", true, ct => ct.Append(c.Kp.Val, 4));
+            GuidanceUi.LivePart(w, pid, "0.0000", true, ct => ct.Append(c.Kp.Val, 4));
             KodeWindow.Label(pid, "#MechJeb_NewUI_RcsPidI"); //I
-            GuidanceUi.Live(w, pid, "0.0000", true, ct => ct.Append(c.Ki.Val, 4));
+            GuidanceUi.LivePart(w, pid, "0.0000", true, ct => ct.Append(c.Ki.Val, 4));
 
             // the IMGUI item pushed the parameters into the PID controller on every draw. Manual mode only copies two
             // numbers. Automatic mode derives them from Tf and allocates (Tf = Math.Max(...), the fields' new texts), so it

@@ -69,6 +69,12 @@ namespace KodeKit.Headless
         bool IAgentControl.Run(CommitTarget target, string action, string[] args, ChangeSource source, out string refusal)
         {
             refusal = null;
+            // an arrow selector's arrows, for one with no drawn button to click
+            if (Listing == ChoiceListing.Cycle && (action == "next" || action == "previous"))
+            {
+                refusal = AgentControl.Refused(Step(action == "next" ? 1 : -1, true, source));
+                return true;
+            }
             if (action != "select") return false;
             string[] items = Listing != ChoiceListing.Entries ? null : ItemLabels;
             refusal = AgentControl.Pick(items, Count, args, out int k) ?? AgentControl.Refused(Press(ItemSlot, k, source));

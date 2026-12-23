@@ -36,8 +36,8 @@ namespace KodeKit
         /// </summary>
         public static KodeWindow HeadlessSpec(string title) => new KodeWindow(title ?? "");
 
-        // the window's name in a log line: its title as shown, its object's name, or a headless window's title
-        string NameForLog => TitleText != null ? TitleText.tmpText.text : Root != null ? Root.name : Commits.Name;
+        /// <summary>The window's name in a log line: its title as shown, its object's name, or a headless window's title.</summary>
+        public string NameForLog => TitleText != null ? TitleText.tmpText.text : Root != null ? Root.name : Commits.Name;
 
         /// <summary>Whether it has no uGUI object (<see cref="HeadlessSpec"/>).</summary>
         public bool IsHeadlessWindow => spec != null && spec.Headless;
@@ -84,182 +84,78 @@ namespace KodeKit
 
         // ---- the factories' headless forms (KodeWindow.Parts.cs calls them in a headless window's part) ----
 
-        static IPart HeaderHeadless(IPart parent, string text, bool always) => SpecRecorders.Header(parent, text, always || ShowHeaders);
-
-        static IPart RuleHeadless(IPart parent) => SpecRecorders.Container(parent, SpecKinds.Rule);
-
-        static IPart ButtonHeadless(IPart parent, string text, Action onClick, ButtonRole role, bool flexible) =>
-            SpecRecorders.Button(parent, text, onClick, RolePartName(role), out _);
-
-        static IPart ButtonHeadless(IPart parent, string text, Action onClick, bool flexible) =>
-            SpecRecorders.Button(parent, text, onClick, StyleParts.Button, out _);
-
-        static IPart ButtonHeadless(IPart parent, string text, Action onClick, bool flexible, out ButtonModel model) =>
-            SpecRecorders.Button(parent, text, onClick, StyleParts.Button, out model);
-
-        IPart SwitchHeadless(IPart parent, Func<bool> get, Action<bool> set, string label) =>
-            SpecRecorders.Toggle(parent, "Switch", label, get, set, StyleParts.Switch);
-
-        IPart SwitchRowHeadless(IPart parent, string text, Func<bool> get, Action<bool> set) =>
-            SpecRecorders.Toggle(parent, "Switch", text, get, set, StyleParts.Switch);
-
-        IPart ToggleHeadless(IPart parent, string text, Func<bool> get, Action<bool> set, Func<Tone> tone) =>
-            SpecRecorders.Toggle(parent, "Switch", text, get, set, StyleParts.Switch);
-
-        IPart ToggleHeadless(IPart parent, string text, Func<bool> get, Action<bool> set, Func<bool> green) =>
-            SpecRecorders.Toggle(parent, "Switch", text, get, set, StyleParts.Switch);
-
-        IPart CheckBoxHeadless(IPart parent, string text, Func<bool> get, Action<bool> set, Func<Tone> tone) =>
-            SpecRecorders.Toggle(parent, "CheckBox", text, get, set, StyleParts.CheckBox);
-
-        IPart CheckBoxHeadless(IPart parent, string text, Func<bool> get, Action<bool> set, Func<bool> green, string name) =>
-            SpecRecorders.Toggle(parent, "CheckBox", string.IsNullOrEmpty(text) ? name : text, get, set, StyleParts.CheckBox);
-
-        IPart GroupHeadless(IPart parent, string title, bool open)
+        // a node that takes the width left in its row when its factory was told so
+        static SpecNode Placed(SpecNode n, bool grow)
         {
-            if (!ShowHeaders) return SpecRecorders.Container(parent, SpecKinds.Column, title);
-            return SpecRecorders.Fold(parent, SpecKinds.Group, title, sectionState, Commits.Name + "/" + title, open, out _);
+            n.Grow = grow;
+            return n;
         }
 
-        IPart SectionHeadless(IPart parent, string title, bool open, string key) =>
-            SpecRecorders.Fold(parent, SpecKinds.Section, title, sectionState, key ?? title, open, out _);
+        static Func<StatusTone> StatusOf(Func<Tone> tone) => tone == null ? null : (Func<StatusTone>)(() => (StatusTone)tone());
 
-        // a segmented choice's model: its items' role and style as the drawn control's
-        static void ChoiceLook(ChoiceStyle style, out PartRole role, out string itemStyle)
+        static Func<StatusTone> StatusOf(Func<bool> green) => green == null ? null : (Func<StatusTone>)(() => green() ? StatusTone.Good : StatusTone.Normal);
+
+        // a toggle with its text beside it (none: the box or switch alone)
+        static SpecNode WithText(SpecNode n, string text, Func<StatusTone> tone)
         {
-            role = style == ChoiceStyle.Tabs ? PartRole.Tab : PartRole.Radio;
-            itemStyle = style == ChoiceStyle.Joined ? StyleParts.Segment : style == ChoiceStyle.Tabs ? StyleParts.Tab : StyleParts.Pill;
+            n.ShowsText = !string.IsNullOrEmpty(text);
+            // a drawn one is a row, which takes the width left in the row it is in
+            n.Grow = n.ShowsText;
+            n.Tone = tone;
+            return n;
         }
-
-        IPart SegmentedHeadless(IPart parent, string[] items, Func<int> get, Action<int> set, ChoiceStyle style, out ChoiceModel model, string label)
-        {
-            ChoiceLook(style, out PartRole role, out string itemStyle);
-            return SpecRecorders.Choice(parent, "Segmented", items, get, set, label, role, itemStyle, out model);
-        }
-
-        IPart SegmentedHeadless(IPart parent, string[] items, Func<int> get, Action<int> set, ChoiceStyle style, string label) =>
-            SegmentedHeadless(parent, items, get, set, style, out _, label);
-
-        // a tab's attention is its look only
-        IPart SegmentedHeadless(IPart parent, string[] items, Func<int> get, Action<int> set, ChoiceStyle style, Func<int, bool> attention, string label)
-        {
-            if (style != ChoiceStyle.Tabs) throw new ArgumentException("only Tabs have an attention look", nameof(style));
-            return SegmentedHeadless(parent, items, get, set, style, out _, label);
-        }
-
-        IPart StepperHeadless(IPart parent, Func<string> text, Action<string> setText, Action<double> add, Func<double> step, float width, Func<bool> valid,
-            bool repeat, string label, out StepperModel model) =>
-            SpecRecorders.Stepper(parent, text, setText, add, step, valid, label, out model);
-
-        IPart StepperHeadless(IPart parent, Func<string> text, Action<string> setText, Action<double> add, Func<double> step, float width, Func<bool> valid,
-            bool repeat, string label) =>
-            StepperHeadless(parent, text, setText, add, step, width, valid, repeat, label, out _);
-
-        IPart SliderHeadless(IPart parent, Func<float> get, Action<float> set, float min, float max, string label, ScaleKind scale, out SliderModel model) =>
-            SpecRecorders.Slider(parent, get, set, min, max, label, scale, out model);
-
-        IPart SliderHeadless(IPart parent, Func<float> get, Action<float> set, float min, float max, string label, ScaleKind scale) =>
-            SliderHeadless(parent, get, set, min, max, label, scale, out _);
-
-        IPart SliderHeadless(IPart parent, Func<float> get, Action<float> set, float min, float max, string label) =>
-            SliderHeadless(parent, get, set, min, max, label, ScaleKind.Linear, out _);
-
-        IPart BadgeHeadless(IPart parent, string text, Tone tone) => SpecRecorders.Badge(parent, text);
-
-        IPart StatusBarHeadless(IPart parent, Func<Tone> tone) => SpecRecorders.Status(parent, () => (StatusTone)tone(), out _);
-
-        // a meter's handle is its uGUI parts: none here (the node carries the model)
-        MeterHandle MeterHeadless(IPart parent, string label, GaugeModel model, string template)
-        {
-            SpecRecorders.Meter(parent, label, model);
-            return null;
-        }
-
-        static IPart UniformGridHeadless(IPart parent, int columns, float spacing) => SpecRecorders.Container(parent, SpecKinds.Grid);
-
-        static IPart FlowWrapHeadless(IPart parent, float spacing) => SpecRecorders.Container(parent, SpecKinds.Flow);
-
-        PropertyGrid PropertiesHeadless(IPart parent) => new PropertyGrid(this, SpecRecorders.Container(parent, SpecKinds.Columns));
-
-        static IPart PanelHeadless(IPart parent) => SpecRecorders.Container(parent, SpecKinds.Panel);
-
-        static IPart ListBoxHeadless(IPart parent) => SpecRecorders.Container(parent, SpecKinds.Column);
-
-        static IPart ParagraphHeadless(IPart parent, string text) => SpecRecorders.Label(parent, text, SpecKinds.Paragraph);
-
-        static IPart RowHeadless(IPart parent) => SpecRecorders.Container(parent, SpecKinds.Row);
-
-        static IPart BoxHeadless(IPart parent) => SpecRecorders.Container(parent, SpecKinds.Box);
-
-        static void FlexibleSpaceHeadless(IPart parent) => SpecRecorders.Container(parent, SpecKinds.Space);
-
-        static void SpaceHeadless(IPart parent, float w) => SpecRecorders.Container(parent, SpecKinds.Space);
-
-        static IPart LabelHeadless(IPart parent, string text, bool flexible) => SpecRecorders.Label(parent, text);
-
-        // a read-out filled with characters later (LiveText, a CharText's buffer)
-        static IPart LiveLabelHeadless(IPart parent, string template, bool flexible) => SpecRecorders.Chars(parent, template, new CharBuffer());
-
-        IPart BoundLabelHeadless(IPart parent, string template, Func<string> value, bool flexible) => SpecRecorders.Readout(parent, template, value);
-
-        IPart BoundLabelHeadless(IPart parent, Func<string> value, bool flexible) => SpecRecorders.Readout(parent, null, value);
 
         // ---- parts with callbacks on parts (both kinds of window) ----
 
         /// <summary>
         /// A panel shown while <paramref name="visible"/> holds, its contents made the first time it shows, by <paramref name="build"/> on
-        /// the panel's part: <see cref="LazyPanel(UIObject, Func{bool}, Action{Layout})"/> for a view that builds with parts, in a drawn or
+        /// the panel's part: <see cref="LazyPanel(IPart,Func{bool}, Action{Layout})"/> for a view that builds with parts, in a drawn or
         /// a headless window.
         /// </summary>
         public IPart LazyPanelPart(IPart parent, Func<bool> visible, Action<IPart> build)
         {
-            if (!InHeadless(parent)) return LazyPanel(parent, visible, l => build(PartOf(l)));
-            IPart panel = PanelHeadless(parent);
-            panel.Node.AddVisible(visible);
-            BuildHeadlessWhenShown(panel, build);
+            IPart panel = Panel(parent);
+            Visible(panel, visible);
+            BuildPartWhenShown(panel, build);
             return panel;
         }
 
         /// <summary>
         /// A collapsible section whose contents <paramref name="build"/> makes, on the section's part, the first time it is open:
-        /// <see cref="Section(UIObject, string, bool, Action{Layout}, string)"/> for a view that builds with parts, in either kind of window.
+        /// <see cref="Section(IPart, string, bool, Action{Layout}, string)"/> for a view that builds with parts, in either kind of window.
         /// </summary>
-        public IPart SectionPart(IPart parent, string title, bool open, Action<IPart> build, string key = null)
-        {
-            if (!InHeadless(parent)) return Section(parent, title, open, l => build(PartOf(l)), key);
-            IPart section = SectionHeadless(parent, title, open, key);
-            BuildHeadlessWhenShown(section, build);
-            return section;
-        }
+        public IPart SectionPart(IPart parent, string title, bool open, Action<IPart> build, string key = null) =>
+            SectionPart(parent, title, open, build, key, null);
 
         /// <summary>
         /// <see cref="SectionPart(IPart, string, bool, Action{IPart}, string)"/> with a <paramref name="summary"/> beside the title (read
-        /// each frame: return cached strings), as <see cref="Section(UIObject, string, bool, Action{Layout}, string, Func{string})"/>: in a
+        /// each frame: return cached strings), as <see cref="Section(IPart, string, bool, Action{Layout}, string, Func{string})"/>: in a
         /// headless window a read-out node in the section's header, outside its body.
         /// </summary>
         public IPart SectionPart(IPart parent, string title, bool open, Action<IPart> build, string key, Func<string> summary)
         {
-            if (!InHeadless(parent)) return Section(parent, title, open, l => build(PartOf(l)), key, summary);
-            IPart section = SectionHeadless(parent, title, open, key);
-            if (summary != null) section.Node.Add(SpecKinds.Readout).ReadsValue(summary);
-            BuildHeadlessWhenShown(section, build);
+            SpecNode n = SpecRecorders.Fold(parent, SpecKinds.Section, title, sectionState, key ?? title, open, out _, summary);
+            IPart section = Render(n, new SpecArgs { Open = open, Key = key, Lazy = true });
+            BuildPartWhenShown(section, build);
             return section;
         }
 
-        // builds now if shown, else in the first sync where it is, in its own scope (as BuildWhenShown)
-        void BuildHeadlessWhenShown(IPart part, Action<IPart> build)
+        // builds now if shown, else in the first sync where it is, in its own scope (as BuildWhenShown). A drawn body is shown while its
+        // object is on screen, which TMP needs to set up (a window's root is inactive while it is made; its node says shown)
+        void BuildPartWhenShown(IPart part, Action<IPart> build)
         {
             string scope = NextPanelScope();
             var lazy = new LazyBuild();
             SpecNode body = part.Node.Body;
-            if (lazy.Take(body.Shown))
+            bool Shown() => body.View is UnityEngine.GameObject drawn ? drawn.activeInHierarchy : body.Shown;
+            if (lazy.Take(Shown()))
             {
                 BuildInScope(scope, build, part);
                 return;
             }
             AddSync(() =>
             {
-                if (lazy.Built || !lazy.Take(body.Shown)) return;
+                if (lazy.Built || !lazy.Take(Shown())) return;
                 BuildInScope(scope, build, part);
                 AnyContentsChanged?.Invoke(this);
             });
@@ -275,84 +171,96 @@ namespace KodeKit
         public static CharText LiveText(IPart parent, string template, bool flexible, out IPart cell)
         {
             cell = LiveLabel(parent, template, flexible);
-            if (!InHeadless(parent)) return new CharText(TextOf(cell));
-            var text = new CharText(null);
-            cell.Node.ReadsChars(text.Chars);
-            return text;
+            return new CharText(null, cell.Node.Chars);
         }
 
         // ---- handles on button parts ----
 
         /// <summary>
-        /// <see cref="TitleButton"/> in a drawn window; in a headless one, which has no title bar, a button where it is called in the
-        /// root (call it first and it heads the window's description).
+        /// <see cref="TitleButton"/> in a drawn window; in a headless one, a button of the root marked as its title bar's
+        /// (<see cref="SpecNode.InTitle"/>), which a page draws there.
         /// </summary>
         public IPart TitleButtonPart(string text, Action onClick) =>
-            IsHeadlessWindow ? Button(RootPart, text, onClick) : PartOf(TitleButton(text, onClick));
+            Render(TitleRecorded(text, null, onClick), new SpecArgs { Click = onClick, Title = true });
 
         /// <summary>
-        /// <see cref="IconButton(IPart, UnityEngine.Sprite, Action)"/> in a drawn window; in a headless one, whose buttons have no picture,
-        /// a button named by <paramref name="name"/> (a text or a '#key').
+        /// <see cref="IconButton(IPart, UnityEngine.Sprite, Action)"/> in a drawn window; in a headless one, a button named by
+        /// <paramref name="name"/> (a text or a '#key'), with the icon on its node for a page.
         /// </summary>
-        public static IPart IconButtonPart(IPart parent, UnityEngine.Sprite icon, string name, Action onClick) =>
-            InHeadless(parent) ? Button(parent, name, onClick) : IconButton(parent, icon, onClick);
+        public static IPart IconButtonPart(IPart parent, UnityEngine.Sprite icon, string name, Action onClick)
+        {
+            SpecNode n = SpecRecorders.Button(parent, name, onClick, StyleParts.Button, out _);
+            n.Icon = icon;
+            return Render(n, new SpecArgs { Click = onClick, Icon = icon });
+        }
 
         /// <summary>
-        /// <see cref="TitleIcon"/> in a drawn window; in a headless one, which has no title bar, a button named by
-        /// <paramref name="tooltip"/> (a text or a '#key') where it is called in the root, as <see cref="TitleButtonPart"/>.
+        /// <see cref="TitleIcon"/> in a drawn window; in a headless one, a button named by <paramref name="tooltip"/> (a text or a
+        /// '#key') with the icon on its node, marked as the title bar's as <see cref="TitleButtonPart"/>.
         /// </summary>
         public IPart TitleIconPart(UnityEngine.Sprite icon, string tooltip, Action onClick) =>
-            IsHeadlessWindow ? Button(RootPart, tooltip, onClick) : PartOf(TitleIcon(icon, tooltip, onClick));
+            Render(TitleRecorded(tooltip, icon, onClick), new SpecArgs { Click = onClick, Icon = icon, Title = true });
+
+        // a title-bar button's node: a text, or an icon named by it; in the title row, or in the root of a window that has none
+        SpecNode TitleRecorded(string text, UnityEngine.Sprite icon, Action onClick)
+        {
+            SpecNode n = SpecRecorders.Button(TitleNode ?? Spec.Root, text, onClick, icon != null ? StyleParts.TitleIcon : StyleParts.Button, out _);
+            n.InTitle = true;
+            n.Icon = icon;
+            return n;
+        }
 
         /// <summary>
-        /// A table on <paramref name="model"/>: drawn, its <see cref="TableGrid"/> (<paramref name="grid"/>; the owner calls its
-        /// <see cref="TableGrid.Draw"/> after a model sync); headless, the model's node alone, which the page draws, and
-        /// <paramref name="grid"/> null. Returns the table's part.
+        /// A table on <paramref name="model"/>: its owner syncs the model at its rate, and the table follows each sync. Drawn, it is a
+        /// <see cref="TableGrid"/>, each row with a hover card that <paramref name="rowCard"/> fills (null: none); a page draws the
+        /// model's node. Returns the table's part.
+        /// </summary>
+        public static IPart TableGridPart(IPart parent, TableModel model, Action<int, HoverCard> rowCard = null) =>
+            Render(SpecRecorders.Table(parent, model), new SpecArgs { RowCard = rowCard });
+
+        /// <summary>
+        /// <see cref="TableGridPart(IPart, TableModel, Action{int, HoverCard})"/> with the grid it is drawn as, null in a headless window or
+        /// where a replaced renderer makes none.
         /// </summary>
         public static IPart TableGridPart(IPart parent, TableModel model, out TableGrid grid)
         {
-            if (InHeadless(parent))
-            {
-                grid = null;
-                return SpecRecorders.Table(parent, model);
-            }
-            grid = new TableGrid(UI(parent), model);
-            return PartOf(grid.Root);
+            var args = new SpecArgs();
+            IPart table = Render(SpecRecorders.Table(parent, model), args);
+            grid = args.TableGrid;
+            return table;
         }
 
         /// <summary>
         /// Runs <paramref name="relocalize"/> after a language switch relocalizes a drawn window (<see cref="WindowBehaviour.AddRelocalize"/>);
         /// nothing in a headless window, which its host builds again for the new language.
         /// </summary>
-        public void OnRelocalize(Action relocalize)
+        public void OnRelocalize(Action relocalize) => Behaviour?.AddRelocalize(relocalize);
+
+        // runs apply with the window's theme, now and at each change of it; nothing in a window with no object, which has no theme
+        internal void OnStyle(Action<Theme> apply)
         {
-            if (!IsHeadlessWindow) Behaviour.AddRelocalize(relocalize);
+            if (Behaviour != null) Styled(Root.gameObject, apply);
         }
 
-        /// <summary>A button part's padding (<see cref="Padded(UIButton, int)"/>); its look only, so nothing in a headless window.</summary>
+        /// <summary>A button part's padding.</summary>
         public static IPart Padded(IPart button, int padding = 8)
         {
-            if (!InHeadless(button)) Padded(ObjectOf(button).GetComponent<UIButton>(), padding);
+            button.Node.Padding = padding;
             return button;
         }
 
-        /// <summary>A button part whose role follows a state (<see cref="BindRole(UIButton, Func{ButtonRole})"/>): in a headless window, its node's part.</summary>
+        /// <summary>A button part whose role follows a state (<see cref="BindRole(UIButton, Func{ButtonRole})"/>): its node's part, which its object is painted as.</summary>
         public void BindRole(IPart button, Func<ButtonRole> role)
         {
-            if (!InHeadless(button))
-            {
-                BindRole(ObjectOf(button).GetComponent<UIButton>(), role);
-                return;
-            }
             SpecNode node = button.Node;
             ButtonRole shown = role();
-            node.Part = RolePartName(shown);
+            node.SetRole(RolePartName(shown));
             AddSync(() =>
             {
                 ButtonRole r = role();
                 if (r == shown) return;
                 shown = r;
-                node.Part = RolePartName(r);
+                node.SetRole(RolePartName(r));
             });
         }
 
@@ -360,99 +268,65 @@ namespace KodeKit
         public static void NameButton(IPart button, string name)
         {
             if (button == null || string.IsNullOrEmpty(name)) return;
-            if (InHeadless(button)) button.Node.Name = button.Node.Spec.Commits.NameScope + name;
-            else NameButton(ObjectOf(button), name);
+            button.Node.SetName(button.Node.Spec.Commits.NameScope + name);
         }
 
         /// <summary>
-        /// Takes input on <paramref name="part"/> and all it holds only while <paramref name="enabled"/> holds: a drawn part's
-        /// <c>CanvasGroup</c> (its controls fade with their own disabled look), a headless part's node (its models refuse input).
+        /// Takes input on <paramref name="part"/> and all it holds only while <paramref name="enabled"/> holds: its controls fade
+        /// with their own disabled look, its models refuse input, and the pointer goes through it.
         /// </summary>
         public void EnableWhen(IPart part, Func<bool> enabled)
         {
             if (part == null) throw new ArgumentNullException(nameof(part));
-            if (InHeadless(part))
-            {
-                part.Node.EnableWhen(enabled);
-                return;
-            }
-            UnityEngine.GameObject go = ObjectOf(part);
-            UnityEngine.CanvasGroup group = go.GetComponent<UnityEngine.CanvasGroup>() ?? go.AddComponent<UnityEngine.CanvasGroup>();
-            bool shown = enabled();
-            group.interactable = group.blocksRaycasts = shown;
-            AddSync(() =>
-            {
-                bool on = enabled();
-                if (on == shown) return;
-                shown = on;
-                group.interactable = group.blocksRaycasts = on;
-            });
+            part.Node.GateWhen(enabled, Gate.Group);
         }
 
         /// <summary>
-        /// A control that takes input only while <paramref name="enabled"/> holds, in its skin's disabled look otherwise: a drawn part's
-        /// <c>Selectable</c> (<paramref name="control"/>, else the first one in the part), a headless part's node (its models refuse
-        /// input). Unlike <see cref="EnableWhen"/>, a drawn part gets no <c>CanvasGroup</c>: only that control changes. Pass a row as
-        /// <paramref name="part"/> with the control in it when the control's own part isn't at hand (a field).
+        /// A control that takes input only while <paramref name="enabled"/> holds, in its skin's disabled look otherwise: the part's
+        /// control (<paramref name="control"/>, else the first one in the part), and its node, whose models refuse input. Unlike
+        /// <see cref="EnableWhen"/>, only that control changes its look. Pass a row as <paramref name="part"/> with the control in it
+        /// when the control's own part isn't at hand (a field).
         /// </summary>
         public void Interactable(IPart part, Func<bool> enabled, UnityEngine.UI.Selectable control = null)
         {
             if (part == null) throw new ArgumentNullException(nameof(part));
             if (enabled == null) throw new ArgumentNullException(nameof(enabled));
-            if (InHeadless(part))
-            {
-                part.Node.EnableWhen(enabled);
-                return;
-            }
-            UnityEngine.UI.Selectable s = control != null ? control : ObjectOf(part).GetComponentInChildren<UnityEngine.UI.Selectable>(true);
-            if (s == null) throw new ArgumentException("no Selectable in the part", nameof(part));
-            s.interactable = enabled();
-            AddSync(() =>
-            {
-                bool e = enabled();
-                if (s.interactable != e) s.interactable = e;
-            });
+            part.Node.GateWhen(enabled, Gate.Control, control);
         }
 
         /// <summary>
         /// <see cref="Interactable"/> on every button in <paramref name="part"/> (a drop-down's row, which holds three buttons while it is
-        /// drawn as an arrow selector); a headless part's node.
+        /// drawn as an arrow selector).
         /// </summary>
         public void InteractableAll(IPart part, Func<bool> enabled)
         {
             if (part == null) throw new ArgumentNullException(nameof(part));
-            if (InHeadless(part))
-            {
-                part.Node.EnableWhen(enabled);
-                return;
-            }
-            foreach (UIButton b in ObjectOf(part).GetComponentsInChildren<UIButton>(true))
-                Interactable(part, enabled, b.GetComponent<UnityEngine.UI.Button>());
+            if (enabled == null) throw new ArgumentNullException(nameof(enabled));
+            part.Node.GateWhen(enabled, Gate.Buttons);
         }
 
-        /// <summary>A label part's text flush right in its cell (a read-out's value); its look only, so nothing in a headless window.</summary>
+        /// <summary>A label part's text flush right in its cell (a read-out's value).</summary>
         public static IPart AlignRight(IPart label)
         {
-            if (!InHeadless(label)) TextOf(label).alignment = TMPro.TextAlignmentOptions.Right;
+            label.Node.Align = TableAlignment.Right;
             return label;
         }
 
-        /// <summary>A label part's text centred in its cell (a title over a list); its look only, so nothing in a headless window.</summary>
+        /// <summary>A label part's text centred in its cell (a title over a list).</summary>
         public static IPart AlignCenter(IPart label)
         {
-            if (!InHeadless(label)) TextOf(label).alignment = TMPro.TextAlignmentOptions.Center;
+            label.Node.Align = TableAlignment.Center;
             return label;
         }
 
         /// <summary>
-        /// Shows a label part's text only while <paramref name="visible"/> holds, its cell keeping its place in a drawn window (a live or
-        /// bound label's text inside its fixed cell); in a headless window, the label's node.
+        /// Shows a label part's text only while <paramref name="visible"/> holds, its cell keeping its place (a live or bound label's
+        /// text inside its fixed cell).
         /// </summary>
         public void VisibleText(IPart label, Func<bool> visible)
         {
             if (label == null) throw new ArgumentNullException(nameof(label));
-            if (InHeadless(label)) label.Node.AddVisible(visible);
-            else Visible(TextOf(label).gameObject, visible);
+            label.Node.ShowWhen(visible, true);
         }
 
         /// <summary>Whether a part is shown now, read each frame: a drawn one's object is active in the hierarchy, a headless one's node is shown.</summary>
@@ -469,64 +343,81 @@ namespace KodeKit
         }
 
         /// <summary>
-        /// Whether a section or group part is open now, read each frame: a drawn one's body is active, a headless one's fold is open.
+        /// Whether a section or group part is open now, read each frame: its fold is open, whether or not the section itself is shown. A
+        /// part that doesn't fold is open while its body's conditions hold.
         /// </summary>
         public static Func<bool> OpenOf(IPart section)
         {
             if (section == null) throw new ArgumentNullException(nameof(section));
-            if (InHeadless(section))
-            {
-                SpecNode n = section.Node;
-                if (n.Model is FoldModel fold) return () => fold.IsOpen;
-                SpecNode body = n.Body;
-                return () => body.VisibleNow;
-            }
-            UnityEngine.GameObject go = UI(section).gameObject;
-            return () => go.activeSelf;
+            SpecNode n = section.Node;
+            if (n.Model is FoldModel fold) return () => fold.IsOpen;
+            SpecNode body = n.Body;
+            return () => body.VisibleNow;
         }
 
         /// <summary>
         /// A drop-down on a part (<see cref="ComboBox"/>): in a drawn window the combo, handed out as <paramref name="box"/> for its
         /// options; in a headless one its node, with a <see cref="ComboModel"/> on <paramref name="entries"/>, and <paramref name="box"/>
-        /// null. <paramref name="enabled"/>: the combo takes input only while it holds (<see cref="ComboBox.Enabled"/>).
+        /// null (as it is when a replaced renderer draws no <see cref="ComboBox"/>). <paramref name="enabled"/>: the combo takes input only while it holds (<see cref="ComboBox.Enabled"/>).
+        /// <paramref name="group"/>: each entry's group, shown as headings (<see cref="ComboBox.Group"/>); <paramref name="filter"/>: a
+        /// filter field over the entries; <paramref name="keys"/>: more words the filter matches per entry (<see cref="ComboBox.Keys"/>,
+        /// the drawn list's).
         /// </summary>
         public IPart Combo(IPart parent, Func<int> get, Action<int> set, Func<string[]> entries, out ComboBox box, string name = null,
-            Func<bool> enabled = null, bool flexible = true, Func<int, UnityEngine.Color> dots = null)
+            Func<bool> enabled = null, bool flexible = true, Func<int, UnityEngine.Color> dots = null, Func<int, string> group = null,
+            bool filter = false, Func<string[]> keys = null)
         {
-            if (InHeadless(parent))
+            SpecNode n = Placed(SpecRecorders.Combo(parent, get, set, entries, name, out ComboModel model), flexible);
+            if (enabled != null) n.EnableWhen(enabled);
+            if (group != null) model.Group = group;
+            if (filter) model.Filterable = true;
+            var args = new SpecArgs
             {
-                box = null;
-                SpecNode n = SpecRecorders.Combo(parent, get, set, entries, name, out _);
-                if (enabled != null) n.EnableWhen(enabled);
-                return n;
-            }
-            box = new ComboBox(this, UI(parent), get, set, entries, flexible, dots, name) { Enabled = enabled };
-            return PartOf(box.Button);
+                Int = ValueBinding.Of(get, set), Entries = entries, Flexible = flexible, Dots = dots, Enabled = enabled, GroupOf = group, Filter = filter, Keys = keys
+            };
+            IPart drawn = Render(n, args);
+            box = args.ComboBox;
+            return drawn;
+        }
+
+        /// <summary>
+        /// A stepper (<see cref="Stepper(IPart, Func{string}, Action{string}, Action{double}, Func{double}, float, Func{bool}, bool, string)"/>)
+        /// whose typed value takes effect when the edit ends: <paramref name="typed"/> runs then, if the text is valid. In a drawn field
+        /// that is the end of the edit (Enter, or the field loses focus), as a commit of the stepper's target, so the undo stack sees
+        /// the state before and after it and the typing itself is no undo step. In a headless one a set is the whole edit, and
+        /// <paramref name="typed"/> runs in the same commit.
+        /// </summary>
+        public IPart StepperTyped(IPart parent, Func<string> text, Action<string> setText, Action<double> add, Func<double> step, float width,
+            Func<bool> valid, bool repeat, Action typed)
+        {
+            if (typed == null) throw new ArgumentNullException(nameof(typed));
+            SpecNode node = null;
+            IPart stepper = Stepper(parent, text, s =>
+            {
+                setText(s);
+                // with no field drawn no edit ends: the set is the whole edit
+                if (node != null && node.View == null && (valid == null || valid())) typed();
+            }, add, step, width, valid, repeat);
+            node = stepper.Node;
+            var target = (CommitTarget<string>)TargetOf(stepper);
+            node.OnEditEnd(() =>
+            {
+                if (valid == null || valid()) target.Apply(text(), t => typed(), Source(ChangeSource.Keyboard));
+            });
+            return stepper;
         }
 
         /// <summary>A button part whose text follows <paramref name="text"/> (read each frame: return cached strings).</summary>
         public IPart BoundButton(IPart parent, Func<string> text, Action click, bool flexible = false)
         {
-            if (InHeadless(parent))
-            {
-                IPart b = SpecRecorders.Button(parent, text(), click, StyleParts.Button, out _);
-                SpecNode node = b.Node;
-                AddSync(() =>
-                {
-                    string s = text();
-                    if (!ReferenceEquals(s, node.Text)) node.Text = s;
-                });
-                return b;
-            }
             IPart part = Button(parent, text(), click, flexible);
-            UIButton button = ObjectOf(part).GetComponent<UIButton>();
             string last = text();
             AddSync(() =>
             {
                 string s = text();
                 if (s == last) return;
                 last = s;
-                button.Text(s);
+                SetRawText(part, s);
             });
             return part;
         }

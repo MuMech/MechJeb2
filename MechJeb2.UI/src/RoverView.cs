@@ -1,10 +1,6 @@
 using System;
 using KodeKit;
 using KodeKit.Headless;
-using KodeUI;
-using TMPro;
-using UnityEngine;
-using UnityEngine.UI;
 
 namespace MuMech.UI
 {
@@ -104,52 +100,15 @@ namespace MuMech.UI
         /// </summary>
         public static IPart DynButton(KodeWindow w, IPart parent, Func<string> text, Action click, float width, bool flexible = false)
         {
-            string shown = text();
-            IPart part = KodeWindow.Button(parent, shown, click, flexible);
-            if (KodeWindow.InHeadless(part))
-            {
-                // the node's text and tip follow the text shown (the width is the drawn cell's look)
-                SpecNode node = part.Node;
-                node.ReadsTip(() => TooltipTexts.For(shown));
-                w.AddSync(() =>
-                {
-                    string s = text();
-                    if ((object)s == shown || s == shown) return;
-                    shown = s;
-                    node.Text = KodeWindow.Loc(s);
-                });
-                w.OnRelocalize(() => node.Text = KodeWindow.Loc(shown));
-                return part;
-            }
-            UIButton b = KodeWindow.ObjectOf(part).GetComponent<UIButton>();
-            if (width > 0) b.PreferredWidth(width);
-            TMP_Text label = b.GetComponentInChildren<TMP_Text>();
-            label.raycastTarget = true;
-            Tooltips.Add(label.gameObject, () => TooltipTexts.For(shown));
-            w.AddSync(() =>
-            {
-                string s = text();
-                if ((object)s == shown || s == shown) return;
-                shown = s;
-                b.Text(KodeWindow.Loc(s));
-            });
-            // after the label's own relocalize, which puts back the first text's key
-            w.Behaviour.AddRelocalize(() => b.Text(KodeWindow.Loc(shown)));
-            return part;
+            return w.KeyedButton(parent, text, click, width, flexible);
         }
 
         /// <summary>A button with left-aligned text whose colour follows a state (MechJeb's green "active" button style).</summary>
-        public static UIButton StateButton(KodeWindow w, IPart parent, string text, Action click, Func<bool> active, bool flexible = true)
+        public static IPart StateButton(KodeWindow w, IPart parent, string text, Action click, Func<bool> active, bool flexible = true)
         {
-            IPart part = KodeWindow.Button(parent, text, click, flexible);
-            // in a headless window: the button's node (its tone and alignment are its look)
-            if (KodeWindow.InHeadless(part)) return null;
-            UIButton b = KodeWindow.ObjectOf(part).GetComponent<UIButton>();
-            b.Content.ChildAlignment(TextAnchor.MiddleLeft);
-            TMP_Text label = b.GetComponentInChildren<TMP_Text>();
-            label.alignment = TextAlignmentOptions.Left;
-            w.ToneText(label, () => active() ? KodeWindow.Tone.Good : KodeWindow.Tone.Normal, true);
-            return b;
+            IPart part = KodeWindow.AlignLeft(KodeWindow.Button(parent, text, click, flexible));
+            w.ToneText(part, () => active() ? KodeWindow.Tone.Good : KodeWindow.Tone.Normal, true);
+            return part;
         }
 
         // ---- registry items (InfoItems) ----

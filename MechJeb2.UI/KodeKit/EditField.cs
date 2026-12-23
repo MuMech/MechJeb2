@@ -241,27 +241,42 @@ namespace KodeKit
         public static TMP_InputField Field(KodeWindow w, Headless.IPart parent, Func<string> get, Action<string> set, float width,
             Func<bool> valid = null, float fontSize = 14, string label = null, FieldKind kind = FieldKind.Number, Headless.NumberRange range = null)
         {
-            // a headless window: the field's node, its model and target (Headless.SpecRecorders.Field); no input field to return
-            if (KodeWindow.InHeadless(parent))
-            {
-                Headless.SpecRecorders.Field(parent, get, set, valid, label, range);
-                return null;
-            }
-            return Field(w, KodeWindow.UI(parent), get, set, width, valid, fontSize, label, kind, range);
+            Headless.SpecNode node = Headless.SpecRecorders.Field(parent, get, set, valid, label, range);
+            // a number lines up on the right of its field, any other text on the left
+            node.Align = kind == FieldKind.Number ? Headless.TableAlignment.Right : (Headless.TableAlignment?)null;
+            return InputOf(Part(node, get, set, width, valid, kind, range));
         }
+
+        /// <summary>The input field of a field's part (null: none, as in a headless window, whose fields are nodes only).</summary>
+        public static TMP_InputField InputOf(Headless.IPart field)
+        {
+            GameObject go = KodeWindow.ObjectOf(field);
+            return go != null ? go.GetComponentInChildren<TMP_InputField>(true) : null;
+        }
+
+        // a field's node drawn with what its factory was given
+        internal static Headless.IPart Part(Headless.SpecNode node, Func<string> get, Action<string> set, float width, Func<bool> valid, FieldKind kind,
+            Headless.NumberRange range) =>
+            KodeWindow.Render(node, new SpecArgs { Text = Headless.ValueBinding.Of(get, set), Width = width, Valid = valid, FieldKind = kind, Range = range });
 
         /// <summary>
         /// The same field in a uGUI object (<see cref="Field(KodeWindow, Headless.IPart, Func{string}, Action{string}, float, Func{bool}, float, string, FieldKind, Headless.NumberRange)"/>).
         /// </summary>
         public static TMP_InputField Field(KodeWindow w, UIObject parent, Func<string> get, Action<string> set, float width,
-            Func<bool> valid = null, float fontSize = 14, string label = null, FieldKind kind = FieldKind.Number, Headless.NumberRange range = null)
+            Func<bool> valid = null, float fontSize = 14, string label = null, FieldKind kind = FieldKind.Number, Headless.NumberRange range = null) =>
+            FieldFrom(w, parent, get, set, width, valid, label, kind, range, null);
+
+        // from: the node it is drawn from (its recorder made its target and named it); null: its node is recorded here. The model is made
+        // here either way, with the input field's session: it takes the recorder's place on the node and its target
+        internal static TMP_InputField FieldFrom(KodeWindow w, UIObject parent, Func<string> get, Action<string> set, float width,
+            Func<bool> valid, string label, FieldKind kind, Headless.NumberRange range, Headless.SpecNode from)
         {
-            label = label ?? KodeWindow.LabelBefore(parent);
-            Headless.CommitTarget<string> target = w.Target("Field", get, set);
+            label = from != null ? from.Target.Label : label ?? KodeWindow.LabelBefore(parent);
+            Headless.CommitTarget<string> target = w.TargetOf(from, "Field", get, set);
             TMP_InputField f = range != null
-                ? NumberField(w, parent, target, get, width, kind, range)
+                ? NumberField(w, parent, target, get, width, kind, range, from)
                 : Field(w, parent, target, width, kind, (begin, end) =>
-                    new Headless.TextFieldModel(get, target.Set, Headless.TextCommit.AsTyped, null, valid, null, null, begin, end));
+                    new Headless.TextFieldModel(get, target.Set, Headless.TextCommit.AsTyped, null, valid, null, null, begin, end), from: from);
             w.LabelTarget(target, label);
             // named after it was built: its node takes the name
             KodeKit.Headless.SpecNode node = w.NodeOf(f.gameObject);
@@ -272,7 +287,7 @@ namespace KodeKit
         // a field drawing a NumberModel, as the time field draws its model: the text field written as typed hands each text to the number
         // model, which writes a number in the range and holds any other text; Enter on that keeps the edit open
         static TMP_InputField NumberField(KodeWindow w, UIObject parent, Headless.CommitTarget<string> target, Func<string> get, float width,
-            FieldKind kind, Headless.NumberRange range)
+            FieldKind kind, Headless.NumberRange range, Headless.SpecNode from)
         {
             Headless.NumberModel number = null;
             bool entered = false;
@@ -298,7 +313,7 @@ namespace KodeKit
                 if (how == Headless.TextEditEnd.Cancelled) number.Cancel(source);
                 else if (enter) number.Submit(source);
                 else number.Leave(source);
-            });
+            }, from: from);
             input.onSubmit.AddListener(_ => entered = true);
             w.AddSync(() =>
             {
@@ -314,11 +329,15 @@ namespace KodeKit
         /// The field on a commit target of its owner (a stepper's, an inline edit's), drawing the model <paramref name="make"/> builds
         /// with the field's session hooks (focus to the end of the edit is one commit of <paramref name="target"/>). Typing goes to the
         /// model with the Keyboard source; Enter, Escape and a focus loss end its edit. <paramref name="ended"/> hears every end.
-        /// <paramref name="kind"/> lines its text up (<see cref="Align"/>).
+        /// <paramref name="kind"/> lines its text up (<see cref="Align"/>). <paramref name="from"/>: the node it is drawn from (its recorder
+        /// made it with <paramref name="target"/>), which takes the model made here; null: its node is recorded here.
         /// </summary>
         internal static TMP_InputField Field(KodeWindow w, UIObject parent, Headless.CommitTarget target, float width, FieldKind kind,
-            Func<Action, Action, Headless.TextFieldModel> make, Action<Headless.TextEditEnd> ended = null, PendingText pending = null)
+            Func<Action, Action, Headless.TextFieldModel> make, Action<Headless.TextEditEnd> ended = null, PendingText pending = null,
+            Headless.SpecNode from = null)
         {
+            // the recorder's model has no edit session: the one made below takes its place
+            if (from != null) target.Model = null;
             UIInputField f = parent.Add<UIInputField>();
             f.Finish();
             f.PreferredSize(width, 22);
@@ -401,7 +420,8 @@ namespace KodeKit
             shown.Model = model;
             BindField(w, f, input, model, target.Model, fieldPart);
             // the field's node: its target's kind and model (a number field's is the number model, set by now)
-            w.Record(parent, f.gameObject, target.Kind, target.Model, Headless.StyleParts.Field, target: target);
+            if (from != null) from.Model = target.Model;
+            w.Recorded(from, parent, f.gameObject, target.Kind, target.Model, Headless.StyleParts.Field, target: target);
 
             bool pushing = false;
             // shows a text the model holds without handing it back to the model

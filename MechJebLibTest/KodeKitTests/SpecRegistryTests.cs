@@ -51,6 +51,20 @@ namespace MechJebLibTest.KodeKitTests
         public void EveryNamedKindIsDrawnOrSaysWhyNot()
         {
             Assert.Empty(SpecKinds.Drawn.Where(SpecKinds.NotDrawn.ContainsKey));
+            // the containers with a handle or a view of their own are drawn from their node as the plain ones are
+            foreach (string kind in new[] { SpecKinds.Meter, SpecKinds.Bar, SpecKinds.Columns, SpecKinds.Scroll, SpecKinds.Split, "Form" })
+                Assert.Contains(kind, SpecKinds.Drawn);
+            // a widget whose class or view the factory hands out is drawn from its node too
+            foreach (string kind in new[] { "ComboBox", "InlineEdit", "TimeField", "RangeSlider", "ColorPicker" }) Assert.Contains(kind, SpecKinds.Drawn);
+            // a table is drawn from its model's node, a virtual list and a tree from their list's
+            Assert.Contains(SpecKinds.Table, SpecKinds.Drawn);
+            Assert.Contains(SpecKinds.List, SpecKinds.Drawn);
+            // a graph, a timeline, a node canvas and a 3D figure are drawn from their canvas's node
+            Assert.Contains(SpecKinds.Canvas, SpecKinds.Drawn);
+            // a master-detail's list is drawn from its choice's node; what is left is the root and the widgets of their own
+            Assert.Contains("MasterDetail", SpecKinds.Drawn);
+            Assert.Equal(new[] { SpecKinds.Custom, SpecKinds.Window }, SpecKinds.NotDrawn.Keys.OrderBy(k => k));
+            Assert.Equal(new[] { "LineGraph", "LiveLabel", "OrbitInput" }, SpecKinds.NotRouted.Keys.OrderBy(k => k));
             foreach (string kind in SpecKinds.Named.Where(SpecKinds.IsBuiltIn))
                 Assert.True(SpecKinds.Drawn.Contains(kind) || SpecKinds.NotDrawn.ContainsKey(kind), kind + " is neither drawn nor said why not");
             foreach (KeyValuePair<string, string> e in SpecKinds.NotDrawn) Assert.False(string.IsNullOrWhiteSpace(e.Value), e.Key);

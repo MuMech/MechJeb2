@@ -52,8 +52,15 @@ namespace MuMech
             return new PlanEditor(Psgs.LogicalPlan?.Plan ?? new LogicalPlan(), VacStats, Psgs.MinDeltaV, flown);
         }
 
+        /// <summary>Whether the minimum altitude can be turned on or changed: the plan isn't locked and has something to hold above it.</summary>
+        internal bool CanSetMinAltitude(PlanEditor editor) => CanEdit && editor.CanHoldMinRadius;
+
         /// <summary>Keeps editor's plan as the vessel's own, edited plan.</summary>
-        public void Apply(PlanEditor editor) => Launch.SetEditedPlan(editor.Plan());
+        public void Apply(PlanEditor editor)
+        {
+            editor.MinRadius = Psgs.MinRadius;
+            Launch.SetEditedPlan(editor.Plan());
+        }
 
         /// <summary>Forgets the edits: the plan is the default one again, every burn guided with no coast.</summary>
         public void ResetPlan() => Launch.ResetPlan();

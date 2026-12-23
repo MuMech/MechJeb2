@@ -39,7 +39,7 @@ namespace MechJebLibTest.KodeKitTests
                 typeof(InlineEditModel), typeof(TimeFieldModel), typeof(ComboModel), typeof(ToggleGroupModel), typeof(SliderModel),
                 typeof(RangeSliderModel), typeof(ColorModel), typeof(FormModel), typeof(ListEdits), typeof(ButtonModel), typeof(FoldModel),
                 typeof(GaugeModel), typeof(PipsModel), typeof(TableModel), typeof(SplitModel), typeof(ScrollAreaModel), typeof(CanvasModel),
-                typeof(DialogModel)
+                typeof(DialogModel), typeof(OrbitModel)
             };
             var missing = new List<string>();
             foreach (Type t in models)
@@ -453,5 +453,13 @@ namespace MechJebLibTest.KodeKitTests
                 AgentKinds.Unregister("agent-test-model-dial");
             }
         }
+
+        [Theory]
+        [InlineData(" <b>Go</b> <color=#FF8800>now</color><#80FF00>!", "Go now!")]
+        [InlineData("limit < 1 ° to 3 >", "limit < 1 ° to 3 >")]
+        [InlineData("a <b <i>x</i>", "a <b x")]
+        [InlineData("ends <", "ends <")]
+        [InlineData(null, "")]
+        public void ACleanTextKeepsALessThanSignThatOpensNoTag(string text, string clean) => Assert.Equal(clean, AgentControl.Clean(text));
     }
 }

@@ -55,13 +55,18 @@ namespace KodeKit
 
         public Headless.TableModel Model => model;
 
-        public TableGrid(UIObject parent, Headless.TableModel model)
+        /// <summary>A grid on <paramref name="model"/> in <paramref name="parent"/>: its owner calls <see cref="Draw"/> after each sync of the model.</summary>
+        public TableGrid(UIObject parent, Headless.TableModel model) : this(parent, model, null)
+        {
+        }
+
+        // from: the node it is drawn from (its recorder made it); null: its node is recorded here
+        internal TableGrid(UIObject parent, Headless.TableModel model, Headless.SpecNode from)
         {
             this.model = model;
-            Root = KodeWindow.Row(parent);
+            Root = KodeWindow.BuildRow(parent);
             // the row of columns is the table's node (no window is at hand here: found from the parent); the cells nest in it
-            KodeWindow.UnrecordIn(parent, Root.gameObject);
-            KodeWindow.RecordIn(parent, Root.gameObject, KodeKit.Headless.SpecKinds.Table, model);
+            KodeWindow.RecordedIn(from, parent, Root.gameObject, KodeKit.Headless.SpecKinds.Table, model);
             // columns at the top: a row's default centres them, so one shorter than the others would sit half a row lower
             Root.Spacing(0).ChildAlignment(TextAnchor.UpperLeft);
             // the grid has no scroll: in a parent shorter than its rows (a split's panel) it keeps their height and the parent clips
@@ -305,6 +310,17 @@ namespace KodeKit
         {
             public RowHover(int row) => Row = row;
             public int Row { get; }
+        }
+
+        /// <summary>Draws the model after each of its syncs, until the grid is destroyed (a table drawn from its node: its owner only syncs the model).</summary>
+        internal void DrawWhenSynced()
+        {
+            void OnSynced()
+            {
+                if (Root == null) model.Synced -= OnSynced;
+                else Draw();
+            }
+            model.Synced += OnSynced;
         }
 
         /// <summary>

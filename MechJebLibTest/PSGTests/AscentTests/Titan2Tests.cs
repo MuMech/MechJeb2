@@ -9,6 +9,7 @@ using MechJebLib.Primitives;
 using MechJebLib.PSG;
 using Xunit;
 using static MechJebLib.Utils.Statics;
+using static System.Math;
 
 namespace MechJebLibTest.PSGTests.AscentTests
 {
@@ -613,6 +614,146 @@ namespace MechJebLibTest.PSGTests.AscentTests
                .AddStage(32758.6353093992, 6384.144733613521, 456100.006103516, 315.000112652779, 3, 3)
                .Initial(r0, v0, r0.normalized, t0, mu, rbody)
                .SetTarget(PeR, ApR, PeR, incT, Deg2Rad(270), 0, 0, false, true, false)
+               .Build();
+
+            ascent.Run();
+
+            Optimizer psg = ascent.GetOptimizer() ?? throw new Exception("null optimizer");
+            using Solution solution = (psg.Solution ?? throw new Exception("null solution")).DeNormalized();
+
+            (V3 rf, V3 vf) = solution.TerminalStateVectors();
+
+            (double smaf, double eccf, double incf, double lanf, double argpf, double tanof, _) =
+                Astro.KeplerianFromStateVectors(mu, rf, vf);
+
+            solution.R(0).ShouldEqual(r0, 1e-6);
+            solution.V(0).ShouldEqual(v0, 1e-6);
+            solution.M(0).ShouldEqual(157355.487476332, 1e-6);
+
+            solution.Vgo(0).ShouldEqual(9334.0379052112639, 1e-3);
+            solution.U(0).normalized.ShouldEqual(new V3(0.67311315112262493, 0.64198533000545521, 0.36711513431559445), 1e-2);
+
+            psg.PrimalFeasibility.ShouldBeZero(1e-5);
+
+            solution.OptimizeKSPStage().ShouldEqual(3);
+            solution.TerminalKSPStage().ShouldEqual(3);
+            solution.TerminalMJPhase().ShouldEqual(3);
+            solution.CoastKSPStage().ShouldEqual(-1);
+            solution.IndexForKSPStage(4, false).ShouldEqual(0);
+            solution.IndexForKSPStage(3, false).ShouldEqual(1);
+            solution.IndexForKSPStage(3, true).ShouldEqual(-1);
+
+            smaf.ShouldEqual(8616511.1913318466, 1e-6);
+            eccf.ShouldEqual(0.23913520746130185, 1e-6);
+            incf.ShouldEqual(incT, 1e-6);
+            lanf.ShouldEqual(Deg2Rad(270), 1e-2);
+            argpf.ShouldEqual(1.6625138637074874, 1e-2);
+            ClampPi(tanof).ShouldEqual(0.095809701921327317, 1e-2);
+        }
+
+        // The two below aim at low inclinations, where the inclination row and Kepler4Argp's eccentricity rows have to be divided
+        // by sin(incT) for the optimizer to get anywhere: without it these take over a thousand iterations, or time out.
+
+        // a dogleg from 1 degree of latitude down to 0.1 degrees of inclination, just above where it counts as equatorial
+        [Fact]
+        public void Kepler3LowInclinationDogleg()
+        {
+            double lat = Deg2Rad(1.0);
+            double PeR = 6.371e+6 + 185e+3;
+            double ApR = 6.371e+6 + 4306022;
+            double rbody = 6.371e+6;
+            double incT = Deg2Rad(0.1);
+            double mu = 3.986004418e+14;
+            V3 r0 = rbody * new V3(Cos(lat), 0, Sin(lat));
+            var v0 = new V3(0, 464.58 * Cos(lat), 0);
+
+            Ascent ascent = Ascent.Builder()
+               .AddStage(157355.487476332, 40267.56108456338, 2340000, 301.817977905273, 4, 4)
+               .AddStage(32758.6353093992, 6384.144733613521, 456100.006103516, 315.000112652779, 3, 3)
+               .Initial(r0, v0, r0.normalized, 0, mu, rbody)
+               .SetTarget(PeR, ApR, PeR, incT, 0, 0, 0, false, false, false)
+               .Build();
+
+            ascent.Run();
+
+            Optimizer psg = ascent.GetOptimizer() ?? throw new Exception("null optimizer");
+            using Solution solution = (psg.Solution ?? throw new Exception("null solution")).DeNormalized();
+
+            (V3 rf, V3 vf) = solution.TerminalStateVectors();
+
+            (double smaf, double eccf, double incf, _, _, _, _) = Astro.KeplerianFromStateVectors(mu, rf, vf);
+
+            psg.PrimalFeasibility.ShouldBeZero(1e-5);
+            Assert.InRange(psg.Iterations, 1, 200);
+
+            solution.Tgo(0).ShouldEqual(330.17860224122268, 1e-5);
+
+            Astro.PeriapsisFromKeplerian(smaf, eccf).ShouldEqual(PeR, 1e-6);
+            Astro.ApoapsisFromKeplerian(smaf, eccf).ShouldEqual(ApR, 1e-6);
+            incf.ShouldEqual(incT, 1e-6);
+        }
+
+        // 1 degree of inclination from KSC's latitude, with the periapsis 20 degrees short of where the rocket would put it
+        [Fact]
+        public void Kepler4ArgpLowInclination()
+        {
+            double lat = Deg2Rad(0.0972);
+            double PeR = 6.371e+6 + 185e+3;
+            double ApR = 6.371e+6 + 4306022;
+            double rbody = 6.371e+6;
+            double incT = Deg2Rad(1.0);
+            double argpT = Deg2Rad(350);
+            double mu = 3.986004418e+14;
+            V3 r0 = rbody * new V3(Cos(lat), 0, Sin(lat));
+            var v0 = new V3(0, 464.58 * Cos(lat), 0);
+
+            Ascent ascent = Ascent.Builder()
+               .AddStage(157355.487476332, 40267.56108456338, 2340000, 301.817977905273, 4, 4)
+               .AddStage(32758.6353093992, 6384.144733613521, 456100.006103516, 315.000112652779, 3, 3)
+               .Initial(r0, v0, r0.normalized, 0, mu, rbody)
+               .SetTarget(PeR, ApR, PeR, incT, 0, argpT, 0, false, false, true)
+               .Build();
+
+            ascent.Run();
+
+            Optimizer psg = ascent.GetOptimizer() ?? throw new Exception("null optimizer");
+            using Solution solution = (psg.Solution ?? throw new Exception("null solution")).DeNormalized();
+
+            (V3 rf, V3 vf) = solution.TerminalStateVectors();
+
+            (double smaf, double eccf, double incf, double lanf, double argpf, _, _) = Astro.KeplerianFromStateVectors(mu, rf, vf);
+
+            psg.PrimalFeasibility.ShouldBeZero(1e-5);
+            Assert.InRange(psg.Iterations, 1, 200);
+
+            solution.Tgo(0).ShouldEqual(329.46172432788313, 1e-5);
+
+            Astro.PeriapsisFromKeplerian(smaf, eccf).ShouldEqual(PeR, 1e-6);
+            Astro.ApoapsisFromKeplerian(smaf, eccf).ShouldEqual(ApR, 1e-6);
+            incf.ShouldEqual(incT, 1e-6);
+            argpf.ShouldEqual(argpT, 1e-6);
+            // not a target: where the optimizer puts it
+            lanf.ShouldEqual(0.2568425708540365, 1e-2);
+        }
+
+        // Kepler5Elliptical with the LAN free: its LAN is where the rocket goes by itself, so this is the same trajectory
+        [Fact]
+        public void Kepler4ArgpElliptical()
+        {
+            var r0 = new V3(5593203.65707947, 0, 3050526.81522927);
+            var v0 = new V3(0, 407.862893197274, 0);
+            double t0 = 0;
+            double PeR = 6.371e+6 + 185e+3;
+            double ApR = 6.371e+6 + 4306022;
+            double rbody = 6.371e+6;
+            double incT = Deg2Rad(28.608);
+            double mu = 3.986004418e+14;
+
+            Ascent ascent = Ascent.Builder()
+               .AddStage(157355.487476332, 40267.56108456338, 2340000, 301.817977905273, 4, 4)
+               .AddStage(32758.6353093992, 6384.144733613521, 456100.006103516, 315.000112652779, 3, 3)
+               .Initial(r0, v0, r0.normalized, t0, mu, rbody)
+               .SetTarget(PeR, ApR, PeR, incT, 0, 1.6625138637074874, 0, false, false, true)
                .Build();
 
             ascent.Run();
@@ -1354,6 +1495,83 @@ namespace MechJebLibTest.PSGTests.AscentTests
             eccf.ShouldEqual(0, 1e-5);
             incf.ShouldEqual(incT, 1e-5);
             lanf.ShouldEqual(Deg2Rad(270), 1e-2);
+        }
+
+        // CircularCoastWithinStage's rocket, its coast and last burn held above minRadius
+        private static Ascent CircularCoastAbove(double minRadius)
+        {
+            const double R_BODY = 6.371e+6, R_T = R_BODY + 185e+3;
+            var r0 = new V3(5593203.65707947, 0, 3050526.81522927);
+
+            return Ascent.Builder()
+               .AddStage(157355.487476332, 40267.56108456338, 2340000, 301.817977905273, 4, 4)
+               .AddStage(32758.6353093992, 6384.144733613521, 456100.006103516, 315.000112652779, 3, 3)
+               .AddCoast(32758.6353093992, 6384.144733613521, 0, 450, 3, 3, massContinuity: true, minRadius: minRadius)
+               .AddStage(32758.6353093992, 6384.144733613521, 456100.006103516, 315.000112652779, 3, 3, massContinuity: true, minRadius: minRadius)
+               .Initial(r0, new V3(0, 407.862893197274, 0), r0.normalized, 0, 3.986004418e+14, R_BODY)
+               .SetTarget(R_T, R_T, R_T, Deg2Rad(28.608), Deg2Rad(270), 0, 0, false, false, false)
+               .Build();
+        }
+
+        // the coast starts at 46.6 km and climbs from there, so a limit under that is never reached and changes nothing
+        [Fact]
+        public void MinRadiusUnderThePathChangesNothing()
+        {
+            Ascent ascent = CircularCoastAbove(6.371e+6 + 40e+3);
+            ascent.Run();
+
+            Optimizer psg = ascent.GetOptimizer() ?? throw new Exception("null optimizer");
+            using Solution solution = (psg.Solution ?? throw new Exception("null solution")).DeNormalized();
+
+            // CircularCoastWithinStage's pins
+            psg.PrimalFeasibility.ShouldBeZero(1e-5);
+            solution.Tgo(solution.T0, 1).ShouldEqual(153.53757758636579, 1e-2);
+            solution.Tgo(solution.T0, 2).ShouldEqual(449.99973855863101, 1e-2);
+            solution.Vgo(0).ShouldEqual(8101.193073142621, 1e-3);
+        }
+
+        // A limit over the path raises the coast to it, for more delta-v, and a re-solve after staging, warm started from that
+        // solution on other scales, holds the same limit and lands on the same trajectory.
+        [Fact]
+        public void MinRadiusOverThePathRaisesIt()
+        {
+            const double R_BODY = 6.371e+6, R_T = R_BODY + 185e+3, MIN_R = R_BODY + 145e+3;
+
+            Ascent ascent = CircularCoastAbove(MIN_R);
+            ascent.Run();
+
+            Optimizer psg = ascent.GetOptimizer() ?? throw new Exception("null optimizer");
+            using Solution solution = (psg.Solution ?? throw new Exception("null solution")).DeNormalized();
+
+            psg.PrimalFeasibility.ShouldBeZero(1e-5);
+            // the burn before the coast isn't held, and flies up through the limit
+            solution.State(1, solution.StartTime(1)).R.magnitude.ShouldBeLessThan(MIN_R);
+            MinRadiusChecks.LowestHeld(solution, 2, true).ShouldEqual(MIN_R, 1e-7);
+            MinRadiusChecks.LowestHeld(solution, 3, false).ShouldBeGreaterThan(MIN_R);
+            solution.Vgo(0).ShouldEqual(8305.263, 1e-3);
+
+            // just after the stage 4 burnout at ~148s
+            const double T1 = 160;
+            double m1 = solution.M(T1);
+
+            Ascent ascent2 = Ascent.Builder()
+               .AddStage(m1, 6384.144733613521, 456100.006103516, 315.000112652779, 3, 3)
+               .AddCoast(m1, 6384.144733613521, 0, 450, 3, 3, massContinuity: true, minRadius: MIN_R)
+               .AddStage(m1, 6384.144733613521, 456100.006103516, 315.000112652779, 3, 3, massContinuity: true, minRadius: MIN_R)
+               .Initial(solution.R(T1), solution.V(T1), solution.U(T1).normalized, T1, 3.986004418e+14, R_BODY)
+               .SetTarget(R_T, R_T, R_T, Deg2Rad(28.608), Deg2Rad(270), 0, 0, false, false, false)
+               .OldSolution(psg.Solution ?? throw new Exception("null solution"))
+               .Build();
+
+            ascent2.Run();
+
+            Optimizer psg2 = ascent2.GetOptimizer() ?? throw new Exception("null optimizer");
+            using Solution solution2 = (psg2.Solution ?? throw new Exception("null solution")).DeNormalized();
+
+            psg2.PrimalFeasibility.ShouldBeZero(1e-5);
+            psg2.InitialPrimalFeasibility.ShouldBeZero(1e-3);
+            MinRadiusChecks.LowestHeld(solution2, 1, true).ShouldEqual(MIN_R, 1e-7);
+            solution2.Vgo(T1).ShouldEqual(solution.Vgo(T1), 1e-4);
         }
 
         // This started off as a test of the Fischer-Burmeister constraint that collapses the first burn in

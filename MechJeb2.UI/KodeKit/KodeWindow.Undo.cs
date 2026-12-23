@@ -58,8 +58,13 @@ namespace KodeKit
         public void UndoButtons()
         {
             Undo.Recording = true;
-            // a headless window has no title bar: its changes are undone through the bridge (UiAgent.Undo)
-            if (IsHeadlessWindow) return;
+            // a headless window's are title-bar buttons a page draws (the bridge also undoes through UiAgent.Undo)
+            if (IsHeadlessWindow)
+            {
+                TitleIconPart(UndoIcons.Undo, KodeKitHost.LocPrefix + "Undo_tooltip", () => UndoOrRedo(false)).Node.EnableWhen(() => Undo.CanUndo());
+                TitleIconPart(UndoIcons.Redo, KodeKitHost.LocPrefix + "Redo_tooltip", () => UndoOrRedo(true)).Node.EnableWhen(() => Undo.CanRedo());
+                return;
+            }
             UndoButton(TitleIcon(UndoIcons.Undo, KodeKitHost.LocPrefix + "Undo_tooltip", () => UndoOrRedo(false)), () => Undo.CanUndo()); //Undo this window's last change
             UndoButton(TitleIcon(UndoIcons.Redo, KodeKitHost.LocPrefix + "Redo_tooltip", () => UndoOrRedo(true)), () => Undo.CanRedo()); //Redo the last undone change
         }

@@ -101,16 +101,35 @@ namespace KodeKit
         /// <param name="label">Its name (a '#key' or a text; null: the label right before it in its row, <see cref="KodeWindow.LabelBefore"/>).</param>
         public static TMP_InputField InlineEdit(KodeWindow w, UIObject parent, Func<string> get, Action<string> set, float width,
             Func<string, bool> parses = null, Func<bool> enabled = null, Func<Color?> readOutColor = null, Func<string, string> normalise = null,
-            string label = null, FieldKind kind = FieldKind.Number)
+            string label = null, FieldKind kind = FieldKind.Number) =>
+            InlineEditFrom(w, parent, get, set, width, parses, enabled, readOutColor, normalise, label, kind, null);
+
+        /// <summary>
+        /// <see cref="InlineEdit(KodeWindow, UIObject, Func{string}, Action{string}, float, Func{string, bool}, Func{bool}, Func{Color?}, Func{string, string}, string, FieldKind)"/>
+        /// on a part, in a drawn or a headless window: a field node on its <see cref="Headless.InlineEditModel"/>. Returns its part
+        /// (<see cref="InputOf"/>: the input field a drawn one has).
+        /// </summary>
+        public static Headless.IPart InlineEdit(Headless.IPart parent, Func<string> get, Action<string> set, float width,
+            Func<string, bool> parses = null, Func<bool> enabled = null, Func<Color?> readOutColor = null, Func<string, string> normalise = null,
+            string label = null, FieldKind kind = FieldKind.Number) =>
+            KodeWindow.Render(Headless.SpecRecorders.InlineEdit(parent, get, set, parses, enabled, normalise, label), new SpecArgs
+            {
+                Text = Headless.ValueBinding.Of(get, set), Width = width, Parses = parses, Enabled = enabled, ReadOutColor = readOutColor, Normalise = normalise, FieldKind = kind
+            });
+
+        // from: the node it is drawn from (its recorder made its target and named it); null: its node is recorded here
+        internal static TMP_InputField InlineEditFrom(KodeWindow w, UIObject parent, Func<string> get, Action<string> set, float width,
+            Func<string, bool> parses, Func<bool> enabled, Func<Color?> readOutColor, Func<string, string> normalise, string label, FieldKind kind,
+            Headless.SpecNode from)
         {
-            label = label ?? KodeWindow.LabelBefore(parent);
-            Headless.CommitTarget<string> target = w.Target("InlineEdit", get, set);
+            label = from != null ? from.Target.Label : label ?? KodeWindow.LabelBefore(parent);
+            Headless.CommitTarget<string> target = w.TargetOf(from, "InlineEdit", get, set);
             InlineEdit inline = null;
             Headless.InlineEditModel model = null;
             // the field draws the model (written at the end): Enter or a focus loss writes the draft once, Escape drops it; the field
             // shows the draft, so a typed text the normaliser changed (junk thrown away) is shown cleaned, the caret clamped
             TMP_InputField input = Field(w, parent, target, width, kind, (begin, end) =>
-                model = new Headless.InlineEditModel(get, target.Set, parses, enabled, normalise, begin, end), how => Ended(inline, how));
+                model = new Headless.InlineEditModel(get, target.Set, parses, enabled, normalise, begin, end), how => Ended(inline, how), from: from);
             GameObject go = input.gameObject;
             var box = (Image)input.targetGraphic;
             target.Model = model;

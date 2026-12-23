@@ -13,8 +13,8 @@ using static System.Math;
 
 namespace MechJebLibTest.PSGTests
 {
-    // Kepler4 and Kepler5 in normalized units (mu = 1), see PSG-10, and the periapsis insertion of nearly circular Kepler
-    // targets (CircularTargets).
+    // Kepler4, Kepler4Argp and Kepler5 in normalized units (mu = 1), see PSG-10, and the periapsis insertion of nearly
+    // circular Kepler targets (CircularTargets).
     public class KeplerTerminalTests
     {
         private static double[] Evaluate(ITerminal terminal, V3 r, V3 v, out double[,] jac)
@@ -101,10 +101,14 @@ namespace MechJebLibTest.PSGTests
         [MemberData(nameof(Kepler5Targets))]
         public void Kepler5JacobianMatchesFiniteDifferences(double sma, double ecc, double inc, double lan, double argp, double nu)
         {
-            const double H = 1e-6;
-
-            var terminal = new Kepler5(sma, ecc, inc, lan, argp);
             (V3 r, V3 v) = State(sma, ecc, inc, lan, argp, nu);
+
+            JacobianMatchesFiniteDifferences(new Kepler5(sma, ecc, inc, lan, argp), r, v, 1e-8);
+        }
+
+        private static void JacobianMatchesFiniteDifferences(ITerminal terminal, V3 r, V3 v, double tol)
+        {
+            const double H = 1e-6;
 
             Evaluate(terminal, r, v, out double[,] jac);
 
@@ -116,8 +120,8 @@ namespace MechJebLibTest.PSGTests
                 double[] fp = Evaluate(terminal, r + dr, v + dv, out _);
                 double[] fm = Evaluate(terminal, r - dr, v - dv, out _);
 
-                for (int i = 0; i < 5; i++)
-                    jac[i, k].ShouldEqual((fp[i] - fm[i]) / (2 * H), 1e-8);
+                for (int i = 0; i < terminal.NumConstraints; i++)
+                    jac[i, k].ShouldEqual((fp[i] - fm[i]) / (2 * H), tol);
             }
 
             static V3 Unit(int i)
@@ -183,7 +187,149 @@ namespace MechJebLibTest.PSGTests
                 f[i].ShouldBeZero(1e-15);
         }
 
-        public enum Kind { KEPLER3, KEPLER4, KEPLER5 }
+        // prograde, southward (a negative inclination is the launch heading, not the orbit's), polar and retrograde, down to just
+        // above the equatorial cutoff, and nearly circular through hyperbolic, at any LAN
+        public static IEnumerable<object[]> Kepler4ArgpTargets()
+        {
+            var targets = new[]
+            {
+                new[] { 1, 0.1, 0.5, 2.0 },
+                new[] { 1, 0.1, -0.5, 2.0 },
+                new[] { 1, 0.1, PI / 2, 2.0 },
+                new[] { 1, 0.1, 2.5, 2.0 },
+                new[] { 1, 0.1, 1.1e-3, 2.0 },
+                new[] { 1, 0.1, 0.0175, 2.0 },
+                new[] { 3.7, 0.73, 0.0908, 3.1067 }, // GTO from Kourou
+                new[] { 1, 0.1, PI - 1.1e-3, 2.0 },
+                new[] { 1, 0.1, 0.5, 0 },
+                new[] { 1, 0.1, 0.5, PI },
+                new[] { 1, JUST_ELLIPTICAL, 0.5, 2.0 },
+                new[] { 4.17, 0.74, 1.1066, 3 * PI / 2 }, // Molniya
+                new[] { -2, 1.5, 0.5, 2.0 },
+                new[] { 1.3, 0.2391, 0.4993, 1.6625 }
+            };
+
+            foreach (double[] t in targets)
+            foreach (double lan in new[] { 0, 1.0, 4.712 })
+            foreach (double nu in new[] { 0, 1.0, -2.0, 3.0 })
+            {
+                // keep hyperbolic states well inside the asymptotes
+                if (1 + t[1] * Cos(nu) < 0.1)
+                    continue;
+
+                yield return new object[] { t[0], t[1], t[2], lan, t[3], nu };
+            }
+        }
+
+        [Theory]
+        [MemberData(nameof(Kepler4ArgpTargets))]
+        public void Kepler4ArgpConstraintsVanishOnTheTargetOrbitAtAnyLan(double sma, double ecc, double inc, double lan, double argp, double nu)
+        {
+            var terminal = new Kepler4Argp(sma, ecc, inc, argp);
+            (V3 r, V3 v) = State(sma, ecc, Abs(inc), lan, argp, nu);
+
+            double[] f = Evaluate(terminal, r, v, out _);
+
+            // the rows are divided by sin(inc), and so is their round-off
+            f.Length.ShouldEqual(4);
+            foreach (double fi in f)
+                fi.ShouldBeZero(1e-14 / Sin(Abs(inc)));
+        }
+
+        // no gradient vanishes as the target nears the equator or a circular orbit, or with the periapsis at any angle from the
+        // node: the optimizer never scales a small row up
+        [Theory]
+        [MemberData(nameof(Kepler4ArgpTargets))]
+        public void Kepler4ArgpGradientsDoNotVanish(double sma, double ecc, double inc, double lan, double argp, double nu)
+        {
+            var terminal = new Kepler4Argp(sma, ecc, inc, argp);
+            (V3 r, V3 v) = State(sma, ecc, Abs(inc), lan, argp, nu);
+
+            Evaluate(terminal, r, v, out double[,] jac);
+
+            for (int i = 0; i < 4; i++)
+            {
+                double norm = 0;
+                for (int k = 0; k < 6; k++)
+                    norm += jac[i, k] * jac[i, k];
+
+                Sqrt(norm).ShouldBeGreaterThan(0.1);
+            }
+        }
+
+        // the argument of periapsis turns by 1/sin(inc) for a tilt across the node, so the rank is only full in proportion
+        [Theory]
+        [MemberData(nameof(Kepler4ArgpTargets))]
+        public void Kepler4ArgpJacobianHasFullRowRank(double sma, double ecc, double inc, double lan, double argp, double nu)
+        {
+            var terminal = new Kepler4Argp(sma, ecc, inc, argp);
+            (V3 r, V3 v) = State(sma, ecc, Abs(inc), lan, argp, nu);
+
+            Evaluate(terminal, r, v, out double[,] jac);
+
+            alglib.rmatrixsvd(jac, 4, 6, 0, 0, 2, out double[] w, out _, out _);
+
+            w[3].ShouldBeGreaterThan(1e-2 * Sin(Abs(inc)));
+        }
+
+        [Theory]
+        [MemberData(nameof(Kepler4ArgpTargets))]
+        public void Kepler4ArgpJacobianMatchesFiniteDifferences(double sma, double ecc, double inc, double lan, double argp, double nu)
+        {
+            (V3 r, V3 v) = State(sma, ecc, Abs(inc), lan, argp, nu);
+
+            JacobianMatchesFiniteDifferences(new Kepler4Argp(sma, ecc, inc, argp), r, v, 1e-8 / Sin(Abs(inc)));
+        }
+
+        // the last two rows are e sin(argp) and e cos(argp), so moving the argument of periapsis turns them by exactly that
+        // angle, and the opposite one, with the periapsis and apoapsis swapped, is as far off as it gets
+        [Theory]
+        [InlineData(1e-3)]
+        [InlineData(PI / 2)]
+        [InlineData(PI)]
+        public void Kepler4ArgpEccentricityRowsRotateWithArgumentOfPeriapsis(double dargp)
+        {
+            const double ECC = 0.1;
+            const double INC = 0.5;
+
+            var terminal = new Kepler4Argp(1, ECC, INC, 2.0);
+            (V3 r, V3 v) = State(1, ECC, INC, 1.0, 2.0 + dargp, 0.7);
+
+            double[] f = Evaluate(terminal, r, v, out _);
+
+            for (int i = 0; i < 2; i++)
+                f[i].ShouldBeZero(1e-14);
+
+            Sqrt(f[2] * f[2] + f[3] * f[3]).ShouldEqual(2 * ECC * Sin(dargp / 2), 1e-12);
+        }
+
+        // without a node there is no argument of periapsis, and with the LAN free the longitude of periapsis is free: Kepler3
+        [Theory]
+        [InlineData(0)]
+        [InlineData(5e-4)]
+        [InlineData(PI)]
+        public void Kepler4ArgpEquatorialTargetsLeaveTheArgumentOfPeriapsisFree(double inc)
+        {
+            var terminal = new Kepler4Argp(SMA, 0.1, inc, ARGP);
+            var kepler3 = new Kepler3(SMA, 0.1, inc);
+
+            terminal.NumConstraints.ShouldEqual(kepler3.NumConstraints);
+
+            // off the target, so the rows are not trivially zero
+            (V3 r, V3 v) = State(SMA, 0.15, 0.3, LAN, ARGP + 1.0, 1.0);
+
+            double[] f = Evaluate(terminal, r, v, out double[,] jac);
+            double[] f3 = Evaluate(kepler3, r, v, out double[,] jac3);
+
+            for (int i = 0; i < f.Length; i++)
+            {
+                f[i].ShouldEqual(f3[i], 0);
+                for (int k = 0; k < 6; k++)
+                    jac[i, k].ShouldEqual(jac3[i, k], 0);
+            }
+        }
+
+        public enum Kind { KEPLER3, KEPLER4, KEPLER4_ARGP, KEPLER5 }
 
         private const double SMA = 1.3;
         private const double LAN = 1.0;
@@ -192,11 +338,14 @@ namespace MechJebLibTest.PSGTests
         private static ITerminal Create(Kind kind, double ecc, double inc) =>
             kind switch
             {
-                Kind.KEPLER3 => new Kepler3(SMA, ecc, inc),
-                Kind.KEPLER4 => new Kepler4(SMA, ecc, inc, LAN),
-                Kind.KEPLER5 => new Kepler5(SMA, ecc, inc, LAN, ARGP),
-                _            => throw new ArgumentOutOfRangeException(nameof(kind))
+                Kind.KEPLER3      => new Kepler3(SMA, ecc, inc),
+                Kind.KEPLER4      => new Kepler4(SMA, ecc, inc, LAN),
+                Kind.KEPLER4_ARGP => new Kepler4Argp(SMA, ecc, inc, ARGP),
+                Kind.KEPLER5      => new Kepler5(SMA, ecc, inc, LAN, ARGP),
+                _                 => throw new ArgumentOutOfRangeException(nameof(kind))
             };
+
+        private static bool FreeLan(Kind kind) => kind == Kind.KEPLER3 || kind == Kind.KEPLER4_ARGP;
 
         public static IEnumerable<object[]> NearlyCircularTargets()
         {
@@ -216,7 +365,7 @@ namespace MechJebLibTest.PSGTests
             double vp = Sqrt(2 / rp - 1 / SMA);
 
             ITerminal terminal = Create(kind, ecc, inc);
-            ITerminal fpa = kind == Kind.KEPLER3 ? (ITerminal)new FlightPathAngle4(0, rp, vp, inc) : new FlightPathAngle5(0, rp, vp, inc, LAN);
+            ITerminal fpa = FreeLan(kind) ? (ITerminal)new FlightPathAngle4(0, rp, vp, inc) : new FlightPathAngle5(0, rp, vp, inc, LAN);
 
             terminal.NumConstraints.ShouldEqual(fpa.NumConstraints);
 
@@ -249,10 +398,11 @@ namespace MechJebLibTest.PSGTests
                 fi.ShouldBeZero(1e-14);
         }
 
-        // just above the cutoff the Kepler3 and Kepler4 rows stay, and the insertion point is free
+        // just above the cutoff the Kepler3, Kepler4 and Kepler4Argp rows stay, and the insertion point is free
         [Theory]
         [InlineData(Kind.KEPLER3, 3)]
         [InlineData(Kind.KEPLER4, 4)]
+        [InlineData(Kind.KEPLER4_ARGP, 4)]
         public void JustAboveTheCutoffKeepsTheKeplerRows(Kind kind, int rows)
         {
             ITerminal terminal = Create(kind, JUST_ELLIPTICAL, 0.5);

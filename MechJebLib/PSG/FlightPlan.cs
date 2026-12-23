@@ -11,9 +11,10 @@ namespace MechJebLib.PSG
     {
         public readonly List<FlightPlanStage> Stages = new List<FlightPlanStage>();
 
-        private void AddStage(int mjStage, FuelStats vacStat, bool unguided, bool allowShutdown, StageType stageType, int kspStage, bool skipToNextBurn, double atmoISP)
+        private void AddStage(int mjStage, FuelStats vacStat, bool unguided, bool allowShutdown, StageType stageType, int kspStage, bool skipToNextBurn, double atmoISP,
+            double minRadius)
         {
-            Stages.Add(new FlightPlanStage(mjStage, vacStat, unguided, allowShutdown, stageType, kspStage, skipToNextBurn, atmoISP));
+            Stages.Add(new FlightPlanStage(mjStage, vacStat, unguided, allowShutdown, stageType, kspStage, skipToNextBurn, atmoISP, minRadius));
         }
 
         public static FlightPlan? FromLogicalPlan(LogicalPlan plan, List<FuelStats> vacStats, List<FuelStats> atmoStats, double minDeltaV)
@@ -52,7 +53,8 @@ namespace MechJebLib.PSG
 
                 double atmoISP = cursor < atmoStats.Count ? atmoStats[cursor].Isp : -1;
 
-                flightPlan.AddStage(cursor, vacStats[cursor], stage.Unguided, stage.AllowShutdown, stage.StageType, kspStage, stage.SkipToNextBurn, atmoISP);
+                flightPlan.AddStage(cursor, vacStats[cursor], stage.Unguided, stage.AllowShutdown, stage.StageType, kspStage, stage.SkipToNextBurn, atmoISP,
+                    stage.MinRadius);
             }
 
             return flightPlan;
@@ -259,13 +261,18 @@ namespace MechJebLib.PSG
         public readonly bool AllowShutdown;
         public readonly StageType StageType;
         public readonly bool SkipToNextBurn;
+
+        // the least distance from the planet's center the stage is planned to be flown at, in meters, 0 for no limit
+        public readonly double MinRadius;
+
         public          double DeltaV   => StageType == StageType.BURN && !Done ? FuelStats.DeltaV : 0;
 
         // the engines the stage was planned with, which ReconcileStages matches the stage stats against: FuelStats follows the
         // row it matched, engine-outs included, but this never changes (copies share it)
         public readonly IReadOnlyList<EngineSignature> PlannedSignatures;
 
-        public FlightPlanStage(int mjStage, FuelStats vacStat, bool unguided, bool allowShutdown, StageType stageType, int kspStage, bool skipToNextBurn, double atmoISP)
+        public FlightPlanStage(int mjStage, FuelStats vacStat, bool unguided, bool allowShutdown, StageType stageType, int kspStage, bool skipToNextBurn, double atmoISP,
+            double minRadius = 0)
         {
             PlannedSignatures = new List<EngineSignature>(vacStat.EngineSignatures).AsReadOnly();
             FuelStats = vacStat.DeepCopy();
@@ -276,7 +283,16 @@ namespace MechJebLib.PSG
             StageType = stageType;
             SkipToNextBurn = skipToNextBurn;
             AtmoISP = atmoISP;
+            MinRadius = minRadius;
         }
+
+        /// <summary>
+        ///     The minimum radius a solve from r meters away from the planet's center holds the stage to: MinRadius, unless the
+        ///     vessel is flying the stage (flying) and can't keep it.  A coast in progress is ballistic, so a limit on it could
+        ///     only make the solve fail over a dispersion, and a burn already under its limit can't start above it.  A burn still
+        ///     above it keeps it, or a re-solve could dive.
+        /// </summary>
+        public double MinRadiusFrom(double r, bool flying) => flying && (StageType != StageType.BURN || r < MinRadius) ? 0 : MinRadius;
 
         public FlightPlanStage DeepCopy()
         {
@@ -293,6 +309,8 @@ namespace MechJebLib.PSG
             if (Unguided)
                 sb.Append(" (unguided)");
             sb.Append(!AllowShutdown ? " (no shutdown)" : " (allow shutdown)");
+            if (MinRadius > 0)
+                sb.Append($" (min radius: {MinRadius:F0})");
             if (Done)
                 sb.Append(" (done)");
             return sb.ToString();

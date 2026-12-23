@@ -503,6 +503,12 @@ namespace MechJebLibTest.KodeKitTests
             [typeof(CanvasModel)]      = () => new IDescribeParts[] { Canvas(false), Canvas(true) },
             [typeof(TableModel)]       = () => new IDescribeParts[] { Table(false), Table(true), SortedTable() },
             [typeof(MenuModel)]        = () => new IDescribeParts[] { Menu(), SubMenu() },
+            [typeof(OrbitModel)]       = () => new IDescribeParts[] { new OrbitModel(new OrbitView(22, 38, 1), 0, 90, 0.4, 2) { Label = "Topographic Map" } },
+            [typeof(ZoomStepsModel)]   = () => new IDescribeParts[]
+            {
+                new ZoomStepsModel(6, new ZoomSteps(true, 2)) { Shown = 0, Label = "Map size", InLabel = "+", AutoLabel = "Auto size", OutLabel = "-" },
+                new ZoomStepsModel(6, new ZoomSteps(false, 5)) { Label = "Map size", InLabel = "+", AutoLabel = "Auto size", OutLabel = "-" }
+            },
             [typeof(GaugeModel)]       = () => new IDescribeParts[] { new GaugeModel(() => 0.5) { Label = "Throttle" }, new GaugeModel(() => double.NaN) { Label = "Acceleration" }, BusyGauge() },
             [typeof(PaletteModel)]     = () => new IDescribeParts[] { Palette(false), Palette(true) },
             [typeof(ButtonModel)]      = () => new IDescribeParts[] { Button(0), Button(1), Button(2), Button(3), Button(4), Button(5), Button(6) },

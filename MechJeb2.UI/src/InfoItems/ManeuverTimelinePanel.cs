@@ -24,7 +24,7 @@ namespace MuMech.UI
         public const int NodeId = 0, BurnId = 1000;
 
         readonly MechJebModuleNodeExecutor executor;
-        readonly Timeline timeline;
+        Timeline timeline;
         readonly List<double> nodeUT = new List<double>(), nodeDv = new List<double>();
         readonly List<double> burnStart = new List<double>(), burnLength = new List<double>();
         float burnsTime = float.NegativeInfinity;
@@ -52,32 +52,21 @@ namespace MuMech.UI
             var model = new TimelineModel(view) { LaneCount = 2 };
             timelineModel = model;
             IPart row = KodeWindow.Row(parent);
-            // the strip is a picture: a headless window keeps its model on a canvas node, as drawn, and the line under it
-            bool headless = KodeWindow.InHeadless(row);
-            if (headless) SpecRecorders.Container(row, SpecKinds.Canvas).Model = model;
-            else
-                timeline = new Timeline(w, KodeWindow.UI(row), model, 360)
-                {
-                    LabelText = Label,
-                    ItemColor = it => colors[it.Kind]
-                };
+            // the strip, and the line under it
+            Timeline.On(w, row, model, 360, Label, it => colors[it.Kind], strip =>
+            {
+                timeline = strip;
+                // a drawn strip is in the test list while it lives (until a rebuild or the window's end)
+                Shown.Add(this);
+                strip.OnDestroyed(() => Shown.Remove(this));
+            });
             IPart line = w.BoundLabel(parent, "Node 9 in 999d 99h 99m 99s: Δv 9999.9 m/s, burn 99h 99m 99s", () => readout, true);
             KodeWindow.ToneText(line, KodeWindow.Tone.Dim);
             w.AddSync(Sync);
             w.OnRelocalize(() => readoutVersion = -1);
-            if (headless) return;
-            Shown.Add(this);
-            timeline.Strip.gameObject.AddComponent<Forget>().Panel = this;
         }
 
         public static void Build(KodeWindow w, IPart parent, MechJebModuleNodeExecutor executor) => new ManeuverTimelinePanel(w, parent, executor);
-
-        // the panel leaves the test list with its strip (a rebuild or the window's end)
-        sealed class Forget : MonoBehaviour
-        {
-            public ManeuverTimelinePanel Panel;
-            void OnDestroy() => Shown.Remove(Panel);
-        }
 
         Vessel Vessel => executor.Vessel;
 

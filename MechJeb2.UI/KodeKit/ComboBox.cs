@@ -113,13 +113,20 @@ namespace KodeKit
         /// <param name="dots">Each entry's colour, as a dot before its text in the button and the popup (the arrow selector shows the text alone).</param>
         /// <param name="name">The drop-down's name (a '#key' or a text; null: the label right before it in its row, <see cref="KodeWindow.LabelBefore"/>).</param>
         public ComboBox(KodeWindow w, UIObject parent, Func<int> get, Action<int> set, Func<string[]> entries, bool flexible = true, Func<int, Color> dots = null,
-            string name = null)
+            string name = null) : this(w, parent, get, set, entries, flexible, dots, name, null)
+        {
+        }
+
+        // from: the node it is drawn from (its recorder made its target and named it); null: its node is recorded here. The model is the
+        // drop-down's own either way: a pick raises Picked, and Enabled is the drop-down's
+        internal ComboBox(KodeWindow w, UIObject parent, Func<int> get, Action<int> set, Func<string[]> entries, bool flexible, Func<int, Color> dots,
+            string name, Headless.SpecNode from)
         {
             this.get = get;
             fitsText = !flexible;
             window = w;
-            string rowLabel = nameLabel = name ?? KodeWindow.LabelBefore(parent);
-            Headless.CommitTarget<int> target = w.Target("ComboBox", get, set);
+            string rowLabel = nameLabel = from != null ? from.Target.Label : name ?? KodeWindow.LabelBefore(parent);
+            Headless.CommitTarget<int> target = w.TargetOf(from, "ComboBox", get, set);
             Target = target;
             this.entries = entries;
             this.dots = dots;
@@ -143,8 +150,9 @@ namespace KodeKit
             w.LabelTarget(target, rowLabel);
             // the button is the drop-down's node (not a plain button's)
             KodeWindow.UnrecordIn(parent, Button.gameObject);
-            Headless.SpecNode node = w.Record(parent, Button.gameObject, target.Kind, Model, target: target);
-            label = Button.GetComponentInChildren<TMP_Text>();
+            if (from != null) from.Model = Model;
+            Headless.SpecNode node = w.Recorded(from, parent, Button.gameObject, target.Kind, Model, target: target);
+            label =Button.GetComponentInChildren<TMP_Text>();
             // on the button, which outlives the popup: the lock waits for the closing key's release, and a closing window drops it
             keys = Button.gameObject.AddComponent<KeyboardScope>();
             WireScope(Headless.ScopeKeys.All);

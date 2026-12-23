@@ -4,9 +4,9 @@
 
 A window is agent-ready when an agent can find every control by a name that stays the same in every language, act on it, and see the change as its own.
 
-- **Value controls** are KodeKit widgets. They are named by their own text or by the label right before them. One after a switch, button, cell or field, or alone in its row, gets `label:` (`name:` on `ComboBox`, `ArrowSelector` and an empty `CheckBox`).
+- **Value controls** are KodeKit widgets. They are named by their own text or by the label right before them. One after a switch, button, cell or field, or alone in its row, gets `label:` (`name:` on `w.Combo`, `ArrowSelector` and an empty `CheckBox`).
 - **Buttons** get their id from their `'#key'`. A literal text ("+", "Copy") or an icon has none: use a key, or `KodeWindow.NameButton(b, "name")`.
-- **Descriptions** are tooltips: `Tooltips.Add`, or a `key + "_tooltip"` text.
+- **Descriptions** are tooltips: `KodeWindow.Tooltip(part, "#key")`, or a `key + "_tooltip"` text.
 - **A list edited in place** exposes `target.Model = new ListEdits { ... }`.
 - **Nothing to register:** the bridge reads what is on screen.
 

@@ -216,6 +216,16 @@ Agent: `number`: set.
 |---|---|---|---|---|---|
 | `field` | TextBox | yes | Up, Down, Enter, Escape | `field` | Focus, Invalid |
 
+### OrbitModel
+
+Describes its parts (`IDescribeParts`), no part props; 1 sample.
+
+Agent: `orbit`: set, drag, wheel, key, reset, click.
+
+| Slot | Role | Focusable | Keys | Style part | Flags seen |
+|---|---|---|---|---|---|
+| `view` | Figure | yes | Left, Right, Up, Down, Home, PageUp, PageDown | — | — |
+
 ### PaletteModel
 
 Part props (`IPartProps`); 2 samples.
@@ -516,6 +526,18 @@ Agent: none (no `IAgentControl`).
 | Slot | Role | Focusable | Keys | Style part | Flags seen |
 |---|---|---|---|---|---|
 | `window` | Window | no | — | — | Grabbed |
+
+### ZoomStepsModel
+
+Describes its parts (`IDescribeParts`), no part props; 2 samples.
+
+Agent: none (no `IAgentControl`).
+
+| Slot | Role | Focusable | Keys | Style part | Flags seen |
+|---|---|---|---|---|---|
+| `in` | Button | no | — | — | Disabled |
+| `auto` | Switch | no | — | — | On |
+| `out` | Button | no | — | — | Disabled |
 
 Agent surfaces with no parts of their own (no sample): `ListEdits`, `ShortcutKeyModel`.
 

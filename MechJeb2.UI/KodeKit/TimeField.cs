@@ -42,10 +42,32 @@ namespace KodeKit
         /// (the value NaN). The field's model is its commit target's <c>Model</c>, and handed out in <paramref name="model"/>.
         /// </summary>
         public static TMP_InputField TimeField(KodeWindow w, UIObject parent, string label, Func<double> get, Action<double> set,
+            Headless.KspCalendar calendar, Headless.TimeFieldMode mode, out Headless.TimeFieldModel model, float width = 150, bool allowNone = false) =>
+            TimeFieldFrom(w, parent, label, get, set, calendar, mode, out model, width, allowNone, null);
+
+        /// <summary>
+        /// <see cref="TimeField(KodeWindow, UIObject, string, Func{double}, Action{double}, Headless.KspCalendar, Headless.TimeFieldMode, out Headless.TimeFieldModel, float, bool)"/>
+        /// on a part, in a drawn or a headless window: a node on its <see cref="Headless.TimeFieldModel"/>, handed out in
+        /// <paramref name="model"/>. Returns its part (<see cref="InputOf"/>: the input field a drawn one has).
+        /// </summary>
+        public static Headless.IPart TimeField(KodeWindow w, Headless.IPart parent, string label, Func<double> get, Action<double> set,
             Headless.KspCalendar calendar, Headless.TimeFieldMode mode, out Headless.TimeFieldModel model, float width = 150, bool allowNone = false)
         {
-            label = label ?? KodeWindow.LabelBefore(parent);
-            Headless.CommitTarget<double> target = w.Target("TimeField", get, set);
+            Headless.IPart drawn = KodeWindow.Render(Headless.SpecRecorders.TimeField(parent, label, get, set, calendar, mode, allowNone, out model), new SpecArgs
+            {
+                Seconds = Headless.ValueBinding.Of(get, set), Calendar = calendar, TimeMode = mode, AllowNone = allowNone, Width = width
+            });
+            model = drawn.Node.Model as Headless.TimeFieldModel ?? model;
+            NameSegments(model);
+            return drawn;
+        }
+
+        // from: the node it is drawn from (its recorder made its target and named it); null: its node is recorded here
+        internal static TMP_InputField TimeFieldFrom(KodeWindow w, UIObject parent, string label, Func<double> get, Action<double> set,
+            Headless.KspCalendar calendar, Headless.TimeFieldMode mode, out Headless.TimeFieldModel model, float width, bool allowNone, Headless.SpecNode from)
+        {
+            label = from != null ? from.Target.Label : label ?? KodeWindow.LabelBefore(parent);
+            Headless.CommitTarget<double> target = w.TargetOf(from, "TimeField", get, set);
             Headless.TimeFieldModel time = null;
             // the edit's end comes from the text field's own flow (Enter, Escape, a focus loss); Enter is told apart from a focus loss
             bool entered = false;
@@ -76,7 +98,7 @@ namespace KodeKit
                     time.Submit(source);
                 }
                 else time.Leave(source);
-            }, pending);
+            }, pending, from);
             model = time;
             input.onSubmit.AddListener(_ => entered = true);
             w.LabelTarget(target, label);
@@ -166,11 +188,13 @@ namespace KodeKit
         // the segments' names the parts carry, in the player's language, again after a language switch
         static void Segments(KodeWindow w, Headless.TimeFieldModel time)
         {
-            void Names() => time.SetSegmentLabels(KodeWindow.ShownLabel(KodeKitHost.LocPrefix + "TimeField_Year"), KodeWindow.ShownLabel(KodeKitHost.LocPrefix + "TimeField_Day"),
+            NameSegments(time);
+            w.Behaviour.AddRelocalize(() => NameSegments(time));
+        }
+
+        static void NameSegments(Headless.TimeFieldModel time) =>
+            time.SetSegmentLabels(KodeWindow.ShownLabel(KodeKitHost.LocPrefix + "TimeField_Year"), KodeWindow.ShownLabel(KodeKitHost.LocPrefix + "TimeField_Day"),
                 KodeWindow.ShownLabel(KodeKitHost.LocPrefix + "TimeField_Hour"), KodeWindow.ShownLabel(KodeKitHost.LocPrefix + "TimeField_Minute"),
                 KodeWindow.ShownLabel(KodeKitHost.LocPrefix + "TimeField_Second"));
-            Names();
-            w.Behaviour.AddRelocalize(Names);
-        }
     }
 }

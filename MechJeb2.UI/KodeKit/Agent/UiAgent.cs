@@ -47,6 +47,12 @@ namespace KodeKit.Agent
 
         public string Range;
 
+        /// <summary>The tone its text is shown in (<see cref="SpecOutline.ToneName"/>: a read-out's, or a switch's label's); null: normal.</summary>
+        public string Tone;
+
+        /// <summary>A table's highlighted row (<see cref="TableModel.Highlight"/>); -1: none, or no table.</summary>
+        public int Mark = -1;
+
         /// <summary>The error a form shows under the control (<see cref="ControlInfo.Error"/>); null: none.</summary>
         public string Error;
 
@@ -55,7 +61,7 @@ namespace KodeKit.Agent
 
         /// <summary>
         /// The model a control with no commit target is read from and acted on through (<see cref="IAgentControl"/>, asked with no
-        /// target): a table's, a split's, a scroll list's, a canvas's, a meter's, pips', the dialog's, a headless button's or folding
+        /// target): a table's, a split's, a scroll list's, a canvas's, a 3D figure's camera's, a meter's, pips', the dialog's, a headless button's or folding
         /// header's. Null for a commit target's control (<see cref="ControlActions.Run"/> asks its model), a read-out, the palette and a menu.
         /// </summary>
         public IAgentControl Model;
@@ -209,6 +215,9 @@ namespace KodeKit.Agent
                 // a node canvas (KodeWindow.NodeCanvas): its selection as the value, the verbs of ControlActions.Canvas
                 foreach (NodeCanvasView.CanvasAreaHandler h in found.Canvases)
                     if (Under(h, root) && h.View != null) list.Add(FromCanvas(w, refs.Of(w.Serial, 'c', h.GetInstanceID()), h.View));
+                // a 3D figure's camera (OrbitInput on the figure): "yaw pitch zoom" as the value, its model's verbs
+                foreach (OrbitInput o in found.Orbits)
+                    if (Under(o, root) && o.Model != null) list.Add(FromOrbit(w, refs.Of(w.Serial, 'o', o.GetInstanceID()), o));
                 for (int i = 0; i < found.Cells.Count; i++)
                 {
                     Transform cell = found.Cells[i];
@@ -313,6 +322,7 @@ namespace KodeKit.Agent
             AddOwn(go, c.Splits);
             AddOwn(go, c.Scrolls);
             AddOwn(go, c.Canvases);
+            AddOwn(go, c.Orbits);
             if (cells && go.name == "LiveCell" && !Owned(go.transform))
             {
                 TMP_Text tx = go.GetComponentInChildren<TMP_Text>(true);
@@ -354,6 +364,7 @@ namespace KodeKit.Agent
             AppendRegion(w, node, t, c.Splits);
             AppendRegion(w, node, t, c.Scrolls);
             AppendRegion(w, node, t, c.Canvases);
+            AppendRegion(w, node, t, c.Orbits);
             if (cells)
             {
                 t.GetComponentsInChildren(true, cellScan);
@@ -433,7 +444,7 @@ namespace KodeKit.Agent
 
         /// <summary>
         /// What <see cref="Collect"/> finds in a window (<see cref="Walk"/>), kept for a snapshot: the window's buttons, headers, tables, splits,
-        /// scroll lists, canvases, read-out cells, meters, pips and a mod's nodes (hidden ones included, in the description's order, a commit target's own
+        /// scroll lists, canvases, 3D figures' cameras, read-out cells, meters, pips and a mod's nodes (hidden ones included, in the description's order, a commit target's own
         /// left out), with one <see cref="Control"/> per control, made the first time it is listed, whose changing fields are read
         /// again on each snapshot (a text only made again when the characters TMP shows changed). Built again when the window's
         /// widgets may have changed: a lazy part built or a button named again (<see cref="KodeWindow.AnyContentsChanged"/>), a
@@ -456,6 +467,7 @@ namespace KodeKit.Agent
             public readonly List<SplitView> Splits = new List<SplitView>();
             public readonly List<ScrollAreaView> Scrolls = new List<ScrollAreaView>();
             public readonly List<NodeCanvasView.CanvasAreaHandler> Canvases = new List<NodeCanvasView.CanvasAreaHandler>();
+            public readonly List<OrbitInput> Orbits = new List<OrbitInput>();
             public readonly List<Transform> Cells = new List<Transform>();
             public readonly List<TMP_Text> CellTexts = new List<TMP_Text>();
 
@@ -487,6 +499,7 @@ namespace KodeKit.Agent
                 Splits.Clear();
                 Scrolls.Clear();
                 Canvases.Clear();
+                Orbits.Clear();
                 Cells.Clear();
                 CellTexts.Clear();
                 CellNodes.Clear();
@@ -503,6 +516,9 @@ namespace KodeKit.Agent
             public readonly ControlInfo Info = new ControlInfo();
             public string Ref, Key, RawLabel, Label;
             public Selectable Selectable;
+
+            // the toned text of a switch's row (null: none)
+            public StyledPart Tone;
 
             // the object the target was last seen on (a drop-down drawn as arrows moves to its arrow row): its Selectable is that one's
             public Component Anchor;
@@ -526,6 +542,8 @@ namespace KodeKit.Agent
 
         sealed class KeptCell
         {
+            // its text's style part, which holds its tone (null: none)
+            public StyledPart Tone;
             public Control C;
             public string Raw;
             public KeptLabel Label;
@@ -653,7 +671,7 @@ namespace KodeKit.Agent
         static bool SameLists(WindowCache a, WindowCache b) =>
             Same(a.Buttons, b.Buttons) && SameNames(a.ButtonNames, b.ButtonNames) && Same(a.Disclosures, b.Disclosures) && Same(a.Tables, b.Tables) &&
             Same(a.Splits, b.Splits) && Same(a.Scrolls, b.Scrolls) && Same(a.Canvases, b.Canvases) && Same(a.Meters, b.Meters) && Same(a.Pips, b.Pips) &&
-            Same(a.Nodes, b.Nodes);
+            Same(a.Orbits, b.Orbits) && Same(a.Nodes, b.Nodes);
 
         static bool Same<T>(List<T> a, List<T> b) where T : class
         {
@@ -715,6 +733,7 @@ namespace KodeKit.Agent
             {
                 s.Anchor = c;
                 s.Selectable = c as Selectable ?? c.GetComponent<Selectable>();
+                s.Tone = LabelTone(c);
             }
             string description = s.Near != null ? KodeWindow.DescribeTarget(t, s.Near) : t.Description;
             ControlInfo info = ControlInfo.Of(t, description, s.Key, s.Info);
@@ -741,6 +760,7 @@ namespace KodeKit.Agent
             // the model's (a field's text that doesn't parse, a number's or a slider's bounds, its text kept by the model)
             ctl.Invalid = info.Invalid;
             ctl.Range = info.Range;
+            ctl.Tone = ToneOf(s.Tone);
             return ctl;
         }
 
@@ -822,6 +842,8 @@ namespace KodeKit.Agent
                     list.Add(FromScroll(w, refs.Of(w.Serial, 's', v.GetInstanceID()), v));
             foreach (NodeCanvasView.CanvasAreaHandler h in k.Canvases)
                 if (On(h) && (root == null || h.transform.IsChildOf(root)) && h.View != null) list.Add(FromCanvas(w, refs.Of(w.Serial, 'c', h.GetInstanceID()), h.View));
+            foreach (OrbitInput o in k.Orbits)
+                if (On(o) && (root == null || o.transform.IsChildOf(root)) && o.Model != null) list.Add(FromOrbit(w, refs.Of(w.Serial, 'o', o.GetInstanceID()), o));
             for (int i = 0; i < k.Cells.Count; i++)
             {
                 Transform cell = k.Cells[i];
@@ -834,16 +856,18 @@ namespace KodeKit.Agent
                     s = k.CellSlots[i] = new KeptCell
                     {
                         C = new Control { Ref = refs.Of(w.Serial, 'r', cell.GetInstanceID()), Kind = "readout", Window = w, Anchor = cell.gameObject, Actions = NoActions },
-                        Label = node == null ? KeptLabelOf(cell) : null, Node = node
+                        Label = node == null ? KeptLabelOf(cell) : null, Node = node, Tone = tx.GetComponent<StyledPart>()
                     };
                 }
+                s.C.Tone = ToneOf(s.Tone);
                 if (s.Node != null)
                 {
                     // its node: the label from its place in the description, the value as its factory records it (a char buffer compared
                     // with no string made, a string by reference)
                     s.C.Label = SpecOutline.LabelNear(s.Node, nodeText);
                     CharBuffer chars = s.Node.Chars;
-                    if (chars != null)
+                    // characters no fill was committed to: the text is set another way, the node's value reads it
+                    if (chars != null && chars.EverReady)
                     {
                         if (s.C.Value == null || !SameChars(chars, s.Raw))
                         {
@@ -1117,7 +1141,31 @@ namespace KodeKit.Agent
             c.Error = info.Error;
             c.Enabled = info.Enabled;
             c.Actions = info.Actions ?? NoActions;
+            c.Mark = m is TableModel table ? table.Highlight : -1;
             return c;
+        }
+
+        // a style part's tone ("tone-text.good": good); null for any other part, and for the normal tone
+        static string ToneOf(StyledPart p)
+        {
+            string part = p != null ? p.Part : null;
+            if (part == null || part.Length <= StyleParts.ToneText.Length || !part.StartsWith(StyleParts.ToneText, StringComparison.Ordinal)) return null;
+            foreach (StatusTone t in Tones)
+                if (part == StyleParts.Toned(StyleParts.ToneText, t))
+                    return SpecOutline.ToneName(t);
+            return null;
+        }
+
+        static readonly StatusTone[] Tones = (StatusTone[])Enum.GetValues(typeof(StatusTone));
+
+        // the part a switch's label takes its tone through: the first toned text in the toggle's row (null: none)
+        static StyledPart LabelTone(Component c)
+        {
+            if (!(c is Toggle) || c.transform.parent == null) return null;
+            foreach (StyledPart p in c.transform.parent.GetComponentsInChildren<StyledPart>(true))
+                if (p.Part != null && p.Part.StartsWith(StyleParts.ToneText, StringComparison.Ordinal) && !p.transform.IsChildOf(c.transform))
+                    return p;
+            return null;
         }
 
         static Control FromButton(KodeWindow w, string r, Button b)
@@ -1170,6 +1218,15 @@ namespace KodeKit.Agent
         {
             Control c = FromModel(v.Model, new Control { Ref = r, Window = w, Canvas = v, Anchor = v.Area.gameObject });
             c.Enabled = c.Enabled && GroupsAllow(v.Area.transform);
+            return c;
+        }
+
+        // a 3D figure's camera: its model's (OrbitModel: the view, "yaw pitch zoom", as the value; set, drag, wheel, key, reset); off with its groups
+        static Control FromOrbit(KodeWindow w, string r, OrbitInput o)
+        {
+            Control c = FromModel(o.Model, new Control { Ref = r, Window = w, Anchor = o.gameObject });
+            c.Label = Clean(KodeWindow.ShownLabel(o.Model.Label ?? ""));
+            c.Enabled = c.Enabled && GroupsAllow(o.transform);
             return c;
         }
 
@@ -1513,9 +1570,10 @@ namespace KodeKit.Agent
         // what a control showed when a diff last compared it, and the seq that first saw it so
         sealed class Shadow
         {
-            public string Kind, Label, Id, Description, Value, Range, Error;
+            public string Kind, Label, Id, Description, Value, Range, Error, Tone;
             public string[] Items, Sources, Actions;
-            public bool Enabled, Invalid, Busy;
+            public bool Enabled, Invalid, Busy, Faded;
+            public int Mark = -1;
             public long ChangedAt;
         }
 
@@ -1533,6 +1591,9 @@ namespace KodeKit.Agent
 
             // the language its last list was written in
             public string Language;
+
+            // its plain texts when its last layout was written (SpecOutline.TextStamp)
+            public int Texts;
 
             // the last seq whose answer did not list it (closed, hidden, or outside "within"): a client that got that answer dropped the
             // window, so one asking since it, or since before it, gets the window whole
@@ -1560,10 +1621,12 @@ namespace KodeKit.Agent
         // true when a field the snapshot writes differs from the shadow, which then takes the new values
         static bool Changed(Shadow s, Control c)
         {
-            if (s.Kind == c.Kind && s.Label == c.Label && s.Id == c.Id && s.Description == c.Description && s.Value == c.Value && s.Range == c.Range &&
-                s.Error == c.Error && s.Enabled == c.Enabled && s.Invalid == c.Invalid && s.Busy == c.Busy && SameStrings(s.Items, c.Items) &&
+            bool faded = IsFaded(c);
+            if (s.Faded == faded && s.Kind == c.Kind && s.Label == c.Label && s.Id == c.Id && s.Description == c.Description && s.Value == c.Value && s.Range == c.Range &&
+                s.Error == c.Error && s.Tone == c.Tone && s.Mark == c.Mark && s.Enabled == c.Enabled && s.Invalid == c.Invalid && s.Busy == c.Busy && SameStrings(s.Items, c.Items) &&
                 SameStrings(s.Sources, c.Sources) && SameStrings(s.Actions, c.Actions))
                 return false;
+            s.Faded = faded;
             s.Kind = c.Kind;
             s.Label = c.Label;
             s.Id = c.Id;
@@ -1571,6 +1634,8 @@ namespace KodeKit.Agent
             s.Value = c.Value;
             s.Range = c.Range;
             s.Error = c.Error;
+            s.Tone = c.Tone;
+            s.Mark = c.Mark;
             s.Enabled = c.Enabled;
             s.Invalid = c.Invalid;
             s.Busy = c.Busy;
@@ -1580,6 +1645,20 @@ namespace KodeKit.Agent
             return true;
         }
 
+        // shown faded now (SpecNode.Faded); a condition that throws fades nothing (a drawn window's sync reports it)
+        static bool IsFaded(Control c)
+        {
+            try
+            {
+                SpecNode n = c.Part ?? c.Node ?? (c.Anchor != null ? c.Window?.NodeOf(c.Anchor) : null);
+                return n != null && n.FadedNow;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
         static bool SameStrings(string[] a, string[] b)
         {
             if (a == b) return true;
@@ -1587,6 +1666,19 @@ namespace KodeKit.Agent
             for (int i = 0; i < a.Length; i++)
                 if (a[i] != b[i]) return false;
             return true;
+        }
+
+        // a window's plain texts now, or last when a view's condition fails (its error is the control's to report)
+        static int TextStamp(KodeWindow w, int last)
+        {
+            try
+            {
+                return SpecOutline.TextStamp(w.Spec.Root);
+            }
+            catch (Exception)
+            {
+                return last;
+            }
         }
 
         /// <summary>
@@ -1623,6 +1715,16 @@ namespace KodeKit.Agent
                 {
                     d.Language = language;
                     d.StructureAt[0] = d.StructureAt[1] = seq;
+                }
+                // so does a plain text that changed, came or went: only the layout carries it
+                if (layout)
+                {
+                    int texts = TextStamp(w, d.Texts);
+                    if (d.Texts != texts)
+                    {
+                        d.Texts = texts;
+                        d.StructureAt[0] = d.StructureAt[1] = seq;
+                    }
                 }
                 // its list of refs (the read-outs left out when not asked for) against the last one for the same readouts value
                 int variant = readouts ? 1 : 0;
@@ -1786,6 +1888,8 @@ namespace KodeKit.Agent
 
         static bool Contains(string s, string text) => s != null && s.IndexOf(text, StringComparison.OrdinalIgnoreCase) >= 0;
 
+        static readonly CharBuffer gaugeText = new CharBuffer();
+
         static void Fields(JsonWriter j, Control c, string window)
         {
             j.Prop("ref", c.Ref).Prop("kind", c.Kind).Prop("label", c.Label ?? "");
@@ -1797,6 +1901,34 @@ namespace KodeKit.Agent
             if (c.Items != null) j.Strings("items", c.Items);
             if (c.Sources != null) j.Strings("sources", c.Sources);
             if (c.Range != null) j.Prop("range", c.Range);
+            string tone = c.Tone;
+            switch (c.Model ?? c.Target?.Model)
+            {
+                // what a client that draws the control needs beside its value: a table's column sides and highlighted row, a meter's
+                // shown value and filled share, a slider's log scale. Each changes only with the value, the entries or the mark
+                case TableModel table:
+                    j.Prop("align", table.AlignmentLetters());
+                    if (c.Mark >= 0) j.Prop("mark", c.Mark);
+                    break;
+                case GaugeModel g:
+                    // an empty bar and "n/a", as drawn
+                    if (!g.Available && !g.Busy) j.Prop("shown", KodeWindow.MeterWords.Missing);
+                    if (g.Available && !g.Busy)
+                    {
+                        gaugeText.Clear();
+                        g.FormatValue(gaugeText);
+                        j.Prop("shown", Clean(gaugeText.ToString()));
+                        if (g.HasScale) j.Prop("fraction", Math.Round(g.Fraction, 3));
+                        tone = tone ?? SpecOutline.ToneName(g.Rating == GaugeRating.Good ? StatusTone.Good : g.Rating == GaugeRating.Fair ? StatusTone.Warn :
+                            g.Rating == GaugeRating.Poor ? StatusTone.Bad : StatusTone.Normal);
+                    }
+                    break;
+                case SliderModel slider when slider.Scale.Kind == ScaleKind.Log:
+                    j.Prop("log", true);
+                    break;
+            }
+            if (tone != null) j.Prop("tone", tone);
+            if (IsFaded(c)) j.Prop("faded", true);
             if (c.Invalid) j.Prop("invalid", true);
             if (!string.IsNullOrEmpty(c.Error)) j.Prop("error", c.Error);
             if (c.Busy) j.Prop("busy", true);
@@ -2047,7 +2179,8 @@ namespace KodeKit.Agent
         static bool CycleInput(Control c, string action, string[] args, out string error)
         {
             error = null;
-            if (action != "next" && action != "previous") return false;
+            // one with no drawn arrows (a headless window's) is stepped by its model
+            if (action != "next" && action != "previous" || c.Anchor == null) return false;
             error = Cycle(c, action == "next");
             return true;
         }

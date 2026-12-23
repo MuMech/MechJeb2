@@ -19,7 +19,8 @@ namespace KodeKit
             get
             {
                 if (spec != null) return spec;
-                spec = new WindowSpec(Root != null ? Root.name : "");
+                spec = new WindowSpec(Root != null ? Root.name : "", Commits, false);
+                spec.LookTouched = (node, look) => SpecLooks.Touched(this, node, look);
                 if (Root != null)
                 {
                     spec.Root.View = Root.gameObject;
@@ -76,6 +77,102 @@ namespace KodeKit
         }
 
         /// <summary>
+        /// The node of what a factory built in <paramref name="parent"/>: the node it is drawn from (<paramref name="from"/>, which its
+        /// recorder made: <paramref name="go"/> becomes its object), else a new one (<see cref="Record"/>).
+        /// </summary>
+        internal SpecNode Recorded(SpecNode from, UIObject parent, GameObject go, string kind, object model = null, string part = null,
+            string text = null, CommitTarget target = null)
+        {
+            if (from == null) return Record(parent, go, kind, model, part, text, target);
+            Bind(from, go);
+            return from;
+        }
+
+        /// <summary><see cref="Recorded"/> for a factory that has no window at hand.</summary>
+        internal static SpecNode RecordedIn(SpecNode from, UIObject parent, GameObject go, string kind, object model = null, string part = null,
+            string text = null)
+        {
+            if (from == null) return RecordIn(parent, go, kind, model, part, text);
+            WindowOf(parent)?.Bind(from, go);
+            return from;
+        }
+
+        // go stands for n from now on (its object as built, or a wider one: a toggle's row after its box)
+        internal void Bind(SpecNode n, GameObject go)
+        {
+            if (n.View is GameObject old && old != null && old != go && nodeOf.TryGetValue(old, out SpecNode was) && was == n) nodeOf.Remove(old);
+            n.View = go;
+            nodeOf[go] = n;
+            ButtonName name = go.GetComponent<ButtonName>();
+            if (name != null) n.Name = name.Name;
+            TooltipTrigger tip = go.GetComponent<TooltipTrigger>();
+            if (tip != null && n.Tip == null) n.ReadsTip(tip.Text);
+            if (n.Target != null) nodeOfKey[n.Target] = n;
+            if (n.Model != null) nodeOfKey[n.Model] = n;
+        }
+
+        /// <summary>
+        /// A factory's commit target: the one its node's recorder made (<paramref name="from"/>), else a new one on the window's path.
+        /// </summary>
+        internal CommitTarget<T> TargetOf<T>(SpecNode from, string kind, System.Func<T> get, System.Action<T> set, string label = null, bool persist = true) =>
+            from != null ? (CommitTarget<T>)from.Target : Target(kind, get, set, label, persist);
+
+        /// <summary>
+        /// Draws a node a recorder made with what its factory was given besides (<paramref name="args"/>, which the kind's renderer
+        /// reads: <see cref="SpecRenderers.ArgsOf"/>). With <paramref name="own"/>, KodeKit's own renderer draws it even when a mod
+        /// replaced the kind's.
+        /// </summary>
+        internal static IPart Render(SpecNode n, SpecArgs args, bool own = false)
+        {
+            if (n.Spec.Headless) return n;
+            n.Args = args;
+            return Render(n, own);
+        }
+
+        /// <summary>
+        /// Draws a node a recorder made for a widget of its own (<see cref="SpecKinds.Custom"/>, which has no renderer to replace):
+        /// <paramref name="build"/> builds its uGUI in the parent's object and makes that the node's (<see cref="Recorded"/>). A headless
+        /// window's stays a node.
+        /// </summary>
+        internal static IPart RenderCustom(SpecNode n, System.Action<UIObject> build)
+        {
+            if (n.Spec.Headless) return n;
+            UIObject ui = UI(n.Parent);
+            try
+            {
+                build(ui ?? throw new System.ArgumentException("the part has no uGUI object to draw in"));
+            }
+            catch
+            {
+                n.Remove();
+                throw;
+            }
+            // the gestures declared on it before it had an object
+            if (n.Behaviours.Count > 0) SpecGestures.Attach(WindowOf(ui) ?? n.Spec.Owner as KodeWindow, n);
+            return n;
+        }
+
+        /// <summary>
+        /// Builds a widget whose form in a page is made of other parts than its drawn one, each form with nodes of its own (a row's
+        /// options: lines under the row, or a button that opens them in a popover): <paramref name="page"/> records the nodes a page
+        /// draws, <paramref name="drawn"/> the ones the game draws. The widget itself doesn't know which it is.
+        /// </summary>
+        internal static T TwoForms<T>(IPart parent, System.Func<T> page, System.Func<T> drawn) => parent.Node.Spec.Headless ? page() : drawn();
+
+        /// <summary>
+        /// Records a node of <paramref name="kind"/> for <paramref name="go"/> in the part <paramref name="at"/>, wherever the object
+        /// sits among the window's objects: a widget's panel drawn inside a list (which owns its content, where nothing is
+        /// recorded) that is, for a page or an agent, a part beside the list.
+        /// </summary>
+        internal SpecNode RecordAt(IPart at, GameObject go, string kind)
+        {
+            SpecNode n = at.Node.Body.Add(kind);
+            n.View = go;
+            nodeOf[go] = n;
+            return n;
+        }
+
+        /// <summary>
         /// Draws a node of <paramref name="kind"/> in <paramref name="parent"/> through its renderer (<see cref="SpecRenderers"/>): records
         /// the node with what it is given, has the kind's renderer build its uGUI, and makes that object the node's view. A kind with
         /// agent hooks (<see cref="AgentKinds.Register"/>) is on the bridge from then on. Returns the drawn part; draw its children
@@ -90,14 +187,95 @@ namespace KodeKit
             if (parent == null) throw new System.ArgumentNullException(nameof(parent), "no part (a popup's content has no window to record in)");
             // a headless window: the kind's recorder sets the node up with no object (none: the window falls back to a hidden uGUI one)
             if (InHeadless(parent)) return SpecRecorders.Draw(parent, kind, model, text, part, value);
-            // while a kind's renderer draws, a node of that kind drawn inside it (a replacement that calls the kind's IPart factory, or
-            // Draw again) is KodeKit's own: a replacement can't reach itself again
-            bool outer = !drawing.Contains(kind);
-            SpecRenderer render = (outer ? null : SpecRenderers.Default(kind)) ?? SpecRenderers.Of(kind)
-                                  ?? throw new System.InvalidOperationException("no renderer for the kind \"" + kind + "\": register it with SpecRenderers.Register");
             UIObject ui = UI(parent) ?? throw new System.ArgumentException("the part has no uGUI object to draw in", nameof(parent));
             SpecNode n = Record(ui, null, kind, model, part, text);
             if (value != null) n.ReadsValue(value);
+            return RenderNode(parent, ui, n);
+        }
+
+        /// <summary>
+        /// Draws a node a recorder made (<see cref="SpecRecorders"/>): nothing in a headless window, whose nodes are all there is; in a
+        /// drawn one the kind's renderer builds its uGUI in the node's parent, and that object becomes the node's view. What a
+        /// factory does with the node it recorded. Returns the drawn part. With <paramref name="own"/>, KodeKit's own renderer draws
+        /// it even when a mod replaced the kind's (a live label: its caller fills the characters of the node it recorded).
+        /// </summary>
+        internal static IPart Render(SpecNode n, bool own = false)
+        {
+            if (n.Spec.Headless) return n;
+            // drawn from the node its recorder made: the renderer builds on it (SpecRenderers.From)
+            if (n.Args == null) n.Args = SpecArgs.None;
+            SpecNode at = n.Parent;
+            UIObject ui = UI(at) ?? throw new System.ArgumentException("the part has no uGUI object to draw in");
+            KodeWindow w = WindowOf(ui) ?? n.Spec.Owner as KodeWindow ?? throw new System.InvalidOperationException("a part outside a window");
+            if (n.Target != null) w.nodeOfKey[n.Target] = n;
+            if (n.Model != null) w.nodeOfKey[n.Model] = n;
+            IPart drawn;
+            n.Rendering = true;
+            try
+            {
+                drawn = w.RenderNode(at, ui, n, own);
+            }
+            finally
+            {
+                n.Rendering = false;
+            }
+            if (drawn == n && n.View is GameObject go)
+            {
+                // what its builder gave the object: a tooltip (a '#key' text's own)
+                TooltipTrigger tip = go.GetComponent<TooltipTrigger>();
+                if (tip != null && n.Tip == null) n.ReadsTip(tip.Text);
+                SpecLooks.Rendered(go, n);
+                // what a renderer wrote on its node while it built the object
+                foreach (Look look in n.TakeRenderLooks()) SpecLooks.Touched(w, n, look);
+                // the gestures its recorder declared, before it had an object
+                SpecGestures.Attach(w, n);
+            }
+            else n.TakeRenderLooks();
+            return drawn;
+        }
+
+        struct ShownChars
+        {
+            public SpecNode Node;
+            public CharText Text;
+        }
+
+        // the read-outs drawn from a node that holds characters: their text objects follow the node's buffer
+        readonly List<ShownChars> shownChars = new List<ShownChars>();
+
+        /// <summary>For a read-out's renderer: <paramref name="text"/> is pushed to its object after each of the window's updates.</summary>
+        internal void ShowChars(SpecNode node, CharText text) => shownChars.Add(new ShownChars { Node = node, Text = text });
+
+        // the renderer's own updates, after the view's: the read-outs' characters to their texts
+        void RenderSync()
+        {
+            for (int i = shownChars.Count - 1; i >= 0; i--)
+            {
+                ShownChars s = shownChars[i];
+                if (s.Node.Removed)
+                {
+                    shownChars[i] = shownChars[shownChars.Count - 1];
+                    shownChars.RemoveAt(shownChars.Count - 1);
+                    continue;
+                }
+                // no whole fill (never filled: the text is its view's to set; a fill that threw halfway: the last text stays)
+                if (s.Text.Chars.Ready) s.Text.Commit();
+            }
+        }
+
+        // has the renderer of n's kind build its uGUI in ui, and makes that object n's view (or returns the node its factory recorded)
+        IPart RenderNode(IPart parent, UIObject ui, SpecNode n, bool own = false)
+        {
+            string kind = n.Kind;
+            // while a kind's renderer draws, a node of that kind drawn inside it (a replacement that calls the kind's IPart factory, or
+            // Draw again) is KodeKit's own: a replacement can't reach itself again
+            bool outer = !own && !drawing.Contains(kind);
+            SpecRenderer render = (outer ? null : SpecRenderers.Default(kind)) ?? SpecRenderers.Of(kind);
+            if (render == null)
+            {
+                n.Remove();
+                throw new System.InvalidOperationException("no renderer for the kind \"" + kind + "\": register it with SpecRenderers.Register");
+            }
             GameObject go;
             if (outer) drawing.Add(kind);
             try
@@ -125,13 +303,15 @@ namespace KodeKit
                                                    + ui.name + "): build the widget in KodeWindow.UI(parent)", nameof(parent));
             }
             SpecNode made = NodeOf(go);
-            bool replaced = SpecRenderers.IsReplaced(kind);
+            bool replaced = outer && SpecRenderers.IsReplaced(kind);
             if (SpecRenderers.IsOwn(kind) && (!replaced || made != null && made.Kind == kind))
             {
                 // a KodeKit kind, built by its factory (a replacement may draw KodeKit's own over it): the node the factory recorded
                 // stands for the object, in the drawn node's place
                 if (made != null && made != n)
                 {
+                    OneTarget(n, made);
+                    n.MoveBehaviours(made);
                     n.Remove();
                     return made;
                 }
@@ -145,6 +325,16 @@ namespace KodeKit
                 {
                     SpecNode inner = OwnNodeIn(n, go.transform, kind);
                     if (inner != null) Adopt(n, inner, go);
+                    // a replacement that drew KodeKit's own from the node itself, inside an object of its own: a container's object
+                    // stays, inside the node, as the body its children are drawn into
+                    else if (n.View is GameObject inside && inside != null && inside != go && inside.transform.IsChildOf(go.transform) && n.Body == n
+                             && HoldsParts(kind))
+                    {
+                        SpecNode body = n.Add(kind);
+                        body.View = inside;
+                        nodeOf[inside] = body;
+                        n.Body = body;
+                    }
                 }
                 // a mod's widget built from factories' widgets: they are its parts, not nodes of the window
                 ForgetParts(n, go.transform);
@@ -160,7 +350,7 @@ namespace KodeKit
             return n;
         }
 
-        // the kinds whose renderer is drawing now (main thread): what Draw and DrawnBy draw inside one of them is KodeKit's own
+        // the kinds whose renderer is drawing now (main thread): what Draw and Render draw inside one of them is KodeKit's own
         static readonly HashSet<string> drawing = new HashSet<string>();
 
         // the one node of kind recorded after n whose object is go or inside it (null: none, or more than one)
@@ -195,6 +385,7 @@ namespace KodeKit
         // cells) goes in n, so what is drawn into n's part goes where KodeKit's widget takes it
         void Adopt(SpecNode n, SpecNode inner, GameObject go)
         {
+            OneTarget(n, inner);
             n.Model = inner.Model;
             n.Target = inner.Target;
             if (inner.Part != null) n.Part = inner.Part;
@@ -203,8 +394,7 @@ namespace KodeKit
             if (inner.Name != null) n.Name = inner.Name;
             if (inner.TextKey != null) n.TextKey = inner.TextKey;
             if (inner.Tip != null) n.ReadsTip(inner.Tip);
-            if (inner.Chars != null) n.ReadsChars(inner.Chars);
-            else if (inner.Value != null) n.ReadsValue(inner.Value);
+            if (inner.Chars != null || inner.Value != null) n.ReadsAs(inner);
             if (n.Target != null) nodeOfKey[n.Target] = n;
             if (n.Model != null) nodeOfKey[n.Model] = n;
             GameObject view = inner.View as GameObject;
@@ -229,31 +419,22 @@ namespace KodeKit
             }
         }
 
-        static bool HoldsParts(string kind) =>
-            kind == SpecKinds.Row || kind == SpecKinds.Panel || kind == SpecKinds.Box || kind == SpecKinds.Column || kind == SpecKinds.Grid
-            || kind == SpecKinds.Flow;
-
-        /// <summary>
-        /// A factory's part when a mod replaced its kind's renderer (<see cref="SpecRenderers.Replace"/>): drawn by that renderer from
-        /// <paramref name="args"/> (what the factory was given), through <see cref="Draw"/>. False: KodeKit's factory builds it, as when
-        /// nothing is replaced, or the part is in no window (a popup's content), where Draw can't record.
-        /// </summary>
-        internal static bool DrawnBy(IPart parent, string kind, SpecArgs args, string text, out IPart drawn, string part = null,
-            System.Func<string> value = null)
+        // n's recorder made a commit target, and the factory its replacement called made the one of the widget on screen (kept's): the
+        // first leaves the window's path, and the widget's takes the id the first was given (the label's, without the kind)
+        void OneTarget(SpecNode n, SpecNode kept)
         {
-            drawn = null;
-            // a factory called by its kind's replacement (a "row" renderer that calls Row(part)) builds KodeKit's own
-            if (!SpecRenderers.Replaced(kind) || drawing.Contains(kind)) return false;
-            KodeWindow w = WindowOf(UI(parent));
-            if (w == null) return false;
-            drawn = w.Draw(parent, kind, args, text, part, value);
-            return true;
+            Headless.CommitTarget mine = n.Target;
+            if (mine == null || kept.Target == null || mine == kept.Target) return;
+            string id = mine.Id;
+            nodeOfKey.Remove(mine);
+            if (n.Model != null && n.Model != kept.Model) nodeOfKey.Remove(n.Model);
+            Commits.Remove(mine);
+            if (id != null) kept.Target.Id = id;
         }
 
-        /// <summary>The model a replaced renderer made for a factory that hands it out (set on its node: <see cref="SpecArgs"/>).</summary>
-        internal static T ModelOf<T>(IPart drawn, string kind) where T : class =>
-            drawn.Node.Model as T ?? throw new System.InvalidOperationException("the renderer that replaces \"" + kind + "\" gave its node no "
-                                                                                + typeof(T).Name + " as its model, which this factory hands out");
+        static bool HoldsParts(string kind) =>
+            kind == SpecKinds.Row || kind == SpecKinds.Panel || kind == SpecKinds.Box || kind == SpecKinds.Column || kind == SpecKinds.Grid
+            || kind == SpecKinds.Flow || kind == SpecKinds.Columns || kind == SpecKinds.Bar;
 
         // takes out the nodes recorded after n among its siblings whose object is go or inside it (recorded before go stood for n)
         static void ForgetParts(SpecNode n, Transform go)

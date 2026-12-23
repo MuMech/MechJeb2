@@ -295,7 +295,9 @@ namespace MuMech
             _rcsOffMessage   = PSGFeedback.RcsOffMessage();
 
             if (state != PartModule.StartState.None && state != PartModule.StartState.Editor)
-                Core.AddToPostDrawQueue(DrawTrajectory);
+            {
+                Core.AddMapDrawing(DrawOnMap);
+            }
         }
 
         protected override void OnModuleEnabled()
@@ -768,45 +770,25 @@ namespace MuMech
             Status.Set(_lockStatus, AscentStatusLevel.ERROR);
         }
 
-        private readonly List<Vector3d> _trajectory = new List<Vector3d>();
         private readonly Orbit _finalOrbit = new Orbit();
 
-        private void DrawTrajectory()
+        // the planned path, from the ground with the vertical rise to the end of guidance, in red, and the orbit it ends in, in yellow
+        private void DrawOnMap(MapDrawings map)
         {
-            if (Solution == null)
-                return;
-
-            if (!Enabled)
-                return;
-
-            if (!MapView.MapIsEnabled)
-                return;
-
-            if (!ShouldDrawTrajectory)
-                return;
+            if (!Enabled || !ShouldDrawTrajectory || Solution == null) return;
 
             const int SEGMENTS = 50;
-
-            _trajectory.Clear();
-            // from the ground, with the vertical rise
+            List<Vector3d> path = map.Line(MainBody, Color.red);
             double dt = (Solution.Tf - Solution.T0) / SEGMENTS;
-
             for (int i = 0; i <= SEGMENTS; i++)
-            {
-                double t = Solution.T0 + dt * i;
-
-                _trajectory.Add(Solution.R(t).V3ToWorldRotated() + MainBody.position);
-            }
-
-            GLUtils.DrawPath(MainBody, _trajectory, Color.red, MapView.MapIsEnabled);
+                path.Add(Solution.R(Solution.T0 + dt * i).V3ToWorldRotated());
 
             Vector3d rf = Planetarium.fetch.rotation * Solution.R(Solution.Tf).ToVector3d().xzy;
             Vector3d vf = Planetarium.fetch.rotation * Solution.V(Solution.Tf).ToVector3d().xzy;
 
             // Tf is an MET, the orbit wants the UT of the end of the trajectory
             _finalOrbit.UpdateFromStateVectors(rf.xzy, vf.xzy, MainBody, VesselState.Time + Solution.Tgo(VesselState.MET));
-
-            GLUtils.DrawOrbit(_finalOrbit, Color.yellow);
+            map.Orbit(_finalOrbit, Color.yellow);
         }
     }
 }

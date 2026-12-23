@@ -43,15 +43,6 @@ namespace MuMech
         private static MechJebRouteRenderer _renderer;
         internal int _lastIndex = -1;
 
-        // the map view's route, rebuilt each frame by DrawMapRoute
-        private readonly List<Vector3d> _pastRoute = new List<Vector3d>();
-        private readonly List<Vector3d> _currRoute = new List<Vector3d>();
-        private readonly List<Vector3d> _nextRoute = new List<Vector3d>();
-
-        // the map view route's width, a fraction of the screen height: about the old LineRenderer's, whose 0.005 of the camera
-        // distance is 0.0043 of the screen at a 60° field of view (ScaledCamera.fovDefault)
-        private const float MAP_ROUTE_WIDTH = 0.0043f;
-
         //		private static LineRenderer redLine;
         //		private static LineRenderer greenLine;
 
@@ -62,8 +53,7 @@ namespace MuMech
         public override void OnStart(PartModule.StartState state)
         {
             _ap = Core.GetComputerModule<MechJebModuleRoverController>();
-            Core.AddToPostDrawQueue(DrawSelectedMarker);
-            Core.AddToPostDrawQueue(DrawMapRoute);
+            Core.AddMapDrawing(DrawOnMap);
             if (HighLogic.LoadedSceneIsFlight && Vessel.isActiveVessel)
             {
                 _renderer = MechJebRouteRenderer.AttachToMapView(Core);
@@ -99,15 +89,25 @@ namespace MuMech
         {
             if (_renderer != null) { _renderer.enabled = false; }
 
+            // closing the window cancels "Add Waypoint": its map pick stops and the player's target from before it is given back
+            if (_waitingForPick)
+            {
+                _waitingForPick = false;
+                if (_mapPickStarted && Core.Target.pickingPositionTarget)
+                    Core.Target.StopPickPositionTargetOnMap();
+                EndMapPick();
+            }
+
             base.OnModuleDisabled();
         }
 
         public override string GetName() => Mode + " Waypoints" + (_titleAdd != "" ? " - " + _titleAdd : "");
 
-        private static Coordinates GetMouseFlightCoordinates()
+        // the terrain under a screen point of the flight view
+        private static Coordinates GetMouseFlightCoordinates(Vector2 screen)
         {
             CelestialBody body = FlightGlobals.currentMainBody;
-            Ray mouseRay = FlightCamera.fetch.mainCamera.ScreenPointToRay(Input.mousePosition);
+            Ray mouseRay = FlightCamera.fetch.mainCamera.ScreenPointToRay(screen);
             Vector3d relOrigin = mouseRay.origin - body.position;
             if (Physics.Raycast(mouseRay, out RaycastHit raycast, (float)body.Radius * 4f, 1 << 15, QueryTriggerInteraction.Ignore))
             {
@@ -327,82 +327,85 @@ namespace MuMech
             }
         }
 
-        /// <summary>
-        /// The red marker on the selected waypoint in the map view, while the window shows its waypoints page. A GL draw:
-        /// MechJebCore's post-draw queue runs it after the planetarium camera renders.
-        /// </summary>
-        private void DrawSelectedMarker()
-        {
-            if (!Enabled || _showPage != Pages.WAYPOINTS || !MapView.MapIsEnabled || SelIndex < 0 || SelIndex >= _ap.Waypoints.Count) return;
-            MechJebWaypoint wp = _ap.Waypoints[SelIndex];
-            GLUtils.DrawGroundMarker(MainBody, wp.Latitude, wp.Longitude, Color.red, true,
-                (DateTime.Now.Second + DateTime.Now.Millisecond / 1000f) * 6, MainBody.Radius / 100);
-        }
+        // ---- the map drawings: the route (past, current and next legs) and the waypoints, the selected one on the Waypoints page ----
 
         /// <summary>
-        /// The route in the map view, while the window is open: a GL draw on top of the planet, like the selected marker. The
-        /// planet there is its scaled-space mesh, a coarse fit of the terrain the waypoints sit on, which hides parts of a line
-        /// drawn into its depth buffer at terrain height; a GL draw needs no height above it, and the horizon test hides the far
-        /// side. The flight view's route is MechJebRouteRenderer's.
+        /// How high over the ground (or sea level) the route is drawn on the maps, a share of the body's radius: the planet there is its
+        /// scaled-space mesh, a coarse fit of the terrain the waypoints sit on, which would hide a line drawn at terrain height.
         /// </summary>
-        private void DrawMapRoute()
+        internal const double MAP_ROUTE_LIFT = 0.002;
+
+        // the legs as the flight view's route draws them (MechJebRouteRenderer): the past one from the vessel back to the first waypoint, the
+        // current one from the vessel to the current waypoint, the next one from it (or from the vessel) on to the last; each waypoint
+        // in its leg's colour, the selected one red
+        private void DrawOnMap(MapDrawings map)
         {
-            if (!Enabled || !MapView.MapIsEnabled || _ap.Waypoints.Count == 0) return;
-            int index = _ap.WaypointIndex;
-            float width = MAP_ROUTE_WIDTH * PlanetariumCamera.Camera.pixelHeight;
+            // the window open over a route, in flight
+            if (!Enabled || HighLogic.LoadedSceneIsEditor || _ap == null || Vessel == null || MainBody == null || _ap.Waypoints.Count == 0) return;
+            List<MechJebWaypoint> wps = _ap.Waypoints;
+            int index = _ap.WaypointIndex < wps.Count ? _ap.WaypointIndex : -1;
+            Vector3d vessel = Vessel.CoMD - MainBody.position;
 
             if (index > 0)
             {
-                _pastRoute.Clear();
-                for (int i = 0; i < index; i++)
-                    AddRoutePoint(_pastRoute, _ap.Waypoints[i].Position);
-                AddRoutePoint(_pastRoute, Vessel.CoM);
-                GLUtils.DrawPath(MainBody, _pastRoute, MechJebRouteRenderer.PastPathColor, true, width: width);
+                List<Vector3d> past = map.Line(MainBody, MechJebRouteRenderer.PastPathColor);
+                AddRoutePoint(past, vessel);
+                for (int i = index - 1; i >= 0; i--) AddRoutePoint(past, WaypointPoint(wps[i]));
             }
 
             if (index > -1)
             {
-                _currRoute.Clear();
-                AddRoutePoint(_currRoute, Vessel.CoM);
-                AddRoutePoint(_currRoute, _ap.Waypoints[index].Position);
-                GLUtils.DrawPath(MainBody, _currRoute, MechJebRouteRenderer.CurrPathColor, true, width: width);
+                List<Vector3d> curr = map.Line(MainBody, MechJebRouteRenderer.CurrPathColor);
+                AddRoutePoint(curr, vessel);
+                AddRoutePoint(curr, WaypointPoint(wps[index]));
             }
 
-            if (index < _ap.Waypoints.Count - 1)
+            if (index < wps.Count - 1)
             {
-                _nextRoute.Clear();
-                AddRoutePoint(_nextRoute, index == -1 ? (Vector3d)Vessel.CoM : _ap.Waypoints[index].Position);
-                for (int i = index + 1; i < _ap.Waypoints.Count; i++)
-                    AddRoutePoint(_nextRoute, _ap.Waypoints[i].Position);
-                GLUtils.DrawPath(MainBody, _nextRoute, MechJebRouteRenderer.NextPathColor, true, width: width);
+                List<Vector3d> next = map.Line(MainBody, MechJebRouteRenderer.NextPathColor);
+                AddRoutePoint(next, index == -1 ? vessel : WaypointPoint(wps[index]));
+                for (int i = index + 1; i < wps.Count; i++) AddRoutePoint(next, WaypointPoint(wps[i]));
+            }
+
+            for (int i = 0; i < wps.Count; i++)
+            {
+                bool selected = i == SelIndex && _showPage == Pages.WAYPOINTS;
+                Color c = selected ? Color.red :
+                    i < index ? MechJebRouteRenderer.PastPathColor :
+                    i == index ? MechJebRouteRenderer.CurrPathColor : MechJebRouteRenderer.NextPathColor;
+                map.Point(MainBody, wps[i].Latitude, wps[i].Longitude, selected ? MapPointKind.SelectedWaypoint : MapPointKind.Waypoint,
+                    new Color(c.r, c.g, c.b, 1f));
             }
         }
 
+        // a waypoint relative to the body's centre, in world axes, now
+        private Vector3d WaypointPoint(MechJebWaypoint wp) =>
+            MainBody.GetWorldSurfacePosition(wp.Latitude, wp.Longitude, Math.Max(wp.Altitude, 0)) - MainBody.position;
+
         /// <summary>
-        /// Adds point to the route, after the great circle from the route's last point in steps of at most 1°, so a long leg
-        /// follows the surface and the horizon test cuts it at the limb. Points are kept at or above the body's radius, as
-        /// GLUtils.DrawGroundMarker keeps its markers.
+        /// Adds <paramref name="point"/> (relative to the body's centre) to the route, after the great circle from the route's last point
+        /// in steps of at most 1°, so a long leg follows the surface; each point <see cref="MAP_ROUTE_LIFT"/> over the ground or sea level.
         /// </summary>
         private void AddRoutePoint(List<Vector3d> route, Vector3d point)
         {
-            Vector3d center = MainBody.position;
-            Vector3d to = (point - center).normalized;
-            double toRadius = Math.Max((point - center).magnitude, MainBody.Radius);
+            double radius = MainBody.Radius;
+            Vector3d to = point.normalized;
+            double toRadius = Math.Max(point.magnitude, radius) + MAP_ROUTE_LIFT * radius;
 
             if (route.Count > 0)
             {
-                Vector3d from = route[route.Count - 1] - center;
+                Vector3d from = route[route.Count - 1];
                 double fromRadius = from.magnitude;
                 from /= fromRadius;
                 int steps = (int)Math.Ceiling(Vector3d.Angle(from, to));
                 for (int k = 1; k < steps; k++)
                 {
                     double t = (double)k / steps;
-                    route.Add(center + (fromRadius + t * (toRadius - fromRadius)) * Vector3d.Lerp(from, to, t).normalized);
+                    route.Add((fromRadius + t * (toRadius - fromRadius)) * Vector3d.Lerp(from, to, t).normalized);
                 }
             }
 
-            route.Add(center + toRadius * to);
+            route.Add(toRadius * to);
         }
 
         /// <summary>A click on waypoint i in the list: Alt sets the current waypoint, otherwise it (un)selects it.</summary>
@@ -469,7 +472,7 @@ namespace MuMech
                 if (!_waitingForPick)
                 {
                     _waitingForPick = true;
-                    if (MapView.MapIsEnabled)
+                    if (Core.Target.PickMapShown)
                         StartMapPick();
                 }
                 else
@@ -634,63 +637,59 @@ namespace MuMech
                 Core.Target.Set(target);
         }
 
-        /// <summary>The click on the terrain or the map while "Add Waypoint" waits for a position (the IMGUI window ran this on Repaint).</summary>
+        /// <summary>
+        /// The click on the terrain or a map while "Add Waypoint" waits for a position (the IMGUI window ran this on Repaint). With a map
+        /// shown (the stock map, or the Map window) the target controller's pick runs, and its result is a map waypoint; in the flight view
+        /// (the stock map closed, the Map window shown or not) a click on the terrain, off the windows, adds a terrain waypoint.
+        /// </summary>
         internal void ProcessWaypointPick(bool alt)
         {
             if (!_waitingForPick || !Vessel.isActiveVessel) return;
 
-            if (MapView.MapIsEnabled)
+            if (Core.Target.PickMapShown)
             {
                 if (!Core.Target.pickingPositionTarget)
                 {
                     // only a position this window's pick set: a vessel target, or one set before the pick, is no pick result
                     if (_mapPickStarted && Core.Target.Target is PositionTarget)
                     {
-                        if (SelIndex > -1 && SelIndex < _ap.Waypoints.Count)
-                        {
-                            InsertWaypoint(SelIndex, new MechJebWaypoint(Core.Target.targetLatitude, Core.Target.targetLongitude));
-                            RefreshEditFields(_ap.Waypoints[SelIndex]);
-                        }
-                        else
-                        {
-                            _ap.Waypoints.Add(new MechJebWaypoint(Core.Target.targetLatitude, Core.Target.targetLongitude));
-                        }
-
+                        AddPickedWaypoint(Core.Target.targetLatitude, Core.Target.targetLongitude);
                         EndMapPick();
                         _waitingForPick = alt;
+                        return;
                     }
-                    else
-                    {
-                        StartMapPick();
-                    }
+
+                    StartMapPick();
                 }
             }
             else
             {
-                // leaving the map view cancels its pick
+                // closing the maps cancels their pick
                 EndMapPick();
+            }
 
-                if (!GuiUtils.MouseIsOverWindow(Core))
-                {
-                    Coordinates mouseCoords = GetMouseFlightCoordinates();
-                    if (mouseCoords != null)
-                    {
-                        if (Input.GetMouseButtonDown(0))
-                        {
-                            if (SelIndex > -1 && SelIndex < _ap.Waypoints.Count)
-                            {
-                                InsertWaypoint(SelIndex, new MechJebWaypoint(mouseCoords.Latitude, mouseCoords.Longitude));
-                                RefreshEditFields(_ap.Waypoints[SelIndex]);
-                            }
-                            else
-                            {
-                                _ap.Waypoints.Add(new MechJebWaypoint(mouseCoords.Latitude, mouseCoords.Longitude));
-                            }
+            if (MapView.MapIsEnabled || GuiUtils.MouseIsOverWindow(Core) || !GuiUtils.PointerButtonDown(0)) return;
+            Coordinates mouseCoords = GetMouseFlightCoordinates(GuiUtils.PointerPosition);
+            if (mouseCoords == null) return;
 
-                            _waitingForPick = alt;
-                        }
-                    }
-                }
+            // the map pick left unfinished: the target goes back to the player's
+            if (Core.Target.pickingPositionTarget) Core.Target.StopPickPositionTargetOnMap();
+            EndMapPick();
+            AddPickedWaypoint(mouseCoords.Latitude, mouseCoords.Longitude);
+            _waitingForPick = alt;
+        }
+
+        // a new waypoint, before the selected one when there is one, else last
+        private void AddPickedWaypoint(double latitude, double longitude)
+        {
+            if (SelIndex > -1 && SelIndex < _ap.Waypoints.Count)
+            {
+                InsertWaypoint(SelIndex, new MechJebWaypoint(latitude, longitude));
+                RefreshEditFields(_ap.Waypoints[SelIndex]);
+            }
+            else
+            {
+                _ap.Waypoints.Add(new MechJebWaypoint(latitude, longitude));
             }
         }
 
@@ -810,8 +809,8 @@ namespace MuMech
     }
 
     /// <summary>
-    /// The route in the flight view: LineRenderers just above the terrain, which hides them behind hills. The map view's route
-    /// is a GL draw (MechJebModuleWaypointWindow.DrawMapRoute).
+    /// The route in the flight view: LineRenderers just above the terrain, which hides them behind hills. The maps draw the route
+    /// from MechJebModuleWaypointWindow's map drawings.
     /// </summary>
     public class MechJebRouteRenderer : MonoBehaviour
     {

@@ -142,6 +142,11 @@ namespace MechJebLibTest.PSGTests.AscentTests
             const double SECOND_THRUST = 934000;
             const double PAYLOAD = 8300;
 
+            // the coast and the burn after it stay above RSS's atmosphere (140 km), with a margin.  Without a limit the first burn
+            // of the second stage ends at 102 km and the coast sinks to 95 km.  That burn starts where the booster burns out, too
+            // low for a limit of its own.
+            const double MIN_R = 150_000 + R_BODY;
+
             const double FIRST_STAGE_M0 = PAYLOAD + SECOND_STAGE_WET + FIRST_STAGE_WET;
             const double FIRST_STAGE_MF = PAYLOAD + SECOND_STAGE_WET + FIRST_STAGE_DRY;
             const double SECOND_STAGE_M0 = PAYLOAD + SECOND_STAGE_WET;
@@ -156,8 +161,9 @@ namespace MechJebLibTest.PSGTests.AscentTests
                .AerodynamicConstants(CD, aref, RHO0, H0, w)
                .AddStage(FIRST_STAGE_M0, FIRST_STAGE_MF, FIRST_THRUST, FIRST_ISP, 2, 2, minThrottle: 0.361002936935094, allowShutdown: false)
                .AddStage(SECOND_STAGE_M0, SECOND_STAGE_MF, SECOND_THRUST, SECOND_ISP, 1, 1, minThrottle: 0.385389461457581)
-               .AddCoast(SECOND_STAGE_M0, SECOND_STAGE_MF, 0, 1300, 1, 1, massContinuity: true)
-               .AddStage(SECOND_STAGE_M0, SECOND_STAGE_MF, SECOND_THRUST, SECOND_ISP, 1, 1, minThrottle: 0.385389461457581, massContinuity: true)
+               .AddCoast(SECOND_STAGE_M0, SECOND_STAGE_MF, 0, 1300, 1, 1, massContinuity: true, minRadius: MIN_R)
+               .AddStage(SECOND_STAGE_M0, SECOND_STAGE_MF, SECOND_THRUST, SECOND_ISP, 1, 1, minThrottle: 0.385389461457581, massContinuity: true,
+                    minRadius: MIN_R)
                .Initial(r0, v0, r0.normalized, T0, MU, R_BODY)
                .PadStart(RISE, qGuidance: Q_GUIDANCE)
                .SetTarget(PER_T, APR_T, PER_T, INC_T, LAN_T, ARGP_T, 0, false, true, true)
@@ -183,12 +189,12 @@ namespace MechJebLibTest.PSGTests.AscentTests
             // convex SCvx formulation), so the optimizer converges to slightly different feasible solutions
             // across runtimes/platforms. The soft outputs below carry loose tolerances; the terminal orbit
             // (per/apr/inc/lan/argp) is still pinned tightly. See TODO: convert to SCvx.
-            solution.Tgo(solution.T0, 5).ShouldEqual(1058.1268308446322, 5e-2);
-            (solution.Tgo(solution.T0, 4) + solution.Tgo(solution.T0, 6)).ShouldEqual(382.50427375898499, 5e-2);
+            solution.Tgo(solution.T0, 5).ShouldEqual(1053.4093000882372, 5e-2);
+            (solution.Tgo(solution.T0, 4) + solution.Tgo(solution.T0, 6)).ShouldEqual(383.071794245431, 5e-2);
 
             psg.PrimalFeasibility.ShouldBeZero(1e-5);
-            solution.Tgo(0).ShouldEqual(1604.843184392658, 5e-2);
-            solution.Vgo(0).ShouldEqual(11197.224621039455, 1e-3);
+            solution.Tgo(0).ShouldEqual(1600.6931741224776, 5e-2);
+            solution.Vgo(0).ShouldEqual(11232.474108157789, 1e-3);
 
             solution.OptimizeKSPStage().ShouldEqual(1);
             solution.TerminalKSPStage().ShouldEqual(1);
@@ -201,13 +207,19 @@ namespace MechJebLibTest.PSGTests.AscentTests
             // the steering the pitchover ramps to from straight up, at its end, where the gravity turn takes over
             InterpolantLayout kick = solution.State(1, solution.EndTime(1));
             (double pitch, double heading) = Astro.ECIToPitchHeading(kick.R, kick.U);
-            Rad2Deg(pitch).ShouldEqual(86.784378986036046, 5e-2);
-            Rad2Deg(heading).ShouldEqual(82.941623894326767, 1e-1);
+            Rad2Deg(pitch).ShouldEqual(87.572803725080746, 5e-2);
+            Rad2Deg(heading).ShouldEqual(85.854345026198956, 1e-1);
 
             // the end of the second stage's first burn, before the coast
             (V3 rf1, _) = solution.StateVectors(solution.EndTime(4));
 
-            (rf1.magnitude - R_BODY).ShouldEqual(102210.4022663198, 2.5e-1);
+            (rf1.magnitude - R_BODY).ShouldEqual(150147.64286249224, 5e-2);
+
+            // the coast (phase 5) comes down to the limit where that is a constraint, to the feasibility above, and dips a little
+            // under it in between, still out of the atmosphere.  The burn after it (phase 6) is well over it.
+            MinRadiusChecks.LowestHeld(solution, 5, true).ShouldEqual(MIN_R, 1e-5);
+            MinRadiusChecks.Lowest(solution, 5).ShouldBeGreaterThan(140_000 + R_BODY);
+            MinRadiusChecks.Lowest(solution, 6).ShouldBeGreaterThan(MIN_R);
 
             (V3 rf, V3 vf) = solution.TerminalStateVectors();
 
@@ -225,6 +237,126 @@ namespace MechJebLibTest.PSGTests.AscentTests
             // terminal true anomaly is the free endpoint and wraps across 2*pi between runtimes
             // (e.g. 0.088 vs 6.271 rad), so it can't be tolerance-checked here. See SCvx TODO above.
             // nuf.ShouldEqual(Deg2Rad(5.0640956966565094), 1e-2);
+        }
+
+        // Falcon9ExpendableGeoStationary with the LAN free.  The argument of periapsis still sets the length of the coast, and the
+        // LAN of that test is within a hundredth of a degree of the best one, so this is the same trajectory with the same pins.
+        [Fact]
+        public void Falcon9ExpendableGeoStationaryFreeLan()
+        {
+            var r0 = new V3(5605222.973039, 0.000000, 3043387.760956);
+            var v0 = new V3(0.000000, 408.739353, 0.000000);
+            const double T0 = 0;
+            const double R_BODY = 6_378_145;
+            const double APR_T = 35_786_000 + R_BODY;
+            const double PER_T = 180_000 + R_BODY;
+            const double INC_T = 28.5 * DEG2RAD;
+            const double ARGP_T = 180.0 * DEG2RAD;
+            const double MU = 3.986012e14;
+            double aref = Powi(3.7 / 2, 2) * PI;
+            const double CD = 0.5;
+            const double RHO0 = 1.225;
+            const double H0 = 7200;
+            V3 w = 7.29211585e-5 * V3.northpole;
+
+            const double FIRST_STAGE_DRY = 22200;
+            const double FIRST_STAGE_WET = 433100;
+            const double FIRST_ISP = 310;
+            const double FIRST_THRUST = 7607000;
+            const double SECOND_STAGE_DRY = 4000;
+            const double SECOND_STAGE_WET = 111500;
+            const double SECOND_ISP = 348;
+            const double SECOND_THRUST = 934000;
+            const double PAYLOAD = 8300;
+
+            // the coast and the burn after it stay above RSS's atmosphere (140 km), with a margin
+            const double MIN_R = 150_000 + R_BODY;
+
+            const double FIRST_STAGE_M0 = PAYLOAD + SECOND_STAGE_WET + FIRST_STAGE_WET;
+            const double FIRST_STAGE_MF = PAYLOAD + SECOND_STAGE_WET + FIRST_STAGE_DRY;
+            const double SECOND_STAGE_M0 = PAYLOAD + SECOND_STAGE_WET;
+            const double SECOND_STAGE_MF = PAYLOAD + SECOND_STAGE_DRY;
+
+            const double FIRST_MDOT = FIRST_THRUST / (FIRST_ISP * G0);
+            const double FIRST_BT = (FIRST_STAGE_M0 - FIRST_STAGE_MF) / FIRST_MDOT;
+            const double SECOND_MDOT = SECOND_THRUST / (SECOND_ISP * G0);
+            const double SECOND_BT = (SECOND_STAGE_M0 - SECOND_STAGE_MF) / SECOND_MDOT;
+
+            Ascent ascent = Ascent.Builder()
+               .AerodynamicConstants(CD, aref, RHO0, H0, w)
+               .AddStage(FIRST_STAGE_M0, FIRST_STAGE_MF, FIRST_THRUST, FIRST_ISP, 2, 2, minThrottle: 0.361002936935094, allowShutdown: false)
+               .AddStage(SECOND_STAGE_M0, SECOND_STAGE_MF, SECOND_THRUST, SECOND_ISP, 1, 1, minThrottle: 0.385389461457581)
+               .AddCoast(SECOND_STAGE_M0, SECOND_STAGE_MF, 0, 1300, 1, 1, massContinuity: true, minRadius: MIN_R)
+               .AddStage(SECOND_STAGE_M0, SECOND_STAGE_MF, SECOND_THRUST, SECOND_ISP, 1, 1, minThrottle: 0.385389461457581, massContinuity: true,
+                    minRadius: MIN_R)
+               .Initial(r0, v0, r0.normalized, T0, MU, R_BODY)
+               .PadStart(RISE, qGuidance: Q_GUIDANCE)
+               .SetTarget(PER_T, APR_T, PER_T, INC_T, 0, ARGP_T, 0, false, false, true)
+               .Build();
+
+            long start = GC.GetAllocatedBytesForCurrentThread();
+            ascent.Run();
+            Logger.Print($"GC: {GC.GetAllocatedBytesForCurrentThread() - start}");
+
+            Optimizer psg = ascent.GetOptimizer() ?? throw new Exception("null optimizer");
+            using Solution solution = (psg.Solution ?? throw new Exception("null solution")).DeNormalized();
+
+            solution.R(0).ShouldEqual(r0, 1e-6);
+            solution.V(0).ShouldEqual(v0, 1e-6);
+            solution.M(0).ShouldEqual(FIRST_STAGE_M0, 1e-6);
+
+            // the first stage burns out: the rise (phase 0), the pitchover (phase 1), the gravity turn (phase 2) and guidance
+            // after max Q (phase 3)
+            (solution.Tgo(solution.T0, 0) + solution.Tgo(solution.T0, 1) + solution.Tgo(solution.T0, 2) + solution.Tgo(solution.T0, 3))
+               .ShouldEqual(FIRST_BT, 1e-3);
+            solution.Tgo(solution.T0, 4).ShouldBeLessThanOrEqual(SECOND_BT);
+            // the soft outputs carry the loose tolerances of Falcon9ExpendableGeoStationary, for the same reason
+            solution.Tgo(solution.T0, 5).ShouldEqual(1053.4093000882372, 5e-2);
+            (solution.Tgo(solution.T0, 4) + solution.Tgo(solution.T0, 6)).ShouldEqual(383.071794245431, 5e-2);
+
+            psg.PrimalFeasibility.ShouldBeZero(1e-5);
+            solution.Tgo(0).ShouldEqual(1600.6931741224776, 5e-2);
+            solution.Vgo(0).ShouldEqual(11232.474108157789, 1e-3);
+
+            solution.OptimizeKSPStage().ShouldEqual(1);
+            solution.TerminalKSPStage().ShouldEqual(1);
+            solution.TerminalMJPhase().ShouldEqual(1);
+            solution.CoastKSPStage().ShouldEqual(1);
+            solution.IndexForKSPStage(2, false).ShouldEqual(0);
+            solution.IndexForKSPStage(1, false).ShouldEqual(4);
+            solution.IndexForKSPStage(1, true).ShouldEqual(5);
+
+            // the steering the pitchover ramps to from straight up, at its end, where the gravity turn takes over
+            InterpolantLayout kick = solution.State(1, solution.EndTime(1));
+            (double pitch, double heading) = Astro.ECIToPitchHeading(kick.R, kick.U);
+            Rad2Deg(pitch).ShouldEqual(87.572803725080746, 5e-2);
+            Rad2Deg(heading).ShouldEqual(85.854345026198956, 1e-1);
+
+            // the end of the second stage's first burn, before the coast
+            (V3 rf1, _) = solution.StateVectors(solution.EndTime(4));
+
+            (rf1.magnitude - R_BODY).ShouldEqual(150147.64286249224, 5e-2);
+
+            // the coast (phase 5) comes down to the limit where that is a constraint, to the feasibility above, and dips a little
+            // under it in between, still out of the atmosphere.  The burn after it (phase 6) is well over it.
+            MinRadiusChecks.LowestHeld(solution, 5, true).ShouldEqual(MIN_R, 1e-5);
+            MinRadiusChecks.Lowest(solution, 5).ShouldBeGreaterThan(140_000 + R_BODY);
+            MinRadiusChecks.Lowest(solution, 6).ShouldBeGreaterThan(MIN_R);
+
+            (V3 rf, V3 vf) = solution.TerminalStateVectors();
+
+            (double smaf, double eccf, double incf, double lanf, double argpf, _, _) =
+                Astro.KeplerianFromStateVectors(MU, rf, vf);
+
+            double aprf = Astro.ApoapsisFromKeplerian(smaf, eccf);
+            double perf = Astro.PeriapsisFromKeplerian(smaf, eccf);
+
+            perf.ShouldEqual(PER_T, 1e-5);
+            aprf.ShouldEqual(APR_T, 1e-5);
+            incf.ShouldEqual(INC_T, 1e-5);
+            // not a target: where the optimizer puts it
+            lanf.ShouldEqual(270.0 * DEG2RAD, 1e-2);
+            argpf.ShouldEqual(ARGP_T, 1e-2);
         }
 
         /* Disabled until I have time to work on fixing the AscentGuesser better

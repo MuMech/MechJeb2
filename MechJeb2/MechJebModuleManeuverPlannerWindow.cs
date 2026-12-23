@@ -30,7 +30,7 @@ namespace MuMech
         {
             base.OnStart(state);
             if (state == PartModule.StartState.None || state == PartModule.StartState.Editor) return;
-            Core.AddToPostDrawQueue(Preview.Draw);
+            Core.AddMapDrawing(Preview.DrawOnMap);
             GameEvents.onVesselChange.Add(OnVesselChange);
             GameEvents.onGameSceneLoadRequested.Add(OnSceneLoadRequested);
         }

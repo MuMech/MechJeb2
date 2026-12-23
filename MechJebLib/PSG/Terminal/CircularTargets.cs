@@ -10,9 +10,10 @@ namespace MechJebLib.PSG.Terminal
     ///     target becomes circular.  At fixed energy |h| peaks on the circular orbit, so Kepler3's |h|^2/hT^2 - 1 row is
     ///     quadratic in the eccentricity there, the same as the h_z/|h| - cos(incT) row is in the tilt of an equatorial
     ///     target (see InclinationConstraints): a feasibility of tol only bounds the eccentricity by sqrt(tol).  Kepler4's
-    ///     |e| - eccT row has no gradient at e = 0, and Kepler5's argument of periapsis means nothing on a circular orbit.
-    ///     Nearly circular targets instead insert at the periapsis, with the FlightPathAngle4/5 rows at the periapsis radius
-    ///     and velocity and zero flight path angle.  What that gives up over free insertion shrinks with the eccentricity.
+    ///     |e| - eccT row has no gradient at e = 0, and the argument of periapsis of Kepler5 and Kepler4Argp means nothing on
+    ///     a circular orbit.  Nearly circular targets instead insert at the periapsis, with the FlightPathAngle4/5 rows at the
+    ///     periapsis radius and velocity and zero flight path angle.  What that gives up over free insertion shrinks with the
+    ///     eccentricity.
     /// </summary>
     internal static class CircularTargets
     {

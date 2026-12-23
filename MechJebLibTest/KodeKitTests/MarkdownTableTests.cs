@@ -120,6 +120,18 @@ namespace MechJebLibTest.KodeKitTests
         }
 
         [Fact]
+        public void TheAlignmentLettersFollowTheVisibleColumns()
+        {
+            var t = new TableModel(() => 0, (int row, int key, CharBuffer into, ref string unit) => { }).WithColumnState(k => k != 1, null);
+            t.AddColumn(0, "Name").Alignment = TableAlignment.Left;
+            t.AddColumn(1, "Hidden");
+            t.AddColumn(2, "Δv");
+            t.AddColumn(3, "On").Alignment = TableAlignment.Center;
+            t.Sync();
+            Assert.Equal("lrc", t.AlignmentLetters());
+        }
+
+        [Fact]
         public void TheMarkdownAlignsEachColumnAsItIsSet()
         {
             var s = new Stages();

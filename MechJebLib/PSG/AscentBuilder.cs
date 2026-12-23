@@ -53,10 +53,12 @@ namespace MechJebLib.PSG
             /// <summary>
             ///     Adds a burn phase.  flightPlanIndex is the index into the FlightPlan's Stages of the stage it is built
             ///     from, and must be given for every phase when there is a FlightPlan, and for none when there isn't.
+            ///     minRadius is the least distance from the planet's center the phase is flown at, in meters, or 0 for no
+            ///     limit.  Any phase takes one: a limit the phase can't meet only makes the problem infeasible.
             /// </summary>
             public AscentBuilder AddStage(double m0, double mf, double thrust, double isp, int kspStage,
                 int mjPhase, bool unguided = false, bool allowShutdown = true, bool massContinuity = false, double ispCurrent = -1,
-                double minThrottle = 1.0, int flightPlanIndex = -1)
+                double minThrottle = 1.0, int flightPlanIndex = -1, double minRadius = 0)
             {
                 var sb = new StringBuilder();
                 sb.Append($"[MechJebLib.AscentBuilder] AddStage({m0}, {mf}, {thrust}, {isp}, {kspStage}, {mjPhase}");
@@ -71,13 +73,17 @@ namespace MechJebLib.PSG
                 // ReSharper disable once CompareOfFloatsByEqualityOperator
                 if (minThrottle != 1.0)
                     sb.Append($", minThrottle: {minThrottle}");
+                AppendMinRadius(sb, minRadius);
                 sb.Append(")");
                 PrintDebug(sb.ToString());
+
+                Check.NonNegativeFinite(minRadius, nameof(minRadius));
 
                 // the flightPlanIndex is left out of the debug line above so that a replayed builder call (which has no
                 // FlightPlan) passes CheckFlightPlanIndices
                 Phase phase = Phase.NewStage(m0, mf, thrust, isp, kspStage, mjPhase, unguided, allowShutdown, massContinuity, ispCurrent, minThrottle);
                 phase.FlightPlanIndex = flightPlanIndex;
+                phase.MinRadius = minRadius;
                 _phases.Add(phase);
 
                 return this;
@@ -94,10 +100,10 @@ namespace MechJebLib.PSG
             }
 
             /// <summary>
-            ///     Adds a coast phase.  flightPlanIndex is as for AddStage.
+            ///     Adds a coast phase.  flightPlanIndex and minRadius are as for AddStage.
             /// </summary>
             public AscentBuilder AddCoast(double m0, double mf, double mint, double maxt, int kspStage, int mjPhase, bool unguided = false, bool massContinuity = false,
-                int flightPlanIndex = -1)
+                int flightPlanIndex = -1, double minRadius = 0)
             {
                 var sb = new StringBuilder();
                 sb.Append($"[MechJebLib.AscentBuilder] AddCoast({m0}, {mf}, {mint}, {maxt}, {kspStage}, {mjPhase}");
@@ -105,6 +111,7 @@ namespace MechJebLib.PSG
                     sb.Append(", unguided: true");
                 if (massContinuity)
                     sb.Append(", massContinuity: true");
+                AppendMinRadius(sb, minRadius);
                 sb.Append(")");
                 PrintDebug(sb.ToString());
 
@@ -113,12 +120,22 @@ namespace MechJebLib.PSG
                 Check.NonNegativeFinite(mint, nameof(mint));
                 Check.NonNegativeFinite(maxt, nameof(maxt));
                 Check.True(maxt >= mint, "coast maxt must be >= mint");
+                Check.NonNegativeFinite(minRadius, nameof(minRadius));
 
                 Phase phase = Phase.NewCoast(m0, mf, mint, maxt, kspStage, mjPhase, unguided, massContinuity);
                 phase.FlightPlanIndex = flightPlanIndex;
+                phase.MinRadius = minRadius;
                 _phases.Add(phase);
 
                 return this;
+            }
+
+            // the optional argument of AddStage and AddCoast in their debug lines, so that a replayed call has it
+            private static void AppendMinRadius(StringBuilder sb, double minRadius)
+            {
+                // ReSharper disable once CompareOfFloatsByEqualityOperator
+                if (minRadius != 0)
+                    sb.Append($", minRadius: {minRadius}");
             }
 
             /// <summary>
@@ -185,12 +202,10 @@ namespace MechJebLib.PSG
                         // nearly circular targets insert at the periapsis, the Kepler terminals decide that (CircularTargets)
                         (double smaT, double eccT) = Astro.SmaEccFromApsides(_peR, _apR);
 
-                        // Kepler5 is the only terminal with an argument of periapsis, and it fixes the LAN as well: there
-                        // is none for a fixed argument of periapsis with a free LAN (such as a Molniya orbit)
-                        Check.True(!_argpflag || _lanflag, "an argument of periapsis target needs a LAN target too");
-
-                        if (_argpflag)
+                        if (_argpflag && _lanflag)
                             terminal = new Kepler5(smaT, eccT, _incT, _lanT, _argpT);
+                        else if (_argpflag)
+                            terminal = new Kepler4Argp(smaT, eccT, _incT, _argpT);
                         else if (_lanflag)
                             terminal = new Kepler4(smaT, eccT, _incT, _lanT);
                         else

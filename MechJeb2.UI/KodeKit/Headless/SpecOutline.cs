@@ -27,33 +27,30 @@ namespace KodeKit.Headless
         void Prop(string name, int value);
     }
 
-    /// <summary>What <see cref="SpecOutline"/> reads beside the tree: the texts as shown, and what only a renderer's view holds.</summary>
+    /// <summary>What <see cref="SpecOutline"/> reads beside the tree: the texts as shown, whether a view shows, and a text's look.</summary>
     public interface IOutlineSource
     {
         /// <summary>A node's text as shown now (its value, else its localized text), rich-text tags out; "" or null: none.</summary>
         string TextOf(SpecNode n);
 
         /// <summary>
-        /// Writes what the view of <paramref name="n"/> holds, for a node whose inside the tree doesn't describe (a widget made of parts, the
-        /// rows a list draws, a control drawn inside a node): the node itself (<paramref name="asNode"/>), or only what it holds. False: it
-        /// has no view, and the outline writes what the tree has.
-        /// </summary>
-        bool Interior(IOutlineWriter j, SpecNode n, bool inRow, bool asNode);
-
-        /// <summary>Writes the cells of a <see cref="SpecKinds.Columns"/> row whose cells are no nodes (a meter's) from its view; false: none.</summary>
-        bool Cells(IOutlineWriter j, SpecNode row);
-
-        /// <summary>
         /// Whether the view of <paramref name="n"/> is shown, for a view hidden outside the tree's visibility conditions (a pooled row set
         /// inactive); true when it has no view.
         /// </summary>
         bool Shown(SpecNode n);
+
+        /// <summary>
+        /// Writes, in the object open now, how the text or space <paramref name="n"/> sits in its row: its view's when it has one, else the
+        /// node's own (<see cref="SpecOutline.WriteLook"/>).
+        /// </summary>
+        void Look(IOutlineWriter j, SpecNode n);
+
     }
 
     /// <summary>
     /// A window's outline in screen order, from its description (<see cref="WindowSpec"/>): the agent bridge's "layout" (see
-    /// <c>UiAgent.WriteLayout</c> for the shapes). The controls are placed by the node each one is (<see cref="Anchor"/>); a control drawn
-    /// inside a node with no node of its own (<see cref="Inside"/>) is written with that node's view. Shown nodes only, by their
+    /// <c>UiAgent.WriteLayout</c> for the shapes). The controls are placed by the node each one is (<see cref="Anchor"/>); a control with
+    /// no node of its own is part of what another node draws, and is not placed. Shown nodes only, by their
     /// visibility conditions. Kept between windows: <see cref="Clear"/> it first.
     /// </summary>
     [NotAWidget("data: writes a window's description as the agent bridge's outline")]
@@ -61,7 +58,6 @@ namespace KodeKit.Headless
     {
         readonly Dictionary<SpecNode, string> refs = new Dictionary<SpecNode, string>();
         readonly HashSet<SpecNode> holders = new HashSet<SpecNode>();
-        readonly HashSet<SpecNode> inside = new HashSet<SpecNode>();
         IOutlineSource source;
 
         // shown: not removed, its visibility conditions met, and its view shown
@@ -71,7 +67,6 @@ namespace KodeKit.Headless
         {
             refs.Clear();
             holders.Clear();
-            inside.Clear();
         }
 
         /// <summary><paramref name="n"/> is the control <paramref name="r"/> (the first one given for a node keeps it).</summary>
@@ -80,14 +75,6 @@ namespace KodeKit.Headless
             if (n == null || r == null || refs.ContainsKey(n)) return;
             refs.Add(n, r);
             Above(n.Parent);
-        }
-
-        /// <summary>A control with no node of its own is drawn inside <paramref name="n"/> (a check box in its row, a button a table draws).</summary>
-        public void Inside(SpecNode n)
-        {
-            if (n == null) return;
-            inside.Add(n);
-            Above(n);
         }
 
         // n and its parents hold a control, up to the root or a popover's panel (which lies elsewhere on screen)
@@ -111,42 +98,83 @@ namespace KodeKit.Headless
 
         static bool IsText(string kind) => kind == SpecKinds.Label || kind == SpecKinds.Paragraph || kind == SpecKinds.Readout || kind == SpecKinds.Header;
 
+        /// <summary>A tone's name in the layout and in a control's "tone" (null: normal, which isn't written).</summary>
+        public static string ToneName(StatusTone t)
+        {
+            switch (t)
+            {
+                case StatusTone.Good: return "good";
+                case StatusTone.Warn: return "warn";
+                case StatusTone.Bad: return "bad";
+                case StatusTone.Dim: return "dim";
+                case StatusTone.Caution: return "caution";
+                default: return null;
+            }
+        }
+
+        /// <summary>A side's name in the layout: "left", "right" or "center".</summary>
+        public static string SideName(TableAlignment a) => a == TableAlignment.Right ? "right" : a == TableAlignment.Center ? "center" : "left";
+
         /// <summary>
-        /// Writes "layout": the title bar's controls (<paramref name="titleBar"/>, a node of the root; null: none), the root's other nodes,
-        /// then each open popover's panel.
+        /// Writes how <paramref name="n"/> sits in its row, in the object open now: "grow" it takes the width left, "w" the width its view gave it,
+        /// "align" its text's side ("left", "right" or "center"), "wrap" its text wraps, "tone" its text's tone. Each only when it isn't the default.
+        /// </summary>
+        public static void WriteLook(IOutlineWriter j, SpecNode n)
+        {
+            if (n.Grows) j.Prop("grow", true);
+            if (n.PlacedWidth >= 1) j.Prop("w", (int)Math.Round(n.PlacedWidth));
+            if (n.Align is TableAlignment side) j.Prop("align", SideName(side));
+            if (n.Wraps || n.Kind == SpecKinds.Paragraph) j.Prop("wrap", true);
+            string tone = ToneName(n.ToneNow);
+            if (tone != null) j.Prop("tone", tone);
+        }
+
+        /// <summary>
+        /// Writes "layout": the title bar's controls (the children of <paramref name="titleBar"/>, a node of the root; null: the root's
+        /// nodes marked <see cref="SpecNode.InTitle"/>), the root's other nodes, then each open popover's panel.
         /// </summary>
         public void Write(IOutlineWriter j, SpecNode root, SpecNode titleBar, IOutlineSource src)
         {
             source = src ?? throw new ArgumentNullException(nameof(src));
             j.OpenArray("layout");
-            if (titleBar != null)
+            IReadOnlyList<SpecNode> top = root.Children;
+            IReadOnlyList<SpecNode> bar = titleBar != null ? titleBar.Children : top;
+            bool open = titleBar != null;
+            if (open) OpenBar(j);
+            for (int i = 0; i < bar.Count; i++)
             {
-                j.OpenObject();
-                j.OpenArray("bar");
-                IReadOnlyList<SpecNode> bar = titleBar.Children;
-                for (int i = 0; i < bar.Count; i++)
-                {
-                    string r = RefOf(bar[i]);
-                    if (r != null && On(bar[i])) j.Value(r);
-                }
+                if (titleBar == null && !bar[i].InTitle) continue;
+                string r = RefOf(bar[i]);
+                if (r == null || !On(bar[i])) continue;
+                if (!open) OpenBar(j);
+                open = true;
+                j.Value(r);
+            }
+            if (open)
+            {
                 j.CloseArray();
                 j.CloseObject();
             }
-            IReadOnlyList<SpecNode> top = root.Children;
             for (int i = 0; i < top.Count; i++)
-                if (top[i] != titleBar)
+                if (top[i] != titleBar && !top[i].InTitle)
                     Node(j, top[i], false);
             foreach (SpecNode p in root.Descendants())
             {
                 if (!IsPopover(p) || !On(p)) continue;
                 j.OpenObject();
                 j.OpenArray("popover");
-                if (!source.Interior(j, p, false, false)) Children(j, p, false);
+                Children(j, p, false);
                 j.CloseArray();
                 j.CloseObject();
             }
             j.CloseArray();
             source = null;
+        }
+
+        static void OpenBar(IOutlineWriter j)
+        {
+            j.OpenObject();
+            j.OpenArray("bar");
         }
 
         void Children(IOutlineWriter j, SpecNode n, bool inRow)
@@ -168,7 +196,18 @@ namespace KodeKit.Headless
                 }
                 if (!Holds(n))
                 {
-                    j.Value(r);
+                    if (n.ShowsText) WithText(j, n, r);
+                    else if (inRow && n.PlacedWidth >= 1 && (n.Kind == "CheckBox" || n.Kind == "Switch"))
+                    {
+                        // a check box alone in a cell of a hand-made column: the cell keeps its width
+                        j.OpenObject();
+                        Place(j, n);
+                        j.OpenArray("row");
+                        j.Value(r);
+                        j.CloseArray();
+                        j.CloseObject();
+                    }
+                    else j.Value(r);
                     return;
                 }
                 // its contents in its own group (a table grid's cells, a split's panels)
@@ -176,12 +215,20 @@ namespace KodeKit.Headless
                 j.Prop("box", r);
                 j.OpenArray("items");
                 if (n.Children.Count > 0) Group(j, n, false);
-                else source.Interior(j, n, false, false);
                 j.CloseArray();
                 j.CloseObject();
                 return;
             }
             string kind = n.Kind;
+            if (n.AddsTo != null)
+            {
+                string list = RefOf(n.AddsTo);
+                if (list == null) return;
+                j.OpenObject();
+                j.Prop("sources", list);
+                j.CloseObject();
+                return;
+            }
             if (kind == SpecKinds.Rule)
             {
                 j.OpenObject();
@@ -192,14 +239,27 @@ namespace KodeKit.Headless
             if (IsText(kind))
             {
                 string s = source.TextOf(n);
-                if (string.IsNullOrEmpty(s)) return;
+                if (string.IsNullOrEmpty(s))
+                {
+                    // an empty cell of a given width keeps the next ones in their columns
+                    if (inRow && n.PlacedWidth >= 1) Space(j, n);
+                    return;
+                }
                 j.OpenObject();
-                j.Prop(kind == SpecKinds.Header ? "header" : "text", s);
+                // a header drops the colon of its text, as drawn
+                if (kind == SpecKinds.Header) j.Prop("header", s.TrimEnd(':', ' ', '\u00A0'));
+                else j.Prop("text", s);
+                source.Look(j, n);
                 j.CloseObject();
                 return;
             }
-            if (kind == SpecKinds.Space) return;
-            if (kind == SpecKinds.Badge && n.Children.Count == 0 && !inside.Contains(n))
+            if (kind == SpecKinds.Space)
+            {
+                // room in a row (its width, or the width left); elsewhere it holds nothing
+                if (inRow) Space(j, n);
+                return;
+            }
+            if (kind == SpecKinds.Badge && n.Children.Count == 0)
             {
                 // a pill around its text
                 j.OpenObject();
@@ -209,6 +269,7 @@ namespace KodeKit.Headless
                 {
                     j.OpenObject();
                     j.Prop("text", s);
+                    source.Look(j, n);
                     j.CloseObject();
                 }
                 j.CloseArray();
@@ -217,11 +278,46 @@ namespace KodeKit.Headless
             }
             // a button the bridge doesn't list, holding none
             if (kind == SpecKinds.Button && !Holds(n)) return;
-            // what the tree doesn't describe: a node of a kind not laid out here (a widget made of parts, a mod's), one with no nodes inside
-            // that isn't a plain container, or one a control is drawn in
-            bool described = Laid(kind) && !inside.Contains(n);
-            if (!described && source.Interior(j, n, inRow, true)) return;
+            // a node of a kind not laid out here (a widget made of parts, a mod's) is written by what it holds, as a plain container
             Group(j, n, inRow);
+        }
+
+        // a row's or a column's place in the row it is in
+        void Place(IOutlineWriter j, SpecNode n)
+        {
+            if (n.Grows) j.Prop("grow", true);
+            int width = (int)Math.Round(n.PlacedWidth);
+            if (width > 0) j.Prop("w", width);
+        }
+
+        void Space(IOutlineWriter j, SpecNode n)
+        {
+            j.OpenObject();
+            j.Prop("space", true);
+            source.Look(j, n);
+            j.CloseObject();
+        }
+
+        // a switch or a check box with its text beside it, as a drawn one's row
+        void WithText(IOutlineWriter j, SpecNode n, string r)
+        {
+            string s = source.TextOf(n);
+            if (string.IsNullOrEmpty(s))
+            {
+                j.Value(r);
+                return;
+            }
+            j.OpenObject();
+            Place(j, n);
+            j.OpenArray("row");
+            j.Value(r);
+            j.OpenObject();
+            j.Prop("text", s);
+            string tone = ToneName(n.ToneNow);
+            if (tone != null) j.Prop("tone", tone);
+            j.CloseObject();
+            j.CloseArray();
+            j.CloseObject();
         }
 
         // the kinds whose children are written here, by the shape of their kind
@@ -280,6 +376,9 @@ namespace KodeKit.Headless
                 case SpecKinds.Flow:
                 case SpecKinds.Bar:
                     j.OpenObject();
+                    // a flow's cells wrap at its width
+                    if (n.Kind == SpecKinds.Flow) j.Prop("wrap", true);
+                    if (inRow) Place(j, n);
                     j.OpenArray("row");
                     Children(j, n, true);
                     j.CloseArray();
@@ -287,8 +386,13 @@ namespace KodeKit.Headless
                     return;
                 case SpecKinds.Grid:
                     j.OpenObject();
+                    if (n.Columns > 0) j.Prop("cols", n.Columns);
                     j.OpenArray("grid");
-                    Children(j, n, false);
+                    IReadOnlyList<SpecNode> cells = n.Children;
+                    for (int i = 0; i < cells.Count; i++)
+                        // an empty cell keeps its place (a compass's corner)
+                        if (On(cells[i]) && (cells[i].Kind == SpecKinds.Space || cells[i].Kind == SpecKinds.Panel && cells[i].Children.Count == 0)) Space(j, cells[i]);
+                        else Node(j, cells[i], false);
                     j.CloseArray();
                     j.CloseObject();
                     return;
@@ -308,6 +412,7 @@ namespace KodeKit.Headless
                     if (inRow)
                     {
                         j.OpenObject();
+                        Place(j, n);
                         j.OpenArray("col");
                         Children(j, n, false);
                         j.CloseArray();
@@ -338,11 +443,10 @@ namespace KodeKit.Headless
                 if (rr != null) j.Prop("control", rr);
                 j.OpenArray("cells");
                 IReadOnlyList<SpecNode> cells = row.Children;
-                if (cells.Count > 0 || !source.Cells(j, row))
-                    for (int i = 0; i < cells.Count; i++)
+                for (int i = 0; i < cells.Count; i++)
                     {
                         j.OpenArray(null);
-                        if (On(cells[i])) Node(j, cells[i], true);
+                        if (On(cells[i]) && cells[i].Kind != SpecKinds.Space) Node(j, cells[i], true);
                         j.CloseArray();
                     }
                 j.CloseArray();
@@ -350,6 +454,29 @@ namespace KodeKit.Headless
             }
             j.CloseArray();
             j.CloseObject();
+        }
+
+        // ---- what the outline shows beside the controls ----
+
+        /// <summary>
+        /// A number for the plain texts the outline of <paramref name="n"/> writes as they are now (which are shown, their text and tone;
+        /// not the controls and read-outs, which a client follows by ref): the outline is out of date when it changed. No string is made.
+        /// </summary>
+        public static int TextStamp(SpecNode n)
+        {
+            unchecked
+            {
+                if (n.Removed || !n.VisibleNow) return 1;
+                int h = 17;
+                if (n.Value == null && n.Target == null && (IsText(n.Kind) || n.Kind == SpecKinds.Badge))
+                {
+                    h = h * 31 + (n.Text == null ? 0 : n.Text.GetHashCode());
+                    h = h * 31 + (int)n.ToneNow;
+                }
+                IReadOnlyList<SpecNode> c = n.Children;
+                for (int i = 0; i < c.Count; i++) h = h * 31 + TextStamp(c[i]);
+                return h;
+            }
         }
 
         // ---- labels from the tree ----
