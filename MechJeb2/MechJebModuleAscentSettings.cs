@@ -98,7 +98,10 @@ namespace MuMech
         [Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
         public readonly StagingRuleSet StagingRules = new StagingRuleSet();
 
-        /// <summary>The ascent's own Auto-warp: the launch countdown, the coast and the Classic circularization burn use it.</summary>
+        /// <summary>
+        ///     The ascent's own Auto-warp: the launch countdown, the Classic coast and circularization burn, and PSG's burns and
+        ///     coast (AscentStateMachine.UpdateWarp) use it.
+        /// </summary>
         [Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
         public bool Autowarp = true;
 

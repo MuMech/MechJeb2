@@ -620,9 +620,12 @@ namespace MechJebLibTest.PSGTests
         private static Solution Build(params Seg[] segs) => Build(null, segs);
 
         // the SI copy of the normalized solution, built from the flight plan (the phases' FlightPlanIndex index its stages)
-        internal static Solution Build(FlightPlan? plan, params Seg[] segs)
+        internal static Solution Build(FlightPlan? plan, params Seg[] segs) => Build(plan, V3.zero, segs);
+
+        // on a planet that rotates at w (rad/s)
+        internal static Solution Build(FlightPlan? plan, V3 w, params Seg[] segs)
         {
-            using Solution normalized = BuildNormalized(plan, segs);
+            using Solution normalized = BuildNormalized(plan, null, segs, w);
             return normalized.DeNormalized();
         }
 
@@ -647,10 +650,10 @@ namespace MechJebLibTest.PSGTests
 
         // each segment is a single cubic Hermite node whose end slopes are both the chord's, so it interpolates linearly; the
         // rise is in the first segment's stage
-        private static Solution BuildNormalized(FlightPlan? plan, Seg? rise, Seg[] segs)
+        private static Solution BuildNormalized(FlightPlan? plan, Seg? rise, Seg[] segs, V3 w = default)
         {
             InterpolantLayout x0 = segs[0].Y0;
-            var problem = new Problem(_scale, x0.R, x0.V, x0.U, x0.M, TBAR0, MU, RBODY / LENGTH_SCALE, 0, 0, V3.zero,
+            var problem = new Problem(_scale, x0.R, x0.V, x0.U, x0.M, TBAR0, MU, RBODY / LENGTH_SCALE, 0, 0, w * TIME_SCALE,
                 new Kepler3(1, 0, 0), rise.HasValue ? LinearInterpolant(rise.Value) : null, rise.HasValue ? RisePhase(rise.Value.Phase) : null);
             var solution = new Solution(problem, plan);
             // the solution keeps its own copy

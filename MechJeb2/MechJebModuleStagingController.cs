@@ -400,8 +400,9 @@ namespace MuMech
             // (e.g. bool PSGIsCoasting) since it is getting tightly coupled.
             if (Vessel.currentStage <= ActiveAutoStageModuleLimit())
             {
-                // force staging once if fairing conditions are met in the next stage, when it fires payload fairings only
-                if (IsPayloadFairingOnlyStage(Vessel.currentStage - 1) && !WaitingForFairing())
+                // force staging once if fairing conditions are met in the next stage, when it fires payload fairings only. Not on
+                // rails, where a coast can meet them: the vessel is packed, so the fairing waits for the warp to end
+                if (IsPayloadFairingOnlyStage(Vessel.currentStage - 1) && !WaitingForFairing() && MuUtils.PhysicsRunning())
                 {
                     Stage();
                 }
@@ -1252,6 +1253,16 @@ namespace MuMech
 
             _hasFairingCache.Add(inverseStage, result);
             return result;
+        }
+
+        /// <summary>Whether the next stage fires chosen payload fairings and nothing else, with autostaging on or off.</summary>
+        internal bool NextStageIsPayloadFairingOnly
+        {
+            get
+            {
+                RefreshPayloadFairings();
+                return IsPayloadFairingOnlyStage(Vessel.currentStage - 1);
+            }
         }
 
         /// <summary>
