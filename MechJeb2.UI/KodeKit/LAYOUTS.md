@@ -994,7 +994,7 @@ letters. Each icon with a tooltip is also an entry of the title's context menu (
 its tooltip, with Close last (Context menus, below).
 
 `w.TitleButton(text, onClick)` is the same flat button with a short text ("?"). Setting its `StyledPart.Part` to
-`StyleParts.TitleBox` frames the text in a thin box (MechJeb's screen button: the screen's number in a 16:9 box, as tall as the
+`StyleParts.TitleBox` frames the text in a thin box (MechJeb's place button: the screen's number, or W, in a 16:9 box, as tall as the
 close button, its width set by the view in a `KodeWindow.Styled` restyle after the button's own).
 
 ### Graphs: pan and zoom (`LineGraph.View`)
@@ -2719,10 +2719,12 @@ optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, 
   with no token (they hold nothing secret); from then on, the server's own Origin is let
   through to the token check, which the page passes with the token it read from its URL's fragment. UiAgent's own paths can't be
   taken; `RemoveRoute` and `StopServingFiles` undo them. With nothing added, the server is what it was.
-- **A window shown only in the page** (MechJeb's `KodeView`, while `AgentServer.ServesPages`): the title bar's web button (id
-  `#MechJeb_NewUI_Label_WebOnly`, "Web", then "Game") sets the module's `WebOnly`. The window stays built, active and updated, moved
-  under a holder whose own `Canvas` is disabled: nothing of it is drawn and no click reaches it, and the bridge reads and drives it
-  as any shown window. F2 doesn't hide it; with no page served it shows on the game's screen; closed, it opens there again. Not on
+- **A window in the page** (MechJeb's `KodeView`, while `AgentServer.ServesPages`): a window is in one place at a time, KSP's screen
+  (1), SideView's (2) or the page (W). The title bar's place button (id `#MechJeb_NewUI_Label_Screen`) shows which, and a press moves
+  the window to the next one there is (`WindowPlace.Next`: 1, 2, W, 1); to or from the page, it sets the module's `WebOnly`. A window
+  in the page stays built, active and updated, moved under a holder whose own `Canvas` is disabled: nothing of it is drawn and no
+  click reaches it, and the bridge reads and drives it as any shown window. The bridge lists every window, and marks the ones in the
+  page `"pageOnly": true`: the page draws only those. F2 doesn't hide it; with no page served it shows on the game's screen; closed, it opens there again. Not on
   the menu or an overlay.
   A window opened by an act from the page (a request with the server's own `Origin`; an agent sends none) starts shown only there.
   A view that builds headless (below) is built with no uGUI object there; any other is the hidden uGUI window above. The game's
@@ -2782,8 +2784,8 @@ optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, 
   a window shown on the game's screen only), the windows the game's menu lists; `POST /windows/open?id=<id>&open=true|false`
   opens one, shown only in the page (one already open stays where it is), or closes it; `POST /windows/webonly?id=<id>&on=true|false`
   moves an open one to the page only or back to the game's screen. The page draws its own menu from them, so it needs no game
-  menu open; a game-only window is listed greyed, its tick not to be changed. A headless window's title row in the page has
-  "Game" (back to the game's screen) and ✕ (close).
+  menu open; a window open on the game's screen has a "Show here" button, and a game-only window is listed greyed, its tick not to be
+  changed. A headless window's title row in the page has W (back to the game's screen) and ✕ (close).
 - **Load:** the server reads and waits on 4 threads of its own (not the ThreadPool MechJeb computes on), with 8 more requests
   queued; one past that is answered 503 at once. A body must arrive within 5 s (else 408, nothing run). With no host pumping (the main menu, the space
   centre, a scene loading, the game in the background) a request is answered 503 at once, and those waiting when the scene ended

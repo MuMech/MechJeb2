@@ -555,7 +555,7 @@ function build(held) {
       b.addEventListener("pointerdown", e => e.stopPropagation());
       return b;
     };
-    headBtns.push(hb("Game", "Show this window in the game", menu.showInGame), hb("✕", "Close", menu.close));
+    headBtns.push(hb("W", "Show this window in the game", menu.showInGame), hb("✕", "Close", menu.close));
   }
   const body = el("div", { class: "body" });
   box.append(head, body);
@@ -798,6 +798,13 @@ function restoreInput(view, h) {
 function render() {
   const fresh = [];
   for (const [, held] of windows) {
+    // a window is in one place at a time: one on the game's screen isn't drawn here. Its controls are kept up to date, so it is drawn
+    // at once when it is sent here (the bridge sends no whole window for that)
+    if (!held.head.pageOnly) {
+      if (held.box) { const old = held.box; leave(() => old.remove()); }
+      held.box = held.view = held.oldView = null;
+      continue;
+    }
     if (!held.view) {
       const keep = heldInput(held.box && held.oldView);
       const v = build(held);
@@ -826,8 +833,9 @@ function render() {
   }
   if (fresh.length) placeWindows(main, fresh);
   else fitMain(main);
+  $("empty").hidden = main.childElementCount > 0;
   // a headless window follows what it holds, but doesn't shrink as its values change: only a new layout makes it narrower
-  for (const [, held] of windows) if (!held.width && !held.view.box.hidden) {
+  for (const [, held] of windows) if (held.view && !held.width && !held.view.box.hidden) {
     const w = held.view.box.offsetWidth;
     if (w > (held.view.wide || 0)) { held.view.wide = w; held.view.box.style.setProperty("--minw", w + "px"); }
   }

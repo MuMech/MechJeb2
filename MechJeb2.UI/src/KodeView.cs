@@ -75,8 +75,7 @@ namespace MuMech.UI
             // the screen it is built on: 1 for a window saved on 2 while SideView has no canvas, whose saved screen stays 2
             Screen = SideViewScreen.ScreenOf(canvas);
             BuildContents(Window);
-            AddScreenButton(Window);
-            if (CanBeWebOnly) AddWebButton(Window);
+            AddPlaceButton(Window);
             builtOverlay = Module.IsOverlay;
             if (builtOverlay) MakeOverlay();
             // the description drops what a view destroyed while building (gone by the first sync, Destroy being deferred)
@@ -162,32 +161,65 @@ namespace MuMech.UI
             private set => Module.WindowScreenHere = value;
         }
 
-        UIButton screenButton;
-        TMP_Text screenText;
-        string screenTooltip;
+        /// <summary>Where the window is shown now: its screen's number, or <see cref="WindowPlace.Web"/>.</summary>
+        public int Place => InWebOnly ? WindowPlace.Web : Screen;
+
+        // where a press on the place button moves it
+        int NextPlace => WindowPlace.Next(Place, SideViewScreen.Available, CanBeWebOnly && KodeKit.Agent.AgentServer.ServesPages);
+
+        TMP_Text placeText;
+        string placeTooltip;
+        int shownPlace, shownNext;
 
         /// <summary>
-        /// The title bar's screen button: the screen's number in a 16:9 framed box, like a small monitor; a press moves the window to
-        /// the other screen. Shown only while SideView can hold a canvas. A window saved on screen 2 but built on 1 (SideView's canvas
+        /// The title bar's place button: where the window is, a screen's number or W for the web page, in a 16:9 framed box, like a
+        /// small monitor; a press moves the window to the next place there is (<see cref="WindowPlace"/>). Shown only while there is
+        /// another one: SideView can hold a canvas, or a page is served. A window saved on screen 2 but built on 1 (SideView's canvas
         /// came later) moves there.
         /// </summary>
-        void AddScreenButton(KodeWindow w)
+        void AddPlaceButton(KodeWindow w)
         {
-            screenButton = w.TitleButton(Screen.ToString(), () => MoveToScreen(3 - Screen));
-            screenButton.GetComponent<StyledPart>().Part = KodeKit.Headless.StyleParts.TitleBox;
+            UIButton button = w.TitleButton(WindowPlace.Text(Place), MoveOn);
+            IPart place = KodeWindow.PartOf(button);
+            button.GetComponent<StyledPart>().Part = KodeKit.Headless.StyleParts.TitleBox;
+            place.Node.Part = KodeKit.Headless.StyleParts.TitleBox; // the page draws it from its node
             // as tall as the other title-bar buttons (their size is set first, by the theme), 16:9 wide
-            var size = screenButton.GetComponent<UnityEngine.UI.LayoutElement>();
-            KodeWindow.Styled(screenButton.gameObject, _ => size.minWidth = size.preferredWidth = Mathf.Round(size.preferredHeight * 16f / 9f));
-            KodeWindow.NameButton(screenButton, "#MechJeb_NewUI_Label_Screen");
-            screenText = screenButton.GetComponentInChildren<TMP_Text>();
-            screenTooltip = Localizer.Format("#MechJeb_NewUI_ScreenMove", 3 - Screen);
-            IPart screen = KodeWindow.PartOf(screenButton);
-            KodeWindow.Tooltip(screen, () => screenTooltip);
-            w.Visible(screen, () => SideViewScreen.Available);
+            var size = button.GetComponent<UnityEngine.UI.LayoutElement>();
+            KodeWindow.Styled(button.gameObject, _ => size.minWidth = size.preferredWidth = Mathf.Round(size.preferredHeight * 16f / 9f));
+            KodeWindow.NameButton(button, "#MechJeb_NewUI_Label_Screen");
+            placeText = button.GetComponentInChildren<TMP_Text>();
+            ShowPlace(Place, NextPlace);
+            KodeWindow.Tooltip(place, () => placeTooltip);
+            w.Visible(place, () => SideViewScreen.Available || CanBeWebOnly && KodeKit.Agent.AgentServer.ServesPages);
             w.AddSync(() =>
             {
                 if (SideViewScreen.Available && Screen == 1 && SavedScreen == 2) MoveToScreen(2);
+                // the window moved, or SideView or the page came or went
+                int now = Place, next = NextPlace;
+                if (now != shownPlace || next != shownNext) ShowPlace(now, next);
             });
+        }
+
+        void ShowPlace(int place, int next)
+        {
+            shownPlace = place;
+            shownNext = next;
+            placeText.text = WindowPlace.Text(place);
+            placeTooltip = next == WindowPlace.Web ? Localizer.Format("#MechJeb_NewUI_WebOnly_ToWeb") : Localizer.Format("#MechJeb_NewUI_ScreenMove", next);
+        }
+
+        // the place button's press. KodeHost moves the window to the page and back as the module's WebOnly says
+        void MoveOn()
+        {
+            int next = NextPlace;
+            if (next == WindowPlace.Web) Module.WebOnly = true;
+            else if (InWebOnly)
+            {
+                // from the page to the first screen, whichever one it was sent from
+                Screen = SavedScreen = next;
+                Module.WebOnly = false;
+            }
+            else MoveToScreen(next);
         }
 
         /// <summary>
@@ -210,8 +242,6 @@ namespace MuMech.UI
             Vector4 v = StoredPosition;
             Window.Behaviour.SetImguiPosition(new Vector2(v.x, v.y), GuiUtils.Scale);
             Window.Behaviour.BringToFront();
-            screenText.text = Screen.ToString();
-            screenTooltip = Localizer.Format("#MechJeb_NewUI_ScreenMove", 3 - Screen);
         }
 
         // ---- shown only in a web page ----
@@ -285,38 +315,6 @@ namespace MuMech.UI
 
         bool inWebOnly;
 
-        UIButton webButton;
-        TMP_Text webText;
-        UnityEngine.UI.LayoutElement webSize;
-
-        void FitWebButton(Theme theme)
-        {
-            float text = Mathf.Max(TextMeasure.Measure(Localizer.Format("#MechJeb_NewUI_WebOnly_Web"), theme).x,
-                TextMeasure.Measure(Localizer.Format("#MechJeb_NewUI_WebOnly_Game"), theme).x);
-            webSize.minWidth = webSize.preferredWidth = Mathf.Ceil(text + webSize.preferredHeight * 0.5f);
-        }
-        string webTooltip;
-
-        /// <summary>
-        /// The title bar's web button, shown only while the agent bridge serves a page: in the game, "Web" sends the window to the
-        /// page only; in the page, "Game" brings it back to the game's screen.
-        /// </summary>
-        void AddWebButton(KodeWindow w)
-        {
-            webButton = w.TitleButton(Localizer.Format("#MechJeb_NewUI_WebOnly_Web"), () => Module.WebOnly = !Module.WebOnly);
-            webButton.GetComponent<StyledPart>().Part = KodeKit.Headless.StyleParts.TitleBox;
-            KodeWindow.NameButton(webButton, "#MechJeb_NewUI_Label_WebOnly");
-            webText = webButton.GetComponentInChildren<TMP_Text>();
-            webText.enableWordWrapping = false;
-            // a title-bar button is sized for one glyph: this one as wide as its longer word, so "Web" and "Game" keep one width
-            webSize = webButton.GetComponent<UnityEngine.UI.LayoutElement>();
-            KodeWindow.Styled(webButton.gameObject, FitWebButton);
-            webTooltip = Localizer.Format("#MechJeb_NewUI_WebOnly_ToWeb");
-            IPart web = KodeWindow.PartOf(webButton);
-            KodeWindow.Tooltip(web, () => webTooltip);
-            w.Visible(web, () => KodeKit.Agent.AgentServer.ServesPages);
-        }
-
         /// <summary>
         /// Shows the window only in the web page, or on the game's screen again. In the page, it is under a holder on its own canvas
         /// with a disabled <see cref="Canvas"/>: its objects stay active, laid out and updated (the bridge reads them as a shown
@@ -336,9 +334,6 @@ namespace MuMech.UI
                 Window.Behaviour.SetImguiPosition(new Vector2(v.x, v.y), GuiUtils.Scale);
                 Window.Behaviour.BringToFront();
             }
-            if (webText == null) return;
-            webText.text = Localizer.Format(webOnly ? "#MechJeb_NewUI_WebOnly_Game" : "#MechJeb_NewUI_WebOnly_Web");
-            webTooltip = Localizer.Format(webOnly ? "#MechJeb_NewUI_WebOnly_ToGame" : "#MechJeb_NewUI_WebOnly_ToWeb");
         }
 
         const string WebOnlyHolderName = "MechJebWebOnly";
