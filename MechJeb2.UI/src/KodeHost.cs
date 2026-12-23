@@ -24,14 +24,10 @@ namespace MuMech.UI
         static Dictionary<Type, Func<DisplayModule, KodeView>> FindViews()
         {
             var found = new Dictionary<Type, Func<DisplayModule, KodeView>>();
-            foreach (Type t in typeof(KodeHost).Assembly.GetTypes())
+            foreach (KeyValuePair<Type, KodeViewForAttribute> v in KodeView.Marked())
             {
-                if (t.IsAbstract || !typeof(KodeView).IsAssignableFrom(t)) continue;
-                foreach (KodeViewForAttribute a in t.GetCustomAttributes(typeof(KodeViewForAttribute), false))
-                {
-                    Type view = t;
-                    found[a.Module] = m => (KodeView)Activator.CreateInstance(view, m);
-                }
+                Type view = v.Key;
+                found[v.Value.Module] = m => (KodeView)Activator.CreateInstance(view, m);
             }
             return found;
         }
@@ -143,6 +139,11 @@ namespace MuMech.UI
 
         // ---- per frame ----
 
+        // the frames in a row with no page served, and how many a window saved in the page is kept for one: a server the player left on
+        // starts once MechJeb has read its settings, which may be the frame after this host first sees the windows
+        const int ServerStartFrames = 3;
+        int unservedFrames;
+
         void Update()
         {
             // a source scope (KodeKit's CommitPath.As) left open by a handler that threw would give its source to every later edit
@@ -205,6 +206,8 @@ namespace MuMech.UI
             bool ours = HighLogic.LoadedSceneIsEditor || core.vessel == FlightGlobals.ActiveVessel && core.part.State != PartStates.DEAD;
             bool show = core.ShowGui && ours;
             bool pages = KodeKit.Agent.AgentServer.ServesPages;
+            if (pages) unservedFrames = 0;
+            else if (unservedFrames <= ServerStartFrames) unservedFrames++;
             // the bridge's requests ran at the top of this Update: a window that opened in them, by an act from the page, opened there
             // (not before the loop below has seen a new core's or recreated modules once: none of them was seen open, so every open
             // window would count as opened from the page)
@@ -233,8 +236,9 @@ namespace MuMech.UI
             {
                 var m = (DisplayModule)cm;
                 if (!factories.TryGetValue(m.GetType(), out Func<DisplayModule, KodeView> factory)) continue;
-                // shown only in a web page lasts while the window is open: closed, it opens on the game's screen again
-                if (!m.Enabled && m.WebOnly) m.WebOnly = false;
+                // shown only in a web page lasts while the window is open and a page is served: closed, or back in the game because the
+                // server stopped, it stays on the game's screen until it is sent to a page again
+                if (m.WebOnly && (!m.Enabled || unservedFrames > ServerStartFrames)) m.WebOnly = false;
                 // opened from the page (its menu, or a button in another window): shown only there, never popping up in the game
                 else if (pageActed && m.Enabled && !openLastFrame.Contains(m) && !m.WebOnly && KodeView.CanBeWebOnlyFor(m)) m.WebOnly = true;
                 if (m.Enabled) openLastFrame.Add(m);

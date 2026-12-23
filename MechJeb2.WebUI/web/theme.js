@@ -24,6 +24,7 @@ const PARTS = {
   "field": { sel: "ui-input > input, ui-number-input-group", focus: ":focus-within", invalid: "[aria-invalid=true]", disabled: ":disabled" },
   "title-icon": { sel: ".head ui-button > button", disabled: ":disabled" },
   "title-icon.close": { sel: ".head ui-button.close > button", disabled: ":disabled" },
+  "title-box": { sel: ".head ui-button[data-mj=title-box] > button", disabled: ":disabled" },
   "combo-row": { sel: "ui-select-item", on: "[data-selected]" },
 };
 

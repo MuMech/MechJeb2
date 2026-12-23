@@ -16,8 +16,11 @@ export const PNG_1PX = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4
 /** A control as the bridge lists it. */
 export const ctl = (ref, kind, label, value, extra = {}) => ({ ref, kind, label, value, actions: [], ...extra });
 
-/** A window as the bridge lists it, laid out one row per control (its label, then it), unless a layout is given. */
-export const win = (ref, title, controls, extra = {}) => ({ ref, title, module: title + "Win", id: title + "Win", controls, ...extra });
+/**
+ * A window as the bridge lists it, shown in the page (pageOnly: false: on the game's screen), laid out one row per control (its label,
+ * then it), unless a layout is given.
+ */
+export const win = (ref, title, controls, extra = {}) => ({ ref, title, module: title + "Win", id: title + "Win", pageOnly: true, controls, ...extra });
 
 /** The test window most tests use: one of each kind the page draws. */
 export function testWindow() {
@@ -58,6 +61,7 @@ export async function createBridge({ root, token = "test", prefix = "", windows 
     theme: null, // the snapshot's theme version; /theme answers an error (no theme in the mock)
     iconsFail: 0, // the next n /icons requests answer 503
     iconRequests: 0,
+    moves: [], // every /windows/webonly: { id, on }
     menu: { version: 1, groups: ["Test"], windows: [{ id: "TestWin", name: "Test", group: 0, open: true, webOnly: true }] },
     /** called with each snapshot before it's sent: a test can break it on purpose */
     snapshotHook: null,
@@ -138,6 +142,7 @@ export async function createBridge({ root, token = "test", prefix = "", windows 
       const full = since <= 0 || w.structureAt > since;
       const o = { ref: w.ref, title: w.title, module: w.module, id: w.id };
       if (w.headless) o.headless = true;
+      if (w.pageOnly) o.pageOnly = true;
       if (w.dialog) o.dialog = true;
       if (b.dialogs.length && !w.dialog) o.blocked = true;
       if (full) {
@@ -278,6 +283,13 @@ export async function createBridge({ root, token = "test", prefix = "", windows 
           return json(res, { version: 1, icons: from === 0 ? [{ png: PNG_1PX }] : [] });
         }
         if (p === "/windows") return json(res, b.menu);
+        if (p === "/windows/webonly") {
+          // the window moves with its menu entry, as the game does it: its structure is unchanged, so it doesn't come full
+          const id = u.searchParams.get("id"), on = u.searchParams.get("on") !== "false";
+          b.moves.push({ id, on });
+          for (const w of b.windows) if (w.id === id) w.pageOnly = on;
+          for (const w of b.menu.windows) if (w.id === id) w.webOnly = on;
+        }
         return json(res, { version: 1 });
       }
       if (b.prefix && p === b.prefix) {

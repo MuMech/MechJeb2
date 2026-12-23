@@ -3,7 +3,8 @@
     <!--
       MechJeb's windows in a web browser, on the agent bridge (MechJeb2.UI's KodeKit.Agent): a page served by the bridge, at
       http://127.0.0.1:<port>/ui/, that shows the windows from its snapshots. Ships as GameData/MechJeb2/Plugins/MechJeb2.WebUI.dll,
-      and does nothing unless KSP is launched with the bridge on (-mechjeb-ui-agent <port>). Without this DLL, MechJeb is unchanged.
+      and listens only once the player turns it on in its window (Web UI, in MechJeb's menu) or KSP is launched with the bridge on
+      (-mechjeb-ui-agent <port>). Without this DLL, MechJeb is unchanged.
       The page's files (web/) are compiled in as resources, ui-sdk's web components among them (web/uisdk/, copied from its
       npm package by vendor-uisdk.py; Apache-2.0, uisdk-LICENSE.md).
     -->
@@ -33,6 +34,8 @@
         <Reference Include="Assembly-CSharp"><HintPath>$(KspData)/Managed/Assembly-CSharp.dll</HintPath><Private>False</Private></Reference>
         <Reference Include="UnityEngine"><HintPath>$(KspData)/Managed/UnityEngine.dll</HintPath><Private>False</Private></Reference>
         <Reference Include="UnityEngine.CoreModule"><HintPath>$(KspData)/Managed/UnityEngine.CoreModule.dll</HintPath><Private>False</Private></Reference>
+        <Reference Include="UnityEngine.UI"><HintPath>$(KspData)/Managed/UnityEngine.UI.dll</HintPath><Private>False</Private></Reference>
+        <Reference Include="Assembly-CSharp-firstpass"><HintPath>$(KspData)/Managed/Assembly-CSharp-firstpass.dll</HintPath><Private>False</Private></Reference>
     </ItemGroup>
 
     <!-- as MechJeb2.UI: copy into KSP only when KSPDIR is set -->

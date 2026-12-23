@@ -994,7 +994,7 @@ letters. Each icon with a tooltip is also an entry of the title's context menu (
 its tooltip, with Close last (Context menus, below).
 
 `w.TitleButton(text, onClick)` is the same flat button with a short text ("?"). Setting its `StyledPart.Part` to
-`StyleParts.TitleBox` frames the text in a thin box (MechJeb's screen button: the screen's number in a 16:9 box, as tall as the
+`StyleParts.TitleBox` frames the text in a thin box (MechJeb's place button: the screen's number, or W, in a 16:9 box, as tall as the
 close button, its width set by the view in a `KodeWindow.Styled` restyle after the button's own).
 
 ### Graphs: pan and zoom (`LineGraph.View`)
@@ -2542,8 +2542,8 @@ point stays under the pointer. The frame's public API is what a program or a tes
 ## The agent bridge (KodeKit/Agent)
 
 For tests and full control of MechJeb from an agent (an MCP client, a test, curl): `UiAgent` lists and drives the windows on
-screen, `AgentServer` serves it over HTTP on 127.0.0.1. **Off unless KSP is launched with `-mechjeb-ui-agent <port>`** (or `-mechjeb-ui-agent=<port>`, or the environment variable `MECHJEB_UI_AGENT_PORT`): `KodeHost` starts the
-server from it, and while it is off the bridge costs one `Running` check a frame. No confirmation step (`UiAgent.Allow` is an
+screen, `AgentServer` serves it over HTTP on 127.0.0.1. **Off unless KSP is launched with `-mechjeb-ui-agent <port>`** (or `-mechjeb-ui-agent=<port>`, or the environment variable `MECHJEB_UI_AGENT_PORT`), or the player turns it on in MechJeb2.WebUI's window: `KodeHost` starts the
+server from the launch, once (one the player stopped stays off in the next scene), and while it is off the bridge costs one `Running` check a frame. No confirmation step (`UiAgent.Allow` is an
 optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, `ui_query`, `ui_act`, `ui_changes`, `ui_undo`;
 `--port`, `--token-file`, `--token-variable` and `--name` for another mod's copy, USING.md step 6).
 
@@ -2705,7 +2705,13 @@ optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, 
   first answer costs 13 to 31 ms on the main thread (Spike 268), the next ones nothing.
 - **The wire** (protocol `version` 2 in every answer, `GET /` gives it with the launch's `session`): `GET /snapshot` (`?since=n`: the diff above; `?layout=true`: the layout above), `/theme`, `/icons`, `/query`, `/changes?since=n`, `POST /act {"steps": [...]}`, `POST /undo`; the token in
   `X-Agent-Token` (`MECHJEB_UI_AGENT_TOKEN`, at least 16 characters, or the file `PluginData/agent-token`); a request with an `Origin` header is
-  refused, except the server's own (`http://127.0.0.1:<port>`) once a page's files are served (below).
+  refused, except the server's own (`http://<address>:<port>`, the address the request came in on, never the `Host` header's name)
+  once a page's files are served (below).
+- **Starting and stopping it from code** (a settings window): `AgentServer.Start(port, network)` makes a new token and returns
+  whether it runs; when not, `Failure` says why (`PortInUse`, `Other`) and `AskedPort` which port. `network: true` listens on every
+  IPv4 address of the machine, not on 127.0.0.1 alone: the token then travels unencrypted, so only a player's explicit choice may ask
+  for it (`OnNetwork` tells). `StopSoon()` stops a quarter of a second later, in `Pump`, so an act that asked for the stop is
+  answered; `Stopping` is true until then, and a `Start` in between calls it off.
 - **Extending it from another assembly** (a web page's DLL): `AgentServer.AddRoute(path, post, handler)` adds a path answered
   on the main thread in `Pump` under the same rules (token, method, 64 KiB body, 503 with no host); the handler returns the JSON,
   and its exception is answered as an error. `AgentServer.ServeFiles(prefix, source)` serves a page's files under a prefix
@@ -2713,10 +2719,14 @@ optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, 
   with no token (they hold nothing secret); from then on, the server's own Origin is let
   through to the token check, which the page passes with the token it read from its URL's fragment. UiAgent's own paths can't be
   taken; `RemoveRoute` and `StopServingFiles` undo them. With nothing added, the server is what it was.
-- **A window shown only in the page** (MechJeb's `KodeView`, while `AgentServer.ServesPages`): the title bar's web button (id
-  `#MechJeb_NewUI_Label_WebOnly`, "Web", then "Game") sets the module's `WebOnly`. The window stays built, active and updated, moved
-  under a holder whose own `Canvas` is disabled: nothing of it is drawn and no click reaches it, and the bridge reads and drives it
-  as any shown window. F2 doesn't hide it; with no page served it shows on the game's screen; closed, it opens there again. Not on
+- **A window in the page** (MechJeb's `KodeView`, while `AgentServer.ServesPages`): a window is in one place at a time, KSP's screen
+  (1), SideView's (2) or the page (W). The title bar's place button (id `#MechJeb_NewUI_Label_Screen`) shows which, and a press moves
+  the window to the next one there is (`WindowPlace.Next`: 1, 2, W, 1); to or from the page, it sets the module's `WebOnly`. A window
+  in the page stays built, active and updated, moved under a holder whose own `Canvas` is disabled: nothing of it is drawn and no
+  click reaches it, and the bridge reads and drives it as any shown window. The bridge lists every window, and marks the ones in the
+  page `"pageOnly": true`: the page draws only those. F2 doesn't hide it. When the page is no longer served, the window comes back to the game's
+  screen and stays there: the host clears its `WebOnly`, after the few frames a server left on needs to start in a new scene. Closed, it
+  opens in the game again. Not on
   the menu or an overlay.
   A window opened by an act from the page (a request with the server's own `Origin`; an agent sends none) starts shown only there.
   A view that builds headless (below) is built with no uGUI object there; any other is the hidden uGUI window above. The game's
@@ -2776,8 +2786,8 @@ optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, 
   a window shown on the game's screen only), the windows the game's menu lists; `POST /windows/open?id=<id>&open=true|false`
   opens one, shown only in the page (one already open stays where it is), or closes it; `POST /windows/webonly?id=<id>&on=true|false`
   moves an open one to the page only or back to the game's screen. The page draws its own menu from them, so it needs no game
-  menu open; a game-only window is listed greyed, its tick not to be changed. A headless window's title row in the page has
-  "Game" (back to the game's screen) and ✕ (close).
+  menu open; a window open on the game's screen has a "Show here" button, and a game-only window is listed greyed, its tick not to be
+  changed. A headless window's title row in the page has W (back to the game's screen) and ✕ (close).
 - **Load:** the server reads and waits on 4 threads of its own (not the ThreadPool MechJeb computes on), with 8 more requests
   queued; one past that is answered 503 at once. A body must arrive within 5 s (else 408, nothing run). With no host pumping (the main menu, the space
   centre, a scene loading, the game in the background) a request is answered 503 at once, and those waiting when the scene ended
