@@ -150,8 +150,8 @@ namespace MuMech
         public bool webOnly;
 
         /// <summary>
-        /// The window is shown only in a web page on the agent bridge, not on the game's screen (while the bridge serves a page;
-        /// otherwise it shows in the game as usual). It lasts while the window is open: a closed window opens in the game again.
+        /// The window is shown only in a web page on the agent bridge, not on the game's screen. It lasts while the window is open and
+        /// the bridge serves a page: a closed window opens in the game again, and one whose page stopped stays in the game.
         /// </summary>
         public bool WebOnly
         {

@@ -2724,7 +2724,9 @@ optional hook). `KodeKit/Agent/mcp/server.py` is its MCP server (`ui_snapshot`, 
   the window to the next one there is (`WindowPlace.Next`: 1, 2, W, 1); to or from the page, it sets the module's `WebOnly`. A window
   in the page stays built, active and updated, moved under a holder whose own `Canvas` is disabled: nothing of it is drawn and no
   click reaches it, and the bridge reads and drives it as any shown window. The bridge lists every window, and marks the ones in the
-  page `"pageOnly": true`: the page draws only those. F2 doesn't hide it; with no page served it shows on the game's screen; closed, it opens there again. Not on
+  page `"pageOnly": true`: the page draws only those. F2 doesn't hide it. When the page is no longer served, the window comes back to the game's
+  screen and stays there: the host clears its `WebOnly`, after the few frames a server left on needs to start in a new scene. Closed, it
+  opens in the game again. Not on
   the menu or an overlay.
   A window opened by an act from the page (a request with the server's own `Origin`; an agent sends none) starts shown only there.
   A view that builds headless (below) is built with no uGUI object there; any other is the hidden uGUI window above. The game's
