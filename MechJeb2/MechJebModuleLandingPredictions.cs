@@ -90,10 +90,10 @@ namespace MuMech
             return true;
         }
 
-        public ReentrySimulation.Result Result => result;
+        public ReentrySimulation.Result Result => _normal.Result;
 
         // CheckForResult sets its EndASL when it takes it
-        public ReentrySimulation.Result GetErrorResult() => errorResult;
+        public ReentrySimulation.Result GetErrorResult() => _error.Result;
 
         [ValueInfoItem("#MechJeb_SimDragScalar", InfoItem.Category.Vessel, format = ValueInfoItem.SI, units = "m/s²")] //Sim Drag Scalar
         public double simDragScalar;
@@ -139,20 +139,27 @@ namespace MuMech
 
         //internal data:
 
-        protected bool
-            errorSimulationRunning; // the predictor can run two types of simulation - 1) simulations of the current situation. 2) simulations of the current situation with deliberate error introduced into the parachute multiplier to aid the statistical analysis of these results.
+        // The predictor runs two kinds of simulation, each on its own timer: of the current situation (_normal), and of the current
+        // situation with a deliberate error on the parachute multiplier (_error), for the statistical analysis of these results.
+        private class RunKind
+        {
+            public readonly Stopwatch Watch = new Stopwatch(); // times the run while there is one, the wait for the next one otherwise
+            public bool Running;
+            public long Delay; // from the end of a run to the start of the next one, in milliseconds
+            public double LastTime;
+            public double LastSteps;
+            public ReentrySimulation.Result Result;
 
-        protected readonly Stopwatch errorStopwatch = new Stopwatch();
-        protected long millisecondsBetweenErrorSimulations;
+            public bool Due => !Running && (Watch.ElapsedMilliseconds >= Delay || !Watch.IsRunning);
+        }
 
-        public bool SimulationRunning { get; private set; }
+        private readonly RunKind _normal = new RunKind();
+        private readonly RunKind _error = new RunKind();
 
-        protected readonly Stopwatch stopwatch = new Stopwatch();
-        public double SimulationRunningTime => SimulationRunning ? stopwatch.ElapsedMilliseconds / 1000d : 0;
-        protected long millisecondsBetweenSimulations;
+        private RunKind KindOf(bool hasError) => hasError ? _error : _normal;
 
-        protected ReentrySimulation.Result result;
-        protected ReentrySimulation.Result errorResult;
+        public bool SimulationRunning => _normal.Running;
+        public double SimulationRunningTime => SimulationRunning ? _normal.Watch.ElapsedMilliseconds / 1000d : 0;
 
         public ManeuverNode aerobrakeNode;
 
@@ -169,16 +176,10 @@ namespace MuMech
         private Random random;
         public double maxOrbits = MAX_ORBITS_FREE;
 
-        private double lastSimTime;
-        private double lastSimSteps;
-        private double lastErrorSimTime;
-        private double lastErrorSimSteps;
-
         [ValueInfoItem("#MechJeb_LandingSim", InfoItem.Category.Misc, showInEditor = false)] //LandingSim
         public string LandingSimTime() =>
-            (stopwatch.ElapsedMilliseconds / 1000d).ToString("F1") + "/" + lastSimTime.ToString("F2") + " (" + lastSimSteps + ")\n"
-            + (errorStopwatch.ElapsedMilliseconds / 1000d).ToString("F1") + "/" + lastErrorSimTime.ToString("F2") + " (" + lastErrorSimSteps +
-            ")\n"
+            (_normal.Watch.ElapsedMilliseconds / 1000d).ToString("F1") + "/" + _normal.LastTime.ToString("F2") + " (" + _normal.LastSteps + ")\n"
+            + (_error.Watch.ElapsedMilliseconds / 1000d).ToString("F1") + "/" + _error.LastTime.ToString("F2") + " (" + _error.LastSteps + ")\n"
             + ReentrySimulation.ActiveDt.ToString("F2") + " " + ReentrySimulation.ActiveStep + "\n"
             + FIRST_DT.ToString("F2") + " " + Time.fixedDeltaTime.ToString("F2") + " " + parachuteSemiDeployMultiplier.ToString("F3");
 
@@ -196,11 +197,8 @@ namespace MuMech
 
         protected override void OnModuleDisabled()
         {
-            stopwatch.Stop();
-            stopwatch.Reset();
-
-            errorStopwatch.Stop();
-            errorStopwatch.Reset();
+            _normal.Watch.Reset();
+            _error.Watch.Reset();
 
             ClearResults();
             RemoveAerobrakeNode();
@@ -229,10 +227,10 @@ namespace MuMech
                 while (readyResults.Count > 0)
                     ((ReentrySimulation.Result)readyResults.Dequeue()).Release();
 
-                result?.Release();
-                result = null;
-                errorResult?.Release();
-                errorResult = null;
+                _normal.Result?.Release();
+                _normal.Result = null;
+                _error.Result?.Release();
+                _error.Result = null;
             }
         }
 
@@ -251,23 +249,10 @@ namespace MuMech
                 {
                     // We should be running simulations periodically. If one is not running right now,
                     // check if enough time has passed since the last one to start a new one:
-                    if (!SimulationRunning && (stopwatch.ElapsedMilliseconds > millisecondsBetweenSimulations || !stopwatch.IsRunning))
-                    {
-                        stopwatch.Stop();
-                        stopwatch.Reset();
-
-                        StartSimulation(false);
-                    }
+                    if (_normal.Due) StartSimulation(false);
 
                     // We also periodically run simulations containing deliberate errors if we have been asked to do so by the landing autopilot.
-                    if (doErrorSim && runErrorSimulations && !errorSimulationRunning &&
-                        (errorStopwatch.ElapsedMilliseconds >= millisecondsBetweenErrorSimulations || !errorStopwatch.IsRunning))
-                    {
-                        errorStopwatch.Stop();
-                        errorStopwatch.Reset();
-
-                        StartSimulation(true);
-                    }
+                    if (doErrorSim && runErrorSimulations && _error.Due) StartSimulation(true);
                 }
             }
             catch (Exception ex)
@@ -296,19 +281,17 @@ namespace MuMech
         {
             double altitudeOfPreviousPrediction = 0;
             double parachuteMultiplierForThisSimulation = parachuteSemiDeployMultiplier;
-            if (addParachuteError)
-                errorStopwatch.Start(); //starts a timer that times how long the simulation takes
-            else
-                stopwatch.Start(); //starts a timer that times how long the simulation takes
+            RunKind kind = KindOf(addParachuteError);
+            kind.Watch.Restart(); //starts a timer that times how long the simulation takes
 
             Orbit patch = GetReenteringPatch() ?? Orbit;
             // Work out what the landing altitude was of the last prediction, and use that to pass into the next simulation
-            if (result != null)
+            if (Result != null)
             {
-                if (result.Outcome == ReentrySimulation.Outcome.LANDED && result.Body != null)
+                if (Result.Outcome == ReentrySimulation.Outcome.LANDED && Result.Body != null)
                 {
                     altitudeOfPreviousPrediction =
-                        result.EndASL; // Note that we are caling GetResult here to force the it to calculate the endASL, if it has not already done this. It is not allowed to do this previously as we are only allowed to do it from this thread, not the reentry simulation thread.
+                        Result.EndASL; // Note that we are caling GetResult here to force the it to calculate the endASL, if it has not already done this. It is not allowed to do this previously as we are only allowed to do it from this thread, not the reentry simulation thread.
                 }
             }
 
@@ -334,12 +317,9 @@ namespace MuMech
                 entryAttitude && Core.Landing.EntryPrograde, entryAttitude ? Core.Landing.EntryAoADegrees : 0,
                 VesselState.TorqueAvailable.x, exhaustVelocity, stageDeltaV);
 
-            // running only once it is queued: an exception above (a part mid-decouple, a degenerate orbit) used to leave the
-            // flag set, and no simulation of that kind ever started again
-            if (addParachuteError)
-                errorSimulationRunning = true;
-            else
-                SimulationRunning = true;
+            // running only once it is queued: an exception above (a part mid-decouple, a degenerate orbit) with the flag set would
+            // leave it set, and no simulation of that kind would ever start again
+            kind.Running = true;
 
             // _generation changes only on the main thread
             sim.Generation = _generation;
@@ -391,7 +371,7 @@ namespace MuMech
                 _plannedOrbitRunning = true;
             }
 
-            double landingASL = result != null && result.Outcome == ReentrySimulation.Outcome.LANDED && result.Body != null ? result.EndASL : 0;
+            double landingASL = Result != null && Result.Outcome == ReentrySimulation.Outcome.LANDED && Result.Body != null ? Result.EndASL : 0;
             var simCurves = ReentrySimulation.SimCurves.Borrow(orbit.referenceBody);
             var simVessel = SimulatedVessel.Borrow(Vessel, simCurves, ut, Core.Landing.Enabled && deployChutes ? limitChutesStage : -1, dropStage);
             bool entryAttitude = Core.Landing.Enabled && !Core.Landing.EntryAttitudeIsDefault && !VesselState.ParachuteDeployed;
@@ -447,6 +427,8 @@ namespace MuMech
         private void RunSimulation(object o)
         {
             var sim = (ReentrySimulation)o;
+            // which kind of run this is is decided by the simulation's input, for a run that throws too
+            RunKind kind = KindOf(sim.InputMultiplierHasError);
             try
             {
                 ReentrySimulation.Result newResult = sim.RunSimulation();
@@ -458,50 +440,25 @@ namespace MuMech
                     readyResults.Enqueue(newResult);
                 }
 
-                // which kind of run this was is decided by the simulation's input, as in the catch below
-                if (sim.InputMultiplierHasError)
-                {
-                    //see how long the simulation took
-                    errorStopwatch.Stop();
-                    long millisecondsToCompletion = errorStopwatch.ElapsedMilliseconds;
-                    lastErrorSimTime = millisecondsToCompletion * 0.001;
-                    lastErrorSimSteps = newResult.Steps;
+                //see how long the simulation took
+                kind.Watch.Stop();
+                long millisecondsToCompletion = kind.Watch.ElapsedMilliseconds;
+                kind.Watch.Reset();
+                kind.LastTime = millisecondsToCompletion * 0.001;
+                kind.LastSteps = newResult.Steps;
 
-                    errorStopwatch.Reset();
+                // Do not wait for too long before running another simulation, but also give the processor a rest. The simulations with
+                // error run half as often as the real ones.
+                kind.Delay = Math.Max(Math.Min(2 * millisecondsToCompletion, 1000), 200) * (kind == _error ? 2 : 1);
 
-                    //set the delay before the next simulation
-                    millisecondsBetweenErrorSimulations = Math.Max(Math.Min(4 * millisecondsToCompletion, 2000), 400);
-                    // Note that we are going to run the simulations with error in less often that the real simulations
-
-                    //start the stopwatch that will count off this delay
-                    errorStopwatch.Start();
-                    errorSimulationRunning = false;
-                }
-                else
-                {
-                    //see how long the simulation took
-                    stopwatch.Stop();
-                    long millisecondsToCompletion = stopwatch.ElapsedMilliseconds;
-                    stopwatch.Reset();
-
-                    //set the delay before the next simulation
-                    millisecondsBetweenSimulations = Math.Max(Math.Min(2 * millisecondsToCompletion, 1000), 200);
-                    lastSimTime = millisecondsToCompletion * 0.001;
-                    lastSimSteps = newResult.Steps;
-                    // Do not wait for too long before running another simulation, but also give the processor a rest.
-
-                    //start the stopwatch that will count off this delay
-                    stopwatch.Start();
-                    SimulationRunning = false;
-                }
+                //start the stopwatch that will count off this delay
+                kind.Watch.Start();
+                kind.Running = false;
             }
             catch (Exception ex)
             {
-                // the run is over: let the next one start (the flags were only cleared at the end of a successful run)
-                if (sim.InputMultiplierHasError)
-                    errorSimulationRunning = false;
-                else
-                    SimulationRunning = false;
+                // the run is over: let the next one start
+                kind.Running = false;
 
                 if (NewFailure(ex))
                     Dispatcher.InvokeAsync(() => Debug.LogException(ex));
@@ -534,24 +491,18 @@ namespace MuMech
                         if (newResult.Body != null)
                             newResult.EndASL = newResult.Body.TerrainAltitude(newResult.EndPosition.Latitude, newResult.EndPosition.Longitude);
 
-                        if (newResult.MultiplierHasError)
-                        {
-                            if (errorResult != null)
-                                errorResult.Release();
-                            errorResult = newResult;
-                        }
-                        else
-                        {
-                            if (result != null)
-                                result.Release();
-                            result = newResult;
+                        RunKind kind = KindOf(newResult.MultiplierHasError);
+                        kind.Result?.Release();
+                        kind.Result = newResult;
 
+                        if (kind == _normal)
+                        {
                             // the "Sim ..." info items: the air at the start of the simulated reentry
-                            simDragScalar = result.Prediction.FirstDrag;
-                            simLiftScalar = result.Prediction.FirstLift;
-                            simDynamicPressurePa = result.Prediction.DynamicPressurekPa * 1000;
-                            simMach = result.Prediction.Mach;
-                            simSpeedOfSound = result.Prediction.SpeedOfSound;
+                            simDragScalar = newResult.Prediction.FirstDrag;
+                            simLiftScalar = newResult.Prediction.FirstLift;
+                            simDynamicPressurePa = newResult.Prediction.DynamicPressurekPa * 1000;
+                            simMach = newResult.Prediction.Mach;
+                            simSpeedOfSound = newResult.Prediction.SpeedOfSound;
                         }
                     }
                     else
