@@ -63,7 +63,8 @@
         <ProjectReference Include="..\MechJebLibBindings\MechJebLibBindings.csproj"/>
     </ItemGroup>
 
-    <Target Name="MechJebKosCopyBuild" AfterTargets="Build">
+    <!-- as MechJeb2.UI: copy into KSP only when KspDir is a folder that exists -->
+    <Target Name="MechJebKosCopyBuild" AfterTargets="Build" Condition="'$(KspDir)' != '' And Exists('$(KspDir)')">
         <ItemGroup>
             <_MechJebKosArtifacts Include="$(TargetDir)$(TargetName).dll"/>
             <_MechJebKosArtifacts Include="$(TargetDir)$(TargetName).pdb" Condition="Exists('$(TargetDir)$(TargetName).pdb')"/>

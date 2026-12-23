@@ -254,9 +254,9 @@ drop-down, palette or menu closed subscribes to its `OpenChanged`. A widget's mo
 ## Building
 
 From the repository root: `dotnet build MechJeb2.sln -c Debug`. **A build copies into a KSP install** (`KspDir`, which
-defaults to Steam's folder). To copy nothing on Windows, both copy steps must be turned off: `-p:KspDir=` empties the UI
-project's, and `KSPDIR` set to a folder that doesn't exist stops `MechJeb2/copy_build.bat` (an empty one doesn't: it then
-copies to the drive's root). `KspData` still points at the game's DLLs. In PowerShell:
+defaults to Steam's folder). To copy nothing on Windows, both copy steps must be turned off: `-p:KspDir=` stops the UI's,
+the web UI's and MechJebKos's, and `KSPDIR` set to a folder that doesn't exist stops `MechJeb2/copy_build.bat`, which reads
+the environment variable. `KspData` still points at the game's DLLs. In PowerShell:
 
 ```powershell
 $env:KSPDIR = 'C:\no-ksp-copy'
