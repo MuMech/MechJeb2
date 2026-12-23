@@ -14,7 +14,7 @@ using System.Runtime.InteropServices;
 [assembly: AssemblyTrademark("")]
 [assembly: AssemblyCulture("")]
 [assembly: InternalsVisibleTo("MechJebLibTest")]
-[assembly: InternalsVisibleTo("MechJeb2.UI")] // the optional uGUI front end (ports read window state)
+[assembly: InternalsVisibleTo("MechJeb2.UI")] // the uGUI front end, which MechJeb2 needs (InstallChecker warns without it)
 [assembly: InternalsVisibleTo("MechJebKos")] // the optional kOS addon (drives the maneuver planner's operations)
 
 // Setting ComVisible to false makes the types in this assembly not visible

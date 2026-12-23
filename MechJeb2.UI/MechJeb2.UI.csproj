@@ -47,7 +47,7 @@
         <Reference Include="UnityEngine.Physics2DModule"><HintPath>$(KspData)/Managed/UnityEngine.Physics2DModule.dll</HintPath><Private>False</Private></Reference>
     </ItemGroup>
 
-    <!-- same convention as MechJeb2's copy_build: copy into KSP only when the KSPDIR environment variable is set -->
+    <!-- copies into KSP only when the KspDir property (MSBuild names ignore case) names a folder that exists -->
     <Target Name="MechJebUICopyBuild" AfterTargets="Build" Condition="'$(KSPDIR)' != '' And Exists('$(KSPDIR)')">
         <Copy SourceFiles="$(TargetPath);$(TargetDir)$(TargetName).pdb" DestinationFolder="$(KSPDIR)\GameData\MechJeb2\Plugins" ContinueOnError="true" />
     </Target>

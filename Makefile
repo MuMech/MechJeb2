@@ -24,12 +24,18 @@ else
 endif
 
 
-MECHJEBFILES := $(shell find MechJeb2 -name "*.cs")
-MECHJABLIBFILES := $(shell find MechJebLib -name "*.cs")
-MECHJABLIBIBINDINGSFILES := $(shell find MechJebLibBindings -name "*.cs")
-ALGLIBFILES := $(shell find alglib -name "*.cs")
-MECHJEBUIFILES := $(shell find MechJeb2.UI/src MechJeb2.UI/KodeKit MechJeb2.UI/KodeUI -name "*.cs")
+# the sources of each project, without the files dotnet build generates in obj/ (and bin/), which would be compiled twice
+SOURCES = $(shell find $(1) -name "*.cs" -not -path "*/obj/*" -not -path "*/bin/*")
+MECHJEBFILES := $(call SOURCES,MechJeb2)
+MECHJABLIBFILES := $(call SOURCES,MechJebLib)
+MECHJABLIBIBINDINGSFILES := $(call SOURCES,MechJebLibBindings)
+ALGLIBFILES := $(call SOURCES,alglib)
+MECHJEBUIFILES := $(call SOURCES,MechJeb2.UI/src MechJeb2.UI/KodeKit MechJeb2.UI/KodeUI)
 MECHJEBWEBUIFILES := $(shell find MechJeb2.WebUI/src MechJeb2.WebUI/web -type f)
+
+# nuget restore puts the projects' PackageReferences in the global packages folder, not in a packages/ folder here
+NUGET_PACKAGES ?= ${HOME}/.nuget/packages
+JETBRAINS_ANNOTATIONS := ${NUGET_PACKAGES}/jetbrains.annotations/2023.3.0/lib/net20/JetBrains.Annotations.dll
 
 RESGEN2 := resgen2
 CSC     := csc
@@ -61,7 +67,7 @@ build/alglib.dll: ${ALGLIBFILES}
 		/reference:"${MANAGED}/System.Core.dll" \
 		/reference:"${MANAGED}/System.dll" \
 		/reference:"${MANAGED}/System.Xml.dll" \
-		/recurse:"alglib/*.cs" \
+		${ALGLIBFILES} \
 		-out:$@
 
 # Build MechJebLib (depends on alglib and JetBrains.Annotations)
@@ -72,8 +78,8 @@ build/MechJebLib.dll: ${MECHJABLIBFILES} build/alglib.dll
 		/reference:"${MANAGED}/System.Core.dll" \
 		/reference:"${MANAGED}/System.dll" \
 		/reference:"build/alglib.dll" \
-		/reference:"packages/JetBrains.Annotations.2023.3.0/lib/net20/JetBrains.Annotations.dll" \
-		/recurse:"MechJebLib/*.cs" \
+		/reference:"${JETBRAINS_ANNOTATIONS}" \
+		${MECHJABLIBFILES} \
 		-out:$@
 
 # Build MechJebLibBindings (depends on MechJebLib and KSP assemblies)  
@@ -88,7 +94,7 @@ build/MechJebLibBindings.dll: ${MECHJABLIBIBINDINGSFILES} build/MechJebLib.dll
 		/reference:"${MANAGED}/UnityEngine.CoreModule.dll" \
 		/reference:"${MANAGED}/UnityEngine.IMGUIModule.dll" \
 		/reference:"build/MechJebLib.dll" \
-		/recurse:"MechJebLibBindings/*.cs" \
+		${MECHJABLIBIBINDINGSFILES} \
 		-out:$@
 
 # Build main MechJeb2 assembly (depends on everything)
@@ -113,8 +119,8 @@ build/MechJeb2.dll: ${MECHJEBFILES} build/MechJebLib.dll build/MechJebLibBinding
 		/reference:"build/MechJebLib.dll" \
 		/reference:"build/MechJebLibBindings.dll" \
 		/reference:"build/alglib.dll" \
-		/reference:JetBrainsAnnotations="packages/JetBrains.Annotations.2023.3.0/lib/net20/JetBrains.Annotations.dll" \
-		/recurse:"MechJeb2/*.cs" \
+		/reference:JetBrainsAnnotations="${JETBRAINS_ANNOTATIONS}" \
+		${MECHJEBFILES} \
 		-out:$@ \
 		-resource:build/Resources.resources,MuMech.Properties.Resources.resources
 
@@ -140,9 +146,7 @@ build/MechJeb2.UI.dll: ${MECHJEBUIFILES} build/MechJeb2.dll build/MechJebLibBind
 		/reference:"build/MechJebLibBindings.dll" \
 		/reference:"build/MechJebLib.dll" \
 		/reference:"build/alglib.dll" \
-		/recurse:"MechJeb2.UI/src/*.cs" \
-		/recurse:"MechJeb2.UI/KodeKit/*.cs" \
-		/recurse:"MechJeb2.UI/KodeUI/*.cs" \
+		${MECHJEBUIFILES} \
 		-out:$@
 
 # Build the web page's DLL (optional: MechJeb runs without it), the page's files compiled in as resources named web/<path>
@@ -169,6 +173,7 @@ package: build ${MECHJEBFILES}
 	cp -r Icons package/MechJeb2/
 	cp -r Bundles package/MechJeb2/
 	cp -r Localization package/MechJeb2/
+	cp LandingSites.cfg package/MechJeb2/
 	cp build/MechJeb2.dll build/MechJebLib.dll build/MechJebLibBindings.dll build/alglib.dll build/MechJeb2.UI.dll build/MechJeb2.WebUI.dll package/MechJeb2/Plugins/
 	cp LICENSE.md README.md package/MechJeb2/
 	cp MechJeb2.UI/KodeUI/LICENSE.md package/MechJeb2/LICENSE-KodeUI.md
@@ -196,6 +201,7 @@ install: build
 	cp -r Icons "${KSPDIR}"/GameData/MechJeb2/
 	cp -r Bundles "${KSPDIR}"/GameData/MechJeb2/
 	cp -r Localization "${KSPDIR}"/GameData/MechJeb2/
+	cp LandingSites.cfg "${KSPDIR}"/GameData/MechJeb2/
 	cp build/MechJeb2.dll build/MechJebLib.dll build/MechJebLibBindings.dll build/alglib.dll build/MechJeb2.UI.dll build/MechJeb2.WebUI.dll "${KSPDIR}"/GameData/MechJeb2/Plugins/
 
 uninstall: info

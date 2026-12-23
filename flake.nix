@@ -18,6 +18,7 @@
             gnumake
             mono
             nuget
+            dotnet-sdk
           ];
         };
       }

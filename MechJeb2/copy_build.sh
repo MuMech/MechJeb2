@@ -33,7 +33,7 @@ fi
 
 if [ -z "${KSPDIR}" ] ; then
   if [[ $(uname -s) = Linux ]]; then
-    KSPDIR="${HOME}/.local/share/Steam/SteamApps/common/Kerbal Space Program"
+    KSPDIR="${HOME}/.steam/steam/steamapps/common/Kerbal Space Program"
   fi
   if [[ $(uname -s) = Darwin ]]; then
     KSPDIR="${HOME}/Library/Application Support/Steam/steamapps/common/Kerbal Space Program"
@@ -44,8 +44,8 @@ if [ -z "${KSPDIR}" ] ; then
   echo '$KSPDIR not found'
 else
   if ! [ -d "${KSPDIR}" ] ; then
-    echo 'Expected $KSPDIR to point to a directory but it is not' >&2
-    exit 1
+    echo "'${KSPDIR}' is not a directory: nothing copied" >&2
+    exit 0
   fi
   if ! [ -d "${KSPDIR}/GameData/MechJeb2/Plugins" ] ; then
     mkdir -p "${KSPDIR}/GameData/MechJeb2/Plugins/"
@@ -63,10 +63,11 @@ else
     test -f "${TARGET_DIR}/${FILENAME}.xml" && cp "${TARGET_DIR}/${FILENAME}.xml" "${KSPDIR}/GameData/MechJeb2/Plugins/"
   done
 
-  cp -r ${PROJECT_DIR}/../Bundles "${KSPDIR}/GameData/MechJeb2/"
-  cp -r ${PROJECT_DIR}/../Icons "${KSPDIR}/GameData/MechJeb2/"
-  cp -r ${PROJECT_DIR}/../Localization "${KSPDIR}/GameData/MechJeb2/"
-  cp -r ${PROJECT_DIR}/../Parts "${KSPDIR}/GameData/MechJeb2/"
+  cp -r "${PROJECT_DIR}/../Bundles" "${KSPDIR}/GameData/MechJeb2/"
+  cp -r "${PROJECT_DIR}/../Icons" "${KSPDIR}/GameData/MechJeb2/"
+  cp -r "${PROJECT_DIR}/../Localization" "${KSPDIR}/GameData/MechJeb2/"
+  cp -r "${PROJECT_DIR}/../Parts" "${KSPDIR}/GameData/MechJeb2/"
+  cp "${PROJECT_DIR}/../LandingSites.cfg" "${KSPDIR}/GameData/MechJeb2/"
 fi
 
 
