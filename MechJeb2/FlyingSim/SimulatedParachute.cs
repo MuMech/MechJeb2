@@ -202,76 +202,52 @@ namespace MuMech
             return UtilMath.Lerp(1.0, mult, density * para.machHeatDensityFadeoutMult);
         }
 
-        // Consider activating, semi deploying or deploying a parachute, but do not actually make any changes. returns true if the state has changed
-        public override bool SimulateAndRollback(double altATGL, double altASL, double endASL, double pressure, double shockTemp, double mach,
+        // The state the parachute takes in the simulated air at this time: activated, semi deployed or deployed when its conditions are
+        // met, the state it has otherwise.
+        private ModuleParachute.deploymentStates NextState(double altATGL, double altASL, double pressure, double shockTemp, double mach,
             double density, double time, double semiDeployMultiplier)
         {
             double heatedTemp = shockTemp * MachHeatMult(mach, density);
-            bool stateChanged = false;
             switch (state)
             {
                 case ModuleParachute.deploymentStates.STOWED:
                     if (willDeploy && altATGL < semiDeployMultiplier * para.deployAltitude && heatedTemp < para.chuteMaxTemp * para.safeMult)
-                    {
-                        stateChanged = true;
-                    }
-
+                        // Immediately check to see if the parachute should be semi deployed, rather than waiting for another iteration.
+                        return ShouldSemiDeploy(altATGL, altASL, pressure, heatedTemp)
+                            ? ModuleParachute.deploymentStates.SEMIDEPLOYED
+                            : ModuleParachute.deploymentStates.ACTIVE;
                     break;
                 case ModuleParachute.deploymentStates.ACTIVE:
                     if (ShouldSemiDeploy(altATGL, altASL, pressure, heatedTemp))
-                    {
-                        stateChanged = true;
-                    }
-
+                        return ModuleParachute.deploymentStates.SEMIDEPLOYED;
                     break;
                 case ModuleParachute.deploymentStates.SEMIDEPLOYED:
                     if (BelowDeployAltitude(altATGL, altASL) && time - openningTime >= semiDeployDuration)
-                    {
-                        stateChanged = true;
-                    }
-
+                        return ModuleParachute.deploymentStates.DEPLOYED;
                     break;
             }
 
-            return stateChanged;
+            return state;
         }
 
-        // Consider activating, semi deploying or deploying a parachute. returns true if the state has changed
-        public override bool Simulate(double altATGL, double altASL, double endASL, double pressure, double shockTemp, double mach, double density,
-            double time, double semiDeployMultiplier)
+        // Consider activating, semi deploying or deploying a parachute, but do not actually make any changes. returns true if the state
+        // would change
+        public override bool SimulateAndRollback(double altATGL, double altASL, double pressure, double shockTemp, double mach, double density,
+            double time, double semiDeployMultiplier) =>
+            NextState(altATGL, altASL, pressure, shockTemp, mach, density, time, semiDeployMultiplier) != state;
+
+        // Consider activating, semi deploying or deploying a parachute. returns true while it is opening
+        public override bool Simulate(double altATGL, double altASL, double pressure, double shockTemp, double mach, double density, double time,
+            double semiDeployMultiplier)
         {
-            double heatedTemp = shockTemp * MachHeatMult(mach, density);
-            switch (state)
+            ModuleParachute.deploymentStates nextState =
+                NextState(altATGL, altASL, pressure, shockTemp, mach, density, time, semiDeployMultiplier);
+            if (nextState != state)
             {
-                case ModuleParachute.deploymentStates.STOWED:
-                    if (willDeploy && altATGL < semiDeployMultiplier * para.deployAltitude && heatedTemp < para.chuteMaxTemp * para.safeMult)
-                    {
-                        state = ModuleParachute.deploymentStates.ACTIVE;
-                        // Immediately check to see if the parachute should be semi deployed, rather than waiting for another iteration.
-                        if (ShouldSemiDeploy(altATGL, altASL, pressure, heatedTemp))
-                        {
-                            state = ModuleParachute.deploymentStates.SEMIDEPLOYED;
-                            openningTime = time;
-                        }
-                    }
-
-                    break;
-                case ModuleParachute.deploymentStates.ACTIVE:
-                    if (ShouldSemiDeploy(altATGL, altASL, pressure, heatedTemp))
-                    {
-                        state = ModuleParachute.deploymentStates.SEMIDEPLOYED;
-                        openningTime = time;
-                    }
-
-                    break;
-                case ModuleParachute.deploymentStates.SEMIDEPLOYED:
-                    if (BelowDeployAltitude(altATGL, altASL) && time - openningTime >= semiDeployDuration)
-                    {
-                        state = ModuleParachute.deploymentStates.DEPLOYED;
-                        openningTime = time;
-                    }
-
-                    break;
+                state = nextState;
+                // the canopy starts to open at the two other changes
+                if (state != ModuleParachute.deploymentStates.ACTIVE)
+                    openningTime = time;
             }
 
             // Now that we have potentially changed states calculate the current drag or the parachute in whatever state (or transition to a state) that it is in.

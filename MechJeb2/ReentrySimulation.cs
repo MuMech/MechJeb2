@@ -447,8 +447,8 @@ namespace MuMech
                 double shockTemp = Math.Max(GetTemperature(xForChuteSim, altASL), ShockTemperature(velocity, mach));
 
                 // check if the parachute will open in the next frame or if that frame will be underground
-                bool willChutesOpen = altASL < _probableLandingSiteASL || _vessel.WillChutesDeploy(altAGL, altASL, _probableLandingSiteASL, pressure,
-                    shockTemp, mach, airDensity, _t, _parachuteSemiDeployMultiplier);
+                bool willChutesOpen = altASL < _probableLandingSiteASL || _vessel.WillChutesDeploy(altAGL, altASL, pressure, shockTemp, mach,
+                    airDensity, _t, _parachuteSemiDeployMultiplier);
 
                 double nextDT;
                 double errorMagnitude = Math.Max(errorv.magnitude, 10e-6);
@@ -501,7 +501,7 @@ namespace MuMech
                 else
                 {
                     _maxDragGees = Math.Max(_maxDragGees, _lastRecordedDrag.magnitude / 9.81f);
-                    bool parachutesDeploying = _vessel.Simulate(altAGL, altASL, _probableLandingSiteASL, pressure, shockTemp, mach, airDensity, _t,
+                    bool parachutesDeploying = _vessel.Simulate(altAGL, altASL, pressure, shockTemp, mach, airDensity, _t,
                         _parachuteSemiDeployMultiplier);
                     if (parachutesDeploying) _entryPhase = false; // the landing turns retrograde under its parachutes
                     _x += dx;
