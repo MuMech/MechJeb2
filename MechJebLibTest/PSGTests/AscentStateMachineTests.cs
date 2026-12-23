@@ -653,7 +653,8 @@ namespace MechJebLibTest.PSGTests
             Assert.Equal(1, flight.Count(AscentEvents.FINISHED));
             Assert.All(flight.In(PSGState.TERMINAL), t =>
             {
-                Assert.True(t.Command.MinimumWarp);
+                // out of time warp for the last 5 s before the cut
+                Assert.Equal(solution.Tf - t.Met <= 5 ? AscentWarp.REALTIME : AscentWarp.NONE, t.Command.Warp);
                 Assert.Equal(AscentThrottle.GUIDED, t.Command.Throttle);
             });
             Assert.Equal(0, flight.Throttle);
@@ -678,7 +679,7 @@ namespace MechJebLibTest.PSGTests
             Assert.All(flight.In(PSGState.TERMINAL_RCS), t =>
             {
                 Assert.Equal(AscentThrottle.RCS_FORWARD, t.Command.Throttle);
-                Assert.True(t.Command.MinimumWarp);
+                Assert.Equal(AscentWarp.REALTIME, t.Command.Warp);
             });
             // terminal guidance started once, as TERMINAL was entered
             Assert.Equal(1, flight.Count(AscentEvents.TERMINAL_STARTED));
@@ -952,10 +953,11 @@ namespace MechJebLibTest.PSGTests
             Assert.InRange(flight.EngineOf(3).Fuel, 9.9, 10.1);
             Assert.All(flight.Engines, e => Assert.Equal(1, e.Burns));
 
-            // out of time warp for the last 10 s before the cut
+            // out of time warp for the last 5 s before the cut
             double cut = MET0 + 50;
-            Assert.All(flight.In(PSGState.BURNING), t => Assert.Equal(t.Met < cut && cut - t.Met <= 10, t.Command.MinimumWarp));
-            Assert.Contains(flight.Log, t => t.Command.MinimumWarp);
+            Assert.All(flight.In(PSGState.BURNING), t =>
+                Assert.Equal(t.Met < cut && cut - t.Met <= 5 ? AscentWarp.REALTIME : AscentWarp.NONE, t.Command.Warp));
+            Assert.Contains(flight.Log, t => t.Command.Warp == AscentWarp.REALTIME);
         }
 
         // a cut planned 0.005 s past a tick is made on that tick, and one 0.015 s past it on the next
@@ -1157,12 +1159,14 @@ namespace MechJebLibTest.PSGTests
             Assert.All(flight.Log.Where(t => t.State != PSGState.FINISHED), t =>
                 Assert.Equal(t.Met < coastEnd ? 1 : 0, t.Command.AutostageLimit));
 
-            // out of time warp for the last 10 s before the coast starts, and before it ends
+            // out of time warp for the last 5 s before the coast starts, and from 5 s before its ullage
+            double ullage = coastEnd - flight.UllageLeadTime;
             Assert.All(flight.In(PSGState.BURNING), t =>
-                Assert.Equal(t.Met < coastStart && coastStart - t.Met <= 10, t.Command.MinimumWarp));
-            Assert.All(flight.In(PSGState.COASTING), t => Assert.Equal(coastEnd - t.Met <= 10, t.Command.MinimumWarp));
-            Assert.Contains(flight.In(PSGState.BURNING), t => t.Command.MinimumWarp);
-            Assert.Contains(flight.In(PSGState.COASTING), t => t.Command.MinimumWarp);
+                Assert.Equal(t.Met < coastStart && coastStart - t.Met <= 5 ? AscentWarp.REALTIME : AscentWarp.NONE, t.Command.Warp));
+            Assert.All(flight.In(PSGState.COASTING), t =>
+                Assert.Equal(ullage - t.Met <= 5 ? AscentWarp.REALTIME : AscentWarp.NONE, t.Command.Warp));
+            Assert.Contains(flight.In(PSGState.BURNING), t => t.Command.Warp == AscentWarp.REALTIME);
+            Assert.Contains(flight.In(PSGState.COASTING), t => t.Command.Warp == AscentWarp.REALTIME);
         }
 
         // a coast planned to start and end 0.005 s past a tick does so on that tick, and 0.015 s past it on the next
@@ -1629,6 +1633,431 @@ namespace MechJebLibTest.PSGTests
             Assert.Equal(1, flight.Count(AscentEvents.TERMINAL_STARTED));
             Assert.Equal(1, flight.Count(AscentMessages.RCS_TRIM));
             AtAbout(MET0 + 75, flight.EnteredAt(PSGState.TERMINAL_RCS), 0, flight.StatsPeriod + 2 * DT);
+        }
+
+        /*
+         * Auto-warp
+         */
+
+        private const AscentWarp NONE     = AscentWarp.NONE;
+        private const AscentWarp REALTIME = AscentWarp.REALTIME;
+        private const AscentWarp PHYSICS  = AscentWarp.PHYSICS;
+        private const AscentWarp TO_UT    = AscentWarp.TO_UT;
+
+        // every tick from MET from (included) to MET to (left out) asks for the warp, and there are some
+        private static void AssertWarp(AscentFlight flight, AscentWarp warp, double from, double to)
+        {
+            Tick[] ticks = flight.Log.Where(t => t.Met >= from - 1e-6 && t.Met < to - 1e-6).ToArray();
+            Assert.NotEmpty(ticks);
+            Tick wrong = ticks.FirstOrDefault(t => t.Command.Warp != warp);
+            Assert.True(ticks.All(t => t.Command.Warp == warp),
+                $"{wrong.Command.Warp} at {wrong.Met - MET0:F2} in {wrong.State}, not {warp} from {from - MET0:F2} to {to - MET0:F2}");
+        }
+
+        private static double FirstWarp(AscentFlight flight, AscentWarp warp, double after = 0) =>
+            flight.Log.Where(t => t.Met >= after && t.Command.Warp == warp).Select(t => t.Met).DefaultIfEmpty(double.NaN).First();
+
+        // The rise and the pitchover are never warped, nor the first 5 s of the gravity turn, and guidance taking over is out of
+        // time warp for 5 s, as the plan's thrust may turn there.
+        [Fact]
+        public void AutoWarpStartsInTheGravityTurn()
+        {
+            AscentFlight flight = OnThePad();
+            flight.Autowarp = true;
+            flight.Engage(PadSolution(flight.Plan()));
+
+            flight.Run(1);
+            flight.Grounded = false;
+            flight.LiftedOff = true;
+            Assert.True(flight.RunUntil(f => f.Stage == 1, 100));
+
+            Assert.All(flight.Log.Where(t => t.State == PSGState.PRELAUNCH || t.State == PSGState.VERTICAL_ASCENT || t.State == PSGState.PITCHOVER),
+                t => Assert.Equal(NONE, t.Command.Warp));
+
+            double turn = flight.EnteredAt(PSGState.GRAVITY_TURN), guided = flight.EnteredAt(PSGState.BURNING), staged = flight.Stagings[0].Met;
+            AssertWarp(flight, REALTIME, turn, turn + 5);
+            AssertWarp(flight, PHYSICS, turn + 5, guided);
+            AssertWarp(flight, REALTIME, guided, guided + 5);
+            AssertWarp(flight, PHYSICS, guided + 5, staged - 5.5);
+            AssertWarp(flight, REALTIME, staged - 4.5, staged + DT);
+        }
+
+        // Burns are flown in physics warp but for 5 s before they burn out, and 5 s after the staging and the spool-up
+        [Theory]
+        [InlineData(0)]
+        [InlineData(3)]
+        public void AutoWarpDropsAroundTheStagings(double spool)
+        {
+            AscentFlight flight = ThreeStages();
+            flight.Autowarp = true;
+            flight.SpoolTime = spool;
+            flight.Engage(Solve(flight.Plan(), MET0, Fixed(60), Fixed(40), Fixed(30)));
+
+            flight.Fly();
+
+            double first = flight.Stagings[0].Met, second = flight.Stagings[1].Met, end = flight.EnteredAt(PSGState.FINISHED);
+            double settle = 5 + spool + 2 * DT;
+            AssertWarp(flight, REALTIME, MET0, MET0 + 5 + spool - DT);
+            AssertWarp(flight, PHYSICS, MET0 + settle, first - 5.5);
+            AssertWarp(flight, REALTIME, first - 4.5, first + 5 + spool - DT);
+            AssertWarp(flight, PHYSICS, first + settle + DT, second - 5.5);
+            AssertWarp(flight, REALTIME, second - 4.5, second + 5 + spool - DT);
+            AssertWarp(flight, PHYSICS, second + settle + DT, MET0 + 125 - DT);
+            AssertWarp(flight, REALTIME, MET0 + 125, end);
+        }
+
+        // a booster 10 s short of the plan's burn is out by the stage stats first
+        [Fact]
+        public void AutoWarpDropsForABoosterAheadOfThePlan()
+        {
+            AscentFlight flight = ThreeStages(50);
+            flight.Autowarp = true;
+            flight.Engage(Solve(flight.Plan(), MET0, Fixed(60), Fixed(40), Fixed(30)));
+
+            Assert.True(flight.RunUntil(f => f.Stage == 1, 100));
+
+            AtAbout(MET0 + 50, flight.Stagings[0].Met, 0, 0.5);
+            AssertWarp(flight, PHYSICS, MET0 + 6, MET0 + 44.5);
+            AssertWarp(flight, REALTIME, MET0 + 45.5, flight.Stagings[0].Met + DT);
+        }
+
+        // guidance is on to the next burn as soon as the booster is out, but the booster is only dropped 8 s later
+        [Fact]
+        public void AutoWarpWaitsForALateStaging()
+        {
+            AscentFlight flight = ThreeStages();
+            flight.Autowarp = true;
+            flight.AutostagePreDelay = 8;
+            flight.Engage(Solve(flight.Plan(), MET0, Fixed(60), Fixed(40), Fixed(30)));
+
+            Assert.True(flight.RunUntil(f => f.Stage == 1, 100));
+            flight.Run(10);
+
+            double staged = flight.Stagings[0].Met;
+            Assert.True(staged > MET0 + 67);
+            AssertWarp(flight, REALTIME, MET0 + 55.5, staged + 5);
+            AssertWarp(flight, PHYSICS, staged + 5.2, staged + 9);
+        }
+
+        // A fairing held through the start of the burn leaves the vessel a KSP stage short of the burn's own, and its jettison is
+        // no staging to settle after.
+        [Fact]
+        public void AutoWarpGoesOnThroughAFairing()
+        {
+            var flight = new AscentFlight(4) { HoldFairings = true, Autowarp = true };
+            flight.AddEngine(1, 0, -1, 30);
+            flight.AddEngine(2, 3, 0, 60);
+            flight.AddEngine(3, 4, 3, 40);
+            flight.AddPart(100, 2, true);
+            flight.AddPart(101, 1);
+            flight.Engage(Solve(flight.Plan(), MET0, Fixed(40), Fixed(60), Fixed(30)));
+
+            Assert.True(flight.RunUntil(f => f.Stage == 3, 100));
+            double staged = flight.Stagings[0].Met;
+            flight.Run(20);
+            Assert.Equal(3, flight.Stage);
+            AssertWarp(flight, PHYSICS, staged + 5.2, staged + 20);
+
+            flight.HoldFairings = false;
+            Assert.True(flight.RunUntil(f => f.Stage == 2, 1));
+            double fairing = flight.Stagings[1].Met;
+            AssertWarp(flight, PHYSICS, staged + 5.2, fairing + DT);
+            flight.Run(0.4);
+            AssertWarp(flight, PHYSICS, staged + 5.2, fairing + 0.4);
+
+            // the part under it is no fairing
+            Assert.True(flight.RunUntil(f => f.Stage == 1, 2));
+            double other = flight.Stagings[2].Met;
+            flight.Run(6);
+            AssertWarp(flight, REALTIME, other + DT, other + 5);
+            AssertWarp(flight, PHYSICS, other + 5.2, other + 6);
+        }
+
+        [Fact]
+        public void AutoWarpDropsForTheJettison()
+        {
+            AscentFlight flight = ThreeStages();
+            flight.Autowarp = true;
+            flight.RefuseStagingUntil = MET0 + 52;
+            flight.Engage(Solve(flight.Plan(), MET0, Cut(50), Fixed(40), Fixed(30)));
+
+            Assert.True(flight.RunUntil(f => f.Stage == 1, 100));
+            flight.Run(7);
+
+            AssertWarp(flight, PHYSICS, MET0 + 5.1, MET0 + 45 - DT);
+            AssertWarp(flight, REALTIME, MET0 + 45, MET0 + 57);
+            AssertWarp(flight, PHYSICS, MET0 + 57.2, MET0 + 58);
+        }
+
+        // terminal guidance starts 10 s before the cut, but only its last 5 s are out of time warp
+        [Fact]
+        public void AutoWarpDropsBeforeTheTerminalCut()
+        {
+            AscentFlight flight = OneStage();
+            flight.Autowarp = true;
+            flight.Engage(Solve(flight.Plan(), MET0, Cut(60)));
+
+            flight.Fly();
+
+            AtAbout(MET0 + 50, flight.EnteredAt(PSGState.TERMINAL), DT);
+            AssertWarp(flight, PHYSICS, MET0 + 5.1, MET0 + 55 - DT);
+            AssertWarp(flight, REALTIME, MET0 + 55, flight.EnteredAt(PSGState.FINISHED));
+        }
+
+        // a vessel well ahead of the plan meets the target straight out of physics warp: the ascent drops it as it ends
+        [Fact]
+        public void AutoWarpEndsWithTheAscent()
+        {
+            AscentFlight flight = OneStage();
+            flight.Autowarp = true;
+            flight.TrajectoryRate = 1.3;
+            flight.Engage(Solve(flight.Plan(), MET0, Cut(60)));
+
+            flight.Fly();
+
+            Tick[] last = flight.Log.Skip(flight.Log.Count - 2).ToArray();
+            Assert.Equal(PHYSICS, last[0].Command.Warp);
+            Assert.Equal(PSGState.FINISHED, last[1].State);
+            Assert.Equal(REALTIME, last[1].Command.Warp);
+            Assert.False(flight.Machine.Warping);
+        }
+
+        // Switched off, it drops the warp it started, once, and leaves the player's alone from then on
+        [Fact]
+        public void AutoWarpSwitchedOffDropsItsWarpOnce()
+        {
+            AscentFlight flight = ThreeStages();
+            flight.Autowarp = true;
+            flight.Engage(Solve(flight.Plan(), MET0, Fixed(60), Fixed(40), Fixed(30)));
+
+            flight.Run(20);
+            Assert.True(flight.Machine.Warping);
+            flight.Autowarp = false;
+            flight.Run(60);
+
+            AssertWarp(flight, PHYSICS, MET0 + 5.1, MET0 + 20);
+            AssertWarp(flight, REALTIME, MET0 + 20, MET0 + 20 + DT);
+            AssertWarp(flight, NONE, MET0 + 20 + DT, MET0 + 80);
+            Assert.False(flight.Machine.Warping);
+        }
+
+        // the planet's rotation in the coasts, some 500 m/s at the top of the atmosphere, so that the wind isn't along the orbit
+        private static readonly V3 _spin = new V3(0, 0, 7e-5);
+
+        // the first tick of a coast is still in the burn's KSP stage: it is staged off on it, and settles from the next one
+        private const double SETTLED = 5 + 2 * DT;
+
+        // the first stage is cut after 20 s and coasts in the second's KSP stage
+        private static AscentFlight CoastFlight(double coast, out double start, out double end, Action<AscentFlight>? setup = null)
+        {
+            AscentFlight flight = ThreeStages();
+            flight.Autowarp = true;
+            setup?.Invoke(flight);
+            Solution solution = SolveRotating(flight.Plan(BEFORE, 1), MET0, _spin, Cut(20), Coast(coast), Fixed(40), Fixed(30));
+            start = solution.StartTime(1);
+            end = solution.EndTime(1);
+            flight.Engage(solution);
+            Assert.True(flight.RunUntil(PSGState.COASTING, 100));
+            return flight;
+        }
+
+        // Above the atmosphere the coast is warped on rails to 5 s before the ullage (or the spin-up), 5 s after it starts,
+        // pointed as the next burn lights
+        [Theory]
+        [InlineData(-1, 2)]
+        [InlineData(1, 5)]
+        public void AVacuumCoastIsWarpedToItsUllage(int spinupStage, double lead)
+        {
+            AscentFlight flight = CoastFlight(100, out double start, out double end, f => f.SpinupStage = spinupStage);
+            Solution solution = flight.Machine.Solution!;
+            Assert.True(flight.RunUntil(PSGState.BURNING, 200));
+            flight.Run(7);
+
+            double to = end - lead - 5;
+            AssertWarp(flight, REALTIME, start - 5, start + 5);
+            AssertWarp(flight, TO_UT, start + SETTLED, to);
+            AssertWarp(flight, REALTIME, to, end + 5);
+            AssertWarp(flight, PHYSICS, end + 5.2, end + 7);
+
+            double ut = flight.Time - flight.Met + to;
+            Assert.All(flight.Log.Where(t => t.Command.Warp == TO_UT), t => t.Command.WarpUT.ShouldEqual(ut, 1e-6));
+            V3 burn = solution.InertialGuidance(2, end, 0).Item1;
+            Assert.All(flight.In(PSGState.COASTING), t => t.Command.Direction.ShouldEqual(burn, 1e-12));
+        }
+
+        // the warp on rails waits for the vessel to point the right way and stop turning, and points it again when it has drifted
+        // more than 10° off
+        [Fact]
+        public void TheRailsWaitForTheAttitude()
+        {
+            AscentFlight flight = CoastFlight(400, out double start, out _);
+            V3 burn = flight.Axis;
+
+            // 90° off, at 1° a second
+            flight.Axis = V3.Cross(burn, V3.northpole).normalized;
+            flight.SlewRate = Deg2Rad(1);
+            flight.Run(100);
+            double warp = FirstWarp(flight, TO_UT, start);
+            AtAbout(start + 90, warp, 0.1, 0.1);
+            AssertWarp(flight, REALTIME, start, warp);
+            AssertWarp(flight, TO_UT, warp, start + 100);
+
+            // 5° off it goes on
+            V3 side = V3.Cross(burn, V3.northpole).normalized;
+            flight.SlewRate = 0;
+            flight.Axis = V3.Slerp(burn, side, 5.0 / 90);
+            double drift = flight.Met;
+            flight.Run(1);
+            AssertWarp(flight, TO_UT, drift, drift + 1);
+
+            // 20° off it stops, until it is pointed again
+            flight.SlewRate = Deg2Rad(1);
+            flight.Axis = V3.Slerp(burn, side, 20.0 / 90);
+            double off = flight.Met;
+            flight.Run(25);
+            double again = FirstWarp(flight, TO_UT, off);
+            AtAbout(off + 20, again, 0.1, 0.1);
+            AssertWarp(flight, REALTIME, off, again);
+        }
+
+        // the warp on rails waits for the optimizer to solve the coast, for 30 s at most
+        [Theory]
+        [InlineData(12, 12)]
+        [InlineData(1000, 30)]
+        public void TheRailsWaitForTheSolve(double solved, double warped)
+        {
+            AscentFlight flight = CoastFlight(200, out double start, out _, f => f.CoastSolved = false);
+            flight.RunUntil(f => f.Met >= start + solved - 1e-6, 100);
+            flight.CoastSolved = true;
+            flight.Run(1);
+
+            AssertWarp(flight, REALTIME, start, start + warped);
+            AtAbout(start + warped, FirstWarp(flight, TO_UT, start), 0, 2 * DT);
+        }
+
+        // the burn before the coast is cut and only staged off 20 s into it
+        [Fact]
+        public void TheCoastIsNotWarpedBeforeItsStaging()
+        {
+            AscentFlight flight = CoastFlight(200, out double start, out _, f => f.AutostagePreDelay = 20);
+            flight.Run(30);
+
+            double staged = flight.Stagings[0].Met;
+            AtAbout(start + 20, staged, 0, 2 * DT);
+            AssertWarp(flight, REALTIME, start, staged + 5);
+            AssertWarp(flight, TO_UT, staged + 5.2, start + 30);
+        }
+
+        // the top of the atmosphere the coasts below fly in and out of
+        private const double TOP = 7.0e6;
+
+        // the direction of the velocity relative to the surface, this long into the coast
+        private static V3 Wind(AscentFlight flight, double r0, double up, double across, double seconds)
+        {
+            (V3 r, V3 v) = MechJebLib.TwoBody.Shepperd.Solve(flight.Machine.Solution!.Mu, seconds, new V3(r0, 0, 0), new V3(up, across, 0));
+            return (v - V3.Cross(_spin, r)).normalized;
+        }
+
+        // Wholly in the atmosphere the coast is flown at zero angle of attack in physics warp, then turned to the burn 5 s before
+        // the ullage
+        [Fact]
+        public void AnAtmosphericCoastIsFlownIntoTheWind()
+        {
+            AscentFlight flight = CoastFlight(100, out double start, out double end, f =>
+            {
+                f.AtmosphereRadius = TOP + 1e6;
+                f.CoastOrbit = (new V3(TOP, 0, 0), new V3(100, 6000, 0));
+            });
+            Assert.True(flight.RunUntil(f => f.Met >= end - 1, 200));
+
+            double lead = end - flight.UllageLeadTime - 5;
+            AssertWarp(flight, REALTIME, start, start + 5);
+            AssertWarp(flight, PHYSICS, start + SETTLED, lead);
+            AssertWarp(flight, REALTIME, lead, end - 1);
+
+            V3 burn = flight.Machine.Solution!.InertialGuidance(2, end, 0).Item1;
+            foreach (Tick t in flight.In(PSGState.COASTING).Where(t => t.Met > start))
+                t.Command.Direction.ShouldEqual(t.Met >= lead - 1e-6 ? burn : Wind(flight, TOP, 100, 6000, t.Met - start), 1e-9);
+        }
+
+        // Out of the atmosphere, back into it, and a burn there: into the wind in physics warp to the way out, on rails pointed
+        // into the wind at the way in, to 5 s before it, then into the wind as it is until 5 s before the ullage
+        [Fact]
+        public void ACoastOutAndBackIntoTheAtmosphere()
+        {
+            const double R0 = TOP - 2e4, UP = 900, ACROSS = 6800;
+            AscentFlight flight = CoastFlight(1200, out double start, out double end, f =>
+            {
+                f.AtmosphereRadius = TOP;
+                f.CoastOrbit = (new V3(R0, 0, 0), new V3(UP, ACROSS, 0));
+            });
+            Assert.True(flight.RunUntil(f => f.Met >= end - 1, 2000));
+
+            double mu = flight.Machine.Solution!.Mu;
+            var r0 = new V3(R0, 0, 0);
+            var v0 = new V3(UP, ACROSS, 0);
+            double Radius(double met) => MechJebLib.TwoBody.Shepperd.Solve(mu, met - start, r0, v0).rf.magnitude;
+            double way = flight.In(PSGState.COASTING).First(t => Radius(t.Met) > TOP).Met;
+            double entry = flight.In(PSGState.COASTING).First(t => t.Met > way && Radius(t.Met) <= TOP).Met;
+            double lead = end - flight.UllageLeadTime - 5;
+            Assert.True(way > start + 10 && entry > way + 100 && lead > entry + 100, $"{way - start} {entry - start} {lead - start}");
+
+            AssertWarp(flight, PHYSICS, start + SETTLED, way);
+            AssertWarp(flight, REALTIME, way, way + DT);
+            AssertWarp(flight, TO_UT, way + 2 * DT, entry - 5 - DT);
+            AssertWarp(flight, PHYSICS, entry - 5, lead);
+            AssertWarp(flight, REALTIME, lead, end - 1);
+
+            V3 wayIn = Wind(flight, R0, UP, ACROSS, entry - start);
+            foreach (Tick t in flight.Log.Where(t => t.Met > way + DT && t.Met < entry - 5 - DT))
+            {
+                t.Command.Direction.ShouldEqual(wayIn, 1e-4);
+                t.Command.WarpUT.ShouldEqual(flight.Time - flight.Met + entry - 5, DT + 1e-3);
+            }
+
+            foreach (Tick t in flight.Log.Where(t => (t.Met > start && t.Met < way) || (t.Met > entry && t.Met < lead - DT)))
+                t.Command.Direction.ShouldEqual(Wind(flight, R0, UP, ACROSS, t.Met - start), 1e-9);
+        }
+
+        // out of the atmosphere for good, as far as the coast goes: once out, it is pointed at the burn and warped to it
+        [Fact]
+        public void ACoastOutOfTheAtmosphereIsWarpedToTheBurn()
+        {
+            AscentFlight flight = CoastFlight(300, out double start, out double end, f =>
+            {
+                f.AtmosphereRadius = TOP;
+                f.CoastOrbit = (new V3(TOP - 1e4, 0, 0), new V3(500, 7600, 0));
+            });
+            Assert.False(flight.Machine.CoastPointsAtBurn);
+            Assert.True(flight.RunUntil(f => f.Machine.CoastPointsAtBurn, 100));
+            double way = flight.Log.Last().Met;
+            AssertWarp(flight, PHYSICS, start + SETTLED, way);
+            Assert.True(flight.StateNow().r.magnitude > TOP);
+
+            double lead = end - flight.UllageLeadTime - 5;
+            Assert.True(flight.RunUntil(f => f.Met >= end - 1, 400));
+            AssertWarp(flight, TO_UT, way + 2 * DT, lead);
+            V3 burn = flight.Machine.Solution!.InertialGuidance(2, end, 0).Item1;
+            Assert.All(flight.Log.Where(t => t.Met >= way), t => t.Command.Direction.ShouldEqual(burn, 1e-12));
+        }
+
+        // without Auto-warp the coast is pointed the same way, and only its end is taken out of the player's time warp
+        [Fact]
+        public void ACoastPointsTheSameWayWithoutAutoWarp()
+        {
+            AscentFlight flight = CoastFlight(100, out double start, out double end, f =>
+            {
+                f.Autowarp = false;
+                f.AtmosphereRadius = TOP + 1e6;
+                f.CoastOrbit = (new V3(TOP, 0, 0), new V3(100, 6000, 0));
+            });
+            Assert.True(flight.RunUntil(f => f.Met >= end - 1, 200));
+
+            double lead = end - flight.UllageLeadTime - 5;
+            AssertWarp(flight, NONE, start, lead);
+            AssertWarp(flight, REALTIME, lead, end - 1);
+            foreach (Tick t in flight.In(PSGState.COASTING).Where(t => t.Met > start && t.Met < lead - DT))
+                t.Command.Direction.ShouldEqual(Wind(flight, TOP, 100, 6000, t.Met - start), 1e-9);
         }
     }
 }

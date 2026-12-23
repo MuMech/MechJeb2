@@ -65,6 +65,9 @@ namespace MechJebLib.PSG
         private readonly double _mu;
         private readonly double _rbody;
 
+        // the planet's gravitational parameter, in SI units
+        internal double Mu => _mu;
+
         // the launch site the solution was solved at (the start of the rise, or the initial position), in its units
         private readonly V3 _r0;
 

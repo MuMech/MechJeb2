@@ -61,6 +61,10 @@ namespace MuMech.MechJebKos
             AddSuffix("AUTOSTAGE", new SetSuffix<BooleanValue>(() => AscentSettings.Autostage,
                 value => AscentSettings.Autostage = value, "Auto-stage during ascent (see STAGINGCONTROLLER for staging details)."));
 
+            AddSuffix("AUTOWARP", new SetSuffix<BooleanValue>(() => AscentSettings.Autowarp,
+                value => AscentSettings.Autowarp = value,
+                "Time-warp by itself: to a timed launch, through the coast and, for PSG, through the burns (4x physics warp)."));
+
             // --- deployables / circularization ---
             AddSuffix("AUTODEPLOYSOLARPANELS", new SetSuffix<BooleanValue>(() => AscentSettings.AutoDeploySolarPanels,
                 value => AscentSettings.AutoDeploySolarPanels = value, "Automatically deploy solar panels after leaving the atmosphere."));

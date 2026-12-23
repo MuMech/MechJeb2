@@ -44,6 +44,9 @@ namespace MuMech
 
         private MechJebModuleLaunchCountdown _countdown => Core.LaunchCountdown;
 
+        // the physics warp the ascent flies its burns and the atmosphere in, with Auto-warp
+        private const float PHYSICS_WARP_RATE = 4;
+
         // the decisions: where the vessel is in the Solution, the state, and what to do each tick
         private readonly AscentStateMachine _machine = new AscentStateMachine();
 
@@ -186,8 +189,11 @@ namespace MuMech
                     break;
                 case PSGState.COASTING:
                     lines[0] = Detail ?? Status.Text;
-                    lines[1] = Localizer.Format("#MechJeb_NewUI_AscentLineOffBurn", //Attitude <<1>>° off the burn
-                        Core.Attitude.AttitudeAngleFromTarget().ToString("F1"));
+                    // in the atmosphere, or on the way into it, the coast points into the wind instead
+                    lines[1] = _machine.CoastPointsAtBurn
+                        ? Localizer.Format("#MechJeb_NewUI_AscentLineOffBurn", //Attitude <<1>>° off the burn
+                            Core.Attitude.AttitudeAngleFromTarget().ToString("F1"))
+                        : null;
                     lines[2] = solution != null ? NextBurn(solution) : null;
                     break;
                 default:
@@ -346,6 +352,10 @@ namespace MuMech
 
             Core.PSGSimulation.Users.Remove(this);
 
+            // only a warp of its own: the player's goes on
+            if (_machine.Warping)
+                Core.Warp.MinimumWarp();
+
             _machine.Disengage();
             _rcsForward = false;
 
@@ -446,9 +456,20 @@ namespace MuMech
                 // FAR's when it is installed
                 DynamicPressure  = VesselState.DynamicPressure,
                 // the setting as it is now, which the pad solve planned the handover at too
-                QGuidance        = MainBody.atmosphere ? Core.PSGSimulation.QGuidance : 0
+                QGuidance        = MainBody.atmosphere ? Core.PSGSimulation.QGuidance : 0,
+                Autowarp         = _ascentSettings.Autowarp,
+                // what the attitude controller points in LimitedAttitudeTo (INERTIAL_COT)
+                Axis             = (Core.Thrust.DifferentialThrottle ? VesselState.Forward : VesselState.ThrustAxis).WorldToV3Rotated(),
+                TurnRate         = Vector3.Scale(Vessel.angularVelocity, new Vector3(1, 0, 1)).magnitude,
+                AtmosphereRadius = MainBody.atmosphere ? MainBody.Radius + MainBody.RealMaxAtmosphereAltitude() : 0,
+                SpoolingUp       = SpoolingUp(),
+                NextStageFairing = Core.Staging.NextStageIsPayloadFairingOnly,
+                // only unguided burns left: no solve is coming
+                CoastSolved      = Core.PSGSimulation.VacuumCoastSolved || Core.PSGSimulation.State == OptimizerState.UNGUIDED_ONLY
             };
         }
+
+        private bool SpoolingUp() => VesselState.ThrustCurrent < VesselState.ThrustMinimum * 0.98;
 
         // parts only leave the vessel in an ascent, so a part count that hasn't changed is the same parts
         private void UpdatePartIds()
@@ -486,8 +507,7 @@ namespace MuMech
             if (cmd.DrivePrelaunch)
                 _prelaunchDone = _countdown.DrivePrelaunch(Status);
 
-            if (cmd.MinimumWarp)
-                Core.Warp.MinimumWarp();
+            ApplyWarp(cmd);
 
             ApplyAttitude(cmd);
 
@@ -510,6 +530,26 @@ namespace MuMech
                 if (cmd.SpinupHoldOnly) Core.Spinup.AssertHold();
                 else Core.Spinup.AssertStart();
                 Core.Spinup.RollAngularVelocity = _ascentSettings.SpinupAngularVelocity;
+            }
+        }
+
+        private void ApplyWarp(in AscentCommand cmd)
+        {
+            switch (cmd.Warp)
+            {
+                case AscentWarp.REALTIME:
+                    Core.Warp.MinimumWarp();
+                    break;
+                case AscentWarp.PHYSICS:
+                    // a warp to a UT goes on by itself until it is dropped
+                    if (Core.Warp.warpToUT > 0)
+                        Core.Warp.MinimumWarp();
+                    else
+                        Core.Warp.WarpPhysicsAtRate(PHYSICS_WARP_RATE);
+                    break;
+                case AscentWarp.TO_UT:
+                    Core.Warp.AutopilotWarpToUT(cmd.WarpUT);
+                    break;
             }
         }
 
@@ -587,7 +627,7 @@ namespace MuMech
             {
                 case AscentThrottle.GUIDED:
                     // RO/RF: if we are spooling up engines, then flush the PID integrators to prevent windup
-                    if (VesselState.ThrustCurrent < VesselState.ThrustMinimum * 0.98)
+                    if (SpoolingUp())
                         Core.Attitude.Controller.Reset();
 
                     Core.Thrust.TargetThrottle = (float)cmd.ThrottleValue;

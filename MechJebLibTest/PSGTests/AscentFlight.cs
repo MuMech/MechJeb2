@@ -9,6 +9,7 @@ using System.Linq;
 using MechJebLib.FuelFlowSimulation;
 using MechJebLib.Primitives;
 using MechJebLib.PSG;
+using MechJebLib.TwoBody;
 using Xunit;
 using static MechJebLibTest.PSGTests.SolutionTests;
 
@@ -72,8 +73,9 @@ namespace MechJebLibTest.PSGTests
             public double FailAt  = double.PositiveInfinity;
             public double LightAt = double.NegativeInfinity;
 
-            // how many times it lit: a cut engine that lit again was relit
-            public int Burns;
+            // how many times it lit: a cut engine that lit again was relit, and the UT it last did
+            public int    Burns;
+            public double LitAt;
 
             public bool Thrusting;
 
@@ -185,6 +187,22 @@ namespace MechJebLibTest.PSGTests
         // guidance takes over from the gravity turn at past max Q, 0 for none (AscentInputs.DynamicPressure, QGuidance)
         public Func<double, double>? DynamicPressureAt;
         public double                QGuidance;
+
+        // Auto-warp, which the flight only logs: it always steps at DT
+        public bool Autowarp;
+
+        // the optimizer has solved the coast, and the engines are short of their minimum thrust for this long after they light
+        public bool   CoastSolved = true;
+        public double SpoolTime;
+
+        // Where the vessel points, and how fast it turns to what it is told to (rad/s): at once by default
+        public V3     Axis;
+        public double SlewRate = double.PositiveInfinity;
+        private bool  _turning;
+
+        // The coast on a real orbit, from this state at its start, in and out of an atmosphere with its top at this radius
+        public (V3 r, V3 v)? CoastOrbit;
+        public double        AtmosphereRadius;
 
         public int    Ticks;
         public double Met  => MET0 + Ticks * DT;
@@ -398,16 +416,16 @@ namespace MechJebLibTest.PSGTests
         ///     one, as the pitchover and the gravity turn do, which takes it on with mass continuity.
         /// </summary>
         public static Solution Solve(FlightPlan plan, double start, int startIndex, params Leg[] legs) =>
-            Solve(plan, start, startIndex, double.NaN, 1, legs);
+            Solve(plan, start, startIndex, double.NaN, 1, V3.zero, legs);
 
         /// <summary>
         ///     Like Solve, with the vertical rise of a solution computed on the ground in front of it, from MET riseStart to
         ///     start, and every burn planned at the given throttle (which is also its MinThrottle).
         /// </summary>
         public static Solution SolveWithRise(FlightPlan plan, double riseStart, double start, double throttle, params Leg[] legs) =>
-            Solve(plan, start, plan.Stages.Count - 1, riseStart, throttle, legs);
+            Solve(plan, start, plan.Stages.Count - 1, riseStart, throttle, V3.zero, legs);
 
-        private static Solution Solve(FlightPlan plan, double start, int startIndex, double riseStart, double throttle, Leg[] legs)
+        private static Solution Solve(FlightPlan plan, double start, int startIndex, double riseStart, double throttle, V3 w, Leg[] legs)
         {
             var indices = new List<int>();
             for (int i = startIndex; i >= 0; i--)
@@ -502,10 +520,14 @@ namespace MechJebLibTest.PSGTests
                     m /= 4;
             }
 
-            return double.IsNaN(riseStart) ? Build(plan, segs) : BuildWithRise(plan, (riseStart - T0) / TIME_SCALE, riseM0, segs);
+            return double.IsNaN(riseStart) ? Build(plan, w, segs) : BuildWithRise(plan, (riseStart - T0) / TIME_SCALE, riseM0, segs);
         }
 
         public static Solution Solve(FlightPlan plan, double start, params Leg[] legs) => Solve(plan, start, plan.Stages.Count - 1, legs);
+
+        // on a planet that rotates at w (rad/s)
+        public static Solution SolveRotating(FlightPlan plan, double start, V3 w, params Leg[] legs) =>
+            Solve(plan, start, plan.Stages.Count - 1, double.NaN, 1, w, legs);
 
         // the flight plan guidance flies, as it has reconciled it
         public FlightPlan FlownPlan => Machine.Solution!.FlightPlan!;
@@ -531,6 +553,7 @@ namespace MechJebLibTest.PSGTests
             Log.Add(new Tick(Met, from, Machine.State, Stage, cmd, TrajectoryT));
 
             Apply(cmd);
+            Turn(cmd);
             Autostaging();
             Physics();
         }
@@ -561,8 +584,20 @@ namespace MechJebLibTest.PSGTests
         // flies to FINISHED
         public void Fly(double maxSeconds = 1000) => Assert.True(RunUntil(PSGState.FINISHED, maxSeconds), $"not finished: {Sequence()}");
 
-        private AscentInputs Inputs() =>
-            new AscentInputs
+        // on the synthetic trajectory, or in a coast on CoastOrbit
+        public (V3 r, V3 v) StateNow()
+        {
+            if (CoastOrbit == null || !Machine.HasCoasted)
+                return (ExpectedR(TrajectoryT), ExpectedV(TrajectoryT));
+
+            return Shepperd.Solve(Machine.Solution!.Mu, Time - Machine.CoastStartTime, CoastOrbit.Value.r, CoastOrbit.Value.v);
+        }
+
+        private AscentInputs Inputs()
+        {
+            (V3 r, V3 v) = StateNow();
+
+            return new AscentInputs
             {
                 Met = Met,
                 Time = Time,
@@ -576,8 +611,8 @@ namespace MechJebLibTest.PSGTests
                 RCSThrustUp = RCSGroup && RcsFuel > 0 ? RcsThrust : 0,
                 ForwardRCS = RcsThrust > 0,
                 RCSGroup = RCSGroup,
-                R = ExpectedR(TrajectoryT),
-                V = ExpectedV(TrajectoryT),
+                R = r,
+                V = v,
                 A = _moving ? _accel : V3.zero,
                 VacStats = _stats,
                 AtmoStats = _stats,
@@ -589,8 +624,35 @@ namespace MechJebLibTest.PSGTests
                 SpinupStage = SpinupStage,
                 SpinupLeadTime = SpinupLeadTime,
                 DynamicPressure = DynamicPressureAt?.Invoke(TrajectoryT) ?? 0,
-                QGuidance = QGuidance
+                QGuidance = QGuidance,
+                Autowarp = Autowarp,
+                Axis = Axis,
+                TurnRate = _turning ? SlewRate : 0,
+                AtmosphereRadius = AtmosphereRadius,
+                SpoolingUp = Engines.Any(e => e.Thrusting && Time - e.LitAt < SpoolTime),
+                NextStageFairing = HasFairing(Stage - 1) && !Engines.Any(e => e.Drop == Stage - 1 || e.Ignite == Stage - 1) &&
+                    !_parts.Any(p => p.Drop == Stage - 1 && !p.Fairing),
+                CoastSolved = CoastSolved
             };
+        }
+
+        // turns towards the direction of an INERTIAL attitude, at the slew rate
+        private void Turn(AscentCommand cmd)
+        {
+            _turning = false;
+            if (cmd.Attitude != AscentAttitude.INERTIAL)
+                return;
+
+            double angle = V3.Angle(Axis, cmd.Direction);
+            if (double.IsPositiveInfinity(SlewRate) || angle <= SlewRate * DT)
+            {
+                Axis = cmd.Direction;
+                return;
+            }
+
+            Axis = V3.Slerp(Axis, cmd.Direction, SlewRate * DT / angle);
+            _turning = true;
+        }
 
         // as MechJebModulePSGAutopilot.Apply, with no countdown holding for liftoff
         private void Apply(AscentCommand cmd)
@@ -711,7 +773,11 @@ namespace MechJebLibTest.PSGTests
             {
                 bool on = Available(e) && Throttle > 0;
                 if (on && !e.Thrusting)
+                {
                     e.Burns++;
+                    e.LitAt = Time;
+                }
+
                 e.Thrusting = on;
                 if (!on)
                     continue;

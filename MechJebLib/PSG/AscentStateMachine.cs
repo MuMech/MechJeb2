@@ -9,6 +9,7 @@ using System.Text;
 using MechJebLib.FuelFlowSimulation;
 using MechJebLib.Functions;
 using MechJebLib.Primitives;
+using MechJebLib.TwoBody;
 using MechJebLib.Utils;
 using static MechJebLib.Utils.Statics;
 
@@ -96,6 +97,21 @@ namespace MechJebLib.PSG
         IMMEDIATE
     }
 
+    public enum AscentWarp
+    {
+        // leave the time warp alone
+        NONE,
+
+        // out of time warp
+        REALTIME,
+
+        // physics warp
+        PHYSICS,
+
+        // warp to WarpUT, on rails where KSP allows it
+        TO_UT
+    }
+
     /// <summary>
     ///     What the vessel and the rest of MechJeb look like to the ascent this tick.  Thrust and mass are in any units where
     ///     thrust / mass is an acceleration (kN and t in KSP).  Positions, velocities and the acceleration are in the Solution's
@@ -172,6 +188,25 @@ namespace MechJebLib.PSG
         // the closed loop threshold, in Pa: the dynamic pressure past max Q at which guidance takes over from the gravity turn
         // (the plan's Problem.QGuidance), 0 for none
         public double QGuidance;
+
+        // the ascent warps by itself (the Auto-warp switch)
+        public bool Autowarp;
+
+        // the axis the attitude controller points, in the Solution's frame, and how fast it turns (the pitch and yaw rate, rad/s)
+        public V3     Axis;
+        public double TurnRate;
+
+        // the radius of the top of the atmosphere, 0 without one
+        public double AtmosphereRadius;
+
+        // the engines are lit and still short of their minimum thrust
+        public bool SpoolingUp;
+
+        // the next KSP stage fires payload fairings and nothing else
+        public bool NextStageFairing;
+
+        // the optimizer has solved this coast from above the atmosphere, or has nothing left to solve
+        public bool CoastSolved;
     }
 
     /// <summary>
@@ -210,8 +245,9 @@ namespace MechJebLib.PSG
 
         public AscentStaging Staging;
 
-        // drop out of time warp
-        public bool MinimumWarp;
+        // the time warp, and the UT to warp to with TO_UT
+        public AscentWarp Warp;
+        public double     WarpUT;
 
         // spin up, or hold the spin: asked each tick it is wanted (see SpinWanted)
         public bool Spinup;
@@ -285,6 +321,12 @@ namespace MechJebLib.PSG
     ///     in terminal guidance (TerminalSpentNow).  The cuts on the clock are made on the tick nearest their time (Reached),
     ///     out of time warp (CutNear).
     ///
+    ///     With Auto-warp (UpdateWarp) the gravity turn and the burns are flown in physics warp, but for WARP_MARGIN seconds
+    ///     around everything that needs short ticks: the end of a burn, a staging (a fairing's isn't one), an ignition, the
+    ///     coast's start and guidance taking over.  A coast is flown in legs (UpdateCoast), through any number of ways in and out
+    ///     of the atmosphere: at zero angle of attack in physics warp in it, and above it on rails, already pointed the way the
+    ///     leg ends, which is into the wind where it enters the atmosphere, and otherwise as the next burn lights.
+    ///
     ///     Guidance never flies a phase the Solution skips (Solution.Skip): one the optimizer shrank to nothing, or a pruned
     ///     stage after the last stage.  A coast it skips is no coast (Solution.CoastIndex), and the burns around it end as
     ///     though it weren't there (Solution.NextPhase): a coast-during shrunk to nothing, with the burn before it, is the one
@@ -302,8 +344,17 @@ namespace MechJebLib.PSG
         // a stage with less delta-v than this in m/s left has burned out
         private const double BURNED_OUT_DELTAV = 1;
 
-        // time warp drops this many seconds before a cut on the clock (CutNear), as it does for terminal guidance
-        private const double CUT_WARP_TIME = 10;
+        // the seconds out of time warp on either side of what needs short ticks (UpdateWarp)
+        private const double WARP_MARGIN = 5;
+
+        // The warp on rails starts once the vessel points within ALIGNED of where it should and turns slower than SETTLED_RATE,
+        // which is as it will stay, and a coast's warp stops to point it again past MISALIGNED: the node executor's tolerances.
+        private const double ALIGNED      = Math.PI / 180;
+        private const double MISALIGNED   = 10 * Math.PI / 180;
+        private const double SETTLED_RATE = 0.001;
+
+        // the warp on rails waits this many seconds for the optimizer to solve the coast (AscentInputs.CoastSolved)
+        private const double COAST_SOLVE_TIME = 30;
 
         // a last stage that hasn't lit this many seconds after the vessel staged into it, past its end, failed to ignite
         // (TerminalSpentNow): until then it may be waiting for its propellant to settle
@@ -421,6 +472,34 @@ namespace MechJebLib.PSG
         private double _stagedAt;
         private bool   _lit;
 
+        /// <summary>The ascent has the game in a time warp it asked for.</summary>
+        public bool Warping { get; private set; }
+
+        // the UT of the last thing the vessel has to settle after (UpdateSettled), the KSP stage it was in last tick, and whether
+        // the one after that was a fairing's
+        private double _unsettledAt;
+        private int    _settledStage = int.MinValue;
+        private bool   _fairingNext;
+
+        // what the coast is flown through now (UpdateCoast)
+        private enum CoastLeg
+        {
+            NONE,
+            AIR,    // in the atmosphere
+            ENTRY,  // above it, on the way into it
+            VACUUM, // above it until the burn
+            BURN    // WARP_MARGIN before the ullage or the spin-up, to the burn
+        }
+
+        // the coast's leg, the UT it started, the MET to warp to, and whether the vessel has settled the way the leg points it
+        private CoastLeg _leg;
+        private double   _legStart;
+        private double   _legEnd;
+        private bool     _aligned;
+
+        /// <summary>In the coast, pointed as the next burn lights, rather than into the wind.</summary>
+        public bool CoastPointsAtBurn => IsCoasting && (_leg == CoastLeg.VACUUM || _leg == CoastLeg.BURN);
+
         /// <summary>
         ///     Engages the ascent: the guidance reset (ResetGuidance) and PRELAUNCH.
         /// </summary>
@@ -430,6 +509,8 @@ namespace MechJebLib.PSG
             LaunchSite = V3.zero;
             _qMax = 0;
             PastMaxQ = false;
+            Warping = false;
+            _settledStage = int.MinValue;
             _cmd = AscentCommand.None;
             TransitionTo(PSGState.PRELAUNCH);
         }
@@ -456,6 +537,7 @@ namespace MechJebLib.PSG
         public void Disengage()
         {
             Solution = null;
+            Warping = false;
             _state = PSGState.FINISHED;
         }
 
@@ -641,6 +723,11 @@ namespace MechJebLib.PSG
             if (IsTerminal && !(previous == PSGState.TERMINAL || previous == PSGState.TERMINAL_RCS))
                 _cmd.Events |= AscentEvents.TERMINAL_STARTED;
 
+            // the vessel settles into each of these before it is warped (UpdateWarp): the end of the pitchover, guidance taking
+            // over, a relight, a jettison and the start of the coast
+            if (next == PSGState.GRAVITY_TURN || next == PSGState.BURNING || next == PSGState.COASTING)
+                _unsettledAt = _in.Time;
+
             switch (next)
             {
                 case PSGState.PRELAUNCH:       OnEnterPrelaunch(); break;
@@ -681,11 +768,13 @@ namespace MechJebLib.PSG
 
             _cmd.Spinup         = SpinWanted();
             _cmd.SpinupHoldOnly = _cmd.Spinup && !IsCoasting;
+
+            UpdateWarp();
         }
 
-        // The plan's spin-up rides on its coast: in its last SpinupLeadTime seconds in the coast's KSP stage the vessel turns to the
-        // burn after it (UpdateSteering), as the spin-up needs a still target and a spinning vessel keeps its attitude, then spins
-        // up.  The spin is held through the unguided burns after the coast (SpinupHoldOnly: one not at the rate by then is
+        // The plan's spin-up rides on its coast: in its last SpinupLeadTime seconds in the coast's KSP stage the vessel, which
+        // already points at the burn after it (UpdateCoast), as the spin-up needs a still target and a spinning vessel keeps its
+        // attitude, spins up.  The spin is held through the unguided burns after the coast (SpinupHoldOnly: one not at the rate by then is
         // dropped, not spun up under thrust); a guided burn, or the end of the ascent, ends it.
         private bool SpinWanted()
         {
@@ -837,7 +926,6 @@ namespace MechJebLib.PSG
 
         private void TickBurning()
         {
-            _cmd.MinimumWarp = CutNear();
             SteerGuided();
             ThrottleGuided();
         }
@@ -899,6 +987,7 @@ namespace MechJebLib.PSG
 
             CoastStartTime = _in.Time;
             HasCoasted = true;
+            _leg = CoastLeg.NONE;
 
             // force RCS on at the state transition
             if (!_in.RCSGroup)
@@ -910,7 +999,6 @@ namespace MechJebLib.PSG
 
         private void TickCoasting()
         {
-            _cmd.MinimumWarp = CutNear();
             SteerGuided();
 
             _cmd.Throttle = AscentThrottle.OFF;
@@ -948,7 +1036,6 @@ namespace MechJebLib.PSG
 
         private void TickTerminal()
         {
-            _cmd.MinimumWarp = true;
             SteerGuided();
             ThrottleGuided();
         }
@@ -962,7 +1049,6 @@ namespace MechJebLib.PSG
 
         private void TickTerminalRCS()
         {
-            _cmd.MinimumWarp = true;
             SteerGuided();
             _cmd.Throttle = AscentThrottle.RCS_FORWARD;
         }
@@ -1073,8 +1159,8 @@ namespace MechJebLib.PSG
         // Solution skips are never flown, and a coast it skips is no coast (Solution.CoastIndex).  Nor is its vertical rise
         // (Phase.Rise), which VERTICAL_ASCENT flies, or its path (the pitchover and the gravity turn, Solution.PathPhase),
         // which the path states fly by speed (PadPath): guidance takes over in the next phase, the guided rest of the stage the
-        // path hands over in, or the stage after it.
-        private int CurrentPhase(bool coasting)
+        // path hands over in, or the stage after it.  With path the path's phases count too: the burn the vessel is in on it.
+        private int CurrentPhase(bool coasting, bool path = false)
         {
             Solution solution = Solution!;
             int coast = solution.CoastIndex();
@@ -1094,7 +1180,7 @@ namespace MechJebLib.PSG
             }
 
             for (int p = first; p <= last; p++)
-                if (!solution.Skip(p) && !solution.CoastPhase(p) && !solution.Phases[p].Rise && !solution.PathPhase(p) && !PhaseDone(p))
+                if (!solution.Skip(p) && !solution.CoastPhase(p) && !solution.Phases[p].Rise && (path || !solution.PathPhase(p)) && !PhaseDone(p))
                     return p;
 
             return -1;
@@ -1133,33 +1219,161 @@ namespace MechJebLib.PSG
         // late
         private bool Reached(double t) => t - _in.Met < 0.5 * _in.Dt;
 
-        // A cut on the clock is CUT_WARP_TIME away or less: the coast's start in the burn before it, its end in the coast, or the
-        // end of a burn JETTISON drops.  Time warp would make it late, and the coast's ullage needs physics.
+        /*
+         * Time warp
+         */
+
+        // The time warp, the last thing decided each tick: a cut on the clock is made out of it, whoever started it, and the rest
+        // is Auto-warp's.  A warp the ascent started ends as it stops asking for one (switched off, or the ascent over), and the
+        // player's own is left alone.
+        private void UpdateWarp()
+        {
+            UpdateSettled();
+
+            AscentWarp warp = CutNear() ? AscentWarp.REALTIME : _in.Autowarp ? AutoWarp() : AscentWarp.NONE;
+            if (warp == AscentWarp.NONE && Warping)
+                warp = AscentWarp.REALTIME;
+
+            _cmd.Warp = warp;
+            Warping = warp == AscentWarp.PHYSICS || warp == AscentWarp.TO_UT;
+        }
+
+        private AscentWarp AutoWarp()
+        {
+            if (Solution == null)
+                return AscentWarp.NONE;
+
+            switch (_state)
+            {
+                case PSGState.GRAVITY_TURN:
+                case PSGState.BURNING:
+                case PSGState.TERMINAL:
+                    return Settled() && !BurnoutNear() ? AscentWarp.PHYSICS : AscentWarp.REALTIME;
+                case PSGState.COASTING:
+                    return CoastWarp();
+                case PSGState.JETTISON:
+                case PSGState.TERMINAL_RCS:
+                    return AscentWarp.REALTIME;
+                default:
+                    return AscentWarp.NONE; // the pad, the vertical ascent and the pitchover are never warped
+            }
+        }
+
+        private AscentWarp CoastWarp()
+        {
+            int coast = CurrentPhase(true);
+
+            // the burn before the coast isn't staged off yet (TickCoasting)
+            if (coast < 0 || _in.CurrentStage > StageOf(coast) || !Settled())
+                return AscentWarp.REALTIME;
+
+            double error = V3.Angle(_in.Axis, _inertial);
+            if (error > MISALIGNED)
+            {
+                _aligned = false;
+                return AscentWarp.REALTIME;
+            }
+
+            if (_leg == CoastLeg.AIR)
+                return AscentWarp.PHYSICS;
+
+            if (_leg != CoastLeg.ENTRY && _leg != CoastLeg.VACUUM)
+                return AscentWarp.REALTIME;
+
+            _aligned |= error < ALIGNED && _in.TurnRate < SETTLED_RATE;
+
+            // the coast's length may still change with its first solve above the atmosphere: one that never comes doesn't hold it
+            if (!_aligned || !(_in.CoastSolved || _in.Time - _legStart >= COAST_SOLVE_TIME))
+                return AscentWarp.REALTIME;
+
+            _cmd.WarpUT = _in.Time + _legEnd - _in.Met;
+            return AscentWarp.TO_UT;
+        }
+
+        private bool Settled() => _in.Time - _unsettledAt >= WARP_MARGIN;
+
+        // The vessel settles after a staging, but not a fairing's, and until its engines are up after they light, on top of the
+        // states it settles into (TransitionTo).
+        private void UpdateSettled()
+        {
+            if (_in.CurrentStage != _settledStage)
+            {
+                if (!(_fairingNext && _in.CurrentStage == _settledStage - 1))
+                    _unsettledAt = _in.Time;
+                _settledStage = _in.CurrentStage;
+            }
+
+            _fairingNext = _in.NextStageFairing;
+
+            if ((_state == PSGState.GRAVITY_TURN || _state == PSGState.BURNING) && (!_lit || _in.SpoolingUp))
+                _unsettledAt = _in.Time;
+        }
+
+        // A cut on the clock is WARP_MARGIN away or less: the coast's start in the burn before it, the end of a burn JETTISON
+        // drops, or the end of a precise last stage; in the coast, the start of the ullage or the spin-up before the burn, which
+        // need physics.
         private bool CutNear()
         {
             if (Solution == null)
                 return false;
 
-            double t;
-            if (IsCoasting)
+            switch (_state)
             {
-                int coast = CurrentPhase(true);
-                if (coast < 0)
+                case PSGState.TERMINAL_RCS:
+                    return true;
+                case PSGState.COASTING:
+                    int coast = CurrentPhase(true);
+                    return coast >= 0 && Solution.EndTime(coast) - CoastLead() - _in.Met <= WARP_MARGIN;
+                case PSGState.GRAVITY_TURN:
+                case PSGState.BURNING:
+                case PSGState.TERMINAL:
+                    int p = CurrentPhase(false);
+                    if (p < 0)
+                        return false;
+                    BurnEnd end = BurnEndOf(p);
+                    double t = end == BurnEnd.COAST ? Solution.StartTime(Solution.CoastIndex()) : Solution.EndTime(p);
+                    return end != BurnEnd.DEPLETION && end != BurnEnd.BURNOUT && t - _in.Met <= WARP_MARGIN;
+                default:
                     return false;
-                t = Solution.EndTime(coast);
             }
-            else
-            {
-                int p = CurrentPhase(false);
-                if (p >= 0 && BurnEndOf(p) == BurnEnd.COAST)
-                    t = Solution.StartTime(Solution.CoastIndex());
-                else if (JettisonCut(p))
-                    t = Solution.EndTime(p);
-                else
-                    return false;
-            }
+        }
 
-            return t - _in.Met <= CUT_WARP_TIME;
+        // how long before the end of the coast the ullage or the spin-up starts, whichever is first
+        private double CoastLead() => _in.SpinupStage >= 0 ? Math.Max(_in.UllageLeadTime, _in.SpinupLeadTime) : _in.UllageLeadTime;
+
+        // The burn the vessel is in is over within WARP_MARGIN, by the plan's clock or by the stage stats, whichever is first (the
+        // vessel may be behind the plan, and the stats burn at full throttle), or it is over and still on the vessel, waiting for
+        // autostaging, with guidance already on to the next.  The pitchover, the gravity turn and the guided rest of a stage are
+        // one burn.
+        private bool BurnoutNear()
+        {
+            Solution solution = Solution!;
+
+            int p = CurrentPhase(false, true);
+            if (p < 0)
+                return true;
+
+            int index = solution.FlightPlanIndex(p);
+            int last = p;
+            for (int next = solution.NextPhase(p); next >= 0 && index >= 0 && solution.FlightPlanIndex(next) == index; next = solution.NextPhase(next))
+                last = next;
+
+            if (solution.EndTime(last) - _in.Met <= WARP_MARGIN)
+                return true;
+
+            FlightPlan? plan = solution.FlightPlan;
+            if (plan == null || index < 0)
+                return false;
+
+            // no comparison with a NaN (never reconciled) is true
+            if (plan.Stages[index].FuelStats.DeltaTime - (_in.Time - _reconciledVacT) <= WARP_MARGIN)
+                return true;
+
+            // engines that never leave the vessel (an orbiter's) don't count once it is in the burn's own stage
+            int before = index + 1;
+            while (before < plan.Stages.Count && plan.Stages[before].StageType != StageType.BURN)
+                before++;
+            return before < plan.Stages.Count && !OnStageOf(p) && !_handedOff.Contains(before) && JettisonEnginesAttached(before);
         }
 
         // How burn phase p ends: see the table in the class doc.
@@ -1464,10 +1678,12 @@ namespace MechJebLib.PSG
             (Pitch, Heading) = GuidancePitchHeading(p);
         }
 
-        // the pitch and heading of phase p's guidance now, in degrees
+        // the pitch and heading of phase p's guidance now, or of what the coast points at (UpdateCoast), in degrees
         private (double pitch, double heading) GuidancePitchHeading(int p)
         {
-            (V3 inertial, _) = Solution!.InertialGuidance(p, _in.Met, _in.MinThrottle);
+            V3 inertial = _inertial;
+            if (!IsCoasting)
+                (inertial, _) = Solution!.InertialGuidance(p, _in.Met, _in.MinThrottle);
 
             (double pitch, double heading) = Astro.ECIToPitchHeading(_in.R, inertial);
 
@@ -1504,19 +1720,75 @@ namespace MechJebLib.PSG
 
             int p = CurrentPhase(IsCoasting);
 
-            // a spin-up coast's lead time points the vessel along the burn after it, at its start (see SpinWanted)
-            if (SpinupLead(p))
+            if (IsCoasting && p >= 0)
             {
-                int next = Solution.NextPhase(p);
-                if (next >= 0)
-                {
-                    (_inertial, _) = Solution.InertialGuidance(next, Solution.StartTime(next), _in.MinThrottle);
-                    return;
-                }
+                UpdateCoast(p);
+                return;
             }
 
             if (p >= 0 && (_in.Grounded || _inertial == V3.zero || Solution.Tgo(_in.Met, p) > STEERING_LOCK_TIME))
                 (_inertial, _) = Solution.InertialGuidance(p, _in.Met, _in.MinThrottle);
+        }
+
+        // The coast's leg now, where it ends, and the way it points the vessel.  A leg on rails keeps the attitude it starts with,
+        // so it points the way the vessel has to be pointed at its end: into the wind where it enters the atmosphere, or as the
+        // next burn lights.  In the atmosphere the vessel flies at zero angle of attack.
+        private void UpdateCoast(int coast)
+        {
+            Solution solution = Solution!;
+
+            double lead = solution.EndTime(coast) - CoastLead() - WARP_MARGIN;
+            double entry = TimeToEntry();
+
+            CoastLeg leg = _in.Met >= lead ? CoastLeg.BURN
+                : entry <= WARP_MARGIN ? CoastLeg.AIR
+                : _in.Met + entry - WARP_MARGIN < lead ? CoastLeg.ENTRY
+                : CoastLeg.VACUUM;
+
+            if (leg != _leg)
+            {
+                Print($"[AscentStateMachine] coast leg {_leg} -> {leg} at MET {_in.Met:F2}");
+                _leg = leg;
+                _legStart = _in.Time;
+                _aligned = false;
+            }
+
+            switch (leg)
+            {
+                case CoastLeg.AIR:
+                    _inertial = solution.Aero.SurfaceVelocity(_in.R, _in.V).normalized;
+                    break;
+                case CoastLeg.ENTRY:
+                    _legEnd = _in.Met + entry - WARP_MARGIN;
+                    (V3 r, V3 v) = Shepperd.Solve(solution.Mu, entry, _in.R, _in.V);
+                    _inertial = solution.Aero.SurfaceVelocity(r, v).normalized;
+                    break;
+                default:
+                    _legEnd = lead;
+                    int next = solution.NextPhase(coast);
+                    if (next >= 0)
+                        (_inertial, _) = solution.InertialGuidance(next, solution.StartTime(next), _in.MinThrottle);
+                    break;
+            }
+        }
+
+        // how long until the vessel coasts into the atmosphere: 0 in it, and infinity if it never does
+        private double TimeToEntry()
+        {
+            double top = _in.AtmosphereRadius;
+            if (top <= 0)
+                return double.PositiveInfinity;
+
+            if (_in.R.magnitude <= top)
+                return 0;
+
+            double mu = Solution!.Mu;
+            if (Astro.PeriapsisFromStateVectors(mu, _in.R, _in.V) >= top)
+                return double.PositiveInfinity;
+
+            // above it the next time at its top is the way in, and on the way out of a hyperbola there is none
+            double t = Astro.TimeToNextRadius(mu, _in.R, _in.V, top);
+            return t > 0 ? t : double.PositiveInfinity;
         }
 
         private void SteerGuided()
