@@ -12,131 +12,27 @@ namespace MuMech
 
         public static T GetModule<T>(this Part part) where T : PartModule => part.FindModuleImplementing<T>();
 
-        public static bool EngineHasFuel(this ModuleEngines me) => !me.getFlameoutState && !me.engineShutdown;
+        // the staging controller's questions about a part are answered in MechJebLibBindings.KspPartFacts, which the
+        // SimVesselManager also fills the staging rules' SimPart fields with
+
+        public static bool EngineHasFuel(this ModuleEngines me) => KspPartFacts.EngineHasFuel(me);
 
         /// <summary>
         ///     The part's engine in use: a multi-mode engine's current mode, else an ignited engine module, else the first. The first
         ///     module alone is a multi-mode engine's primary mode, which keeps its flameout after the switch to the secondary.
         /// </summary>
-        public static ModuleEngines CurrentEngine(this Part p)
-        {
-            MultiModeEngine multiMode = p.FindModuleImplementing<MultiModeEngine>();
-            if (multiMode != null)
-            {
-                ModuleEngines mode = multiMode.runningPrimary ? multiMode.PrimaryEngine : multiMode.SecondaryEngine;
-                if (mode != null)
-                    return mode;
-            }
+        public static ModuleEngines CurrentEngine(this Part p) => KspPartFacts.CurrentEngine(p);
 
-            ModuleEngines first = null;
-            for (int i = 0; i < p.Modules.Count; i++)
-            {
-                if (!(p.Modules[i] is ModuleEngines engine))
-                    continue;
-                if (engine.EngineIgnited)
-                    return engine;
-                first ??= engine;
-            }
+        public static bool EngineHasFuel(this Part p) => KspPartFacts.EngineHasFuel(p);
 
-            return first;
-        }
-
-        public static bool EngineHasFuel(this Part p)
-        {
-            ModuleEngines eng = p.CurrentEngine();
-            return eng != null && eng.EngineHasFuel();
-        }
-
-        public static bool UnstableUllage(this Part p)
-        {
-            if (!VesselState.IsRealFuelsCorrectlyInitialized) // stock doesn't have this concept
-                return false;
-
-            ModuleEngines eng = p.CurrentEngine();
-
-            if (eng is null) // this case probably doesn't make any sense
-                return false;
-
-            if (eng.finalThrust > 0 || eng.requestedThrottle > 0 || eng.getFlameoutState || eng.EngineIgnited)
-                return false;
-
-            if (!VesselState.RFModuleEnginesRFType.IsInstance(eng))
-                return false;
-            if (VesselState.RFignitedField.GetValue<bool>(eng))
-                return false;
-            if (VesselState.RFignitionsField.GetValue<int>(eng) is 0)
-                return false;
-            if (!VesselState.RFullageField.GetValue<bool>(eng))
-                return false;
-            object ullageSet = VesselState.RFullageSetField.GetValue<object>(eng);
-            double propellantStability = (double)VesselState.RFGetUllageStabilityMethod.Invoke(ullageSet, Array.Empty<object>());
-
-            return propellantStability < 0.996;
-        }
+        public static bool UnstableUllage(this Part p) => KspPartFacts.UnstableUllage(p);
 
         public static bool IsDecoupler(this Part p) =>
             p != null && (p.FindModuleImplementing<ModuleDecouplerBase>() != null ||
                 p.FindModuleImplementing<ModuleDockingNode>() != null ||
                 p.Modules.Contains("ProceduralFairingDecoupler"));
 
-        private static bool IsUnfiredDecoupler(this ModuleDecouplerBase decoupler, out Part decoupledPart)
-        {
-            if (!decoupler.isDecoupled && decoupler.stagingEnabled && decoupler.part.stagingOn)
-            {
-                // KSP leaves the node null (and logs it) when explosiveNodeID names no node of the part: it releases nothing, as
-                // does a node with nothing on it (the root's parent is null too, which is no part to release)
-                decoupledPart = decoupler.ExplosiveNode?.attachedPart;
-                if (decoupledPart != null && decoupledPart == decoupler.part.parent)
-                    decoupledPart = decoupler.part;
-                // but an omni decoupler releases every child, whatever its node holds: at the root, it releases the whole stack
-                else if (decoupledPart == null && decoupler.isOmniDecoupler && decoupler.part.parent == null)
-                    decoupledPart = decoupler.part;
-                return true;
-            }
-
-            decoupledPart = null;
-            return false;
-        }
-
-        private static bool IsUnfiredDecoupler(this ModuleDockingNode mDockingNode, out Part decoupledPart)
-        {
-            if (mDockingNode.staged && mDockingNode.stagingEnabled && mDockingNode.part.stagingOn)
-            {
-                decoupledPart = mDockingNode.referenceNode?.attachedPart;
-                if (decoupledPart != null && decoupledPart == mDockingNode.part.parent)
-                    decoupledPart = mDockingNode.part;
-                return true;
-            }
-
-            decoupledPart = null;
-            return false;
-        }
-
-        private static bool IsUnfiredProceduralFairingDecoupler(this PartModule decoupler, out Part decoupledPart)
-        {
-            if (ReflectionUtils.IsLoadedProceduralFairing && decoupler.moduleName == "ProceduralFairingDecoupler")
-            {
-                if (!decoupler.Fields["decoupled"].GetValue<bool>(decoupler) && decoupler.part.stagingOn)
-                {
-                    // ProceduralFairingDecoupler always decouple from their parents
-                    decoupledPart = decoupler.part;
-                    return true;
-                }
-            }
-
-            decoupledPart = null;
-            return false;
-        }
-
-        public static bool IsUnfiredDecoupler(this PartModule m, out Part decoupledPart)
-        {
-            if (m is ModuleDecouplerBase @base && @base.IsUnfiredDecoupler(out decoupledPart)) return true;
-            if (m is ModuleDockingNode node && node.IsUnfiredDecoupler(out decoupledPart)) return true;
-            if (ReflectionUtils.IsLoadedProceduralFairing && m.moduleName == "ProceduralFairingDecoupler" &&
-                m.IsUnfiredProceduralFairingDecoupler(out decoupledPart)) return true;
-            decoupledPart = null;
-            return false;
-        }
+        public static bool IsUnfiredDecoupler(this PartModule m, out Part decoupledPart) => KspPartFacts.IsUnfiredDecoupler(m, out decoupledPart);
 
         /// <summary>
         ///     Determines if a given part is a ProceduralFairingDecoupler
@@ -210,42 +106,21 @@ namespace MuMech
                 info.title, tags, out kind);
         }
 
-        public static bool IsUnfiredDecoupler(this Part p, out Part decoupledPart)
-        {
-            foreach (PartModule m in p.Modules)
-                if (m.IsUnfiredDecoupler(out decoupledPart))
-                    return true;
-            decoupledPart = null;
-            return false;
-        }
+        public static bool IsUnfiredDecoupler(this Part p, out Part decoupledPart) => KspPartFacts.IsUnfiredDecoupler(p, out decoupledPart);
 
         //Any engine that is decoupled in the same stage in
         //which it activates we call a sepratron.
-        public static bool IsSepratron(this Part p) =>
-            p.ActivatesEvenIfDisconnected
-            && p.IsThrottleLockedEngine()
-            && p.IsDecoupledInStage(p.inverseStage)
-            && p.isControlSource == Vessel.ControlLevel.NONE;
+        public static bool IsSepratron(this Part p) => KspPartFacts.IsSepratron(p);
 
-        public static bool IsEngine(this Part p) => p.FindModuleImplementing<ModuleEngines>() != null;
+        public static bool IsEngine(this Part p) => KspPartFacts.IsEngine(p);
 
-        public static bool IsThrottleLockedEngine(this Part p)
-        {
-            ModuleEngines me = p.CurrentEngine();
-            return me != null && me.throttleLocked;
-        }
+        public static bool IsThrottleLockedEngine(this Part p) => KspPartFacts.IsThrottleLockedEngine(p);
 
-        public static bool IsParachute(this Part p) => p.FindModuleImplementing<ModuleParachute>() != null;
+        public static bool IsParachute(this Part p) => KspPartFacts.IsParachute(p);
 
-        public static bool IsLaunchClamp(this Part p) => p.FindModuleImplementing<LaunchClamp>() != null;
+        public static bool IsLaunchClamp(this Part p) => KspPartFacts.IsLaunchClamp(p);
 
-        public static bool IsDecoupledInStage(this Part p, int stage)
-        {
-            if (((p.IsUnfiredDecoupler(out Part decoupledPart) && p == decoupledPart) || p.IsLaunchClamp()) && p.inverseStage == stage) return true;
-            if (p.parent is null) return false;
-            if (p.parent.IsUnfiredDecoupler(out decoupledPart) && p == decoupledPart && p.parent.inverseStage == stage) return true;
-            return p.parent.IsDecoupledInStage(stage);
-        }
+        public static bool IsDecoupledInStage(this Part p, int stage) => KspPartFacts.IsDecoupledInStage(p, stage);
 
         public static bool IsPhysicallySignificant(this Part p)
         {
