@@ -60,19 +60,13 @@ namespace MuMech
                 Orbit forwardDeorbitTrajectory = Orbit.PerturbedOrbit(VesselState.Time, horizontalDV); //Compute the orbit that would put us on
                 //Find how long that orbit would take to impact the ground; a periapsis above the ground (a shallow entry) never reaches it,
                 //and the drag brings the vessel down near the periapsis
-                double freefallTime =
-                    (forwardDeorbitTrajectory.PeR < MainBody.Radius
-                        ? forwardDeorbitTrajectory.NextTimeOfRadius(VesselState.Time, MainBody.Radius)
-                        : forwardDeorbitTrajectory.NextPeriapsisTime(VesselState.Time)) -
-                    VesselState.Time;
-                Vector3d currentTargetRadialVector = MainBody.GetWorldSurfacePosition(Core.Target.targetLatitude, Core.Target.targetLongitude, 0) -
-                    MainBody.position; //Find the current vector from the planet center to the target landing site
+                double freefallTime = forwardDeorbitTrajectory.NextTimeOfRadiusOrPeriapsis(VesselState.Time, MainBody.Radius) - VesselState.Time;
                 Quaternion freefallPlanetRotation =
                     MainBody.RotationOver(freefallTime); //Construct a quaternion representing the rotation of the planet during that time
                 Vector3d
                     freefallEndTargetRadialVector =
                         freefallPlanetRotation *
-                        currentTargetRadialVector; //Use this quaternion to find what the vector from the planet center to the target will be when we hit the ground
+                        Core.Landing.TargetAtSeaLevel; //Use this quaternion to find what the vector from the planet center to the target will be when we hit the ground
                 Vector3d freefallEndTargetPosition =
                     MainBody.position + freefallEndTargetRadialVector; //Then find the actual position of the target at that time
                 Vector3d freefallEndHorizontalToTarget =
@@ -170,9 +164,7 @@ namespace MuMech
                     {
                         Vector3d from = MainBody.GetWorldSurfacePosition(_glideFromLatitude, _glideFromLongitude, 0) - MainBody.position;
                         Vector3d to = MainBody.GetWorldSurfacePosition(r.EndPosition.Latitude, r.EndPosition.Longitude, 0) - MainBody.position;
-                        Vector3d normal = Vector3d.Cross(currentRadialVector, currentHorizontalVelocity);
-                        _glide = Math.Atan2(Vector3d.Dot(Vector3d.Cross(from.normalized, to.normalized), normal.normalized),
-                            Vector3d.Dot(from.normalized, to.normalized)) * UtilMath.Rad2Deg;
+                        _glide = SignedAngle(from, to, Vector3d.Cross(currentRadialVector, currentHorizontalVelocity));
                     }
 
                     // a run that doesn't land (no reentry, timed out) leaves the last glide, 0 at first
@@ -192,11 +184,14 @@ namespace MuMech
             // the angle from one radial vector to another in the direction of travel, 0 to 360 degrees
             private static double AngleAlongOrbit(Vector3d from, Vector3d to, Vector3d velocity)
             {
-                Vector3d normal = Vector3d.Cross(from, velocity).normalized;
-                double angle = Math.Atan2(Vector3d.Dot(Vector3d.Cross(from.normalized, to.normalized), normal), Vector3d.Dot(from.normalized, to.normalized)) *
-                    UtilMath.Rad2Deg;
+                double angle = SignedAngle(from, to, Vector3d.Cross(from, velocity));
                 return angle < 0 ? angle + 360 : angle;
             }
+
+            // the angle from one vector to another about a normal, -180 to 180 degrees
+            private static double SignedAngle(Vector3d from, Vector3d to, Vector3d normal) =>
+                Math.Atan2(Vector3d.Dot(Vector3d.Cross(from.normalized, to.normalized), normal.normalized),
+                    Vector3d.Dot(from.normalized, to.normalized)) * UtilMath.Rad2Deg;
         }
     }
 }

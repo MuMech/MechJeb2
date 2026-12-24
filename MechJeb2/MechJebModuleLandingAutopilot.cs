@@ -522,20 +522,8 @@ namespace MuMech
                 return;
             }
 
-            // engaged anew, it may warp again even after the player stopped another autopilot's warp
-            Core.Warp.ClearStop();
-            LandAtTarget = true;
-            Users.Add(controller);
-
-            _predictor.Users.Add(this);
+            StartLanding(controller, true);
             Vessel.RemoveAllManeuverNodes(); // For the benefit of the landing predictions module
-
-            _deployedGears = false;
-            _dropStage = JettisonBeforeEntry && MainBody.atmosphere && NextStageDropsParts() ? Vessel.currentStage - 1 : -1;
-
-            // Create a new parachute plan
-            _parachutePlan = new ParachutePlan(this);
-            _parachutePlan.StartPlanning();
 
             if (Orbit.PeA < 0)
                 SetStep(new CourseCorrection(Core));
@@ -547,8 +535,16 @@ namespace MuMech
 
         public void LandUntargeted(object controller)
         {
+            StartLanding(controller, false);
+            SetStep(new UntargetedDeorbit(Core));
+        }
+
+        // What every landing starts with; the caller sets the first step
+        private void StartLanding(object controller, bool landAtTarget)
+        {
+            // engaged anew, it may warp again even after the player stopped another autopilot's warp
             Core.Warp.ClearStop();
-            LandAtTarget = false;
+            LandAtTarget = landAtTarget;
             Users.Add(controller);
 
             // the predicted landing site gives the ground altitude the chutes are armed above
@@ -559,17 +555,12 @@ namespace MuMech
 
             // Create a new parachute plan
             _parachutePlan = new ParachutePlan(this);
-            _parachutePlan.StartPlanning();
-
-            SetStep(new UntargetedDeorbit(Core));
         }
 
         public void StopLanding()
         {
             Users.Clear();
             Core.Thrust.ThrustOff();
-            Core.Thrust.Users.Remove(this);
-            Core.RCS.VelocityUsers.Remove(this);
             SetStep(null);
         }
 
@@ -653,6 +644,17 @@ namespace MuMech
 
         private Func<bool> _autowarp;
 
+        /// <summary>The target's current position at sea level, from the body's centre.</summary>
+        internal Vector3d TargetAtSeaLevel =>
+            MainBody.GetWorldSurfacePosition(Core.Target.targetLatitude, Core.Target.targetLongitude, 0) - MainBody.position;
+
+        /// <summary>
+        ///     The throttle that gives <paramref name="accel" />, between the accelerations at no and at full throttle; 0 when the thrust
+        ///     adds nothing.
+        /// </summary>
+        internal static float ThrottleForAcceleration(double accel, double minAccel, double maxAccel) =>
+            maxAccel - minAccel > 0 ? Mathf.Clamp((float)((accel - minAccel) / (maxAccel - minAccel)), 0.0f, 1.0f) : 0;
+
         // Estimate the delta-V of the correction burn that would be required to put us on
         // course for the target
         public Vector3d ComputeCourseCorrection(bool allowPrograde)
@@ -671,9 +673,7 @@ namespace MuMech
                 return Vector3d.zero;
             }
 
-            Vector3d orbitLandingPosition = Orbit.WorldBCIPositionAtUT(
-                Orbit.PeR < endRadius ? Orbit.NextTimeOfRadius(VesselState.Time, endRadius) : Orbit.NextPeriapsisTime(VesselState.Time)
-            );
+            Vector3d orbitLandingPosition = Orbit.WorldBCIPositionAtUT(Orbit.NextTimeOfRadiusOrPeriapsis(VesselState.Time, endRadius));
 
             // convertOrbitToActual is a rotation that rotates orbitLandingPosition on actualLandingPosition
             var convertOrbitToActual = Quaternion.FromToRotation(orbitLandingPosition, actualLandingPosition);
@@ -693,9 +693,7 @@ namespace MuMech
                 Orbit perturbedOrbit =
                     Orbit.PerturbedOrbit(VesselState.Time, PERTURBATION_DELTA_V * perturbationDirections[i]); //compute the perturbed orbit
 
-                double perturbedLandingTime = perturbedOrbit.PeR < endRadius
-                    ? perturbedOrbit.NextTimeOfRadius(VesselState.Time, endRadius)
-                    : perturbedOrbit.NextPeriapsisTime(VesselState.Time);
+                double perturbedLandingTime = perturbedOrbit.NextTimeOfRadiusOrPeriapsis(VesselState.Time, endRadius);
 
                 Vector3d perturbedLandingPosition = perturbedOrbit.WorldBCIPositionAtUT(perturbedLandingTime); //find where it hits the planet
 
@@ -718,9 +716,7 @@ namespace MuMech
             // First we compute the target landing position. We have to convert the latitude and longitude of the target
             // into a position. We can't just get the current position of those coordinates, because the planet will
             // rotate during the descent, so we have to account for that.
-            Vector3d desiredLandingPosition =
-                MainBody.GetWorldSurfacePosition(Core.Target.targetLatitude, Core.Target.targetLongitude, 0) - MainBody.position;
-            desiredLandingPosition = MainBody.RotationOver(_landingUT - VesselState.Time) * desiredLandingPosition;
+            Vector3d desiredLandingPosition = MainBody.RotationOver(_landingUT - VesselState.Time) * TargetAtSeaLevel;
 
             Vector3d desiredDelta = desiredLandingPosition - actualLandingPosition;
             desiredDelta = Vector3d.Exclude(actualLandingPosition, desiredDelta);
@@ -769,9 +765,6 @@ namespace MuMech
 
         public void ControlParachutes()
         {
-            // Firstly - do we have a parachute plan? If not then we had better get one quick!
-            _parachutePlan ??= new ParachutePlan(this);
-
             // Are there any deployable parachute? If not then there is no point in us being here. Let's switch to cruising to the deceleration burn instead.
             if (!ParachutesDeployable())
             {
@@ -850,7 +843,6 @@ namespace MuMech
                     aslDeployAltitude > VesselState.AltitudeASL && p.deploymentSafeState == ModuleParachute.deploymentSafeStates.SAFE)
                 {
                     p.Deploy();
-                    //Debug.Log("Deploying parachute " + p.name + " at " + ASLDeployAltitude + ". (" + LandingSiteASL + " + " + ParachuteDeployAboveGroundAtLandingSite +")");
                 }
             }
         }
@@ -874,24 +866,18 @@ namespace MuMech
             return false;
         }
 
-        // This methods works out if there are any parachutes that have already been deployed (or semi deployed)
-        private bool ParachutesDeployed() => VesselState.ParachuteDeployed;
-
         private void DeployLandingGears()
         {
             for (int i = 0; i < Vessel.parts.Count; i++)
             {
                 Part p = Vessel.parts[i];
-                if (p.HasModule<ModuleWheelDeployment>())
+                // p.inverseStage is -1 for some configuration ?!?
+                if (Math.Max(p.inverseStage, 0) >= LimitGearsStage)
                 {
-                    // p.inverseStage is -1 for some configuration ?!?
-                    if (Math.Max(p.inverseStage, 0) >= LimitGearsStage)
+                    foreach (ModuleWheelDeployment wd in p.FindModulesImplementing<ModuleWheelDeployment>())
                     {
-                        foreach (ModuleWheelDeployment wd in p.FindModulesImplementing<ModuleWheelDeployment>())
-                        {
-                            if (wd.fsm.CurrentState == wd.st_retracted || wd.fsm.CurrentState == wd.st_retracting)
-                                wd.EventToggle();
-                        }
+                        if (wd.fsm.CurrentState == wd.st_retracted || wd.fsm.CurrentState == wd.st_retracting)
+                            wd.EventToggle();
                     }
                 }
             }
@@ -941,18 +927,17 @@ namespace MuMech
         {
             //if the atmosphere is thin, the deceleration burn should end
             //500 meters above the landing site to allow for a controlled final descent
-            //MechJebCore.print("DecelerationEndAltitude Vacum " + (200 + LandingAltitude).ToString("F2"));
             if (!UseAtmosphereToBrake()) return 200 + _landingAltitude;
 
             // if the atmosphere is thick, deceleration (meaning freefall through the atmosphere)
             // should end a safe height above the landing site in order to allow braking from terminal velocity
             // FIXME: Drag Length is quite large now without parachutes, check this better
-            double landingSiteDragLength = MainBody.DragLength(_landingAltitude, _vesselAverageDrag + ParachuteAddedDragArea(), VesselState.Mass);
-
-            //MechJebCore.print("DecelerationEndAltitude Atmo " + (2 * landingSiteDragLength + LandingAltitude).ToString("F2"));
             // under open chutes the drag length is a few metres: keep a margin for terrain above the prediction and for the engines' spool-up
-            return Math.Max(1.1 * landingSiteDragLength, MIN_ATMOSPHERE_DECELERATION_END) + _landingAltitude;
+            return Math.Max(1.1 * LandingSiteDragLength(), MIN_ATMOSPHERE_DECELERATION_END) + _landingAltitude;
         }
+
+        private double LandingSiteDragLength() =>
+            MainBody.DragLength(_landingAltitude, _vesselAverageDrag + ParachuteAddedDragArea(), VesselState.Mass);
 
         //On planets with thick enough atmospheres, we shouldn't do a deceleration burn. Rather,
         //we should let the atmosphere decelerate us and only burn during the final descent to
@@ -962,9 +947,8 @@ namespace MuMech
         //expect to get slowed to near terminal velocity before impacting the ground.
         public bool UseAtmosphereToBrake()
         {
-            double landingSiteDragLength = MainBody.DragLength(_landingAltitude, _vesselAverageDrag + ParachuteAddedDragArea(), VesselState.Mass);
+            double landingSiteDragLength = LandingSiteDragLength();
 
-            //if (mainBody.RealMaxAtmosphereAltitude() > 0 && (ParachutesDeployable() || ParachutesDeployed()))
             return MainBody.RealMaxAtmosphereAltitude() > 0 &&
                 landingSiteDragLength < 0.7 * MainBody.RealMaxAtmosphereAltitude(); // the ratio is totally arbitrary until I get something better
         }
@@ -980,7 +964,6 @@ namespace MuMech
                 {
                     continue;
                 }
-                //part.DragCubes.SetDrag( -part.partTransform.InverseTransformDirection( vessel.ReferenceTransform.up ) , 1 );
 
                 float partAreaDrag = 0;
                 for (int f = 0; f < 6; f++)
@@ -1123,7 +1106,6 @@ namespace MuMech
             double vSpeed = Vector3d.Dot(vel, pos.normalized);
             double toF = (vSpeed + Math.Sqrt(vSpeed * vSpeed + 2 * _g * (pos.magnitude - _terrainRadius))) / _g;
 
-            //MechJebCore.print("ToF = " + ToF.ToString("F2"));
             return 0.8 * (_thrust - _g) * toF;
         }
     }
@@ -1186,7 +1168,7 @@ namespace MuMech
     internal class ParachutePlan
     {
         // We use a linear regression to calculate the best place to deploy based on previous predictions
-        private LinearRegression _regression;
+        private readonly LinearRegression _regression = new LinearRegression(DATA_SET_SIZE);
 
         //  store the last result so that we can check if any new result is actually a new one, or the same one again.
         private ReentrySimulation.Result _lastResult;
@@ -1194,16 +1176,8 @@ namespace MuMech
         //  store the last error result so that we can check if any new error result is actually a new one, or the same one again.
         private ReentrySimulation.Result _lastErrorResult;
 
-        private readonly CelestialBody _body;
         private readonly MechJebModuleLandingAutopilot _autoPilot;
-        private bool _parachutePresent;
-        private double _maxSemiDeployHeight;
-        private double _minSemiDeployHeight;
-        private double _maxMultiplier;
-
-        // This is the correlation coefficient of the dataset, and is used to tell if the data set is providing helpful information or not.
-        // It is exposed outside the class as a "quality percentage" where -1 -> 100% and 0 or more -> 0%
-        private double _correlation;
+        private readonly double _maxMultiplier;
 
         private const int DATA_SET_SIZE = 40;
 
@@ -1214,13 +1188,15 @@ namespace MuMech
 
         public int MultiplierDataAmount => _regression.DataSetSize;
 
+        // The correlation coefficient of the data set tells whether it provides helpful information.
+        // It is exposed outside the class as a "quality percentage" where -1 -> 100% and 0 or more -> 0%
         public double MultiplierQuality
         {
             get
             {
-                double corr = _correlation;
-                if (double.IsNaN(corr)) return 0;
-                return Math.Max(0, corr * -100);
+                _regression.Fit(out _, out double correlation);
+                if (double.IsNaN(correlation)) return 0;
+                return Math.Max(0, correlation * -100);
             }
         }
 
@@ -1252,22 +1228,18 @@ namespace MuMech
             // What was the overshoot for this new result?
             double overshoot = newResult.GetOvershoot(_autoPilot.Core.Target.targetLatitude, _autoPilot.Core.Target.targetLongitude);
 
-            //Debug.Log("overshoot: " + overshoot.ToString("F2") + " multiplier: " + newResult.parachuteMultiplier.ToString("F4") + " hasError:" + newResult.multiplierHasError);
-
             // Add the new result to the linear regression
             _regression.Add(overshoot, newResult.ParachuteMultiplier);
 
             // What is the correlation coefficent of the data. If it is weak a correlation then we will dismiss the dataset and use it to change the current multiplier
-            _correlation = _regression.CorrelationCoefficient;
-            if (_correlation > -0.2) // TODO this is the best value to test for non-correlation?
+            _regression.Fit(out double yIntercept, out double correlation);
+            if (correlation > -0.2) // TODO this is the best value to test for non-correlation?
             {
                 // If the correlation is less that 0 then we will give up controlling the parachutes and throw away the dataset. Also check that we have got several bits of data, just in case we get two datapoints that are badly correlated.
-                if (_correlation > 0 && _regression.DataSetSize > 5)
+                if (correlation > 0 && _regression.DataSetSize > 5)
                 {
                     ClearData();
-                    // Debug.Log("Giving up control of the parachutes as the data does not correlate: " + correlation);
                 }
-                // Debug.Log("Ignoring the simulation dataset because the correlation is not significant enough: " + correlation);
             }
             else
             {
@@ -1283,16 +1255,7 @@ namespace MuMech
                         break;
                     default:
                         // Use the linear regression to give us a new prediction for when to open the parachutes
-                        try
-                        {
-                            Multiplier = _regression.YIntercept;
-                        }
-                        catch (Exception)
-                        {
-                            // If there is not enough data then we expect an exception. However we need to vary the multiplier everso slightly so that we get different data in order to start generating data. This should never happen as we have already checked the size of the dataset.
-                            Multiplier *= 0.99999;
-                        }
-
+                        Multiplier = yIntercept;
                         break;
                 }
 
@@ -1303,29 +1266,17 @@ namespace MuMech
             }
         }
 
-        public ParachutePlan(MechJebModuleLandingAutopilot autopliot)
-        {
-            // Create the linear regression for storing previous prediction results
-            _regression = new LinearRegression(DATA_SET_SIZE); // Store the previous however many predictions
+        // Throw away any old data
+        public void ClearData() => _regression.Clear();
 
+        public ParachutePlan(MechJebModuleLandingAutopilot autopilot)
+        {
             // Take a reference to the landing autopilot module that we are working for.
-            _autoPilot = autopliot;
+            _autoPilot = autopilot;
 
-            // Take a note of which body this parachute plan is for. If we go to a different body, we will need a new plan!
-            _body = autopliot.Vessel.orbit.referenceBody;
-        }
-
-        // Throw away any old data, and create a new empty dataset
-        public void ClearData() =>
-            // Create the linear regression for storing previous prediction results
-            _regression = new LinearRegression(DATA_SET_SIZE); // Stored the previous 20 predictions
-
-        public void StartPlanning()
-        {
             // what is the highest point at which we could semi deploy? - look at all the parachutes in the craft, and consider the lowest semi deployment pressure.
             float minSemiDeployPressure = 0;
             float maxFullDeployHeight = 0;
-            _parachutePresent = false; // First assume that there are no parachutes.
 
             // TODO should we check if each of these parachutes is withing the staging limit?
             for (int i = 0; i < _autoPilot.VesselState.Parachutes.Count; i++)
@@ -1341,24 +1292,22 @@ namespace MuMech
                 {
                     maxFullDeployHeight = p.deployAltitude;
                 }
-
-                _parachutePresent = true;
             }
 
             // If parachutes are present on the craft then work out the max / min semideployment heights and the starting value.
-            if (_parachutePresent)
+            if (_autoPilot.VesselState.Parachutes.Count > 0)
             {
                 // TODO is there benefit in running an initial simulation to calculate the height at which the ratio between vertical and horizontal velocity would be the best for being able to deply the chutes to control the landing site?
 
                 // At what ASL height does the reference body have this pressure? minAirPressureToOpen is in atm, as ModuleParachute compares it.
-                _maxSemiDeployHeight = _body.AltitudeForPressure(minSemiDeployPressure * KPA_PER_ATM);
+                double maxSemiDeployHeight = _autoPilot.Orbit.referenceBody.AltitudeForPressure(minSemiDeployPressure * KPA_PER_ATM);
 
                 // We have to have semi deployed by the time we fully deploy.
-                _minSemiDeployHeight = maxFullDeployHeight;
+                double minSemiDeployHeight = maxFullDeployHeight;
 
                 // A thin atmosphere reaches the opening pressure below the deploy altitude, where the chutes open on altitude anyway:
                 // the multiplier stays at least 1, as AddResult keeps it.
-                _maxMultiplier = Math.Max(1, _maxSemiDeployHeight / _minSemiDeployHeight);
+                _maxMultiplier = Math.Max(1, maxSemiDeployHeight / minSemiDeployHeight);
 
                 // Set the inital multiplier to be the mid point.
                 Multiplier = Math.Max(1, _maxMultiplier / 2);
@@ -1371,22 +1320,20 @@ namespace MuMech
     {
         private readonly double[] _x;
         private readonly double[] _y;
-        private readonly int _maxDataPoints;
-        private int _currentDataPoint;
-        private double _sumX;
-        private double _sumY;
-        private double _sumXx;
-        private double _sumXY;
-        private double _sumYy;
+        private int _currentDataPoint = -1;
+
+        public int DataSetSize { get; private set; }
 
         public LinearRegression(int maxDataPoints)
         {
-            _maxDataPoints = maxDataPoints;
-            DataSetSize = 0;
-            _currentDataPoint = -1;
-
             _x = new double[maxDataPoints];
             _y = new double[maxDataPoints];
+        }
+
+        public void Clear()
+        {
+            DataSetSize = 0;
+            _currentDataPoint = -1;
         }
 
         // Add a new data point. It might be that this will replace an old data point, or it might be that this is the first or second datapoints
@@ -1396,79 +1343,45 @@ namespace MuMech
             DataSetSize++;
 
             // wrap back to the beginning if we have got the end of the array
-            if (_currentDataPoint >= _maxDataPoints)
+            if (_currentDataPoint >= _x.Length)
             {
                 _currentDataPoint = 0;
             }
 
-            // If we have maxed out the number of data points then we need to remove the old values from the running totals
-            if (DataSetSize > _maxDataPoints)
+            // If we have maxed out the number of data points then the new one replaces the oldest
+            if (DataSetSize > _x.Length)
             {
-                DataSetSize = _maxDataPoints;
+                DataSetSize = _x.Length;
             }
 
             _x[_currentDataPoint] = x;
             _y[_currentDataPoint] = y;
+        }
 
-            // Calculate the new totals
-            _sumX = 0;
-            _sumY = 0;
-            _sumXx = 0;
-            _sumXY = 0;
-            _sumYy = 0;
+        // The y intercept of the trend line, and the Pearson product-moment correlation coefficient. Both are NaN without enough data.
+        public void Fit(out double yIntercept, out double correlation)
+        {
+            double sumX = 0, sumY = 0, sumXx = 0, sumXY = 0, sumYy = 0;
 
             for (int i = 0; i < DataSetSize; i++)
             {
                 double thisx = _x[i];
                 double thisy = _y[i];
 
-                _sumX += thisx;
-                _sumXx += thisx * thisx;
-                _sumY += thisy;
-                _sumYy += thisy * thisy;
-                _sumXY += thisx * thisy;
+                sumX += thisx;
+                sumXx += thisx * thisx;
+                sumY += thisy;
+                sumYy += thisy * thisy;
+                sumXY += thisx * thisy;
             }
-        }
 
-        private double _slope
-        {
-            get
-            {
-                // Require at least half the datapoints in the dataset
-                if (DataSetSize < 2)
-                {
-                    throw new Exception("Not enough data to calculate trend line");
-                }
+            double slope = (sumXY - sumX * sumY / DataSetSize) / (sumXx - sumX * sumX / DataSetSize);
+            yIntercept = sumY / DataSetSize - slope * (sumX / DataSetSize);
 
-                double result = (_sumXY - _sumX * _sumY / DataSetSize) / (_sumXx - _sumX * _sumX / DataSetSize);
-
-                return result;
-            }
-        }
-
-        public double YIntercept
-        {
-            get
-            {
-                double result = _sumY / DataSetSize - _slope * (_sumX / DataSetSize);
-
-                return result;
-            }
-        }
-
-        public int DataSetSize { get; private set; }
-
-        // Calculation the Pearson product-moment correlation coefficient
-        public double CorrelationCoefficient
-        {
-            get
-            {
-                double stdX = Math.Sqrt(_sumXx / DataSetSize - _sumX * _sumX / DataSetSize / DataSetSize);
-                double stdY = Math.Sqrt(_sumYy / DataSetSize - _sumY * _sumY / DataSetSize / DataSetSize);
-                double covariance = _sumXY / DataSetSize - _sumX * _sumY / DataSetSize / DataSetSize;
-
-                return covariance / stdX / stdY;
-            }
+            double stdX = Math.Sqrt(sumXx / DataSetSize - sumX * sumX / DataSetSize / DataSetSize);
+            double stdY = Math.Sqrt(sumYy / DataSetSize - sumY * sumY / DataSetSize / DataSetSize);
+            double covariance = sumXY / DataSetSize - sumX * sumY / DataSetSize / DataSetSize;
+            correlation = covariance / stdX / stdY;
         }
     }
 }

@@ -17,12 +17,8 @@ namespace MuMech
             }
 
             //Could make this an iterative procedure for improved accuracy
-            private Vector3d ComputePlaneChange()
+            private Vector3d ComputePlaneChange(Vector3d targetRadialVector, Vector3d currentRadialVector, double angleToTarget)
             {
-                Vector3d targetRadialVector =
-                    Core.vessel.mainBody.GetWorldSurfacePosition(Core.Target.targetLatitude, Core.Target.targetLongitude, 0) - MainBody.position;
-                Vector3d currentRadialVector = Core.VesselState.CoM - Core.vessel.mainBody.position;
-                double angleToTarget = Vector3d.Angle(targetRadialVector, currentRadialVector);
                 // TimeOfTrueAnomaly takes radians, like Orbit.trueAnomaly; angleToTarget is in degrees.
                 double timeToTarget = Orbit.TimeOfTrueAnomaly(Core.vessel.orbit.trueAnomaly + angleToTarget * UtilMath.Deg2Rad, VesselState.Time) -
                     VesselState.Time;
@@ -51,8 +47,7 @@ namespace MuMech
 
             public override AutopilotStep OnFixedUpdate()
             {
-                Vector3d targetRadialVector = MainBody.GetWorldSurfacePosition(Core.Target.targetLatitude, Core.Target.targetLongitude, 0) -
-                    MainBody.position;
+                Vector3d targetRadialVector = Core.Landing.TargetAtSeaLevel;
                 Vector3d currentRadialVector = VesselState.CoM - MainBody.position;
                 double angleToTarget = Vector3d.Angle(targetRadialVector, currentRadialVector);
                 bool approaching = Vector3d.Dot(targetRadialVector - currentRadialVector, VesselState.OrbitalVelocity) > 0;
@@ -65,7 +60,7 @@ namespace MuMech
 
                 if (_planeChangeTriggered)
                 {
-                    Vector3d horizontalToTarget = ComputePlaneChange();
+                    Vector3d horizontalToTarget = ComputePlaneChange(targetRadialVector, currentRadialVector, angleToTarget);
                     Vector3d finalVelocity = Quaternion.FromToRotation(VesselState.HorizontalOrbit, horizontalToTarget) * VesselState.OrbitalVelocity;
 
                     Vector3d deltaV = finalVelocity - VesselState.OrbitalVelocity;

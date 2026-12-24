@@ -61,30 +61,10 @@ namespace MuMech
                 return offset.normalized * (share * down * fade);
             }
 
-            private IDescentSpeedPolicy _aggressivePolicy;
             private bool _finalThrottleUpTriggered;
 
             public FinalDescent(MechJebCore core) : base(core)
             {
-            }
-
-            public override AutopilotStep OnFixedUpdate()
-            {
-                return this;
-                /*double minalt = Math.Min(VesselState.altitudeBottom, Math.Min(VesselState.altitudeASL, VesselState.altitudeTrue));
-
-                if (!Core.Landing.Autowarp || _aggressivePolicy == null) return this;
-
-                double maxVel = 1.02 * _aggressivePolicy.MaxAllowedSpeed(VesselState.CoM - MainBody.position, VesselState.surfaceVelocity);
-
-                double diffPercent = (maxVel / VesselState.speedSurface - 1) * 100;
-
-                if (minalt > 200 && diffPercent > 0 && Vector3d.Angle(VesselState.forward, -VesselState.surfaceVelocity) < 45)
-                    Core.Warp.WarpRegularAtRate((float)(diffPercent * diffPercent * diffPercent));
-                else
-                    Core.Warp.MinimumWarp(true);
-
-                return this;*/
             }
 
             public override AutopilotStep Drive(FlightCtrlState s)
@@ -111,14 +91,15 @@ namespace MuMech
                 }
                 else if (minalt > PROFILE_HEIGHT)
                 {
-                    if (VesselState.SurfaceVelocity.magnitude > 5 && Vector3d.Angle(VesselState.SurfaceVelocity, VesselState.Up) < 80)
+                    bool moving = VesselState.SurfaceVelocity.magnitude > 5;
+                    if (moving && Vector3d.Angle(VesselState.SurfaceVelocity, VesselState.Up) < 80)
                     {
                         // if we have positive vertical velocity, point up and follow min thrust limiter:
                         Core.Attitude.AttitudeTo(Vector3d.up, AttitudeReference.SURFACE_NORTH, Core.Landing);
                         Core.Thrust.Tmode = MechJebModuleThrustController.TMode.DIRECT;
                         Core.Thrust.TransSpdAct = Core.Thrust.Limits.LimiterMinThrottle ? 100 * (float)Core.Thrust.Limits.MinThrottle : 0;
                     }
-                    else if (VesselState.SurfaceVelocity.magnitude > 5 && Vector3d.Angle(VesselState.Forward, -VesselState.SurfaceVelocity) > 45)
+                    else if (moving && Vector3d.Angle(VesselState.Forward, -VesselState.SurfaceVelocity) > 45)
                     {
                         // if we're not facing approximately retrograde, turn to point retrograde and follow min thrust limiter:
                         Core.Attitude.AttitudeTo(Vector3d.back, AttitudeReference.SURFACE_VELOCITY, Core.Landing);
@@ -132,15 +113,14 @@ namespace MuMech
 
                         Core.Thrust.Tmode = MechJebModuleThrustController.TMode.KEEP_SURFACE;
 
-                        //core.thrust.trans_spd_act = (float)Math.Sqrt((vesselState.maxThrustAccel - vesselState.gravityForce.magnitude) * 2 * minalt) * 0.90F;
                         Vector3d estimatedLandingPosition = VesselState.CoM + VesselState.SurfaceVelocity.sqrMagnitude /
                             (2 * VesselState.LimitedMaxThrustAcceleration) * VesselState.SurfaceVelocity.normalized;
                         double terrainRadius = MainBody.Radius + MainBody.TerrainAltitude(estimatedLandingPosition);
-                        _aggressivePolicy =
+                        var aggressivePolicy =
                             new GravityTurnDescentSpeedPolicy(terrainRadius, MainBody.GeeASL * 9.81,
                                 VesselState.LimitedMaxThrustAcceleration); // this constant policy creation is wastefull...
                         Core.Thrust.TransSpdAct =
-                            (float)_aggressivePolicy.MaxAllowedSpeed(VesselState.CoM - MainBody.position, VesselState.SurfaceVelocity);
+                            (float)aggressivePolicy.MaxAllowedSpeed(VesselState.CoM - MainBody.position, VesselState.SurfaceVelocity);
                     }
                 }
                 else
@@ -196,16 +176,7 @@ namespace MuMech
                 Detail = Localizer.Format("#MechJeb_NewUI_LandingAboveGround", VesselState.AltitudeBottom.ToString("F0"),
                     Math.Max(-VesselState.SpeedVertical, 0).ToString("F1")); //<<1>> m above the ground, <<2>> m/s down
 
-                // ComputeCourseCorrection doesn't work close to the ground
-                /* if (core.landing.landAtTarget)
-                {
-                    core.rcs.enabled = true;
-                    Vector3d deltaV = core.landing.ComputeCourseCorrection(false);
-                    core.rcs.SetWorldVelocityError(deltaV);
-
-                    status += "\nDV: " + deltaV.magnitude.ToString("F3") + " m/s";
-                } */
-
+                // no course correction here: ComputeCourseCorrection doesn't work close to the ground
                 return this;
             }
         }

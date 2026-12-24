@@ -11,6 +11,22 @@ namespace MuMech
 
             private SimCurves()
             {
+                _dragCurveCd = new FloatCurve(PhysicsGlobals.DragCurveCd.Curve.keys);
+                _dragCurveCdPower = new FloatCurve(PhysicsGlobals.DragCurveCdPower.Curve.keys);
+                _dragCurveMultiplier = new FloatCurve(PhysicsGlobals.DragCurveMultiplier.Curve.keys);
+
+                _dragCurveSurface = new FloatCurve(PhysicsGlobals.SurfaceCurves.dragCurveSurface.Curve.keys);
+                _dragCurveTail = new FloatCurve(PhysicsGlobals.SurfaceCurves.dragCurveTail.Curve.keys);
+                _dragCurveTip = new FloatCurve(PhysicsGlobals.SurfaceCurves.dragCurveTip.Curve.keys);
+
+                _liftCurve = new FloatCurve(PhysicsGlobals.BodyLiftCurve.liftCurve.Curve.keys);
+                LiftMachCurve = new FloatCurve(PhysicsGlobals.BodyLiftCurve.liftMachCurve.Curve.keys);
+                _dragCurve = new FloatCurve(PhysicsGlobals.BodyLiftCurve.dragCurve.Curve.keys);
+                _dragMachCurve = new FloatCurve(PhysicsGlobals.BodyLiftCurve.dragMachCurve.Curve.keys);
+
+                DragCurvePseudoReynolds = new FloatCurve(PhysicsGlobals.DragCurvePseudoReynolds.Curve.keys);
+
+                SpaceTemperature = PhysicsGlobals.SpaceTemperature;
             }
 
             private static SimCurves CreateSimCurve() => new SimCurves();
@@ -30,28 +46,6 @@ namespace MuMech
 
             private void Setup(CelestialBody newBody)
             {
-                // No point in copying those again if we already have them loaded
-                if (!_loaded)
-                {
-                    _dragCurveCd = new FloatCurve(PhysicsGlobals.DragCurveCd.Curve.keys);
-                    _dragCurveCdPower = new FloatCurve(PhysicsGlobals.DragCurveCdPower.Curve.keys);
-                    _dragCurveMultiplier = new FloatCurve(PhysicsGlobals.DragCurveMultiplier.Curve.keys);
-
-                    _dragCurveSurface = new FloatCurve(PhysicsGlobals.SurfaceCurves.dragCurveSurface.Curve.keys);
-                    _dragCurveTail = new FloatCurve(PhysicsGlobals.SurfaceCurves.dragCurveTail.Curve.keys);
-                    _dragCurveTip = new FloatCurve(PhysicsGlobals.SurfaceCurves.dragCurveTip.Curve.keys);
-
-                    _liftCurve = new FloatCurve(PhysicsGlobals.BodyLiftCurve.liftCurve.Curve.keys);
-                    LiftMachCurve = new FloatCurve(PhysicsGlobals.BodyLiftCurve.liftMachCurve.Curve.keys);
-                    _dragCurve = new FloatCurve(PhysicsGlobals.BodyLiftCurve.dragCurve.Curve.keys);
-                    _dragMachCurve = new FloatCurve(PhysicsGlobals.BodyLiftCurve.dragMachCurve.Curve.keys);
-
-                    DragCurvePseudoReynolds = new FloatCurve(PhysicsGlobals.DragCurvePseudoReynolds.Curve.keys);
-
-                    SpaceTemperature = PhysicsGlobals.SpaceTemperature;
-                    _loaded = true;
-                }
-
                 if (newBody != _body)
                 {
                     _body = newBody;
@@ -63,8 +57,6 @@ namespace MuMech
                     AxialTemperatureSunMultCurve = new FloatCurve(newBody.axialTemperatureSunMultCurve.Curve.keys);
                 }
             }
-
-            private bool _loaded;
 
             private CelestialBody _body;
 

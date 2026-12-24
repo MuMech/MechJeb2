@@ -156,18 +156,13 @@ namespace MuMech
                         continue;
                     }
 
-                    if (!double.TryParse(lat, NumberStyles.Float, CultureInfo.InvariantCulture, out double latitude)) continue;
-                    if (!double.TryParse(lon, NumberStyles.Float, CultureInfo.InvariantCulture, out double longitude)) continue;
+                    if (!TryParseLatLon(lat, lon, out double latitude, out double longitude)) continue;
 
                     string bodyName = site.GetValue("body");
                     CelestialBody body = bodyName != null ? FlightGlobals.Bodies.Find(b => b.bodyName == bodyName) : Planetarium.fetch.Home;
 
-                    // the same name can be a site on two bodies
-                    if (Sites.All(p => p.Name != launchSiteName || p.Body != body))
-                    {
+                    if (AddUnlessPresent(launchSiteName, latitude, longitude, body))
                         Print("Adding " + launchSiteName);
-                        Sites.Add(new LandingSite { Name = launchSiteName, Latitude = latitude, Longitude = longitude, Body = body });
-                    }
                 }
             }
 
@@ -197,10 +192,8 @@ namespace MuMech
                     double latitude = SafeAsin(pos.y) * UtilMath.Rad2Deg;
                     double longitude = Math.Atan2(pos.z, pos.x) * UtilMath.Rad2Deg;
 
-                    if (body != null && Sites.All(p => p.Name != launchSiteName || p.Body != body))
-                    {
-                        Sites.Add(new LandingSite { Name = launchSiteName, Latitude = !double.IsNaN(latitude) ? latitude : 0, Longitude = !double.IsNaN(longitude) ? longitude : 0, Body = body });
-                    }
+                    if (body != null)
+                        AddUnlessPresent(launchSiteName, !double.IsNaN(latitude) ? latitude : 0, !double.IsNaN(longitude) ? longitude : 0, body);
                 }
             }
 
@@ -228,16 +221,26 @@ namespace MuMech
                             continue;
                         }
 
-                        if (!double.TryParse(lat, NumberStyles.Float, CultureInfo.InvariantCulture, out double latitude)) continue;
-                        if (!double.TryParse(lon, NumberStyles.Float, CultureInfo.InvariantCulture, out double longitude)) continue;
-
-                        if (Sites.All(p => p.Name != launchSiteName || p.Body != Planetarium.fetch.Home))
-                        {
-                            Sites.Add(new LandingSite { Name = launchSiteName, Latitude = latitude, Longitude = longitude, Body = Planetarium.fetch.Home });
-                        }
+                        if (TryParseLatLon(lat, lon, out double latitude, out double longitude))
+                            AddUnlessPresent(launchSiteName, latitude, longitude, Planetarium.fetch.Home);
                     }
                 }
             }
+        }
+
+        private static bool TryParseLatLon(string lat, string lon, out double latitude, out double longitude)
+        {
+            longitude = 0;
+            return double.TryParse(lat, NumberStyles.Float, CultureInfo.InvariantCulture, out latitude) &&
+                double.TryParse(lon, NumberStyles.Float, CultureInfo.InvariantCulture, out longitude);
+        }
+
+        // the same name can be a site on two bodies
+        private static bool AddUnlessPresent(string name, double latitude, double longitude, CelestialBody body)
+        {
+            if (Sites.Any(p => p.Name == name && p.Body == body)) return false;
+            Sites.Add(new LandingSite { Name = name, Latitude = latitude, Longitude = longitude, Body = body });
+            return true;
         }
     }
 }

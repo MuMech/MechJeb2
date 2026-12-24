@@ -10,37 +10,18 @@ namespace MuMech
 {
     public partial class ReentrySimulation
     {
-        // Input values
-        private Orbit _inputInitialOrbit;
-
-        private double _inputUT;
-
-        //double input_mass;
-        private IDescentSpeedPolicy _inputDescentSpeedPolicy;
-        private double _inputDecelEndAltitudeASL;
-        private double _inputMaxThrustAccel;
-        private double _inputParachuteSemiDeployMultiplier;
-        private double _inputProbableLandingSiteASL;
-        private bool _inputMultiplierHasError;
-
         // which kind of run this is, for the predictor when the run throws (the result carries it otherwise)
-        public bool InputMultiplierHasError => _inputMultiplierHasError;
+        public bool InputMultiplierHasError => _multiplierHasError;
 
         // set by the predictor when it starts the run: which of its clears the run belongs to
         public int Generation;
-        private double _inputDT;
 
         //parameters of the problem:
         private readonly Orbit _initialOrbit = new Orbit();
 
         private bool _bodyHasAtmosphere;
-
-        //double seaLevelAtmospheres;
-        //double scaleHeight;
         private double _bodyRadius;
         private double _gravParameter;
-
-        //double mass;
         private SimulatedVessel _vessel;
         private Vector3d _bodyAngularVelocity;
         private IDescentSpeedPolicy _descentSpeedPolicy;
@@ -95,10 +76,7 @@ namespace MuMech
 
         private double _dt;
 
-        private double _maxDT;
-
-        //private const double min_dt = 0.01; //in seconds
-        public double MinDT; //in seconds
+        private double _minDT; //in seconds
 
         private double _maxSimulatedTime; //in seconds
 
@@ -130,9 +108,6 @@ namespace MuMech
 
         // FloatCurve (Unity Animation curve) are not thread safe so we need a local copy of the curves for the thread
         private SimCurves _simCurves;
-
-        // debug
-        private static bool _once = true;
 
         private static readonly Pool<ReentrySimulation> _pool = new Pool<ReentrySimulation>(Create, Reset);
 
@@ -166,18 +141,8 @@ namespace MuMech
             bool multiplierHasError, double dt, double minDT, double maxOrbits, bool noSKiptoFreefall, bool entryPrograde, double entryAoADegrees,
             double entryPitchTorque)
         {
-            // Store all the input values as they were given
-            _inputInitialOrbit = initialOrbit;
-            _inputUT = ut;
-
+            _startUT = ut;
             _vessel = vessel;
-            _inputDescentSpeedPolicy = descentSpeedPolicy;
-            _inputDecelEndAltitudeASL = decelEndAltitudeASL;
-            _inputMaxThrustAccel = maxThrustAccel;
-            _inputParachuteSemiDeployMultiplier = parachuteSemiDeployMultiplier;
-            _inputProbableLandingSiteASL = probableLandingSiteASL;
-            _inputMultiplierHasError = multiplierHasError;
-            _inputDT = dt;
             // the vessel attitude relative to the surface vel, retrograde, when there is no entry attitude or once it ends
             _attitude = Quaternion.Euler(180, 0, 0);
             _entryAttitude = entryPrograde || entryAoADegrees != 0;
@@ -187,9 +152,8 @@ namespace MuMech
             _entryPitchTorque = entryPitchTorque;
             _entryPhase = true;
 
-            MinDT = minDT;
-            _maxDT = dt;
-            _dt = _maxDT;
+            _minDT = minDT;
+            _dt = dt;
             _steps = 0;
 
             _maxOrbits = maxOrbits;
@@ -197,7 +161,6 @@ namespace MuMech
             _noSKiptoFreefall = noSKiptoFreefall;
 
             // Get a copy of the original orbit, to be more thread safe
-            //initialOrbit = new Orbit();
             _initialOrbit.UpdateFromOrbitAtUT(initialOrbit, ut, initialOrbit.referenceBody);
 
             CelestialBody body = initialOrbit.referenceBody;
@@ -227,8 +190,7 @@ namespace MuMech
             // This calls some Unity function so it should be done outside the thread
             if (_orbitReenters)
             {
-                _startUT = ut;
-                _t = _startUT;
+                _t = ut;
                 AdvanceToFreefallEnd(_initialOrbit);
                 _startX = _x;
             }
@@ -238,8 +200,6 @@ namespace MuMech
             _trajectory = ListPool<AbsoluteVector>.Instance.Borrow();
 
             _simCurves = simcurves;
-
-            _once = true;
         }
 
         private Result _result;
@@ -250,26 +210,14 @@ namespace MuMech
             _result = Result.Borrow();
             try
             {
-                // First put all the problem parameters into the result, to aid debugging.
-                _result.InputInitialOrbit = _inputInitialOrbit;
-                _result.InputUT = _inputUT;
-                _result.InputDescentSpeedPolicy = _inputDescentSpeedPolicy;
-                _result.InputDecelEndAltitudeASL = _inputDecelEndAltitudeASL;
-                _result.InputMaxThrustAccel = _inputMaxThrustAccel;
-                _result.InputParachuteSemiDeployMultiplier = _inputParachuteSemiDeployMultiplier;
-                _result.InputProbableLandingSiteASL = _inputProbableLandingSiteASL;
-                _result.InputMultiplierHasError = _inputMultiplierHasError;
-                _result.InputDT = _inputDT;
-
                 // What identifies the run goes in before the early return: a pooled result keeps the values of its last use.
                 _result.ID = _resultId++;
                 _result.Body = _mainBody;
                 _result.ReferenceFrame = _referenceFrame;
+                _result.InputUT = _startUT;
                 _result.EndUT = _t;
                 _result.ParachuteMultiplier = _parachuteSemiDeployMultiplier;
                 _result.MultiplierHasError = _multiplierHasError;
-
-                //MechJebCore.print("Sim Start");
 
                 if (!_orbitReenters)
                 {
@@ -299,7 +247,6 @@ namespace MuMech
                         _result.AeroBrakeUT = _t;
                         _result.AeroBrakePosition = _referenceFrame.ToAbsolute(_x, _t);
                         _result.AeroBrakeVelocity = _referenceFrame.ToAbsolute(_v, _t);
-                        //break;
                     }
 
                     if (_t > maxT || Escaping() || _steps > 50000)
@@ -308,26 +255,22 @@ namespace MuMech
                         break;
                     }
 
-                    //RK4Step();
                     BS34Step();
                     LimitSpeed();
                     RecordTrajectory();
                 }
 
-                //MechJebCore.print("Sim ready " + result.outcome + " " + (t - startUT).ToString("F2"));
                 _result.EndUT = _t;
-                _result.TimeToComplete = _t - _inputUT;
+                _result.TimeToComplete = _t - _startUT;
                 _result.MaxDragGees = _maxDragGees;
                 _result.DeltaVExpended = _deltaVExpended;
                 _result.EndPosition = _referenceFrame.ToAbsolute(_x, _t);
                 _result.EndVelocity = _referenceFrame.ToAbsolute(_v, _t);
                 _result.Trajectory = _trajectory;
-                _result.Maxdt = _maxDT;
                 _result.Steps = _steps;
             }
             catch (Exception ex)
             {
-                //Debug.LogError("Exception thrown during Reentry Simulation : " + ex.GetType() + ":" + ex.Message + "\n"+ ex.StackTrace);
                 _result.Exception = ex;
                 _result.Outcome = Outcome.ERROR;
             }
@@ -402,8 +345,7 @@ namespace MuMech
             }
         }
 
-        //This is a convenience function used by the reentry simulation. It does a binary search for the first UT
-        //in the interval (lowerUT, upperUT) for which condition(UT, relative position, orbital velocity) is true
+        //A binary search for the first UT, from the start to the next periapsis, at which FreefallEnded is true
         private double FindFreefallEndTime(Orbit initialOrbit)
         {
             if (_noSKiptoFreefall || FreefallEnded(initialOrbit, _t))
@@ -450,7 +392,6 @@ namespace MuMech
             if (_entryAttitude && _entryPhase)
                 _heldAoA = HeldAoA(_x, _v);
 
-            //Log(x, v);
             const double TOL = 0.01;
             const double D9 = 1d / 9d;
             const double D24 = 1d / 24d;
@@ -476,12 +417,10 @@ namespace MuMech
                     Vector3d dx3 = _dt * (_v + 0.75 * dv2);
 
                     Vector3d dv4 = _dt * TotalAccel(_x + 2 * D9 * dx1 + 3 * D9 * dx2 + 4 * D9 * dx3, _v + 2 * D9 * dv1 + 3 * D9 * dv2 + 4 * D9 * dv3);
-                    //Vector3d dx4 = dt * (v + 2d / 9 * dv1 + 1d / 3 * dv2 + 4d / 9 * dv3);
 
                     dx = (2 * dx1 + 3 * dx2 + 4 * dx3) * D9;
                     dv = (2 * dv1 + 3 * dv2 + 4 * dv3) * D9;
 
-                    //Vector3d zx = (7 * dx1 + 6 * dx2 + 8 * dx3 + 3 * dx4) * d24;
                     Vector3d zv = (7 * dv1 + 6 * dv2 + 8 * dv3 + 3 * dv4) * D24;
                     errorv = zv - dv;
                 }
@@ -495,15 +434,15 @@ namespace MuMech
 
                 Vector3d airVel = SurfaceVelocity(xForChuteSim, _v + dv);
                 double airDensity = AirDensity(xForChuteSim, altASL);
-                double speedOfSound = _mainBody.GetSpeedOfSound(Pressure(xForChuteSim), airDensity);
+                double speedOfSound = _mainBody.GetSpeedOfSound(pressure, airDensity);
                 double velocity = airVel.magnitude;
                 double mach = Math.Min(velocity / speedOfSound, 50f);
                 // the chutes test the vessel's external temperature: the air's, or the shock's when it is hotter, as stock's
                 double shockTemp = Math.Max(GetTemperature(xForChuteSim, altASL), ShockTemperature(velocity, mach));
 
                 // check if the parachute will open in the next frame or if that frame will be underground
-                bool willChutesOpen = altASL < _probableLandingSiteASL || _vessel.WillChutesDeploy(altAGL, altASL, _probableLandingSiteASL, pressure,
-                    shockTemp, mach, airDensity, _t, _parachuteSemiDeployMultiplier);
+                bool willChutesOpen = altASL < _probableLandingSiteASL || _vessel.WillChutesDeploy(altAGL, altASL, pressure, shockTemp, mach,
+                    airDensity, _t, _parachuteSemiDeployMultiplier);
 
                 double nextDT;
                 double errorMagnitude = Math.Max(errorv.magnitude, 10e-6);
@@ -521,9 +460,9 @@ namespace MuMech
 
                 // I don't see how it could append but it has shown up...
                 if (double.IsNaN(nextDT))
-                    nextDT = MinDT;
+                    nextDT = _minDT;
 
-                nextDT = Math.Max(nextDT, MinDT);
+                nextDT = Math.Max(nextDT, _minDT);
                 nextDT = Math.Min(nextDT, 10);
 
                 double sqrStartDist = (_x - _startX).sqrMagnitude;
@@ -545,10 +484,10 @@ namespace MuMech
                     double speed = (_v + dv).magnitude;
                     // below it the final descent brakes once per step too (FinalDescent below); without speed there is no cap
                     double cap = heightLeft > 0 ? 0.1 * heightLeft / speed : 0.2;
-                    nextDT = Math.Min(nextDT, Math.Max(MinDT, cap));
+                    nextDT = Math.Min(nextDT, Math.Max(_minDT, cap));
                 }
 
-                if ((errorMagnitude > TOL || willChutesOpen) && _dt > MinDT)
+                if ((errorMagnitude > TOL || willChutesOpen) && _dt > _minDT)
                 {
                     _dt = nextDT;
                     repeatWithSmallerStep = true;
@@ -556,14 +495,14 @@ namespace MuMech
                 else
                 {
                     _maxDragGees = Math.Max(_maxDragGees, _lastRecordedDrag.magnitude / 9.81f);
-                    bool parachutesDeploying = _vessel.Simulate(altAGL, altASL, _probableLandingSiteASL, pressure, shockTemp, mach, airDensity, _t,
+                    bool parachutesDeploying = _vessel.Simulate(altAGL, altASL, pressure, shockTemp, mach, airDensity, _t,
                         _parachuteSemiDeployMultiplier);
                     if (parachutesDeploying) _entryPhase = false; // the landing turns retrograde under its parachutes
                     _x += dx;
                     _v += dv;
                     _t += _dt;
                     // If a parachute is opening we need to lower dt to make sure we capture the opening sequence properly
-                    _dt = parachutesDeploying ? MinDT : nextDT;
+                    _dt = parachutesDeploying ? _minDT : nextDT;
                 }
             } while (repeatWithSmallerStep);
         }
@@ -657,29 +596,24 @@ namespace MuMech
             double pseudoReynolds = airDensity * airVel.magnitude;
             double pseudoReDragMult = _simCurves.DragCurvePseudoReynolds.Evaluate((float)pseudoReynolds);
 
-            if (_once)
+            Vector3d drag = DragForce(pos, vel, dynamicPressurekPa, mach); // sets the cubes LiftForce reads
+            Vector3d lift = LiftForce(pos, vel, dynamicPressurekPa, mach);
+
+            if (record && _steps == 1)
             {
-                _result.Prediction.FirstDrag = DragForce(pos, vel, dynamicPressurekPa, mach).magnitude / 9.81;
-                _result.Prediction.FirstLift = LiftForce(pos, vel, dynamicPressurekPa, mach).magnitude / 9.81;
+                _result.Prediction.FirstDrag = drag.magnitude / 9.81;
+                _result.Prediction.FirstLift = lift.magnitude / 9.81;
                 _result.Prediction.Mach = mach;
                 _result.Prediction.SpeedOfSound = speedOfSound;
                 _result.Prediction.DynamicPressurekPa = dynamicPressurekPa;
             }
 
-            Vector3d dragAccel = DragForce(pos, vel, dynamicPressurekPa, mach) * pseudoReDragMult / _vessel.totalMass;
+            Vector3d dragAccel = drag * pseudoReDragMult / _vessel.totalMass;
 
             if (record)
                 _lastRecordedDrag = dragAccel;
 
-            Vector3d gravAccel = GravAccel(pos);
-            Vector3d liftAccel = LiftForce(pos, vel, dynamicPressurekPa, mach) / _vessel.totalMass;
-
-            Vector3d totalAccel = gravAccel + dragAccel + liftAccel;
-
-            if (_once)
-                _once = false;
-
-            return totalAccel;
+            return GravAccel(pos) + dragAccel + lift / _vessel.totalMass;
         }
 
         private Vector3d GravAccel(Vector3d pos) => -(_gravParameter / pos.sqrMagnitude) * pos.normalized;
@@ -697,39 +631,6 @@ namespace MuMech
             // TODO : check if it is forward, back, up or down...
             // Lift works with a velocity in SHIP coordinate and return a vector in ship coordinate
             Vector3d shipDrag = _vessel.Drag(localVel, dynamicPressurekPa, mach);
-
-            //if (once)
-            //{
-            //    string msg = "DragForce";
-            //    msg += "\n " + mach.ToString("F3") + " " + vessel.parts[0].oPart.machNumber.ToString("F3");
-            //    msg += "\n " + Pressure(pos).ToString("F7") + " " + vessel.parts[0].oPart.vessel.staticPressurekPa.ToString("F7");
-            //    msg += "\n " + AirDensity(pos).ToString("F7") + " " + vessel.parts[0].oPart.atmDensity.ToString("F7");
-            //    msg += "\n " + vessel.parts[0].oPart.vessel.latitude.ToString("F3");
-            //
-            //
-            //    double altitude = pos.magnitude - bodyRadius;
-            //    double temp = FlightGlobals.getExternalTemperature(altitude, mainBody)
-            //                  + mainBody.atmosphereTemperatureSunMultCurve.Evaluate((float)altitude)
-            //                  * (mainBody.latitudeTemperatureBiasCurve.Evaluate(0)
-            //                     + mainBody.latitudeTemperatureSunMultCurve.Evaluate(0) * (1 + 1) * 0.5 // fix that 0 into latitude
-            //                     + mainBody.axialTemperatureSunMultCurve.Evaluate(1));
-            //
-            //    msg += "\n " + temp.ToString("F3") + " " + vessel.parts[0].oPart.vessel.atmosphericTemperature.ToString("F3");
-            //
-            //
-            //    //this.atmosphericTemperature =
-            //    //    this.currentMainBody.GetTemperature(this.altitude) +
-            //    //    (double)this.currentMainBody.atmosphereTemperatureSunMultCurve.Evaluate((float)this.altitude) *
-            //    //        ((double)this.currentMainBody.latitudeTemperatureBiasCurve.Evaluate((float)(num1 * 57.2957801818848)) +
-            //    //         (double)this.currentMainBody.latitudeTemperatureSunMultCurve.Evaluate((float)(num1 * 57.2957801818848)) * (1 + this.sunDot) * 0.5
-            //    //          + (double)this.currentMainBody.axialTemperatureSunMultCurve.Evaluate(this.sunAxialDot));
-            //    //
-            //
-            //    MechJebCore.print(msg);
-            //}
-
-            //MechJebCore.print("DragForce " + airVel.magnitude.ToString("F4") + " " + mach.ToString("F4") + " " + shipDrag.magnitude.ToString("F4"));
-            //MechJebCore.print("DragForce " + AirDensity(pos).ToString("F4") + " " + airVel.sqrMagnitude.ToString("F4") + " " + dynamicPressurekPa.ToString("F4"));
 
             return -airVel.normalized * shipDrag.magnitude;
         }
@@ -923,38 +824,6 @@ namespace MuMech
             return newtonianTemperatureFactor * _reentryHeatScale * _mainBody.shockTemperatureMultiplier;
         }
 
-        private double _nextLog;
-
-        public void Log(Vector3d pos, Vector3d vel)
-        {
-            if (_t > _nextLog)
-            {
-                _nextLog = _t + 10;
-
-                double altitude = pos.magnitude - _bodyRadius;
-                Vector3d airVel = SurfaceVelocity(pos, vel);
-
-                double atmosphericTemperature = GetTemperature(pos, altitude);
-
-                double speedOfSound = _mainBody.GetSpeedOfSound(Pressure(pos), AirDensity(pos, altitude));
-                float mach = Mathf.Min((float)(airVel.magnitude / speedOfSound), 50f);
-
-                float dynamicPressurekPa = (float)(0.0005 * AirDensity(pos, altitude) * airVel.sqrMagnitude);
-
-
-                _result.DebugLog += "\n "
-                    + (_t - _startUT).ToString("F2").PadLeft(8)
-                    + " Alt:" + altitude.ToString("F0").PadLeft(6)
-                    + " Vel:" + vel.magnitude.ToString("F2").PadLeft(8)
-                    + " AirVel:" + airVel.magnitude.ToString("F2").PadLeft(8)
-                    + " SoS:" + speedOfSound.ToString("F2").PadLeft(6)
-                    + " mach:" + mach.ToString("F2").PadLeft(6)
-                    + " dynP:" + dynamicPressurekPa.ToString("F5").PadLeft(9)
-                    + " Temp:" + atmosphericTemperature.ToString("F2").PadLeft(8)
-                    + " Lat:" + _referenceFrame.Latitude(pos).ToString("F2").PadLeft(6);
-            }
-        }
-
         public enum Outcome { LANDED, AEROBRAKED, TIMED_OUT, NO_REENTRY, ERROR }
 
         public struct Prediction
@@ -969,10 +838,7 @@ namespace MuMech
 
         public class Result
         {
-            public double Maxdt;
             public int Steps;
-
-            public double TimeToComplete;
 
             public ulong ID; // give each set of results a new id so we can check to see if the result has changed.
             public int Generation; // the predictor's generation of the run (ReentrySimulation.Generation)
@@ -981,7 +847,9 @@ namespace MuMech
 
             public CelestialBody Body;
             public ReferenceFrame ReferenceFrame;
+            public double InputUT; // the time the run started from; another mod reads it
             public double EndUT;
+            public double TimeToComplete; // from InputUT to EndUT; for other mods, like EndVelocity and EndOrbit()
 
             public AbsoluteVector StartPosition;
             public AbsoluteVector EndPosition;
@@ -1001,23 +869,6 @@ namespace MuMech
             public bool MultiplierHasError;
             public double ParachuteMultiplier;
 
-            // Provide all the input paramaters to the simulation in the result to aid debugging
-            public Orbit InputInitialOrbit;
-
-            public double InputUT;
-
-            //public double input_dragMassExcludingUsedParachutes;
-            public List<SimulatedParachute> InputParachuteList;
-            public IDescentSpeedPolicy InputDescentSpeedPolicy;
-            public double InputDecelEndAltitudeASL;
-            public double InputMaxThrustAccel;
-            public double InputParachuteSemiDeployMultiplier;
-            public double InputProbableLandingSiteASL;
-            public bool InputMultiplierHasError;
-            public double InputDT;
-
-            public string DebugLog;
-
             private static readonly Pool<Result> _pool = new Pool<Result>(Create, Reset);
 
             private static Result Create() => new Result();
@@ -1035,15 +886,15 @@ namespace MuMech
             // that returns before writing it.
             private static void Reset(Result obj)
             {
-                obj.Maxdt = 0;
                 obj.Steps = 0;
-                obj.TimeToComplete = 0;
                 obj.ID = 0;
                 obj.Outcome = default;
                 obj.Exception = null;
                 obj.Body = null;
                 obj.ReferenceFrame = null;
+                obj.InputUT = 0;
                 obj.EndUT = 0;
+                obj.TimeToComplete = 0;
                 obj.StartPosition = default;
                 obj.EndPosition = default;
                 obj.EndVelocity = default;
@@ -1057,17 +908,6 @@ namespace MuMech
                 obj.DeltaVExpended = 0;
                 obj.MultiplierHasError = false;
                 obj.ParachuteMultiplier = 0;
-                obj.InputInitialOrbit = null;
-                obj.InputUT = 0;
-                obj.InputParachuteList = null;
-                obj.InputDescentSpeedPolicy = null;
-                obj.InputDecelEndAltitudeASL = 0;
-                obj.InputMaxThrustAccel = 0;
-                obj.InputParachuteSemiDeployMultiplier = 0;
-                obj.InputProbableLandingSiteASL = 0;
-                obj.InputMultiplierHasError = false;
-                obj.InputDT = 0;
-                obj.DebugLog = null;
                 obj.Prediction = default;
             }
 
@@ -1186,45 +1026,6 @@ namespace MuMech
 
                 return overshootLength;
             }
-
-            public override string ToString()
-            {
-                string resultText = "Simulation result\n{";
-
-                resultText += "Inputs:\n{";
-                if (null != InputInitialOrbit) { resultText += "\n input_initialOrbit: " + InputInitialOrbit; }
-
-                resultText += "\n input_UT: " + InputUT;
-                //resultText += "\n input_dragMassExcludingUsedParachutes: " + input_dragMassExcludingUsedParachutes;
-                //resultText += "\n input_mass: " + _inputMass;
-                if (null != InputDescentSpeedPolicy) { resultText += "\n input_descentSpeedPolicy: " + InputDescentSpeedPolicy; }
-
-                resultText += "\n input_decelEndAltitudeASL: " + InputDecelEndAltitudeASL;
-                resultText += "\n input_maxThrustAccel: " + InputMaxThrustAccel;
-                resultText += "\n input_parachuteSemiDeployMultiplier: " + InputParachuteSemiDeployMultiplier;
-                resultText += "\n input_probableLandingSiteASL: " + InputProbableLandingSiteASL;
-                resultText += "\n input_multiplierHasError: " + InputMultiplierHasError;
-                resultText += "\n input_dt: " + InputDT;
-                resultText += "\n}";
-                resultText += "\nid: " + ID;
-                resultText += "\noutcome: " + Outcome;
-                resultText += "\nmaxdt: " + Maxdt;
-                resultText += "\ntimeToComplete: " + TimeToComplete;
-                resultText += "\nendUT: " + EndUT;
-                if (null != ReferenceFrame) { resultText += "\nstartPosition: " + ReferenceFrame.WorldPositionAtCurrentTime(StartPosition); }
-
-                if (null != ReferenceFrame) { resultText += "\nendPosition: " + ReferenceFrame.WorldPositionAtCurrentTime(EndPosition); }
-
-                resultText += "\nendASL: " + EndASL;
-                resultText += "\nendVelocity: " + EndVelocity.Longitude + "," + EndVelocity.Latitude + "," + EndVelocity.Radius;
-                resultText += "\nmaxDragGees: " + MaxDragGees;
-                resultText += "\ndeltaVExpended: " + DeltaVExpended;
-                resultText += "\nmultiplierHasError: " + MultiplierHasError;
-                resultText += "\nparachuteMultiplier: " + ParachuteMultiplier;
-                resultText += "\n}";
-
-                return resultText;
-            }
         }
     }
 
@@ -1255,9 +1056,9 @@ namespace MuMech
     //Furthermore, the axes of the world coordinate system rotate when you are near the surface of a rotating celestial body.
     //
     //So, one thing we do in the reentry simulation is be careful not to refer to external objects that may change
-    //with time. Once the constructor finishes, the ReentrySimulation stores no reference to any CelestialBody, or Vessel,
-    //or Orbit. It just stores the numbers that it needs to crunch. Then it crunches them, and comes out with a deterministic answer
-    //that will never be affected by what happened in the game while it was crunching.
+    //with time. Before it starts, the ReentrySimulation copies the numbers that it needs to crunch from the Vessel and its Orbit. It keeps
+    //its CelestialBody, but nothing of it that moves is to be read during the run. Then it crunches the numbers, and comes out with a
+    //deterministic answer that will never be affected by what happened in the game while it was crunching.
     //
     //However, this is not enough. What does the answer that the simulation produces mean? Suppose the reentry
     //simulation chugs through its calculations and determines that the vessel is going to land at the position
@@ -1329,10 +1130,13 @@ namespace MuMech
         ///     path keeps its shape in space; the end sits on the landing point under the ground as it is now, as the path over the
         ///     ground ends, instead of the ground's rotation over the time left away from it (16 m/s on a slow moon near the ground).
         /// </summary>
-        public Vector3d WorldPositionToDraw(AbsoluteVector absolute, double now, double share)
+        public Vector3d WorldPositionToDraw(AbsoluteVector absolute, double now, double share) =>
+            _referenceBody.position + TurnedWithBody(absolute, now, share);
+
+        private Vector3d TurnedWithBody(AbsoluteVector absolute, double now, double share)
         {
             double longitude = Clamp360(absolute.Longitude - share * 360 * (now - absolute.UT) / _referenceBody.rotationPeriod);
-            return _referenceBody.position + absolute.Radius * _referenceBody.GetSurfaceNVector(absolute.Latitude, longitude);
+            return absolute.Radius * _referenceBody.GetSurfaceNVector(absolute.Latitude, longitude);
         }
 
         public Vector3d BodyPositionAtCurrentTime(AbsoluteVector absolute) => _referenceBody.position +
@@ -1341,12 +1145,7 @@ namespace MuMech
 
         //Interprets a given AbsoluteVector as a velocity, and returns the corresponding Vector3d velocity
         //in world coordinates.
-        public Vector3d WorldVelocityAtCurrentTime(AbsoluteVector absolute)
-        {
-            double now = Planetarium.GetUniversalTime();
-            double unrotatedLongitude = Clamp360(absolute.Longitude - 360 * (now - absolute.UT) / _referenceBody.rotationPeriod);
-            return absolute.Radius * _referenceBody.GetSurfaceNVector(absolute.Latitude, unrotatedLongitude);
-        }
+        public Vector3d WorldVelocityAtCurrentTime(AbsoluteVector absolute) => TurnedWithBody(absolute, Planetarium.GetUniversalTime(), 1);
 
         public double Latitude(Vector3d vector3d) => UtilMath.Rad2Deg * SafeAsin(Vector3d.Dot(vector3d.normalized, _lat90AtStart));
     }

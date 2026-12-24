@@ -470,6 +470,10 @@ namespace MuMech
             return time1;
         }
 
+        //The next time at a given radius, or at the periapsis on an orbit that stays above that radius
+        public static double NextTimeOfRadiusOrPeriapsis(this Orbit o, double ut, double radius) =>
+            o.PeR < radius ? o.NextTimeOfRadius(ut, radius) : o.NextPeriapsisTime(ut);
+
         public static Vector3d DeltaVToManeuverNodeCoordinates(this Orbit o, double ut, Vector3d dV) =>
             new Vector3d(Vector3d.Dot(o.RadialPlus(ut), dV),
                 Vector3d.Dot(-o.NormalPlus(ut), dV),

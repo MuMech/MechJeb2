@@ -41,14 +41,7 @@ namespace MuMech
                 double desiredAccel = speedError / SPEED_CORRECTION_TIME_CONSTANT;
                 double minAccel = -VesselState.LocalGravity;
                 double maxAccel = -VesselState.LocalGravity + Vector3d.Dot(VesselState.Forward, VesselState.Up) * VesselState.MaxThrustAcceleration;
-                if (maxAccel - minAccel > 0)
-                {
-                    Core.Thrust.RequestActiveThrottle(Mathf.Clamp((float)((desiredAccel - minAccel) / (maxAccel - minAccel)), 0.0f, 1.0f));
-                }
-                else
-                {
-                    Core.Thrust.RequestActiveThrottle(0.0f);
-                }
+                Core.Thrust.RequestActiveThrottle(MechJebModuleLandingAutopilot.ThrottleForAcceleration(desiredAccel, minAccel, maxAccel));
 
                 // lean against the horizontal velocity, enough to kill it in about HORIZONTAL_TIME_CONSTANT while the throttle holds the
                 // vertical speed (a vertical thrust of about the gravity), so the vessel doesn't hover for long, losing Δv to gravity

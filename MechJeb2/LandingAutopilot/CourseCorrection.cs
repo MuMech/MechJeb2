@@ -35,13 +35,8 @@ namespace MuMech
                 }
 
                 // If the atomospheric drag is at least 100mm/s2 then start trying to target the overshoot using the parachutes
-                if (Core.Landing.DeployChutes)
-                {
-                    if (Core.Landing.ParachutesDeployable())
-                    {
-                        Core.Landing.ControlParachutes();
-                    }
-                }
+                if (Core.Landing.ParachutesDeployable())
+                    Core.Landing.ControlParachutes();
 
                 double currentError = Vector3d.Distance(Core.Target.GetPositionTargetPosition(), Core.Landing.LandingSite);
 

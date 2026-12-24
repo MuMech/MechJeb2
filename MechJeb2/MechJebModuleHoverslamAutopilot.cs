@@ -65,15 +65,20 @@ namespace MuMech
         {
             Reset();
             ClearSteerTarget();
-            // only a warp the coast started: one the player started by hand goes on
-            if (_warping && Core.Warp.MechJebWarping)
-                Core.Warp.MinimumWarp(true);
-            _warping = false;
+            EndCoastWarp();
             Core.Thrust.ThrustOff();
             Core.Thrust.Users.Remove(this);
             Core.Attitude.Users.Remove(this);
             Core.Staging.Users.Remove(this);
             Core.Hoverslam.Users.Remove(this);
+        }
+
+        // only a warp the coast started: one the player started by hand goes on
+        private void EndCoastWarp()
+        {
+            if (_warping && Core.Warp.MechJebWarping)
+                Core.Warp.MinimumWarp(true);
+            _warping = false;
         }
 
         private void Reset()
@@ -195,8 +200,8 @@ namespace MuMech
             switch (next)
             {
                 case State.Init:     OnEnterInit(); break;
-                case State.Align:    OnEnterAligning(); break;
-                case State.Coast:    OnEnterCoast(); break;
+                case State.Align:
+                case State.Coast:    Core.Thrust.ThrustOff(); break;
                 case State.Burn:     OnEnterBurn(); break;
                 case State.Vertical: OnEnterFinalDescent(); break;
                 case State.Finished: OnEnterFinished(); break;
@@ -207,12 +212,10 @@ namespace MuMech
         {
             switch (_state)
             {
-                case State.Init:     TickInit(); break;
                 case State.Align:    TickAligning(); break;
                 case State.Coast:    TickCoast(); break;
                 case State.Burn:     TickBurn(); break;
                 case State.Vertical: TickFinalDescent(); break;
-                case State.Finished: TickFinished(); break;
             }
         }
 
@@ -220,17 +223,9 @@ namespace MuMech
         {
             Core.Thrust.ThrustOff();
             Core.Thrust.Users.Remove(this);
-            // with no plan, the coast's warp would go on to a burn start that is no longer planned; one the player started goes on
-            if (_warping && Core.Warp.MechJebWarping)
-                Core.Warp.MinimumWarp(true);
-            _warping = false;
+            // with no plan, the coast's warp would go on to a burn start that is no longer planned
+            EndCoastWarp();
         }
-
-        private void TickInit()
-        {
-        }
-
-        private void OnEnterAligning() => Core.Thrust.ThrustOff();
 
         private void TickAligning()
         {
@@ -238,8 +233,6 @@ namespace MuMech
             if (!MuUtils.PhysicsRunning() && VesselState.Time + TimeWarp.fixedDeltaTime > Core.Hoverslam.IgnitionUT)
                 Core.Warp.MinimumWarp(true);
         }
-
-        private void OnEnterCoast() => Core.Thrust.ThrustOff();
 
         private void TickCoast()
         {
@@ -459,7 +452,5 @@ namespace MuMech
 
             Enabled = false;
         }
-
-        private void TickFinished() { }
     }
 }
