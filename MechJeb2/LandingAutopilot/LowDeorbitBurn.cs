@@ -14,8 +14,8 @@ namespace MuMech
             private bool _deorbitBurnTriggered;
             private double _lowDeorbitBurnMaxThrottle;
 
-            private bool _lowDeorbitEndConditionSet;
-            private bool _lowDeorbitEndOnLandingSiteNearer;
+            // the burn ends when the predicted landing site comes nearer than the target (true) or passes it (false); null until known
+            private bool? _lowDeorbitEndOnLandingSiteNearer;
 
             private const double LOW_DEORBIT_BURN_TRIGGER_FACTOR = 2;
 
@@ -67,7 +67,9 @@ namespace MuMech
                 Vector3d vesselPosition = VesselState.CoM - MainBody.position;
 
                 //See if it's time to start the deorbit burn:
-                double rangeToTarget = Vector3d.Exclude(VesselState.Up, Core.Target.GetPositionTargetPosition() - vesselPosition).magnitude;
+                Vector3d targetPosition = Core.Target.GetPositionTargetPosition();
+                Vector3d toTarget = Vector3d.Exclude(VesselState.Up, targetPosition - vesselPosition);
+                double rangeToTarget = toTarget.magnitude;
 
                 if (!_deorbitBurnTriggered && rangeToTarget < triggerDistance)
                 {
@@ -84,7 +86,6 @@ namespace MuMech
                 // which the range falls to the trigger distance, over the vessel's angular speed over the ground
                 if (!_deorbitBurnTriggered && Core.Landing.Autowarp && TurningWithOrbit())
                 {
-                    Vector3d targetPosition = Core.Target.GetPositionTargetPosition();
                     double angleToTarget = Vector3d.Angle(vesselPosition, targetPosition) * UtilMath.Deg2Rad;
                     double angleAtTrigger = SafeAsin(triggerDistance / targetPosition.magnitude);
                     double angularSpeed = VesselState.SpeedSurfaceHorizontal / vesselPosition.magnitude;
@@ -104,31 +105,25 @@ namespace MuMech
                 if (_deorbitBurnTriggered && Core.Landing.PredictionReady)
                 {
                     //angle slightly left or right to fix any cross-range error in the predicted landing site:
-                    Vector3d horizontalToLandingSite = Vector3d.Exclude(VesselState.Up, Core.Landing.LandingSite - vesselPosition).normalized;
-                    Vector3d horizontalToTarget =
-                        Vector3d.Exclude(VesselState.Up, Core.Target.GetPositionTargetPosition() - vesselPosition).normalized;
+                    Vector3d landingSite = Core.Landing.LandingSite;
+                    Vector3d toLandingSite = Vector3d.Exclude(VesselState.Up, landingSite - vesselPosition);
                     const double ANGLE_GAIN = 4;
-                    Vector3d angleCorrection = ANGLE_GAIN * (horizontalToTarget - horizontalToLandingSite);
+                    Vector3d angleCorrection = ANGLE_GAIN * (toTarget.normalized - toLandingSite.normalized);
                     if (angleCorrection.magnitude > 0.1) angleCorrection *= 0.1 / angleCorrection.magnitude;
                     thrustDirection = (thrustDirection + angleCorrection).normalized;
 
-                    double rangeToLandingSite = Vector3d.Exclude(VesselState.Up, Core.Landing.LandingSite - vesselPosition).magnitude;
+                    double rangeToLandingSite = toLandingSite.magnitude;
                     double maxAllowedSpeed = Core.Landing.MaxAllowedSpeed();
 
-                    if (!_lowDeorbitEndConditionSet &&
-                        Vector3d.Distance(Core.Landing.LandingSite, vesselPosition) < MainBody.Radius + VesselState.AltitudeASL)
-                    {
+                    if (_lowDeorbitEndOnLandingSiteNearer == null &&
+                        Vector3d.Distance(landingSite, vesselPosition) < MainBody.Radius + VesselState.AltitudeASL)
                         _lowDeorbitEndOnLandingSiteNearer = rangeToLandingSite > rangeToTarget;
-                        _lowDeorbitEndConditionSet = true;
-                    }
-
-                    _lowDeorbitBurnMaxThrottle = 1;
 
                     if (Orbit.PeA < 0)
                     {
                         if (rangeToLandingSite > rangeToTarget)
                         {
-                            if (_lowDeorbitEndConditionSet && !_lowDeorbitEndOnLandingSiteNearer)
+                            if (_lowDeorbitEndOnLandingSiteNearer == false)
                             {
                                 Core.Thrust.ThrustOff();
                                 return new DecelerationBurn(Core);
@@ -151,7 +146,7 @@ namespace MuMech
                             // site, so it may never pass the target. Until then the vessel points where retrograde will be at that time,
                             // which holds through a warp, and warps there once settled.
                             double decelerationStartTime = Core.Landing.DecelerationStartTime();
-                            if ((_lowDeorbitEndConditionSet && _lowDeorbitEndOnLandingSiteNearer) ||
+                            if (_lowDeorbitEndOnLandingSiteNearer == true ||
                                 decelerationStartTime - VesselState.Time < WARP_MARGIN)
                             {
                                 Core.Thrust.ThrustOff();

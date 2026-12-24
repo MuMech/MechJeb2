@@ -44,6 +44,14 @@ namespace MuMech
                 return this;
             }
 
+            // the next step starts out of warp and without the coast's RCS corrections
+            private AutopilotStep LeaveFor(AutopilotStep next)
+            {
+                Core.Warp.MinimumWarp();
+                Core.RCS.VelocityUsers.Remove(Core.Landing);
+                return next;
+            }
+
             private bool _warpReady;
 
             public override AutopilotStep OnFixedUpdate()
@@ -51,24 +59,15 @@ namespace MuMech
                 Core.Thrust.ThrustOff();
 
                 // If the atmospheric drag is has started to act on the vessel then we are in a position to start considering when to deploy the parachutes.
-                if (Core.Landing.DeployChutes)
-                {
-                    if (Core.Landing.ParachutesDeployable())
-                    {
-                        Core.Landing.ControlParachutes();
-                    }
-                }
+                if (Core.Landing.ParachutesDeployable())
+                    Core.Landing.ControlParachutes();
 
                 // the hoverslam starts braking much later than the landing's own burn: the course corrections go on until it takes over
                 bool brakingDue = Core.Landing.HoverslamReady
                     ? Core.Landing.HoverslamHandoverDue
                     : VesselState.SpeedSurface > 0.9 * Core.Landing.MaxAllowedSpeed();
                 if (brakingDue)
-                {
-                    Core.Warp.MinimumWarp();
-                    Core.RCS.VelocityUsers.Remove(Core.Landing);
-                    return new DecelerationBurn(Core);
-                }
+                    return LeaveFor(new DecelerationBurn(Core));
 
                 Status = Localizer.Format("#MechJeb_LandingGuidance_Status1"); //"Coasting toward deceleration burn"
                 // in vacuum the prediction's first point is the braking burn's start; in the air it is now
@@ -90,9 +89,7 @@ namespace MuMech
                             VesselState.DragAcceleration <=
                             0.1) // However if there is already a parachute deployed or drag is high, then do not bother trying to correct the course as we will not have any attitude control anyway.
                         {
-                            Core.Warp.MinimumWarp();
-                            Core.RCS.VelocityUsers.Remove(Core.Landing);
-                            return new CourseCorrection(Core);
+                            return LeaveFor(new CourseCorrection(Core));
                         }
                     }
                     else
@@ -104,11 +101,7 @@ namespace MuMech
 
                 // If we're already low, skip directly to the Deceleration burn
                 if (VesselState.AltitudeASL < Core.Landing.DecelerationEndAltitude() + 5)
-                {
-                    Core.Warp.MinimumWarp();
-                    Core.RCS.VelocityUsers.Remove(Core.Landing);
-                    return new DecelerationBurn(Core);
-                }
+                    return LeaveFor(new DecelerationBurn(Core));
 
                 if (Core.Attitude.AttitudeAngleFromTarget() < 1) { _warpReady = true; } // less warp start warp stop jumping
 

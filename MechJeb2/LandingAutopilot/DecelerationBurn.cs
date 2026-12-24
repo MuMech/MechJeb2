@@ -55,8 +55,7 @@ namespace MuMech
                     return this;
                 }
 
-                if (!_decelerationBurnTriggered)
-                    _decelerationBurnTriggered = true;
+                _decelerationBurnTriggered = true;
 
                 Vector3d desiredThrustVector = -VesselState.SurfaceVelocity.normalized;
 
@@ -89,9 +88,7 @@ namespace MuMech
                     const double SPEED_CORRECTION_TIME_CONSTANT = 0.3;
                     double speedError = desiredSpeed - controlledSpeed;
                     double desiredAccel = speedError / SPEED_CORRECTION_TIME_CONSTANT + (desiredSpeedAfterDt - desiredSpeed) / VesselState.DeltaT;
-                    if (maxAccel - minAccel > 0)
-                        Core.Thrust.RequestActiveThrottle(Mathf.Clamp((float)((desiredAccel - minAccel) / (maxAccel - minAccel)), 0.0f, 1.0f));
-                    else Core.Thrust.RequestActiveThrottle(0);
+                    Core.Thrust.RequestActiveThrottle(MechJebModuleLandingAutopilot.ThrottleForAcceleration(desiredAccel, minAccel, maxAccel));
                     double speed = Math.Abs(desiredSpeed);
                     bool noLimit = speed >= double.MaxValue;
                     Status = Localizer.Format("#MechJeb_LandingGuidance_Status6",
