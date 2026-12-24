@@ -15,7 +15,6 @@ namespace MuMech
 {
     public class MechJebModuleLandingPredictions : ComputerModule
     {
-        // TODO Move the endASL code to the CheckResult method
         // For Compatibility with RPM
         public ReentrySimulation.Result GetResult() => Result;
 
@@ -209,11 +208,13 @@ namespace MuMech
         // executor runs.
         public void RemoveAerobrakeNode()
         {
-            if (aerobrakeNode != null && Vessel != null && Vessel.patchedConicSolver != null &&
-                Vessel.patchedConicSolver.maneuverNodes.Contains(aerobrakeNode))
+            if (AerobrakeNodeInPlan)
                 aerobrakeNode.RemoveSelf();
             aerobrakeNode = null;
         }
+
+        private bool AerobrakeNodeInPlan => aerobrakeNode != null && Vessel != null && Vessel.patchedConicSolver != null &&
+            Vessel.patchedConicSolver.maneuverNodes.Contains(aerobrakeNode);
 
         // bumped by each clear: a run started before it delivers its result to no one
         private int _generation;
@@ -551,20 +552,14 @@ namespace MuMech
             if (makeAerobrakeNodes && !Core.Node.Enabled)
             {
                 //Remove node after finishing aerobraking:
-                if (aerobrakeNode != null && Vessel.patchedConicSolver.maneuverNodes.Contains(aerobrakeNode))
-                {
-                    if (aerobrakeNode.UT < VesselState.Time && VesselState.AltitudeASL > MainBody.RealMaxAtmosphereAltitude())
-                    {
-                        aerobrakeNode.RemoveSelf();
-                        aerobrakeNode = null;
-                    }
-                }
+                if (AerobrakeNodeInPlan && aerobrakeNode.UT < VesselState.Time && VesselState.AltitudeASL > MainBody.RealMaxAtmosphereAltitude())
+                    RemoveAerobrakeNode();
 
                 //Update or create node if necessary:
                 ReentrySimulation.Result r = Result;
 
                 // a new result comes at most five times a second: the node is solved and the flight plan updated only for one
-                if (r != null && r.ID == _aerobrakeNodeResultId && aerobrakeNode != null && Vessel.patchedConicSolver.maneuverNodes.Contains(aerobrakeNode))
+                if (r != null && r.ID == _aerobrakeNodeResultId && AerobrakeNodeInPlan)
                     return;
                 _aerobrakeNodeResultId = r?.ID ?? ulong.MaxValue;
 
@@ -589,7 +584,7 @@ namespace MuMech
 
                     Vector3d dV = OrbitalManeuverCalculator.DeltaVToChangeApoapsis(preAerobrakeOrbit, UT, postAerobrakeOrbit.ApR);
 
-                    if (aerobrakeNode != null && Vessel.patchedConicSolver.maneuverNodes.Contains(aerobrakeNode))
+                    if (AerobrakeNodeInPlan)
                     {
                         //update the existing node
                         Vector3d nodeDV = preAerobrakeOrbit.DeltaVToManeuverNodeCoordinates(UT, dV);
@@ -604,19 +599,13 @@ namespace MuMech
                 else
                 {
                     //no aerobraking, remove the node:
-                    if (aerobrakeNode != null && Vessel.patchedConicSolver.maneuverNodes.Contains(aerobrakeNode))
-                    {
-                        aerobrakeNode.RemoveSelf();
-                    }
+                    RemoveAerobrakeNode();
                 }
             }
             else
             {
                 //Remove aerobrake node when it is turned off or the node executor runs:
-                if (aerobrakeNode != null && Vessel.patchedConicSolver.maneuverNodes.Contains(aerobrakeNode))
-                {
-                    aerobrakeNode.RemoveSelf();
-                }
+                RemoveAerobrakeNode();
             }
         }
 

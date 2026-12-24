@@ -52,12 +52,16 @@ namespace MuMech
 
         public virtual void Release()
         {
+            ReleaseCubes();
+            pool.Release(this);
+        }
+
+        protected void ReleaseCubes()
+        {
             foreach (DragCube cube in cubes.Cubes)
             {
                 DragCubePool.Instance.Release(cube);
             }
-
-            pool.Release(this);
         }
 
         public static void Release(List<SimulatedPart> objList)
@@ -239,8 +243,6 @@ namespace MuMech
                 dest.Cubes.Add(c);
             }
 
-            dest.SetDragWeights();
-
             for (int i = 0; i < 6; i++)
             {
                 dest.WeightedArea[i] = source.WeightedArea[i];
@@ -248,8 +250,6 @@ namespace MuMech
                 dest.AreaOccluded[i] = source.AreaOccluded[i];
                 dest.WeightedDepth[i] = source.WeightedDepth[i];
             }
-
-            dest.SetDragWeights();
 
             // the cube list is pooled: a simulated parachute that opened leaves its canopy's rotation behind, and the next part to
             // borrow the list would read its cube turned. Take the real part's.
@@ -277,7 +277,8 @@ namespace MuMech
         }
 
         // DragCubeList.SetDragWeights does nothing after its first run unless ForceUpdate asks, and ForceUpdate flags the live neighbours,
-        // which isn't for the simulation's thread. So this writes the weighted faces itself, with no occlusion, as a deployed parachute has.
+        // which isn't for the simulation's thread. So the simulation never calls it, and this writes the weighted faces
+        // itself, with no occlusion, as a deployed parachute has.
         protected void ApplyCubeWeightsWithoutOcclusion()
         {
             for (int i = 0; i < 6; i++)
@@ -303,26 +304,9 @@ namespace MuMech
 
         protected void SetCubeWeight(string name, float newWeight)
         {
-            int count = cubes.Cubes.Count;
-            if (count == 0)
-            {
-                return;
-            }
-
-            bool noChange = true;
-            for (int i = count - 1; i >= 0; i--)
-            {
-                if (cubes.Cubes[i].Name == name && cubes.Cubes[i].Weight != newWeight)
-                {
-                    cubes.Cubes[i].Weight = newWeight;
-                    noChange = false;
-                }
-            }
-
-            if (noChange)
-                return;
-
-            cubes.SetDragWeights();
+            foreach (DragCube cube in cubes.Cubes)
+                if (cube.Name == name)
+                    cube.Weight = newWeight;
         }
     }
 }

@@ -109,9 +109,6 @@ namespace MuMech
         // FloatCurve (Unity Animation curve) are not thread safe so we need a local copy of the curves for the thread
         private SimCurves _simCurves;
 
-        // debug
-        private static bool _once = true;
-
         private static readonly Pool<ReentrySimulation> _pool = new Pool<ReentrySimulation>(Create, Reset);
 
         public static int PoolSize => _pool.Size;
@@ -203,8 +200,6 @@ namespace MuMech
             _trajectory = ListPool<AbsoluteVector>.Instance.Borrow();
 
             _simCurves = simcurves;
-
-            _once = true;
         }
 
         private Result _result;
@@ -350,8 +345,7 @@ namespace MuMech
             }
         }
 
-        //This is a convenience function used by the reentry simulation. It does a binary search for the first UT
-        //in the interval (lowerUT, upperUT) for which condition(UT, relative position, orbital velocity) is true
+        //A binary search for the first UT, from the start to the next periapsis, at which FreefallEnded is true
         private double FindFreefallEndTime(Orbit initialOrbit)
         {
             if (_noSKiptoFreefall || FreefallEnded(initialOrbit, _t))
@@ -440,7 +434,7 @@ namespace MuMech
 
                 Vector3d airVel = SurfaceVelocity(xForChuteSim, _v + dv);
                 double airDensity = AirDensity(xForChuteSim, altASL);
-                double speedOfSound = _mainBody.GetSpeedOfSound(Pressure(xForChuteSim), airDensity);
+                double speedOfSound = _mainBody.GetSpeedOfSound(pressure, airDensity);
                 double velocity = airVel.magnitude;
                 double mach = Math.Min(velocity / speedOfSound, 50f);
                 // the chutes test the vessel's external temperature: the air's, or the shock's when it is hotter, as stock's
@@ -602,29 +596,24 @@ namespace MuMech
             double pseudoReynolds = airDensity * airVel.magnitude;
             double pseudoReDragMult = _simCurves.DragCurvePseudoReynolds.Evaluate((float)pseudoReynolds);
 
-            if (_once)
+            Vector3d drag = DragForce(pos, vel, dynamicPressurekPa, mach); // sets the cubes LiftForce reads
+            Vector3d lift = LiftForce(pos, vel, dynamicPressurekPa, mach);
+
+            if (record && _steps == 1)
             {
-                _result.Prediction.FirstDrag = DragForce(pos, vel, dynamicPressurekPa, mach).magnitude / 9.81;
-                _result.Prediction.FirstLift = LiftForce(pos, vel, dynamicPressurekPa, mach).magnitude / 9.81;
+                _result.Prediction.FirstDrag = drag.magnitude / 9.81;
+                _result.Prediction.FirstLift = lift.magnitude / 9.81;
                 _result.Prediction.Mach = mach;
                 _result.Prediction.SpeedOfSound = speedOfSound;
                 _result.Prediction.DynamicPressurekPa = dynamicPressurekPa;
             }
 
-            Vector3d dragAccel = DragForce(pos, vel, dynamicPressurekPa, mach) * pseudoReDragMult / _vessel.totalMass;
+            Vector3d dragAccel = drag * pseudoReDragMult / _vessel.totalMass;
 
             if (record)
                 _lastRecordedDrag = dragAccel;
 
-            Vector3d gravAccel = GravAccel(pos);
-            Vector3d liftAccel = LiftForce(pos, vel, dynamicPressurekPa, mach) / _vessel.totalMass;
-
-            Vector3d totalAccel = gravAccel + dragAccel + liftAccel;
-
-            if (_once)
-                _once = false;
-
-            return totalAccel;
+            return GravAccel(pos) + dragAccel + lift / _vessel.totalMass;
         }
 
         private Vector3d GravAccel(Vector3d pos) => -(_gravParameter / pos.sqrMagnitude) * pos.normalized;
@@ -1067,9 +1056,9 @@ namespace MuMech
     //Furthermore, the axes of the world coordinate system rotate when you are near the surface of a rotating celestial body.
     //
     //So, one thing we do in the reentry simulation is be careful not to refer to external objects that may change
-    //with time. Once the constructor finishes, the ReentrySimulation stores no reference to any CelestialBody, or Vessel,
-    //or Orbit. It just stores the numbers that it needs to crunch. Then it crunches them, and comes out with a deterministic answer
-    //that will never be affected by what happened in the game while it was crunching.
+    //with time. Before it starts, the ReentrySimulation copies the numbers that it needs to crunch from the Vessel and its Orbit. It keeps
+    //its CelestialBody, but nothing of it that moves is to be read during the run. Then it crunches the numbers, and comes out with a
+    //deterministic answer that will never be affected by what happened in the game while it was crunching.
     //
     //However, this is not enough. What does the answer that the simulation produces mean? Suppose the reentry
     //simulation chugs through its calculations and determines that the vessel is going to land at the position
@@ -1141,10 +1130,13 @@ namespace MuMech
         ///     path keeps its shape in space; the end sits on the landing point under the ground as it is now, as the path over the
         ///     ground ends, instead of the ground's rotation over the time left away from it (16 m/s on a slow moon near the ground).
         /// </summary>
-        public Vector3d WorldPositionToDraw(AbsoluteVector absolute, double now, double share)
+        public Vector3d WorldPositionToDraw(AbsoluteVector absolute, double now, double share) =>
+            _referenceBody.position + TurnedWithBody(absolute, now, share);
+
+        private Vector3d TurnedWithBody(AbsoluteVector absolute, double now, double share)
         {
             double longitude = Clamp360(absolute.Longitude - share * 360 * (now - absolute.UT) / _referenceBody.rotationPeriod);
-            return _referenceBody.position + absolute.Radius * _referenceBody.GetSurfaceNVector(absolute.Latitude, longitude);
+            return absolute.Radius * _referenceBody.GetSurfaceNVector(absolute.Latitude, longitude);
         }
 
         public Vector3d BodyPositionAtCurrentTime(AbsoluteVector absolute) => _referenceBody.position +
@@ -1153,12 +1145,7 @@ namespace MuMech
 
         //Interprets a given AbsoluteVector as a velocity, and returns the corresponding Vector3d velocity
         //in world coordinates.
-        public Vector3d WorldVelocityAtCurrentTime(AbsoluteVector absolute)
-        {
-            double now = Planetarium.GetUniversalTime();
-            double unrotatedLongitude = Clamp360(absolute.Longitude - 360 * (now - absolute.UT) / _referenceBody.rotationPeriod);
-            return absolute.Radius * _referenceBody.GetSurfaceNVector(absolute.Latitude, unrotatedLongitude);
-        }
+        public Vector3d WorldVelocityAtCurrentTime(AbsoluteVector absolute) => TurnedWithBody(absolute, Planetarium.GetUniversalTime(), 1);
 
         public double Latitude(Vector3d vector3d) => UtilMath.Rad2Deg * SafeAsin(Vector3d.Dot(vector3d.normalized, _lat90AtStart));
     }

@@ -13,7 +13,6 @@ namespace MuMech
         private double openningTime;
 
         private float deployLevel;
-        public bool deploying;
 
         // stock plays the animations at these speeds, so they aren't durations
         private double semiDeployDuration;
@@ -49,11 +48,7 @@ namespace MuMech
 
         public override void Release()
         {
-            foreach (DragCube cube in cubes.Cubes)
-            {
-                DragCubePool.Instance.Release(cube);
-            }
-
+            ReleaseCubes();
             pool.Release(this);
         }
 
@@ -93,35 +88,13 @@ namespace MuMech
 
             // Work out when the chute was put into its current state based on the current drag as compared to the stowed, semi deployed and fully deployed drag
 
-            double timeSinceDeployment = 0;
+            // a very large number: it has been in that state for a long time (although we do not know how long!)
+            double timeSinceDeployment = 10000000;
 
-            switch (mp.deploymentState)
-            {
-                case ModuleParachute.deploymentStates.SEMIDEPLOYED:
-                    if (mp.Anim.isPlaying)
-                        timeSinceDeployment = mp.Anim[mp.semiDeployedAnimation].normalizedTime * semiDeployDuration;
-                    else
-                        timeSinceDeployment = 10000000;
-                    break;
-
-                case ModuleParachute.deploymentStates.DEPLOYED:
-                    if (mp.Anim.isPlaying)
-                        timeSinceDeployment = mp.Anim[mp.fullyDeployedAnimation].normalizedTime * fullDeployDuration;
-                    else
-                        timeSinceDeployment = 10000000;
-                    break;
-
-                case ModuleParachute.deploymentStates.STOWED:
-                case ModuleParachute.deploymentStates.ACTIVE:
-                    // If the parachute is stowed then for some reason para.parachuteDrag does not reflect the stowed drag. set this up by hand. 
-                    timeSinceDeployment = 10000000;
-                    break;
-
-                default:
-                    // otherwise set the time since deployment to be a very large number to indcate that it has been in that state for a long time (although we do not know how long!
-                    timeSinceDeployment = 10000000;
-                    break;
-            }
+            if (mp.deploymentState == ModuleParachute.deploymentStates.SEMIDEPLOYED && mp.Anim.isPlaying)
+                timeSinceDeployment = mp.Anim[mp.semiDeployedAnimation].normalizedTime * semiDeployDuration;
+            else if (mp.deploymentState == ModuleParachute.deploymentStates.DEPLOYED && mp.Anim.isPlaying)
+                timeSinceDeployment = mp.Anim[mp.fullyDeployedAnimation].normalizedTime * fullDeployDuration;
 
             openningTime = startTime - timeSinceDeployment;
         }
@@ -267,24 +240,10 @@ namespace MuMech
             }
 
             // Are we deploying in any way? We know if we are deploying or not if normalized time is less than 1
-            if (normalizedTime < 1)
-            {
-                deploying = true;
-            }
-            else
-            {
-                deploying = false;
-            }
+            bool deploying = normalizedTime < 1;
 
             // If we are deploying or semi deploying then use Lerp to replicate the way the game increases the drag as we deploy.
-            if (deploying && (state == ModuleParachute.deploymentStates.SEMIDEPLOYED || state == ModuleParachute.deploymentStates.DEPLOYED))
-            {
-                deployLevel = Mathf.Pow(normalizedTime, para.deploymentCurve);
-            }
-            else
-            {
-                deployLevel = 1;
-            }
+            deployLevel = deploying ? Mathf.Pow(normalizedTime, para.deploymentCurve) : 1;
 
             switch (state)
             {
