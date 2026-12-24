@@ -90,45 +90,7 @@ namespace MuMech
             return true;
         }
 
-        public ReentrySimulation.Result Result =>
-            //if (result != null)
-            //{
-            //    if (result.body != null)
-            //    {
-            //        simDragScalar = result.prediction.firstDrag;
-            //        simLiftScalar = result.prediction.firstLift;
-            //        simDynamicPressurePa = result.prediction.dynamicPressurekPa * 1000;
-            //        simMach = result.prediction.mach;
-            //        simSpeedOfSound = result.prediction.speedOfSound;
-            //
-            //        if (result.debugLog != "")
-            //        {
-            //
-            //            MechJebCore.print("Now".PadLeft(8)
-            //                       + " Alt:" + vesselState.altitudeASL.ToString("F0").PadLeft(6)
-            //                       + " Vel:" + vesselState.speedOrbital.ToString("F2").PadLeft(8)
-            //                       + " AirVel:" + vesselState.speedSurface.ToString("F2").PadLeft(8)
-            //                       + " SoS:" +  vesselState.speedOfSound.ToString("F2").PadLeft(6)
-            //                       + " mach:" + vesselState.mach.ToString("F2").PadLeft(6)
-            //                       + " dynP:" + (vesselState.dynamicPressure / 1000).ToString("F5").PadLeft(9)
-            //                       + " Temp:" + vessel.atmosphericTemperature.ToString("F2").PadLeft(8)
-            //                       + " Lat:" + vesselState.latitude.ToString("F2").PadLeft(6));
-            //
-            //
-            //            MechJebCore.print(result.debugLog);
-            //            result.debugLog = "";
-            //
-            //            Vector3 scaledPos = ScaledSpace.LocalToScaledSpace(vessel.transform.position);
-            //            Vector3 sunVector = (FlightGlobals.Bodies[0].scaledBody.transform.position - scaledPos).normalized;
-            //
-            //            float sunDot = Vector3.Dot(sunVector, vessel.upAxis);
-            //            float sunAxialDot = Vector3.Dot(sunVector, vessel.mainBody.bodyTransform.up);
-            //            MechJebCore.print("sunDot " + sunDot.ToString("F3") + " sunAxialDot " + sunAxialDot.ToString("F3") + " " + PhysicsGlobals.DragUsesAcceleration);
-            //
-            //        }
-            //    }
-            //}
-            result;
+        public ReentrySimulation.Result Result => result;
 
         // CheckForResult sets its EndASL when it takes it
         public ReentrySimulation.Result GetErrorResult() => errorResult;
@@ -194,14 +156,7 @@ namespace MuMech
 
         public ManeuverNode aerobrakeNode;
 
-        protected const int interationsPerSecond = 5; // the number of times that we want to try to run the simulation each second.
-
-        protected double
-            dt = 0.2; // the suggested dt for each timestep in the simulations. This will be adjusted depending on how long the simulations take to run if variabledt is active
-
-        // TODO - decide if variable for fixed dt results in a more stable result
-        protected readonly bool
-            variabledt = false; // Set this to true to allow the predictor to choose a dt based on how long each run is taking, and false to use a fixed dt.
+        private const double FIRST_DT = 0.2; // the first timestep of a simulation, in seconds; it picks the next ones from its error
 
         // a prediction follows the vessel from where it is through up to MAX_ORBITS_FREE orbits; the landing autopilot sets its own
         // values while it flies and puts these back when it stops
@@ -225,7 +180,7 @@ namespace MuMech
             + (errorStopwatch.ElapsedMilliseconds / 1000d).ToString("F1") + "/" + lastErrorSimTime.ToString("F2") + " (" + lastErrorSimSteps +
             ")\n"
             + ReentrySimulation.ActiveDt.ToString("F2") + " " + ReentrySimulation.ActiveStep + "\n"
-            + dt.ToString("F2") + " " + Time.fixedDeltaTime.ToString("F2") + " " + parachuteSemiDeployMultiplier.ToString("F3");
+            + FIRST_DT.ToString("F2") + " " + Time.fixedDeltaTime.ToString("F2") + " " + parachuteSemiDeployMultiplier.ToString("F3");
 
         public override void OnStart(PartModule.StartState state)
         {
@@ -298,14 +253,6 @@ namespace MuMech
                     // check if enough time has passed since the last one to start a new one:
                     if (!SimulationRunning && (stopwatch.ElapsedMilliseconds > millisecondsBetweenSimulations || !stopwatch.IsRunning))
                     {
-                        // variabledt generate too much instability of the landing site with atmo.
-                        // variabledt = !(mainBody.atmosphere && core.landing.enabled);
-                        // the altitude may induce some instability but allow for greater precision of the display in manual flight
-
-                        //variabledt = !mainBody.atmosphere || vessel.terrainAltitude < 1000 ;
-                        //if (!variabledt)
-                        //    dt = 0.5;
-
                         stopwatch.Stop();
                         stopwatch.Reset();
 
@@ -374,10 +321,6 @@ namespace MuMech
             // The curves used for the sim are not thread safe so we need a copy used only by the thread
             var simCurves = ReentrySimulation.SimCurves.Borrow(patch.referenceBody);
 
-
-            //if (descentSpeedPolicy != null)
-            //    print(vesselState.limitedMaxThrustAccel.ToString("F2") + " " + descentSpeedPolicy.MaxAllowedSpeed(vesselState.CoM - mainBody.position, vesselState.surfaceVelocity).ToString("F2"));
-
             // the drag cube copy of every part is the costly part of a start, and an orbit that does not reenter needs none
             SimulatedVessel simVessel = ReentrySimulation.OrbitReenters(patch, patch.StartUT, decelEndAltitudeASL)
                 ? SimulatedVessel.Borrow(Vessel, simCurves, patch.StartUT, Core.Landing.Enabled && deployChutes ? limitChutesStage : -1, dropStage)
@@ -386,11 +329,10 @@ namespace MuMech
             bool entryAttitude = Core.Landing.Enabled && !Core.Landing.EntryAttitudeIsDefault && !VesselState.ParachuteDeployed;
             BrakingStage(patch.referenceBody, out double exhaustVelocity, out double stageDeltaV);
             var sim = ReentrySimulation.Borrow(patch, patch.StartUT, simVessel, simCurves, descentSpeedPolicy, decelEndAltitudeASL,
-                dropStage >= 0 ? 0 : VesselState.LimitedMaxThrustAcceleration, parachuteMultiplierForThisSimulation, altitudeOfPreviousPrediction, addParachuteError, dt,
-                Time.fixedDeltaTime, maxOrbits, noSkipToFreefall,
+                dropStage >= 0 ? 0 : VesselState.LimitedMaxThrustAcceleration, parachuteMultiplierForThisSimulation, altitudeOfPreviousPrediction, addParachuteError,
+                FIRST_DT, Time.fixedDeltaTime, maxOrbits, noSkipToFreefall,
                 entryAttitude && Core.Landing.EntryPrograde, entryAttitude ? Core.Landing.EntryAoADegrees : 0,
                 VesselState.TorqueAvailable.x, exhaustVelocity, stageDeltaV);
-            //MechJebCore.print("Sim ran with dt=" + dt.ToString("F3"));
 
             // running only once it is queued: an exception above (a part mid-decouple, a degenerate orbit) used to leave the
             // flag set, and no simulation of that kind ever started again
@@ -404,7 +346,6 @@ namespace MuMech
 
             //Run the simulation in a separate thread
             ThreadPool.QueueUserWorkItem(RunSimulation, sim);
-            //RunSimulation(sim);
         }
 
         // The vacuum exhaust velocity and the Δv left of the stage that will brake (the current one, the last stage with Δv), so the
@@ -456,7 +397,7 @@ namespace MuMech
             bool entryAttitude = Core.Landing.Enabled && !Core.Landing.EntryAttitudeIsDefault && !VesselState.ParachuteDeployed;
             BrakingStage(orbit.referenceBody, out double exhaustVelocity, out double stageDeltaV);
             var sim = ReentrySimulation.Borrow(orbit, ut, simVessel, simCurves, descentSpeedPolicy, decelEndAltitudeASL,
-                dropStage >= 0 ? 0 : VesselState.LimitedMaxThrustAcceleration, parachuteSemiDeployMultiplier, landingASL, false, dt,
+                dropStage >= 0 ? 0 : VesselState.LimitedMaxThrustAcceleration, parachuteSemiDeployMultiplier, landingASL, false, FIRST_DT,
                 Time.fixedDeltaTime, maxOrbits, false, entryAttitude && Core.Landing.EntryPrograde, entryAttitude ? Core.Landing.EntryAoADegrees : 0,
                 VesselState.TorqueAvailable.x, exhaustVelocity, stageDeltaV);
 
@@ -549,22 +490,6 @@ namespace MuMech
                     lastSimSteps = newResult.Steps;
                     // Do not wait for too long before running another simulation, but also give the processor a rest.
 
-                    // How long should we set the max_dt to be in the future? Calculate for interationsPerSecond runs per second. If we do not enter the atmosphere, however do not do so as we will complete so quickly, it is not a good guide to how long the reentry simulation takes.
-                    if (newResult.Outcome == ReentrySimulation.Outcome.AEROBRAKED ||
-                        newResult.Outcome == ReentrySimulation.Outcome.LANDED)
-                    {
-                        if (variabledt)
-                        {
-                            dt = newResult.Maxdt * (millisecondsToCompletion / 1000d) / (1d / (3d * interationsPerSecond));
-                            // There is no point in having a dt that is smaller than the physics frame rate as we would be trying to be more precise than the game.
-                            dt = Math.Max(dt, sim.MinDT);
-                            // Set a sensible upper limit to dt as well. - in this case 10 seconds
-                            dt = Math.Min(dt, 10);
-                        }
-                    }
-
-                    //Debug.Log("Result:" + this.result.outcome + " Time to run: " + millisecondsToCompletion + " millisecondsBetweenSimulations: " + millisecondsBetweenSimulations + " new dt: " + dt + " Time.fixedDeltaTime " + Time.fixedDeltaTime + "\n" + this.result.ToString()); // Note the endASL will be zero as it has not yet been calculated, and we are not allowed to calculate it from this thread :(
-
                     //start the stopwatch that will count off this delay
                     stopwatch.Start();
                     SimulationRunning = false;
@@ -572,9 +497,6 @@ namespace MuMech
             }
             catch (Exception ex)
             {
-                //Debug.Log(string.Format("Exception in MechJebModuleLandingPredictions.RunSimulation\n{0}", ex.StackTrace));
-                //Debug.LogException(ex);
-
                 // the run is over: let the next one start (the flags were only cleared at the end of a successful run)
                 if (sim.InputMultiplierHasError)
                     errorSimulationRunning = false;

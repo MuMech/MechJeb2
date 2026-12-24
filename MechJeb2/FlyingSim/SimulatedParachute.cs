@@ -12,15 +12,6 @@ namespace MuMech
 
         private double openningTime;
 
-        // Store some data about when and how the parachute opened during the simulation which will be useful for debugging
-        //double activatedASL = 0;
-        //double activatedAGL = 0;
-        //double semiDeployASL = 0;
-        //double semiDeployAGL = 0;
-        //double fullDeployASL = 0;
-        //double fullDeployAGL = 0;
-        //double targetASLAtSemiDeploy = 0;
-        //double targetASLAtFullDeploy = 0;
         private float deployLevel;
         public bool deploying;
 
@@ -133,11 +124,6 @@ namespace MuMech
             }
 
             openningTime = startTime - timeSinceDeployment;
-
-            //Debug.Log("Parachute " + para.name + " parachuteDrag:" + this.parachuteDrag + " stowedDrag:" + para.stowedDrag + " semiDeployedDrag:" + para.semiDeployedDrag + " fullyDeployedDrag:" + para.fullyDeployedDrag + " part.maximum_drag:" + para.part.maximum_drag + " part.minimum_drag:" + para.part.minimum_drag + " semiDeploymentSpeed:" + para.semiDeploymentSpeed + " deploymentSpeed:" + para.deploymentSpeed + " deploymentState:" + para.deploymentState + " timeSinceDeployment:" + timeSinceDeployment);
-            // Keep that test code until they fix the bug in the new parachute module
-            //if ((realDrag / parachuteDrag) > 1.01d || (realDrag / parachuteDrag) < 0.99d)
-            //    Debug.Log("Parachute " + para.name + " parachuteDrag:" + this.parachuteDrag.ToString("F3") + " RealDrag:" + realDrag.ToString("F3") + " MinDrag:" + para.part.minimum_drag.ToString("F3") + " MaxDrag:" + para.part.maximum_drag.ToString("F3"));
         }
 
         // Stock turns the canopy into the airflow and rotates the drag vector with it before reading the cube (ModuleParachute.LateUpdate,
@@ -261,16 +247,11 @@ namespace MuMech
                     if (willDeploy && altATGL < semiDeployMultiplier * para.deployAltitude && heatedTemp < para.chuteMaxTemp * para.safeMult)
                     {
                         state = ModuleParachute.deploymentStates.ACTIVE;
-                        //activatedAGL = altATGL;
-                        //activatedASL = altASL;
                         // Immediately check to see if the parachute should be semi deployed, rather than waiting for another iteration.
                         if (ShouldSemiDeploy(altATGL, altASL, pressure, heatedTemp))
                         {
                             state = ModuleParachute.deploymentStates.SEMIDEPLOYED;
                             openningTime = time;
-                            //semiDeployAGL = altATGL;
-                            //semiDeployASL = altASL;
-                            //targetASLAtSemiDeploy = endASL;
                         }
                     }
 
@@ -280,9 +261,6 @@ namespace MuMech
                     {
                         state = ModuleParachute.deploymentStates.SEMIDEPLOYED;
                         openningTime = time;
-                        //semiDeployAGL = altATGL;
-                        //semiDeployASL = altASL;
-                        //targetASLAtSemiDeploy = endASL;
                     }
 
                     break;
@@ -291,9 +269,6 @@ namespace MuMech
                     {
                         state = ModuleParachute.deploymentStates.DEPLOYED;
                         openningTime = time;
-                        //fullDeployAGL = altATGL;
-                        //fullDeployASL = altASL;
-                        //targetASLAtFullDeploy = endASL;
                     }
 
                     break;
