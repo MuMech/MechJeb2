@@ -79,13 +79,13 @@ namespace MechJebLib.Throttle
         /// <summary>The gimbals' torque about x.</summary>
         public double GimbalX;
 
-        /// <summary>The thrusters' torque about x.</summary>
+        /// <summary>The torque the thrusters could give about x, with the RCS group off or their pitch and yaw off too.</summary>
         public double RcsX;
 
         /// <summary>The gimbals' torque about z.</summary>
         public double GimbalZ;
 
-        /// <summary>The thrusters' torque about z.</summary>
+        /// <summary>The torque the thrusters could give about z, as RcsX.</summary>
         public double RcsZ;
 
         /// <summary>The fraction of the gimbals' torque under which the thrusters' torque leaves the axis to them.</summary>

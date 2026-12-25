@@ -863,8 +863,8 @@ namespace MuMech
         {
             // The speed hold is reset after a mode change. "Gimbals before RCS": while the engines burn and their gimbals give far more
             // pitch and yaw torque than the thrusters, MechJeb's attitude control leaves pitch and yaw to the gimbals. The thrusters keep
-            // roll, and get everything back when the engines stop, or while another mod has taken MechJeb's controls (RP-1 without
-            // enough avionics)
+            // roll, and get everything back when the engines stop or the gimbals no longer give far more, or while another mod has taken
+            // MechJeb's controls (RP-1 without enough avionics)
             ThrustUpdateCommand command = _thrust.UpdateStep(new ThrustUpdateInputs
             {
                 LastThrottle      = LastThrottle,
@@ -873,9 +873,9 @@ namespace MuMech
                 DeactivateControl = Core.DeactivateControl,
                 CurrentThrust     = VesselState.ThrustCurrent,
                 GimbalX           = VesselState.TorqueGimbal.Positive.x,
-                RcsX              = VesselState.RCSTorqueAvailable.Positive.x,
+                RcsX              = VesselState.RCSTorquePotential.Positive.x,
                 GimbalZ           = VesselState.TorqueGimbal.Positive.z,
-                RcsZ              = VesselState.RCSTorqueAvailable.Positive.z,
+                RcsZ              = VesselState.RCSTorquePotential.Positive.z,
                 Threshold         = Core.RCS.rcsGimbalThreshold
             });
 
@@ -908,6 +908,15 @@ namespace MuMech
         // the part count when the flags were last turned off: thrusters that come with a docking or go with staging or an undock
         // are caught again
         private int _rcsPartCount = -1;
+
+        // A thruster's own rotation flags: the saved ones while MechJeb has them off, else the ones it has now
+        internal static (bool pitch, bool yaw, bool roll) OwnRcsRotation(ModuleRCS rcs)
+        {
+            if (_rcsRotationSaved.TryGetValue(rcs, out (bool pitch, bool yaw, bool roll, MechJebModuleThrustController owner) saved))
+                return (saved.pitch, saved.yaw, saved.roll);
+
+            return (rcs.enablePitch, rcs.enableYaw, rcs.enableRoll);
+        }
 
         private void DisableRcsRotation(bool keepRoll = false)
         {

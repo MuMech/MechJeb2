@@ -72,6 +72,9 @@ namespace MuMech
 
         public readonly Vector6 RCSTorqueAvailable = new Vector6(); // torque available from RCS thrusters
 
+        // torque the RCS thrusters could give: with the RCS group off, and on the axes MechJeb turned off on them, too
+        public readonly Vector6 RCSTorquePotential = new Vector6();
+
         // Resource information keyed by resource Id.
         public readonly Dictionary<int, ResourceInfo> Resources = new Dictionary<int, ResourceInfo>();
 
@@ -792,6 +795,7 @@ namespace MuMech
         {
             RCSThrustAvailable.Reset();
             RCSTorqueAvailable.Reset();
+            RCSTorquePotential.Reset();
 
             //torqueRcs.Reset();
 
@@ -862,6 +866,10 @@ namespace MuMech
 
                     var attitudeControl = new Vector3(rcs.enablePitch ? 1 : 0, rcs.enableRoll ? 1 : 0, rcs.enableYaw ? 1 : 0);
 
+                    // the thruster's own settings, without what MechJeb turned off
+                    (bool ownPitch, bool ownYaw, bool ownRoll) = MechJebModuleThrustController.OwnRcsRotation(rcs);
+                    var ownAttitudeControl = new Vector3(ownPitch ? 1 : 0, ownRoll ? 1 : 0, ownYaw ? 1 : 0);
+
                     var translationControl = new Vector3(rcs.enableX ? 1 : 0f, rcs.enableZ ? 1 : 0, rcs.enableY ? 1 : 0);
                     foreach (Transform t in rcs.thrusterTransforms)
                     {
@@ -903,9 +911,6 @@ namespace MuMech
                                 translationControl));
                         }
 
-                        if (!countTorque)
-                            continue;
-
                         // Each axis gets the nozzle's torque at the throttle stock gives it for that axis commanded alone, in vessel
                         // local coordinates: x pitch, y roll, z yaw
                         Transform vesselTransform = Vessel.GetTransform();
@@ -915,12 +920,14 @@ namespace MuMech
 
                         for (int axis = 0; axis < 3; axis++)
                         {
-                            if (attitudeControl[axis] == 0)
-                                continue;
-
                             Vector3d torque = Vector3d.zero;
                             torque[axis] = thrusterTorque[axis] * RCSRotationThrottle(rcs, localPosition, localDirection, axis);
-                            RCSTorqueAvailable.Add(torque);
+
+                            if (ownAttitudeControl[axis] != 0)
+                                RCSTorquePotential.Add(torque);
+
+                            if (countTorque && attitudeControl[axis] != 0)
+                                RCSTorqueAvailable.Add(torque);
                         }
                     }
                 }

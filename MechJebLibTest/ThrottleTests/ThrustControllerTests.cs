@@ -307,18 +307,19 @@ namespace MechJebLibTest.ThrottleTests
             Assert.Equal(hold.Step(i.SpeedHold).TargetThrottle, c.RequestStep(i).TargetThrottle);
         }
 
-        // the latch is held between calls and cleared when the engines stop
+        // the last result is kept between calls: it holds between once and twice the threshold
         [Fact]
-        public void Update_GimbalOnly_Latches()
+        public void Update_GimbalOnly_KeepsLastResult()
         {
             var c = new ThrustController();
-            // gimbals 100 against thrusters 1 on both axes, engines burning
+            // gimbals 100 against thrusters 15 on both axes, engines burning: over the threshold, not set
+            Assert.False(c.UpdateStep(Latching(50, 15)).GimbalOnly);
             Assert.True(c.UpdateStep(Latching(50, 1)).GimbalOnly);
             Assert.True(c.GimbalOnly);
-            // the thrusters' torque now reads high: the latch holds
-            Assert.True(c.UpdateStep(Latching(50, 500)).GimbalOnly);
-            // the engines stop
-            Assert.False(c.UpdateStep(Latching(0, 500)).GimbalOnly);
+            // the same 15 once it is set: it holds
+            Assert.True(c.UpdateStep(Latching(50, 15)).GimbalOnly);
+            // the thrusters are strong
+            Assert.False(c.UpdateStep(Latching(50, 500)).GimbalOnly);
             Assert.False(c.GimbalOnly);
         }
 
