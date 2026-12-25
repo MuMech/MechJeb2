@@ -23,11 +23,29 @@ namespace MechJebLibTest.ThrottleTests
             GimbalOverRcs.GimbalOnly(previous, true, true, false, thrust, gimbalX, rcsX, gimbalZ, rcsZ, 0.1);
 
         [Fact]
-        public void GimbalOnly_LatchesUntilThrustStops()
+        public void GimbalOnly_OffWhenThrustStops() => Assert.False(Latch(true, 0, 10, 0.5, 10, 0.5));
+
+        // between once and twice the threshold it stays as it was
+        [Fact]
+        public void GimbalOnly_HoldsBetweenThresholdAndRelease()
         {
-            // the thrusters out-torque the gimbals now, but the latch holds while the engines burn
-            Assert.True(Latch(true, 1, 10, 5, 10, 5));
-            Assert.False(Latch(true, 0, 10, 5, 10, 5));
+            Assert.True(Latch(true, 1, 10, 1.5, 10, 1.5));
+            Assert.False(Latch(false, 1, 10, 1.5, 10, 1.5));
+        }
+
+        [Fact]
+        public void GimbalOnly_ReleasesWhenRcsIsStrongOnEitherAxis()
+        {
+            Assert.False(Latch(true, 1, 10, 2.5, 10, 0.5));
+            Assert.False(Latch(true, 1, 10, 0.5, 10, 2.5));
+        }
+
+        // the next stage lights before the last one stops, and its engine has no gimbal
+        [Fact]
+        public void GimbalOnly_ReleasesWithoutGimbalTorque()
+        {
+            Assert.False(Latch(true, 1, 0, 0.5, 0, 0.5));
+            Assert.False(Latch(true, 1, 0, 0.5, 10, 0.5));
         }
 
         [Fact]
