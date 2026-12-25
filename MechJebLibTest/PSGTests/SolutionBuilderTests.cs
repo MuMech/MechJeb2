@@ -125,6 +125,22 @@ namespace MechJebLibTest.PSGTests
             Assert.True(phases[0].PropellantLeft);
         }
 
+        // A burn cut with propellant left, shorter than SKIP_TIME, before a fixed last stage: it is flown, so that guidance cuts
+        // and jettisons it
+        [Fact]
+        public void ShortCutBurnIsFlown()
+        {
+            PhaseCollection phases = Analyze(new[]
+                {
+                    NewBurn(2, 2, 4096, 1024, 300, 64),
+                    NewBurn(1, 1, 768, 512, 300, 64, false)
+                },
+                S(0.05, 4000), S(64, 512));
+
+            Assert.Equal("--P -T-", Flags(phases));
+            Assert.True(phases[0].PropellantLeft);
+        }
+
         // the stages after the last stage are pruned, coasts included, and never flown
         [Fact]
         public void PrunedStagesAreSkipped()
