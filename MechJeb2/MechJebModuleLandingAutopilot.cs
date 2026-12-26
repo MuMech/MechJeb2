@@ -665,13 +665,17 @@ namespace MuMech
             // orbitLandingPosition is the point where our current orbit intersects the planet
             double endRadius = MainBody.Radius + DecelerationEndAltitude() - 100;
 
-            // Seems we are already landed ? (an ellipse that never rises above the end radius; ApR is negative on a hyperbola, which
-            // always rises again)
-            if ((Orbit.eccentricity < 1 && endRadius > Orbit.ApR) || Vessel.LandedOrSplashed)
+            if (Vessel.LandedOrSplashed)
             {
                 StopLanding();
                 return Vector3d.zero;
             }
+
+            // An ellipse that never rises above the end radius has no landing point to correct: the vessel is below the end of the
+            // braking, where the coast hands over to the descent. The end can also rise above the vessel all at once, when the
+            // predicted landing point jumps onto high ground. ApR is negative on a hyperbola, which always rises again.
+            if (Orbit.eccentricity < 1 && endRadius > Orbit.ApR)
+                return Vector3d.zero;
 
             Vector3d orbitLandingPosition = Orbit.WorldBCIPositionAtUT(Orbit.NextTimeOfRadiusOrPeriapsis(VesselState.Time, endRadius));
 
