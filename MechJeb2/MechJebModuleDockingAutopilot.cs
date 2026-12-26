@@ -238,8 +238,14 @@ namespace MuMech
             return VesselState.RCSThrustAvailable.GetMagnitude(localAxis) / VesselState.Mass;
         }
 
-        // The target's velocity where our docking point is (its CoM's, plus its spin times the lever from its CoM to our docking point), and not its CoM's:
-        // the docking magnets turn the target when the port's axis misses its CoM, and the port then slides away from a vessel that's matching the CoM.
+        // Whether this step turns the vessel to face the port. The others hold the attitude it has, so that nothing swings into the target.
+        private bool FacesPort => dockingStep != DockingStep.LEAVING_TARGET && dockingStep != DockingStep.WRONG_SIDE_BACKING_UP &&
+                                  dockingStep != DockingStep.BACKING_UP;
+
+        // The velocity our CoM needs to keep our docking point still against the target: the target's CoM's, plus its spin times a lever, and not just its CoM's.
+        // The docking magnets turn the target when the port's axis misses its CoM, and the port then slides away from a vessel that's matching the CoM.
+        // A vessel that faces the port turns with the target, so its CoM moves as a point of the target does. One that holds its attitude doesn't turn,
+        // so its CoM moves as its docking point does.
         // The target's spin is mass-weighted, so its bending stays out of this.
         private Vector3d TargetPointVelocity()
         {
@@ -249,7 +255,8 @@ namespace MuMech
                 return velocity;
 
             Vector3d spin = target.GetTransform().rotation * target.angularVelocity;
-            return velocity + Vector3d.Cross(spin, (Vector3d)DockingPoint() - target.CoM);
+            Vector3d followedPoint = FacesPort ? VesselState.CoM : (Vector3d)DockingPoint();
+            return velocity + Vector3d.Cross(spin, followedPoint - target.CoM);
         }
 
         public override void Drive(FlightCtrlState s)
@@ -269,8 +276,6 @@ namespace MuMech
             double latApproachSpeed = MaxSpeedToAxis(lateralSep.magnitude, lateralSep);
             Vector3d lateralMove = -lateralSep.normalized * latApproachSpeed;
 
-            bool align = true;
-
             double timeToAxis;
             double timeToTargetSize;
 
@@ -281,7 +286,6 @@ namespace MuMech
                     zApproachSpeed = 0;
                     latApproachSpeed = Math.Min(MaxSpeedToAxis(toExit.magnitude, -toExit), leaveSpeed);
                     lateralMove = toExit.normalized * latApproachSpeed;
-                    align = false;
                     SetStatus("#MechJeb_Docking_status7", latApproachSpeed); //Moving clear of the target at <<1>> m/s
                     break;
 
@@ -289,7 +293,6 @@ namespace MuMech
                     zApproachSpeed = MaxSpeedForDistance(rearDistance + zSep + 2.0, -zAxis);
                     latApproachSpeed = 0;
                     lateralMove = Vector3d.zero;
-                    align = false;
                     SetStatus("#MechJeb_Docking_status1", zApproachSpeed, latApproachSpeed); //"Backing up at " <<1>> " m/s before moving on target side (lat: "<<2>> " m/s)"
                     break;
 
@@ -308,7 +311,6 @@ namespace MuMech
                 case DockingStep.BACKING_UP:
                     zApproachSpeed = -MaxSpeedForDistance(1 + targetSize - zSep, zAxis);
                     lateralMove = Vector3d.zero;
-                    align = false;
                     SetStatus("#MechJeb_Docking_status4", zApproachSpeed); //"Backing up at " +  + " m/s"
                     break;
 
@@ -336,7 +338,7 @@ namespace MuMech
                     break;
             }
 
-            if (!align)
+            if (!FacesPort)
                 Core.Attitude.AttitudeTo(Quaternion.LookRotation(Vessel.GetTransform().up, -Vessel.GetTransform().forward),
                     AttitudeReference.INERTIAL, this);
             else if (forceRol)
