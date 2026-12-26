@@ -1401,6 +1401,8 @@ namespace MechJebLibTest.PSGTests
             AtAbout(solution.Tf - 10, flight.EnteredAt(PSGState.TERMINAL), DT);
             AtAbout(solution.Tf, flight.EnteredAt(PSGState.FINISHED), 2 * DT);
             NoCoast(flight);
+            // the stage of the burn before the coast is still there, and a solve may make the coast long enough to fly
+            Assert.Equal(0, flight.Count(AscentEvents.COAST_SKIPPED));
             Assert.Equal(1, flight.EngineOf(1).Burns);
             Assert.InRange(flight.EngineOf(1).Fuel, 39.9, 40.1);
         }
@@ -1418,6 +1420,9 @@ namespace MechJebLibTest.PSGTests
 
             Assert.Equal("PRELAUNCH BURNING FINISHED", flight.Sequence());
             NoCoast(flight);
+            // the coast is in the burn's own stage, which takes it along as it goes (FlightPlan.ReconcileStages)
+            Assert.Equal(0, flight.Count(AscentEvents.COAST_SKIPPED));
+            Assert.True(flight.FlownPlan.Stages[2].Done);
             Assert.All(flight.Log, t => Assert.Equal(AscentStaging.NONE, t.Command.Staging));
             Staging staging = Assert.Single(flight.Stagings);
             Assert.Equal(StagedBy.AUTOSTAGING, staging.By);
@@ -1443,6 +1448,75 @@ namespace MechJebLibTest.PSGTests
             Assert.Equal(StagedBy.IMMEDIATE, flight.Stagings[0].By);
             Assert.Equal(2, flight.Stagings[0].From);
             Assert.InRange(flight.EngineOf(3).Fuel, 9.9, 10.1);
+            Assert.All(flight.Engines, e => Assert.Equal(1, e.Burns));
+        }
+
+        // Once the booster is gone, cut or burned out, a skipped coast after it is behind the vessel.  The next solve starts at the
+        // first stage that isn't done, as PSGSimulation's do, and would give a coast that is still there a second: the burning
+        // stage would be cut for it, and relit.
+        [Theory]
+        [InlineData(BEFORE, true)]
+        [InlineData(BEFORE, false)]
+        [InlineData(AFTER, true)]
+        [InlineData(AFTER, false)]
+        [InlineData(DEDICATED, true)]
+        [InlineData(DEDICATED, false)]
+        public void SkippedCoastIsBehindTheVesselOnceTheBoosterIsGone(PlanEditor.CoastKind kind, bool cut)
+        {
+            AscentFlight flight;
+            Solution solution;
+            Leg booster = cut ? Cut(50) : Fixed(60);
+            if (kind == DEDICATED)
+            {
+                // KSP stage 1 only drops the booster
+                flight = new AscentFlight(2);
+                flight.AddEngine(1, 0, -1, 30);
+                flight.AddEngine(3, 2, 1, 60);
+                // BURN:0 COAST_DEDICATED:1 BURN:2
+                solution = Solve(flight.Plan(DEDICATED, 1), MET0, booster, Coast(0), Fixed(30));
+            }
+            else
+            {
+                flight = ThreeStages();
+                // BURN:0 BURN:1 COAST_BEFORE:1 BURN:2 or BURN:0 BURN:1 COAST_AFTER:2 BURN:2
+                solution = Solve(flight.Plan(kind, kind == BEFORE ? 1 : 2), MET0, booster, Coast(0), Fixed(40), Fixed(30));
+            }
+
+            flight.Engage(solution);
+            flight.Run(65);
+            Assert.Equal(PSGState.BURNING, flight.Machine.State);
+
+            FlightPlan plan = flight.FlownPlan;
+            int start = plan.Stages.FindLastIndex(s => !s.Done);
+            Leg[] legs = plan.Stages.Take(start + 1).Reverse()
+               .Select(s => s.StageType == StageType.BURN ? Fixed(s.FuelStats.DeltaTime) : Coast(1)).ToArray();
+            Assert.True(flight.Machine.SetSolution(Solve(plan, flight.Met, start, legs)));
+
+            flight.Fly();
+
+            Assert.All(flight.Engines, e => Assert.Equal(1, e.Burns));
+            NoCoast(flight);
+            Assert.Equal(1, flight.Count(AscentEvents.COAST_SKIPPED));
+            AtAbout(flight.Stagings[0].Met, flight.At(AscentEvents.COAST_SKIPPED), DT, flight.StatsPeriod + 2 * DT);
+        }
+
+        // a skipped coast is still ahead while the booster before it burns: a later solve that makes it long enough has it flown
+        [Fact]
+        public void SkippedCoastComesBackWhileTheBoosterBurns()
+        {
+            AscentFlight flight = ThreeStages();
+            // BURN:0 BURN:1 COAST_BEFORE:1 BURN:2
+            flight.Engage(Solve(flight.Plan(BEFORE, 1), MET0, Cut(50), Coast(0), Fixed(40), Fixed(30)));
+            flight.Run(20);
+
+            Solution solution = Solve(flight.FlownPlan, flight.Met, Cut(30), Coast(20), Fixed(40), Fixed(30));
+            Assert.True(flight.Machine.SetSolution(solution));
+
+            flight.Fly();
+
+            Assert.Equal("PRELAUNCH BURNING COASTING BURNING FINISHED", flight.Sequence());
+            Assert.Equal(0, flight.Count(AscentEvents.COAST_SKIPPED));
+            AtAbout(solution.EndTime(1), flight.At(AscentEvents.COAST_ENDED));
             Assert.All(flight.Engines, e => Assert.Equal(1, e.Burns));
         }
 

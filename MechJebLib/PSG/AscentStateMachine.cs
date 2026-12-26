@@ -46,7 +46,10 @@ namespace MechJebLib.PSG
         TERMINAL_STARTED = 4,
 
         // the ascent is over: PSGSimulation.GuidanceFinished, the throttle off, and the autopilot disengaged
-        FINISHED = 8
+        FINISHED = 8,
+
+        // the vessel is past a coast the Solution skips, which has no start and no end: PSGSimulation.CoastSkipped
+        COAST_SKIPPED = 16
     }
 
     // the screen messages about the RCS (PSGFeedback)
@@ -330,7 +333,7 @@ namespace MechJebLib.PSG
     ///     Guidance never flies a phase the Solution skips (Solution.Skip): one the optimizer shrank to nothing, or a pruned
     ///     stage after the last stage.  A coast it skips is no coast (Solution.CoastIndex), and the burns around it end as
     ///     though it weren't there (Solution.NextPhase): a coast-during shrunk to nothing, with the burn before it, is the one
-    ///     burn after it.
+    ///     burn after it.  A later Solution may still fly the coast, until the burns before it are gone (PassSkippedCoast).
     /// </remarks>
     public class AscentStateMachine
     {
@@ -598,6 +601,8 @@ namespace MechJebLib.PSG
             UpdateSpent();
 
             UpdateJettison();
+
+            PassSkippedCoast();
 
             MaybeRotateLaunchSite();
 
@@ -1215,6 +1220,30 @@ namespace MechJebLib.PSG
                 return false;
 
             return Reached(Solution.StartTime(coast)) || (OnStageOf(p) && NoThrust(_in.ThrustAvailable) && CurrentStageEmpty());
+        }
+
+        // A coast the Solution skips has no end to mark it done at, so it is done once the burns before it are gone.  Otherwise the
+        // next solves would start at it, with the burn after it already lit, and one that made it long enough to fly would have
+        // that burn cut for it and relit (CoastDue).  It is still no coast: HasCoasted stays false.  A coast-during goes with the
+        // stage it is in (FlightPlan.ReconcileStages).
+        private void PassSkippedCoast()
+        {
+            FlightPlan? plan = Solution?.FlightPlan;
+            if (plan == null || HasCoasted || _in.Grounded || Solution!.CoastIndex() >= 0)
+                return;
+
+            int coast = plan.Stages.FindIndex(s => s.StageType != StageType.BURN && !s.Done);
+            if (coast < 0)
+                return;
+
+            // the stages are top-down, so the burns before the coast are the ones after it
+            for (int i = coast + 1; i < plan.Stages.Count; i++)
+                if (!plan.Stages[i].Done && !_handedOff.Contains(i))
+                    return;
+
+            plan.Stages[coast].Done = true;
+            _cmd.Events |= AscentEvents.COAST_SKIPPED;
+            Print($"[AscentStateMachine] past the coast of KSP stage {plan.Stages[coast].KSPStage}, which the Solution skips, at MET {_in.Met:F2}");
         }
 
         private bool CoastOver()

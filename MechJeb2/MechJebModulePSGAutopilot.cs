@@ -559,6 +559,10 @@ namespace MuMech
                 Core.PSGSimulation.MarkCoastDone();
             }
 
+            // a solve started before the vessel was past a skipped coast still has it ahead
+            if ((cmd.Events & AscentEvents.COAST_SKIPPED) != 0)
+                Core.PSGSimulation.CoastSkipped();
+
             // a solve started before the coast plans the burn before it, so it must never arrive now
             if ((cmd.Events & AscentEvents.COAST_STARTED) != 0)
             {

@@ -511,6 +511,16 @@ namespace MuMech
         }
 
         /// <summary>
+        ///     Guidance calls this when the vessel is past a coast the solution skips, which never starts or ends.  A solve started
+        ///     before that still has it ahead, which would start it, so it is dropped, and the next ones start after the coast.
+        /// </summary>
+        public void CoastSkipped()
+        {
+            CancelSolve("the vessel is past a coast the solution skips");
+            MarkCoastDone();
+        }
+
+        /// <summary>
         ///     Guidance calls this when terminal guidance starts.  It flies to the end of the solution it has, which a solve still in
         ///     progress would move, so that solve is dropped (no new one starts until terminal guidance is over).
         /// </summary>
