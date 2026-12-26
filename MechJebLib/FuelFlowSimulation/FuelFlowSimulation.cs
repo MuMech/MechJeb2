@@ -133,17 +133,10 @@ namespace MechJebLib.FuelFlowSimulation
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private void ComputeRcsUllageTime(SimVessel vessel)
         {
-            _currentSegment.RcsUllageTime = 0.0;
+            double dv = vessel.UllageDeltaV();
 
-            if (!vessel.ActiveEngineNeedsUllage()) return;
-
-            // FIXME: read this from RFSettings via reflection
-            double translateAxialCoefficientY = 1.5;
-            // magic calculation that gives time to ullage up to 0.996 guaranteed ignition
-            double a = vessel.RcsThrust / vessel.Mass;
-            double rcsUllageTime = 0.35 / (translateAxialCoefficientY * a);
-
-            _currentSegment.RcsUllageTime = rcsUllageTime;
+            _currentSegment.UllageDeltaV = dv;
+            _currentSegment.RcsUllageTime = dv > 0 ? dv / (vessel.RcsThrust / vessel.Mass) : 0;
         }
 
         private void SimulateStage(SimVessel vessel)

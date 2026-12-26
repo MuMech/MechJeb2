@@ -254,16 +254,23 @@ namespace MechJebLib.FuelFlowSimulation
             SpoolupCurrent = spoolupThrust > 0 ? SpoolupCurrent / spoolupThrust : 0;
         }
 
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public bool ActiveEngineNeedsUllage()
+        // How much the vessel has to be pushed forward, in m/s, for the propellant of all its active engines to settle, 0 if none
+        // needs it.  RealFuels moves the bottom of the ullage bubble up by 1.5 of the tank's height for each m/s with full tanks,
+        // and slower the emptier they are (UllageSimulator.Update).  An ignition is certain (0.996, UllageHold.STABLE_ULLAGE) with
+        // it at 0.3 of the height, up from the 0.05 it drifts to in free fall, or from 0 after a deceleration: 0.35 is over both.
+        public double UllageDeltaV()
         {
-            foreach (SimModuleEngines e in ActiveEngines)
-            {
-                if (e.Ullage)
-                    return true;
-            }
+            // FIXME: read this from RFSettings via reflection
+            const double TRANSLATE_AXIAL_COEFFICIENT_Y = 1.5;
+            const double SETTLED_HEIGHT = 0.35;
 
-            return false;
+            double dv = 0;
+
+            foreach (SimModuleEngines e in ActiveEngines)
+                if (e.Ullage)
+                    dv = Math.Max(dv, SETTLED_HEIGHT / (TRANSLATE_AXIAL_COEFFICIENT_Y * (0.5 + e.FuelRatio()) / 1.4));
+
+            return dv;
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]

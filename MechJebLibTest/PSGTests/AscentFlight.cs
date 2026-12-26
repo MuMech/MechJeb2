@@ -157,6 +157,15 @@ namespace MechJebLibTest.PSGTests
         public double RcsFuel           = double.PositiveInfinity;
         public double RcsTrajectoryRate = 1;
 
+        // what the stage stats say about the ullage: how far the engines' propellant has to be pushed to settle (m/s), and the mass
+        // and the RCS thrust of the vessel in each KSP stage, RcsThrust by default
+        public double             UllageDeltaV = 1;
+        public Func<int, double>  StageMass    = s => 1;
+        public Func<int, double>? StageRcs;
+
+        // the stage stats runs fail, which publishes no rows
+        public bool StatsFail;
+
         // the autostaging: the user's limit, the autopilot's last request, hot staging (a stage that only lights engines waits
         // for the current ones to burn out), fairings held by their conditions (the atmosphere), the pre-delay (Staging.Stage()
         // asked for that long first), and KSP's staging cooldown (the post delay too)
@@ -179,7 +188,7 @@ namespace MechJebLibTest.PSGTests
         public bool   LiftedOff = true;
         public bool   PrelaunchDone    = true;
         public bool   CountdownActive;
-        public double UllageLeadTime   = 2;
+        public bool   RCSUllage        = true;
         public int    SpinupStage      = -1;
         public double SpinupLeadTime   = 5;
 
@@ -297,11 +306,13 @@ namespace MechJebLibTest.PSGTests
                     DeltaV = DV_PER_SECOND * duration,
                     DeltaTime = duration,
                     Isp = 300,
-                    StartMass = 1,
-                    EndMass = 1,
+                    StartMass = StageMass(s),
+                    EndMass = StageMass(s),
                     Thrust = burning.Count,
                     MaxThrust = burning.Count,
-                    MinThrust = burning.Count
+                    MinThrust = burning.Count,
+                    RcsThrust = StageRcs?.Invoke(s) ?? RcsThrust,
+                    UllageDeltaV = burning.Count > 0 ? UllageDeltaV : 0
                 };
 
                 foreach (Engine e in burning)
@@ -319,7 +330,7 @@ namespace MechJebLibTest.PSGTests
 
         private void RefreshStats()
         {
-            _stats = Stats();
+            _stats = StatsFail ? new List<FuelStats>() : Stats();
             _statsTime = Time;
         }
 
@@ -620,7 +631,7 @@ namespace MechJebLibTest.PSGTests
                 PartIds = PartIds(),
                 PrelaunchDone = PrelaunchDone,
                 CountdownActive = CountdownActive,
-                UllageLeadTime = UllageLeadTime,
+                RCSUllage = RCSUllage,
                 SpinupStage = SpinupStage,
                 SpinupLeadTime = SpinupLeadTime,
                 DynamicPressure = DynamicPressureAt?.Invoke(TrajectoryT) ?? 0,

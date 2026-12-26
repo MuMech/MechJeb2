@@ -245,13 +245,13 @@ namespace MuMech.UI
             return g;
         }
 
-        // the numbers that belong with the table: which burns it keeps, the coast's bounds and ullage, the spin rate
+        // the numbers that belong with the table: which burns it keeps, the coast's bounds, the spin rate
         void BuildPlanOptions(KodeWindow w, IPart r)
         {
             MechJebCore core = m.Core;
             MechJebModulePSGSimulation psgs = core.PSGSimulation;
             KodeWindow.Header(r, "#MechJeb_NewUI_PlanOptions"); //Plan options
-            // two blocks side by side, each field next to its label: the burns and coasts on the left, ullage and spin on the right
+            // two blocks side by side, each field next to its label: the burns and coasts on the left, the spin on the right
             IPart blocks = KodeWindow.Row(r);
             KodeWindow.Spacing(KodeWindow.AlignTop(blocks), 24);
             KodeWindow.PropertyGrid left = Block(w, blocks), right = Block(w, blocks);
@@ -261,7 +261,6 @@ namespace MuMech.UI
             w.Attention(minCoast, () => PsgAttention.CoastTimesInverted(core));
             IPart maxCoast = Tip(OptionRows.Field(left, "#MechJeb_NewUI_PsgMaxCoast", psgs.MaxCoast, "s", 50), "#MechJeb_NewUI_PsgCoast_tooltip"); //Max coast
             w.Attention(maxCoast, () => PsgAttention.CoastTimesInverted(core));
-            Tip(OptionRows.Field(right, "#MechJeb_NewUI_PsgUllageLead", core.PSGAutopilot.UllageLeadTime, "s", 50), "#MechJeb_NewUI_PsgUllageLead_tooltip"); //Ullage lead time
             Tip(OptionRows.Field(right, "ω", core.AscentSettings.SpinupAngularVelocity, "rpm", 50), "#MechJeb_NewUI_PsgSpin_tooltip");
             MinAltitudeRow(w, r, psgs);
             // the notes under both blocks, across the window

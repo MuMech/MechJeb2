@@ -1118,6 +1118,9 @@ namespace MechJebLibTest.PSGTests
          * Coasts
          */
 
+        // the ullage of a flight with 1 kN of RCS: 1 m/s at 1 m/s² (AscentFlight.UllageDeltaV), and the second over it
+        private const double ULLAGE_LEAD = 2;
+
         [Fact]
         public void CoastBefore()
         {
@@ -1150,9 +1153,9 @@ namespace MechJebLibTest.PSGTests
             Assert.InRange(flight.EngineOf(3).Fuel, 9.9, 10.1);
             Assert.All(flight.Engines, e => Assert.Equal(1, e.Burns));
 
-            // the ullage RCS for the last UllageLeadTime of the coast
+            // the ullage RCS for the last ULLAGE_LEAD seconds of the coast
             Assert.All(flight.In(PSGState.COASTING), t =>
-                Assert.Equal(coastEnd - t.Met < flight.UllageLeadTime ? AscentThrottle.RCS_FORWARD : AscentThrottle.OFF, t.Command.Throttle));
+                Assert.Equal(coastEnd - t.Met < ULLAGE_LEAD ? AscentThrottle.RCS_FORWARD : AscentThrottle.OFF, t.Command.Throttle));
             Assert.Contains(flight.Log, t => t.Command.Throttle == AscentThrottle.RCS_FORWARD);
 
             // autostaging stops at the coast's KSP stage until the coast is over, then at the last stage's
@@ -1160,7 +1163,7 @@ namespace MechJebLibTest.PSGTests
                 Assert.Equal(t.Met < coastEnd ? 1 : 0, t.Command.AutostageLimit));
 
             // out of time warp for the last 5 s before the coast starts, and from 5 s before its ullage
-            double ullage = coastEnd - flight.UllageLeadTime;
+            double ullage = coastEnd - ULLAGE_LEAD;
             Assert.All(flight.In(PSGState.BURNING), t =>
                 Assert.Equal(t.Met < coastStart && coastStart - t.Met <= 5 ? AscentWarp.REALTIME : AscentWarp.NONE, t.Command.Warp));
             Assert.All(flight.In(PSGState.COASTING), t =>
@@ -1847,11 +1850,12 @@ namespace MechJebLibTest.PSGTests
         // the first tick of a coast is still in the burn's KSP stage: it is staged off on it, and settles from the next one
         private const double SETTLED = 5 + 2 * DT;
 
-        // the first stage is cut after 20 s and coasts in the second's KSP stage
+        // the first stage is cut after 20 s and coasts in the second's KSP stage, with 1 kN of RCS (ULLAGE_LEAD)
         private static AscentFlight CoastFlight(double coast, out double start, out double end, Action<AscentFlight>? setup = null)
         {
             AscentFlight flight = ThreeStages();
             flight.Autowarp = true;
+            flight.RcsThrust = 1;
             setup?.Invoke(flight);
             Solution solution = SolveRotating(flight.Plan(BEFORE, 1), MET0, _spin, Cut(20), Coast(coast), Fixed(40), Fixed(30));
             start = solution.StartTime(1);
@@ -1883,6 +1887,113 @@ namespace MechJebLibTest.PSGTests
             Assert.All(flight.Log.Where(t => t.Command.Warp == TO_UT), t => t.Command.WarpUT.ShouldEqual(ut, 1e-6));
             V3 burn = solution.InertialGuidance(2, end, 0).Item1;
             Assert.All(flight.In(PSGState.COASTING), t => t.Command.Direction.ShouldEqual(burn, 1e-12));
+        }
+
+        // The ullage lasts as long as the RCS takes to give the coasting vessel the push the next burn's engines need, and a second
+        // more, and the coast is warped to 5 s before it.  There is none with the switch off, engines that need none (no RealFuels),
+        // or no RCS.
+        [Theory]
+        [InlineData(1, 1, 1, true, 2)]
+        [InlineData(0.25, 0.1, 2, true, 6)]
+        [InlineData(0.25, 0.01, 1, true, 26)]
+        [InlineData(1, 1, 1, false, 0)]
+        [InlineData(0, 1, 1, true, 0)]
+        [InlineData(1, 0, 1, true, 0)]
+        public void TheUllageLastsAsLongAsTheRcsNeeds(double push, double thrust, double mass, bool on, double lead)
+        {
+            AscentFlight flight = CoastFlight(100, out double start, out double end, f =>
+            {
+                f.UllageDeltaV = push;
+                f.RcsThrust = thrust;
+                f.StageMass = s => mass;
+                f.RCSUllage = on;
+            });
+            Assert.True(flight.RunUntil(PSGState.BURNING, 200));
+
+            AssertUllage(flight, end, lead);
+            AssertWarp(flight, TO_UT, start + SETTLED, end - lead - 5);
+            AssertWarp(flight, REALTIME, end - lead - 5, end);
+        }
+
+        // the RCS pushes for the last seconds of the coast, and only then
+        private static void AssertUllage(AscentFlight flight, double end, double lead)
+        {
+            Assert.All(flight.In(PSGState.COASTING), t =>
+                Assert.Equal(end - t.Met < lead - 1e-6 ? AscentThrottle.RCS_FORWARD : AscentThrottle.OFF, t.Command.Throttle));
+            Assert.Equal(lead > 0, flight.In(PSGState.COASTING).Any(t => t.Command.Throttle == AscentThrottle.RCS_FORWARD));
+        }
+
+        // A dedicated coast, and one that carries the burn before it, still have what is dropped before the next burn: its mass
+        // (4 t with it, 1 t without) and its thrusters (2 kN, and none without it) are what settles the next burn's propellant
+        [Theory]
+        [InlineData(DEDICATED)]
+        [InlineData(AFTER)]
+        public void TheUllageIsThatOfTheCoastingVessel(PlanEditor.CoastKind kind)
+        {
+            AscentFlight flight;
+            if (kind == AFTER)
+            {
+                flight = TwoStages();
+            }
+            else
+            {
+                flight = new AscentFlight(2);
+                flight.AddEngine(1, 0, -1, 30);
+                flight.AddEngine(3, 2, 1, 60);
+            }
+
+            flight.RcsThrust = 2;
+            flight.StageMass = s => s == 0 ? 1 : s == 1 ? 4 : 50;
+            flight.StageRcs = s => s == 1 ? 2 : 0;
+            // BURN:0 then COAST_DEDICATED:1 BURN:2 or COAST_AFTER:1 BURN:1
+            Solution solution = Solve(flight.Plan(kind, 1), MET0, Cut(30), Coast(20), Fixed(30));
+            flight.Engage(solution);
+            flight.Fly();
+
+            AssertUllage(flight, solution.EndTime(1), 3);
+        }
+
+        // the cut booster is still on for the first 5 s of the coast: its mass isn't the coast's
+        [Fact]
+        public void ABoosterNotStagedOffYetDoesNotStretchTheUllage()
+        {
+            AscentFlight flight = CoastFlight(20, out double start, out double end, f =>
+            {
+                f.AutostagePreDelay = 5;
+                f.StageMass = s => s == 2 ? 100 : 1;
+            });
+            Assert.True(flight.RunUntil(PSGState.BURNING, 100));
+
+            AtAbout(start + 5, flight.Stagings[0].Met, 0, 2 * DT);
+            AssertUllage(flight, end, ULLAGE_LEAD);
+        }
+
+        // From 5 s before it starts the ullage is what it was planned to be: stage stats that fail, or that change as the RCS burns,
+        // neither stop it nor start the warp again.  A failed run before that changes nothing either.
+        [Theory]
+        [InlineData(true, 0.1)]
+        [InlineData(false, 100)]
+        [InlineData(false, 0)]
+        public void TheUllageGoesOnWhateverTheStatsSay(bool fail, double rcs)
+        {
+            // 11 s of it
+            AscentFlight flight = CoastFlight(100, out double start, out double end, f => f.StageRcs = s => 0.1);
+
+            flight.RunUntil(f => f.Met >= start + 30, 100);
+            flight.StatsFail = true;
+            flight.Run(1);
+            flight.StatsFail = false;
+
+            flight.RunUntil(f => f.Met >= end - 14, 100);
+            flight.StatsFail = fail;
+            flight.StageRcs = s => rcs;
+            Assert.True(flight.RunUntil(PSGState.BURNING, 100));
+
+            AssertUllage(flight, end, 11);
+            AssertWarp(flight, TO_UT, start + SETTLED, end - 16);
+            AssertWarp(flight, REALTIME, end - 16, end);
+            double ut = flight.Time - flight.Met + end - 16;
+            Assert.All(flight.Log.Where(t => t.Command.Warp == TO_UT), t => t.Command.WarpUT.ShouldEqual(ut, 1e-6));
         }
 
         // the warp on rails waits for the vessel to point the right way and stop turning, and points it again when it has drifted
@@ -1970,7 +2081,7 @@ namespace MechJebLibTest.PSGTests
             });
             Assert.True(flight.RunUntil(f => f.Met >= end - 1, 200));
 
-            double lead = end - flight.UllageLeadTime - 5;
+            double lead = end - ULLAGE_LEAD - 5;
             AssertWarp(flight, REALTIME, start, start + 5);
             AssertWarp(flight, PHYSICS, start + SETTLED, lead);
             AssertWarp(flight, REALTIME, lead, end - 1);
@@ -1999,7 +2110,7 @@ namespace MechJebLibTest.PSGTests
             double Radius(double met) => MechJebLib.TwoBody.Shepperd.Solve(mu, met - start, r0, v0).rf.magnitude;
             double way = flight.In(PSGState.COASTING).First(t => Radius(t.Met) > TOP).Met;
             double entry = flight.In(PSGState.COASTING).First(t => t.Met > way && Radius(t.Met) <= TOP).Met;
-            double lead = end - flight.UllageLeadTime - 5;
+            double lead = end - ULLAGE_LEAD - 5;
             Assert.True(way > start + 10 && entry > way + 100 && lead > entry + 100, $"{way - start} {entry - start} {lead - start}");
 
             AssertWarp(flight, PHYSICS, start + SETTLED, way);
@@ -2034,7 +2145,7 @@ namespace MechJebLibTest.PSGTests
             AssertWarp(flight, PHYSICS, start + SETTLED, way);
             Assert.True(flight.StateNow().r.magnitude > TOP);
 
-            double lead = end - flight.UllageLeadTime - 5;
+            double lead = end - ULLAGE_LEAD - 5;
             Assert.True(flight.RunUntil(f => f.Met >= end - 1, 400));
             AssertWarp(flight, TO_UT, way + 2 * DT, lead);
             V3 burn = flight.Machine.Solution!.InertialGuidance(2, end, 0).Item1;
@@ -2053,7 +2164,7 @@ namespace MechJebLibTest.PSGTests
             });
             Assert.True(flight.RunUntil(f => f.Met >= end - 1, 200));
 
-            double lead = end - flight.UllageLeadTime - 5;
+            double lead = end - ULLAGE_LEAD - 5;
             AssertWarp(flight, NONE, start, lead);
             AssertWarp(flight, REALTIME, lead, end - 1);
             foreach (Tick t in flight.In(PSGState.COASTING).Where(t => t.Met > start && t.Met < lead - DT))

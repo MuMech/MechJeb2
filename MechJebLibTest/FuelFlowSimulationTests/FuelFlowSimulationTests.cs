@@ -552,9 +552,10 @@ namespace MechJebLibTest.FuelFlowSimulationTests
             AssertBurn(segments[1], 1, UPPER_STACK_MASS - PAYLOAD_FAIRING_MASS, upperStagePropellant, MVAC_MAX_FUEL_FLOW, mvacIsp,
                 dirMagnitude, PAYLOAD_FAIRING_MASS, tolerance: TOLERANCE);
 
-            // the four 10 kN cold gas thrusters settle the Merlin Vacuum's propellant in ~0.71 s, using the RealFuels ullage
+            // the four 10 kN cold gas thrusters settle the Merlin Vacuum's propellant in ~0.66 s, using the RealFuels ullage
             // approximation, and their RCS delta-v uses all the nitrogen.
-            segments[1].RcsUllageTime.ShouldEqual(0.35 / (1.5 * 40 / segments[1].StartMass), 1e-12);
+            segments[1].UllageDeltaV.ShouldEqual(SettlingDeltaV(1), 1e-12);
+            segments[1].RcsUllageTime.ShouldEqual(SettlingDeltaV(1) / (40 / segments[1].StartMass), 1e-12);
             segments[1].RcsThrust.ShouldEqual(40, 1e-12);
             segments[1].RcsISP.ShouldEqual(100, 1e-6);
             segments[1].RcsMass.ShouldEqual(nitrogen, 1e-12);
@@ -638,19 +639,21 @@ namespace MechJebLibTest.FuelFlowSimulationTests
             AssertBurn(segments[1], 1, upperStackMass - PAYLOAD_FAIRING_MASS, upperStageBurned, LR91_MAX_FUEL_FLOW, lr91Isp, 1,
                 PAYLOAD_FAIRING_MASS, tolerance: TOLERANCE);
 
-            // the four RCS thrusters, which the stack decoupler's stage activates, settle the LR91's propellant using the
+            // the four RCS thrusters, which the stack decoupler's stage activates, settle the LR91's propellant in ~40 s using the
             // RealFuels ullage approximation, and their RCS delta-v uses all the nitrogen
             for (int i = 1; i <= 2; i++)
             {
-                segments[i].RcsUllageTime.ShouldEqual(0.35 / (1.5 * rcsThrust / segments[i].StartMass), 1e-9);
+                segments[i].UllageDeltaV.ShouldEqual(SettlingDeltaV(1), 1e-12);
+                segments[i].RcsUllageTime.ShouldEqual(SettlingDeltaV(1) / (rcsThrust / segments[i].StartMass), 1e-9);
                 segments[i].RcsThrust.ShouldEqual(rcsThrust, 1e-9);
                 segments[i].RcsISP.ShouldEqual(rcsIsp, 1e-6);
                 segments[i].RcsMass.ShouldEqual(nitrogen, 1e-9);
             }
 
-            // before then there is no RCS
+            // before then there is no RCS, which leaves the LR91 lit with the first stage still attached unsettled
             for (int i = 3; i < segments.Count; i++)
                 segments[i].RcsThrust.ShouldBeZero();
+            Assert.Equal(double.PositiveInfinity, segments[3].RcsUllageTime);
 
             // the upper stage drops with its residuals, leftover Aerozine50, nitrogen and the fairing base
             AssertNoBurn(segments[0], 0, payloadMass, segments[1].EndMass - payloadMass);
@@ -884,6 +887,87 @@ namespace MechJebLibTest.FuelFlowSimulationTests
             s.EndMass.ShouldEqual(startMass - MERLIN_MAX_FUEL_FLOW * (2 * burnTime + DEFICIT), 1e-6);
             s.DeltaTime.ShouldEqual(burnTime + DEFICIT, 1e-6);
             s.Thrust.ShouldEqual(2 * MERLIN_MAX_FUEL_FLOW * MERLIN_VACUUM_ISP * G0, 1e-6);
+        }
+
+        // the push that settles the propellant of tanks this full, by RealFuels' settings: the bubble rises 1.5 of the tank's height
+        // for each m/s in full tanks, and slower in emptier ones
+        private static double SettlingDeltaV(double fuelRatio) => 0.35 / (1.5 * (0.5 + fuelRatio) / 1.4);
+
+        private static void Fill(SimVessel v, uint persistentId, int resourceId, double ratio)
+        {
+            SimPart tank = v.Parts.Find(p => p.PersistentId == persistentId);
+            SimResource resource = tank.Resources[resourceId];
+            resource.Amount = ratio * resource.MaxAmount;
+            tank.Resources[resourceId] = resource;
+        }
+
+        // the Puff with RealFuels' ullage, its propellant settled by the 1 kN of the RV-105: the emptier the tank the longer it
+        // takes, however the propellant flows
+        [Theory]
+        [InlineData(SimFlowMode.STAGE_PRIORITY_FLOW, 1)]
+        [InlineData(SimFlowMode.STAGE_PRIORITY_FLOW, 0.5)]
+        [InlineData(SimFlowMode.STAGE_PRIORITY_FLOW, 0.1)]
+        [InlineData(SimFlowMode.ALL_VESSEL, 0.1)]
+        [InlineData(SimFlowMode.STACK_PRIORITY_SEARCH, 0.1)]
+        [InlineData(SimFlowMode.STAGE_STACK_FLOW, 0.1)]
+        public void EmptierTanksTakeLongerToSettle(SimFlowMode flow, double ratio)
+        {
+            SimVessel v = SimVesselFixtures.PuffTinCan();
+            Fill(v, 2, MONOPROPELLANT, ratio);
+            SimModuleEngines puff = FirstEngine(v);
+            puff.Ullage = true;
+            puff.Propellants[0] = new SimPropellant(MONOPROPELLANT, false, 0.9f, flow, MONOPROPELLANT_DENSITY);
+
+            FuelStats s = Assert.Single(Run(v));
+
+            s.UllageDeltaV.ShouldEqual(SettlingDeltaV(ratio), 1e-9);
+            s.RcsUllageTime.ShouldEqual(SettlingDeltaV(ratio) * (PUFF_TIN_CAN_DRY_MASS + ratio * RCS_TANK_MONOPROPELLANT), 1e-6);
+        }
+
+        // the level is that of all the tanks the engine draws on in the stage: the full drop tank with the core tank at a tenth, then
+        // the core tank alone, which the Puff still has whole when the drop tank is staged off
+        [Fact]
+        public void TheFuelLevelIsThatOfTheStagesTanks()
+        {
+            SimVessel v = SimVesselFixtures.PuffTinCanDropTank(0.01);
+            Fill(v, 2, MONOPROPELLANT, 0.1);
+            FirstEngine(v).Ullage = true;
+
+            List<FuelStats> segments = Run(v);
+
+            Assert.Equal(2, segments.Count);
+            segments[1].UllageDeltaV.ShouldEqual(SettlingDeltaV(0.55), 1e-9);
+            segments[0].UllageDeltaV.ShouldEqual(SettlingDeltaV(0.1), 1e-9);
+        }
+
+        // the propellant with the least left and the engine that needs the most decide, and with no RCS it never settles
+        [Theory]
+        [InlineData(2, 4, 0.9, 0.3)]
+        [InlineData(4, 2, 0.3, 0.9)]
+        public void TheEmptiestTankSettlesLast(uint fuller, uint emptier, double rp1, double lox)
+        {
+            SimVessel v = SimVesselFixtures.MerlinPair(false, 0);
+            Fill(v, fuller, COOLED_LQD_OXYGEN, 0.6);
+            Fill(v, emptier, COOLED_RP1, rp1);
+            Fill(v, emptier, COOLED_LQD_OXYGEN, lox);
+
+            List<FuelStats> segments = Run(v);
+
+            segments[segments.Count - 1].UllageDeltaV.ShouldEqual(SettlingDeltaV(0.3), 1e-9);
+            Assert.Equal(double.PositiveInfinity, segments[segments.Count - 1].RcsUllageTime);
+        }
+
+        // a stock engine needs no ullage, however little is in its tank
+        [Fact]
+        public void AnEngineWithoutUllageHasNothingToSettle()
+        {
+            SimVessel v = SimVesselFixtures.PuffTinCan();
+            Fill(v, 2, MONOPROPELLANT, 0.1);
+
+            FuelStats s = Assert.Single(Run(v));
+
+            s.UllageDeltaV.ShouldBeZero();
+            s.RcsUllageTime.ShouldBeZero();
         }
 
         // the Puff and the RV-105 burn the same monopropellant.  at the start of the stage the RCS has the whole tank, but the

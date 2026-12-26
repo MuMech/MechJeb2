@@ -293,8 +293,6 @@ namespace MuMech
 
             DesiredOrbitAltitude.Val = 145000;
 
-            Core.PSGAutopilot.UllageLeadTime.Val = 20;
-
             Core.Settings.RssMode = true;
 
             // set the thrust controller to sane RO/RSS defaults

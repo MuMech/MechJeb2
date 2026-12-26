@@ -4,7 +4,7 @@ namespace MuMech
 {
     /// <summary>
     /// The range a setting's field takes, declared where the setting is declared:
-    /// <c>public readonly EditableDouble UllageLeadTime = EditableRanges.Min(new EditableDouble(20), 0);</c>.
+    /// <c>public readonly EditableDouble Tf = EditableRanges.Min(new EditableDouble(1), 0.02);</c>.
     /// The field checks it (MechJeb2.UI's <c>EditUi</c>); the editable itself doesn't, and code that sets its value isn't held to it.
     /// Bounds are in the stored (multiplied) unit. KSP's loader fills the existing editable, so the range survives loading. The range
     /// is the instance's: a field given a new editable (<c>x = 5</c> through an implicit operator) has none, so code sets <c>.Val</c>.
