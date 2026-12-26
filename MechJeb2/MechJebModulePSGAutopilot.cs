@@ -27,11 +27,8 @@ namespace MuMech
     {
         public MechJebModulePSGAutopilot(MechJebCore core) : base(core) { }
 
-        // the settings below were saved under the guidance controller this module replaced
+        // the setting below was saved under the guidance controller this module replaced
         public override string FormerName => "MechJebModuleGuidanceController";
-
-        [Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
-        public readonly EditableDouble UllageLeadTime = EditableRanges.Min(new EditableDouble(20), 0);
 
         [Persistent(pass = (int)(Pass.TYPE | Pass.GLOBAL))]
         public bool ShouldDrawTrajectory = true;
@@ -450,7 +447,7 @@ namespace MuMech
                 PartIds          = _partIds,
                 PrelaunchDone    = _prelaunchDone,
                 CountdownActive  = _countdown.Active,
-                UllageLeadTime   = UllageLeadTime,
+                RCSUllage        = Core.Thrust.Limits.AutoRCSUllaging,
                 SpinupStage      = Core.PSGSimulation.PlannedSpinupStage(),
                 SpinupLeadTime   = _ascentSettings.SpinupLeadTime,
                 // FAR's when it is installed

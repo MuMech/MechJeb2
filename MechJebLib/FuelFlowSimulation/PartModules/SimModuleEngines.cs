@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: LicenseRef-PD-hp OR Unlicense OR CC0-1.0 OR 0BSD OR MIT-0 OR MIT OR LGPL-2.1+
  */
 
+using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -175,6 +176,57 @@ namespace MechJebLib.FuelFlowSimulation.PartModules
                 }
 
             return true;
+        }
+
+        // How full the tanks the engine draws from are, from 0 to 1: of its propellants the one with the least left, which is what
+        // RealFuels settles by (UllageSet.Update).  Propellants with no tank to hold them don't count.
+        public double FuelRatio()
+        {
+            SimVessel vessel = Part.Vessel;
+            double ratio = 1;
+
+            foreach (int resourceId in ResourceConsumptions.Keys)
+            {
+                double amount = 0, capacity = 0;
+
+                switch (PropellantFlowModes[resourceId])
+                {
+                    case SimFlowMode.NO_FLOW:
+                        AddTank(Part, resourceId, ref amount, ref capacity);
+                        break;
+                    case SimFlowMode.ALL_VESSEL:
+                    case SimFlowMode.ALL_VESSEL_BALANCE:
+                    case SimFlowMode.STAGE_PRIORITY_FLOW:
+                    case SimFlowMode.STAGE_PRIORITY_FLOW_BALANCE:
+                        AddTanks(vessel.PartsRemainingInStage[vessel.CurrentStage], resourceId, ref amount, ref capacity);
+                        break;
+                    case SimFlowMode.STAGE_STACK_FLOW:
+                    case SimFlowMode.STAGE_STACK_FLOW_BALANCE:
+                    case SimFlowMode.STACK_PRIORITY_SEARCH:
+                        AddTanks(Part.CrossFeedPartSet, resourceId, ref amount, ref capacity);
+                        break;
+                }
+
+                if (capacity > 0)
+                    ratio = Math.Min(ratio, amount / capacity);
+            }
+
+            return ratio;
+        }
+
+        private static void AddTanks(IReadOnlyList<SimPart> parts, int resourceId, ref double amount, ref double capacity)
+        {
+            for (int i = 0; i < parts.Count; i++)
+                AddTank(parts[i], resourceId, ref amount, ref capacity);
+        }
+
+        private static void AddTank(SimPart part, int resourceId, ref double amount, ref double capacity)
+        {
+            if (!part.TryGetResource(resourceId, out SimResource resource))
+                return;
+
+            amount += resource.Amount;
+            capacity += resource.MaxAmount;
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]

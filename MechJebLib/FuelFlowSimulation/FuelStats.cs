@@ -30,7 +30,12 @@ namespace MechJebLib.FuelFlowSimulation
         public double RcsMass;
         public double RcsStartTMR;
         public double RcsEndTMR;
+
+        // how much the vessel has to be pushed forward, in m/s, to settle the propellant of the engines burning in the segment (0 if
+        // none needs it), and how long the segment's RCS takes for that at its start: infinity with no RCS
+        public double UllageDeltaV;
         public double RcsUllageTime;
+
         public double ControllableMass;
 
         private List<EngineSignature> _engineSignatures = new List<EngineSignature>();

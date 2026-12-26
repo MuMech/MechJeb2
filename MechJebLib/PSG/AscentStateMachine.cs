@@ -173,8 +173,8 @@ namespace MechJebLib.PSG
         // a launch countdown is running (it stages at T-0): on the pad the vessel waits in PRELAUNCH until it ends
         public bool CountdownActive;
 
-        // how long before the end of the coast the RCS settles the propellant
-        public double UllageLeadTime;
+        // the RCS settles the propellant before the engines light (the "Use RCS to ullage" switch)
+        public bool RCSUllage;
 
         // the KSP stage the plan's spin-up is done in, -1 without one
         public int SpinupStage;
@@ -353,6 +353,10 @@ namespace MechJebLib.PSG
         private const double MISALIGNED   = 10 * Math.PI / 180;
         private const double SETTLED_RATE = 0.001;
 
+        // the coast's ullage goes on for this many seconds over what the stage stats say it takes (UllageLead): the thrusters coming
+        // up, and a staging between the end of the coast and the ignition
+        private const double ULLAGE_MARGIN = 1;
+
         // the warp on rails waits this many seconds for the optimizer to solve the coast (AscentInputs.CoastSolved)
         private const double COAST_SOLVE_TIME = 30;
 
@@ -496,6 +500,9 @@ namespace MechJebLib.PSG
         private double   _legStart;
         private double   _legEnd;
         private bool     _aligned;
+
+        // how long before the end of the coast the RCS starts to settle the propellant, 0 for no ullage (UpdateCoast)
+        private double _ullageLead;
 
         /// <summary>In the coast, pointed as the next burn lights, rather than into the wind.</summary>
         public bool CoastPointsAtBurn => IsCoasting && (_leg == CoastLeg.VACUUM || _leg == CoastLeg.BURN);
@@ -988,6 +995,7 @@ namespace MechJebLib.PSG
             CoastStartTime = _in.Time;
             HasCoasted = true;
             _leg = CoastLeg.NONE;
+            _ullageLead = 0;
 
             // force RCS on at the state transition
             if (!_in.RCSGroup)
@@ -1018,7 +1026,7 @@ namespace MechJebLib.PSG
             if (_in.CurrentStage > StageOf(coast))
                 _cmd.Staging = AscentStaging.STAGE;
 
-            if (Solution.Tgo(_in.Met, coast) < _in.UllageLeadTime)
+            if (Solution.Tgo(_in.Met, coast) < _ullageLead)
                 _cmd.Throttle = AscentThrottle.RCS_FORWARD;
         }
 
@@ -1339,7 +1347,33 @@ namespace MechJebLib.PSG
         }
 
         // how long before the end of the coast the ullage or the spin-up starts, whichever is first
-        private double CoastLead() => _in.SpinupStage >= 0 ? Math.Max(_in.UllageLeadTime, _in.SpinupLeadTime) : _in.UllageLeadTime;
+        private double CoastLead() => _in.SpinupStage >= 0 ? Math.Max(_ullageLead, _in.SpinupLeadTime) : _ullageLead;
+
+        // How long the RCS takes to settle the propellant of the burn after the coast, with ULLAGE_MARGIN, by the stage stats: the
+        // push its engines need, at the acceleration the RCS gives the vessel as it coasts.  That is the coast's own row, the first
+        // of its KSP stage: in a dedicated coast, or one after a burn, the vessel still has what it drops before the burn, with its
+        // mass and its thrusters, and before the burn ahead of the coast is staged off it isn't the vessel's row yet.  0 if no engine
+        // needs it, or there is no RCS to do it.
+        private double UllageLead(int coast)
+        {
+            Solution solution = Solution!;
+
+            int next = solution.NextPhase(coast);
+            int index = next >= 0 ? solution.FlightPlanIndex(next) : -1;
+            if (!_in.RCSUllage || index < 0 || solution.FlightPlan == null)
+                return 0;
+
+            List<FuelStats> vac = _in.VacStats;
+            int row = vac.Count - 1;
+            while (row >= 0 && vac[row].KSPStage > StageOf(coast))
+                row--;
+
+            double dv = solution.FlightPlan.Stages[index].FuelStats.UllageDeltaV;
+            if (row < 0 || dv <= 0 || vac[row].RcsThrust <= 0)
+                return 0;
+
+            return dv * vac[row].StartMass / vac[row].RcsThrust + ULLAGE_MARGIN;
+        }
 
         // The burn the vessel is in is over within WARP_MARGIN, by the plan's clock or by the stage stats, whichever is first (the
         // vessel may be behind the plan, and the stats burn at full throttle), or it is over and still on the vessel, waiting for
@@ -1736,6 +1770,11 @@ namespace MechJebLib.PSG
         private void UpdateCoast(int coast)
         {
             Solution solution = Solution!;
+
+            // kept from WARP_MARGIN before the ullage on: stats that change as the RCS burns must not stop it, or start the warp
+            // again.  A failed stage stats run publishes no rows.
+            if (_leg != CoastLeg.BURN && _in.VacStats.Count > 0)
+                _ullageLead = UllageLead(coast);
 
             double lead = solution.EndTime(coast) - CoastLead() - WARP_MARGIN;
             double entry = TimeToEntry();
