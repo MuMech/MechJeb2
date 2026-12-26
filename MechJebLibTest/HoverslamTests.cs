@@ -408,5 +408,34 @@ namespace MechJebLibTest
             (hoverslam.IgnitionUT - t0).ShouldEqual(115.18867923936341, 1e-6);
             (hoverslam.LandingUT - t0).ShouldEqual(156.42870721442159, 1e-6);
         }
+
+        // A lander over a small body that doesn't rotate, on a steep trajectory.  Igniting only at the target radius is far too
+        // late: the burn falls on toward the body's centre, with more velocity error than burning nearly all of the stage's mass
+        // could null.  That end of the search has to come out below the target, not as a NaN.
+        [Fact]
+        private void IgnitionFarTooLateStillBracketsTheLanding()
+        {
+            var r0 = new V3(97550.68467889163, 10267.520356879246, 15326.521521653736);
+            var v0 = new V3(121.60925059906428, 60.447476676160136, 50.035758332511207);
+            double t0 = 1000;
+            double mu = 1765800000;
+            double height = 60109.276278870777;
+            double descentSpeed = 16.660430512217747;
+
+            var manager = new HoverslamSimulation.HoverslamSimulationManager(false);
+            var hoverslam = new HoverslamSimulation();
+
+            manager.Initial(r0, v0, t0, mu, V3.zero)
+               .TargetConditions(height, descentSpeed)
+               .AddStage(4395.5184625373913, 925.54944657890246, 6507.5538937004339, 362.53235559562796, 0, 0)
+               .Reconfigure(hoverslam);
+
+            hoverslam.Run();
+
+            hoverslam.Rf.magnitude.ShouldEqual(height, 1e-6);
+            hoverslam.Vf.ShouldEqual(-descentSpeed * hoverslam.Rf.normalized, 1e-6);
+            hoverslam.IgnitionUT.ShouldBeGreaterThan(t0);
+            hoverslam.LandingUT.ShouldBeGreaterThan(hoverslam.IgnitionUT);
+        }
     }
 }
