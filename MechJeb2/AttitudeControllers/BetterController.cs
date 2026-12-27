@@ -302,7 +302,7 @@ namespace MuMech.AttitudeControllers
             // have the first two PIDs in the cascade.
             for (int i = 0; i < 3; i++)
             {
-                _maxAlpha[i] = _controlTorque[i] / _vessel.MOI[i];
+                _maxAlpha[i] = _controlTorque[i] / Ac.VesselState.MoI[i];
 
                 if (_maxAlpha[i] == 0)
                     _maxAlpha[i] = 1;
@@ -409,7 +409,7 @@ namespace MuMech.AttitudeControllers
 
                 _targetAlpha[i] = _velPID[i].Update(_targetOmega[i], omega);
 
-                _targetTorque[i] = _vessel.MOI[i] * _targetAlpha[i];
+                _targetTorque[i] = Ac.VesselState.MoI[i] * _targetAlpha[i];
 
                 // need the negative from the pid due to KSP's orientation of actuation
                 _actuation[i] = -_targetTorque[i] / _controlTorque[i];

@@ -1674,8 +1674,42 @@ namespace MuMech
 
         private void UpdateMoIAndAngularMom()
         {
-            MoI = Vessel.MOI;
-            AngularMomentum = Vessel.angularMomentum;
+            MoI = MomentOfInertia();
+            AngularMomentum = Vector3d.Scale(MoI, Vessel.angularVelocityD);
+        }
+
+        // The moment of inertia about each axis of the vessel through its CoM (pitch x, roll y, yaw z, t m²): each part's own, plus
+        // its mass times the square of its distance to the axis. Stock's Vessel.MOI takes that distance from the part's origin and
+        // not from its centre of mass, so it is up to a quarter off on craft with offset parts, and in time warp it is zero on a
+        // vessel that doesn't rotate.
+        private Vector3d MomentOfInertia()
+        {
+            Quaternion vesselRotation = Vessel.ReferenceTransform.rotation;
+            Quaternion toVessel       = Quaternion.Inverse(vesselRotation);
+            Vector3d   total          = Vector3d.zero;
+
+            foreach (Part p in Vessel.parts)
+            {
+                Rigidbody rb = p.rb;
+                if (rb == null)
+                    continue;
+
+                Vector3    place       = toVessel * (Vector3)(rb.worldCenterOfMass - CoM);
+                Quaternion toPrincipal = Quaternion.Inverse(p.transform.rotation * rb.inertiaTensorRotation) * vesselRotation;
+
+                for (int axis = 0; axis < 3; axis++)
+                {
+                    Vector3 vesselAxis = Vector3.zero;
+                    vesselAxis[axis] = 1;
+
+                    Vector3 axisInPart      = toPrincipal * vesselAxis;
+                    float   own             = Vector3.Dot(Vector3.Scale(rb.inertiaTensor, axisInPart), axisInPart);
+                    float   distanceSquared = place.sqrMagnitude - place[axis] * place[axis];
+                    total[axis] += own + rb.mass * distanceSquared;
+                }
+            }
+
+            return total;
         }
 
         [ValueInfoItem("#MechJeb_TerminalVelocity", InfoItem.Category.Vessel, format = ValueInfoItem.SI, units = "m/s")] //Terminal velocity

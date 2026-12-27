@@ -299,8 +299,6 @@ namespace MuMech.UI
         static void Magnitude<T>(Panel<T> p, string label, Func<T, Vector3d> get, IPart parent = null) where T : BaseAttitudeController =>
             p.Vec(label, get, WithMagnitude, VectorTemplate, parent);
 
-        static Vector3d Moi(Vessel v) => v == null ? Vector3d.zero : (Vector3d)v.MOI;
-
         // ---- MJAttitudeController ----
 
         static void BuildMJ(Panel<MJAttitudeController> p)
@@ -467,7 +465,7 @@ namespace MuMech.UI
             p.Vec("#MechJeb_HybridController_label5", c => c._controlTorque, parent: state); //"Control torque"
             p.Vec("#MechJeb_NewUI_BetterTargetAlpha", c => c._targetAlpha, parent: state); //Target alpha
             p.Vec("#MechJeb_NewUI_BetterMaxAlpha", c => c._maxAlpha, parent: state); //Max alpha
-            p.Vec("MOI", c => Moi(c._vessel), parent: state);
+            p.Vec("MOI", c => p.Att.VesselState == null ? Vector3d.zero : p.Att.VesselState.MoI, parent: state);
             p.Vec("#MechJeb_NewUI_BetterResponseSpeed", c => p.Att.VesselState == null ? Vector3d.zero : p.Att.VesselState.TorqueResponseSpeed, parent: state); //Response speed
             p.Vec("#MechJeb_NewUI_BetterRollWeight", c => new Vector3d(0, c._rollWeight, 0), parent: state); //Roll weight
         }
