@@ -40,7 +40,7 @@ namespace MechJebLib.HoverslamSimulation
         {
             _eventFunc = AltitudeResidual;
             _rhs = Rhs;
-            _events = new List<Event> { new Event(BurnResidual) };
+            _events = new List<Event> { new Event(BurnResidual), new Event(TooLateResidual) };
         }
 
         private void Reset()
@@ -115,7 +115,11 @@ namespace MechJebLib.HoverslamSimulation
             if (_solver.Status != AbstractIVP.IVPStatus.EventTerminated)
                 return false;
 
-            FinishBurn(ref x, ref tf, phase);
+            // stopped by TooLateResidual, with a velocity error that is nowhere near nulled: the state stays as it is, below the target
+            bool tooLate = x.R.magnitude < 1.001 * TOO_LATE_RADIUS;
+            if (!tooLate)
+                FinishBurn(ref x, ref tf, phase);
+
             return true;
         }
 
@@ -165,6 +169,14 @@ namespace MechJebLib.HoverslamSimulation
             return VelocityError(y.R, y.V).magnitude - BurnEndDv(_phase, y.M);
         }
 
+        // A burn that starts far too late falls through the ground.  Gravity is a point mass's, so near the body's centre it would
+        // throw the vessel back out, to a residual that is not finite or has the wrong sign.  The burn ends at this radius instead,
+        // in units of the target radius: far below any dip that a burn still ending on the target could make.
+        private const double TOO_LATE_RADIUS = 0.5;
+
+        private double TooLateResidual(IList<double> yin, double t, AbstractIVP i) =>
+            HoverslamLayout.CreateFrom(yin).R.magnitude - TOO_LATE_RADIUS;
+
         // Terminal phase analytical landing: the time dt that the thrust, burning mass as it goes, takes to null the velocity error
         // while the error drifts along itself at driftAlong, from ve ln(m / (m - mdot dt)) - driftAlong dt = |dv|.  Newton's
         // method from the constant-acceleration time, where the left side is already at least |dv|, steps down to the root.
@@ -185,8 +197,15 @@ namespace MechJebLib.HoverslamSimulation
             if (rate <= 0)
                 return;
 
-            // a start that leaves the stage some mass, where the left side is still far above any |dv| inside the window
-            double dt = Math.Min(dvMag / rate, 0.999 * x.M / phase.Mdot);
+            // The most the stage can null, burnt down to a thousandth of its mass.  Far out, where the rotating frame of the target
+            // velocity is fast, a burn can run to that point with more error left: leave the residual alone here too.
+            double dtMax = 0.999 * x.M / phase.Mdot;
+            double dvMax = phase.VexVacuum * Math.Log(1000) - driftAlong * dtMax;
+            if (dvMag > dvMax)
+                return;
+
+            // a start that leaves the stage some mass, where the left side is at least |dv|
+            double dt = Math.Min(dvMag / rate, dtMax);
 
             for (int i = 0; i < 20; i++)
             {
