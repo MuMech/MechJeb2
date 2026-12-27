@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Reflection.Emit;
 using MechJebLib.Control;
 using MechJebLib.Primitives;
 using MechJebLibBindings;
@@ -1105,10 +1106,10 @@ namespace MuMech
                                     //if (p.ShieldedFromAirstream || cs.deploy)
                                     //    continue;
 
-                                    surface.GetPotentialTorque(out Vector3 ctrlTorquePos, out Vector3 ctrlTorqueNeg);
+                                    ControlSurfaceTorque(surface, out Vector3 ctrlTorquePos, out Vector3 ctrlTorqueNeg);
 
                                     TorqueControlSurface.Add(ctrlTorquePos);
-                                    TorqueControlSurface.Add(ctrlTorqueNeg);
+                                    TorqueControlSurface.Add(-ctrlTorqueNeg);
 
                                     if (surface.useExponentialSpeed)
                                     {
@@ -1429,6 +1430,172 @@ namespace MuMech
                     }
                 }
             }
+        }
+
+        // stock keeps these two fields of its control surfaces protected
+        private static readonly Func<ModuleLiftingSurface, Transform> _baseTransform =
+            FieldGetter<ModuleLiftingSurface, Transform>("baseTransform");
+
+        private static readonly Func<ModuleControlSurface, float> _deflectionDirection =
+            FieldGetter<ModuleControlSurface, float>("deflectionDirection");
+
+        // compiled, so that reading a number doesn't box it as FieldInfo.GetValue does
+        private static Func<TOwner, TValue> FieldGetter<TOwner, TValue>(string name)
+        {
+            FieldInfo field  = typeof(TOwner).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var       getter = new DynamicMethod("get_" + name, typeof(TValue), new[] { typeof(TOwner) }, typeof(TOwner), true);
+
+            ILGenerator il = getter.GetILGenerator();
+            il.Emit(OpCodes.Ldarg_0);
+            il.Emit(OpCodes.Ldfld, field);
+            il.Emit(OpCodes.Ret);
+            return (Func<TOwner, TValue>)getter.CreateDelegate(typeof(Func<TOwner, TValue>));
+        }
+
+        // The torque a full command on each axis gives through a control surface (pitch x, roll y, yaw z, magnitudes, kN m), each
+        // axis commanded alone: the moment about the CoM at the angle the surface takes for that command, less the moment at the
+        // angle it has with no command. Stock's ModuleControlSurface.GetPotentialTorque multiplies each axis of the torque by the
+        // lever on that same axis, which gives kN m² and zero for an elevator on the centreline or a rudder on the axis.
+        //
+        // A surface that pushes against the command (a negative authority limiter) counts as zero.
+        private void ControlSurfaceTorque(ModuleControlSurface surface, out Vector3 pos, out Vector3 neg)
+        {
+            // a rotor blade turns with its rotor and has a rule of its own: stock's two signed torques, the second one reversed as
+            // the caller reverses it back
+            if (surface.displaceVelocity)
+            {
+                surface.GetPotentialTorque(out pos, out neg);
+                neg = -neg;
+                return;
+            }
+
+            pos = neg = Vector3.zero;
+            if (surface.part.ShieldedFromAirstream || surface.part.Rigidbody == null)
+                return;
+
+            // GetLiftVector and GetDragVector write these two, which the part's window shows
+            float liftScalar = surface.liftScalar;
+            float dragScalar = surface.dragScalar;
+
+            Transform reference  = Vessel.ReferenceTransform;
+            float     restAngle  = ControlSurfaceAngle(surface, Vector3.zero);
+            Vector3   restMoment = MovingSurfaceMoment(surface, restAngle);
+
+            for (int axis = 0; axis < 3; axis++)
+            {
+                for (int sign = -1; sign <= 1; sign += 2)
+                {
+                    Vector3 command = Vector3.zero;
+                    command[axis] = sign;
+
+                    float angle = ControlSurfaceAngle(surface, command);
+                    // ReSharper disable once CompareOfFloatsByEqualityOperator
+                    if (angle == restAngle)
+                        continue;
+
+                    Vector3 torque = reference.InverseTransformDirection(MovingSurfaceMoment(surface, angle) - restMoment);
+
+                    // a positive command asks for a torque about the minus axis
+                    float helpful = Mathf.Max(-sign * torque[axis], 0);
+                    if (sign > 0)
+                        pos[axis] = helpful;
+                    else
+                        neg[axis] = helpful;
+                }
+            }
+
+            surface.liftScalar = liftScalar;
+            surface.dragScalar = dragScalar;
+        }
+
+        // The angle (deg) stock turns a control surface to for a command (pitch x, roll y, yaw z), once its actuator has arrived:
+        // ModuleControlSurface.FixedCtrlSurfaceUpdate
+        private float ControlSurfaceAngle(ModuleControlSurface surface, Vector3 command)
+        {
+            if (surface is ModuleAeroSurface airbrake)
+                return AirbrakeAngle(airbrake, command);
+
+            Transform reference = Vessel.ReferenceTransform;
+            Transform hinge     = _baseTransform(surface);
+            Vector3   com       = hinge.InverseTransformPoint(Vessel.CurrentCoM);
+
+            var   pitchYaw = new Vector3(surface.ignorePitch ? 0 : command.x, 0, surface.ignoreYaw ? 0 : command.z);
+            float share    = Vector3.Dot(reference.rotation * pitchYaw, hinge.right);
+            if (com.y < 0)
+                share = -share;
+
+            if (!surface.ignoreRoll)
+            {
+                var     comAcross = new Vector3(com.x, 0, com.z);
+                Vector3 nose      = Quaternion.Inverse(hinge.rotation) * reference.up;
+                float   sideways  = 0.5f - 0.5f * Mathf.Abs(Vector3.Dot(comAcross.normalized, nose));
+                float   facing    = Mathf.Sign(Vector3.Dot(hinge.up, reference.up));
+                share -= com.x * sideways * facing * command.y * Mathf.Sign(surface.ctrlSurfaceRange);
+            }
+
+            float direction = _deflectionDirection(surface);
+            float angle     = direction * Mathf.Clamp(share, -1, 1) * surface.ctrlSurfaceRange * surface.authorityLimiter * 0.01f;
+
+            // currentDeployAngle keeps its last value once the surface is retracted
+            if (surface.deploy)
+                angle += surface.currentDeployAngle;
+
+            float limit = 1.5f * surface.ctrlSurfaceRange;
+            return direction * Mathf.Clamp(angle, -limit, limit);
+        }
+
+        // The same for an airbrake, which opens one way only and takes no roll: ModuleAeroSurface.CtrlSurfaceUpdate
+        private float AirbrakeAngle(ModuleAeroSurface airbrake, Vector3 command)
+        {
+            Transform reference = Vessel.ReferenceTransform;
+            Transform hinge     = _baseTransform(airbrake);
+            Vector3   nose      = reference.up;
+
+            var     pitchYaw  = new Vector3(airbrake.ignorePitch ? 0 : command.x, 0, airbrake.ignoreYaw ? 0 : command.z);
+            Vector3 comAcross = Vector3.ProjectOnPlane(Vessel.CurrentCoM - hinge.position, nose);
+            Vector3 helps     = Vector3.Cross(Vector3.Project(hinge.up, -nose), comAcross);
+            float   share     = Mathf.Clamp01(Vector3.Dot(reference.rotation * pitchYaw, helps));
+
+            float angle = share * airbrake.ctrlSurfaceRange * airbrake.aeroAuthorityLimiter * 0.01f;
+            if (airbrake.deploy)
+                angle += airbrake.deployInvert ? -airbrake.aeroDeployAngle : airbrake.aeroDeployAngle;
+
+            float limit = 1.5f * airbrake.ctrlSurfaceRange;
+            return Mathf.Clamp(angle, -limit, limit);
+        }
+
+        // The moment about the CoM (kN m, world axes) of the lift and drag on the moving share of a control surface turned to this
+        // angle: ModuleControlSurface.FixedUpdate. The fixed share doesn't change with the command.
+        private Vector3 MovingSurfaceMoment(ModuleControlSurface surface, float angle)
+        {
+            Part      p     = surface.part;
+            Transform hinge = _baseTransform(surface);
+            Vector3   com   = Vessel.CurrentCoM;
+            float     mach  = (float)p.machNumber;
+
+            double inAir   = p.dynamicPressurekPa * (1 - p.submergedPortion);
+            double inWater = p.submergedDynamicPressurekPa * p.submergedPortion;
+
+            Vector3 velocity = p.Rigidbody.GetPointVelocity(hinge.position) + Krakensbane.GetFrameVelocityV3f();
+            surface.SetupCoefficients(velocity, out Vector3 airflow, out Vector3 normal, out float _, out float _);
+            normal = Quaternion.AngleAxis(angle, hinge.right) * normal;
+
+            // once the surface is turned stock takes the sine's size, on one-sided surfaces too
+            float sine = Vector3.Dot(airflow, normal);
+            float size = Mathf.Abs(sine);
+
+            double  liftPressure = 1000 * (inAir + inWater * p.submergedLiftScalar);
+            Vector3 lift         = surface.GetLiftVector(normal, sine, size, liftPressure, mach) * surface.ctrlSurfaceArea;
+            Vector3 moment       = Vector3.Cross(p.partTransform.TransformPoint(p.CoLOffset) - com, lift);
+
+            if (surface.useInternalDragModel)
+            {
+                double  dragPressure = 1000 * (inAir + inWater * p.submergedDragScalar);
+                Vector3 drag         = surface.GetDragVector(airflow, size, dragPressure, mach) * surface.ctrlSurfaceArea;
+                moment += Vector3.Cross(p.partTransform.TransformPoint(p.CoPOffset) - com, drag);
+            }
+
+            return moment;
         }
 
         [GeneralInfoItem("#MechJeb_Torque", InfoItem.Category.Vessel, showInEditor = true)] //Torque
