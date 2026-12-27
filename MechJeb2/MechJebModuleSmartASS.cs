@@ -182,6 +182,22 @@ namespace MuMech
             return true;
         }
 
+        // the NODE target had a node to steer to on the last tick
+        private bool hadNode;
+
+        // True on the tick when the last node is gone while SmartASS alone steers to it. No node is not enough: KSP adds the saved
+        // nodes some frames after it creates the solver, and NODE can be picked without a node. There is no solver before the
+        // tracking station upgrade or once the vessel is no longer the active one, which deletes no node.
+        private bool NodeDeleted()
+        {
+            PatchedConicSolver solver = Vessel.patchedConicSolver;
+            bool onNode = engaged && target == Target.NODE && solver != null;
+            bool hadNodeBefore = hadNode;
+            hadNode = onNode && solver.maneuverNodes.Count > 0;
+
+            return onNode && hadNodeBefore && !hadNode && !OtherUsersControlAttitude && !AttitudeHeldByOthers();
+        }
+
         /// <summary>The surface heading/pitch/roll or surface velocity rows (with the smooth control row) are shown.</summary>
         internal bool ShowsSurfaceAngles =>
             mode == Mode.SURFACE && (target == Target.SURFACE || target == Target.SURFACE_PROGRADE || target == Target.SURFACE_RETROGRADE);
@@ -362,6 +378,14 @@ namespace MuMech
         public override void OnFixedUpdate()
         {
             base.OnFixedUpdate();
+
+            // The last node deleted, maybe in the middle of its burn (Principia removes it by itself): hold the attitude instead of
+            // letting go of the vessel (#1910). Not in Drive, which doesn't run on rails. The controller is not reset, for the burn.
+            if (NodeDeleted())
+            {
+                target = Target.KILLROT;
+                Engage(false);
+            }
 
             // A lost target or node, or the end of another autopilot, clears every attitude user: SmartASS no longer steers, so it
             // shows OFF instead of a target nothing holds. A target picked without engaging (SURF, which waits for EXECUTE) holds
