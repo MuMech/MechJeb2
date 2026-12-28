@@ -22,12 +22,16 @@ namespace MechJebLib.Functions
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static double HmagFromKeplerian(double mu, double sma, double ecc) => Sqrt(mu * sma * (1 - ecc * ecc));
 
+        /// <summary>
+        ///     Specific angular momentum from the apsides: the apoapsis of a hyperbola is negative, and of a parabola infinite.
+        /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        // FIXME: busted with hyperbolic and NANs.
         public static double HmagFromApsides(double mu, double peR, double apR)
         {
-            (double sma, double ecc) = SmaEccFromApsides(peR, apR);
-            return HmagFromKeplerian(mu, sma, ecc);
+            // remap nonsense to circular orbits, as SmaEccFromApsides does
+            if (apR > 0 && apR < peR)
+                apR = peR;
+            return Sqrt(2 * mu * peR / (1 + peR / apR));
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -218,10 +222,10 @@ namespace MechJebLib.Functions
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static double RadiusFromTrueAnomaly(double mu, V3 r, V3 v, double nu)
         {
-            // FIXME: buggy at ecc = 1.0
-            (double sma, double ecc) = SmaEccFromStateVectors(mu, r, v);
+            // not from the sma, which is infinite for a parabola
+            (double l, double ecc) = SlrEccFromStateVectors(mu, r, v);
 
-            return RadiusFromTrueAnomaly(sma, ecc, nu);
+            return l / (1 + ecc * Cos(nu));
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -251,7 +255,6 @@ namespace MechJebLib.Functions
         /// <summary>
         ///     True Anomaly from the Eccentric Anomaly.
         /// </summary>
-        /// <param name="mu">Gravitational parameter</param>
         /// <param name="ecc">Eccentricity</param>
         /// <param name="eanom">Eccentric Anomaly</param>
         /// <returns>True Anomaly</returns>
@@ -530,39 +533,73 @@ namespace MechJebLib.Functions
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static double TimeToNextPeriapsis(double mu, V3 r, V3 v)
         {
-            (double sma, double ecc, _, _, _, double nu, _) = KeplerianFromStateVectors(mu, r, v);
+            (_, double ecc, _, _, _, double nu, double l) = KeplerianFromStateVectors(mu, r, v);
 
-            double meanMotion = MeanMotion(mu, sma);
+            double time = TimeToTrueAnomaly(mu, l, ecc, nu, 0, true);
+
+            // an open orbit doesn't come round again
+            return ecc >= 1 && time < 0 ? double.NaN : time;
+        }
+
+        // Time since periapsis, negative before it.
+        private static double TimeSincePeriapsis(double mu, double l, double ecc, double nu)
+        {
+            double q = l / (1 + ecc);
+
+            // past the asymptote
+            if (ecc > 1 && !(1 + ecc * Cos(nu) > 0))
+                return double.NaN;
 
             double manom = Angles.MFromNu(nu, ecc);
 
-            // the mean anomaly of an open orbit is not periodic
-            if (ecc >= 1)
-                return manom <= 0 ? -manom / meanMotion : double.NaN;
+            if (ecc == 1)
+                return manom * Sqrt(2 * q * q * q / mu);
 
-            return Clamp2Pi(-manom) / meanMotion;
+            // Close to a parabola 1 - ecc has few good digits left, and both the mean anomaly and the mean motion go to zero with it.
+            // From the same ecc, their errors cancel.  A mean motion from the sma of the state vectors has an error of its own.
+            return manom / MeanMotion(mu, q / (1 - ecc));
         }
 
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static double TimeToNextTrueAnomaly(double mu, double sma, double ecc, double nu1, double nu2)
+        // The time from nu1 to nu2: on an ellipse the next one, or else the last one, and on an open orbit the only one.
+        private static double TimeToTrueAnomaly(double mu, double l, double ecc, double nu1, double nu2, bool next)
         {
-            double meanMotion = MeanMotion(mu, sma);
+            double t1 = TimeSincePeriapsis(mu, l, ecc, nu1);
+            double t2 = TimeSincePeriapsis(mu, l, ecc, nu2);
+            double time = t2 - t1;
 
-            double manom1 = Angles.MFromNu(nu1, ecc);
-            double manom2 = Angles.MFromNu(nu2, ecc);
+            if (ecc >= 1 || (next ? time >= 0 : time <= 0))
+                return time;
 
-            if (ecc < 1)
-                return Clamp2Pi(manom2 - manom1) / meanMotion;
+            double q = l / (1 + ecc);
 
-            return (manom2 - manom1) / meanMotion;
+            // Already there, but for the roundoff of the anomalies and of the times, and that must not turn into a whole period.  The
+            // yardstick is the time scale at periapsis: the period has none of the digits of these times close to a parabola.
+            if (Abs(time) <= 4 * EPS * (Sqrt(q * q * q / mu) + Abs(t1) + Abs(t2)))
+                return 0;
+
+            double period = TAU / MeanMotion(mu, q / (1 - ecc));
+
+            return next ? time + period : time - period;
         }
 
+        /// <summary>
+        ///     The time from true anomaly nu1 to the next nu2.  On an ecc ≥ 1 there is only one, so this is negative if it is past, and
+        ///     NaN beyond the asymptote.  For a parabola, which has no sma, use the state vectors.
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static double TimeToNextTrueAnomaly(double mu, double sma, double ecc, double nu1, double nu2) =>
+            TimeToTrueAnomaly(mu, sma * (1 - ecc * ecc), ecc, nu1, nu2, true);
+
+        /// <summary>
+        ///     The time to the next true anomaly nu2.  On an ecc ≥ 1 there is only one, so this is negative if it is past, and NaN
+        ///     beyond the asymptote.
+        /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static double TimeToNextTrueAnomaly(double mu, V3 r, V3 v, double nu2)
         {
-            (double sma, double ecc, _, _, _, double nu1, _) = KeplerianFromStateVectors(mu, r, v);
+            (_, double ecc, _, _, _, double nu1, double l) = KeplerianFromStateVectors(mu, r, v);
 
-            return TimeToNextTrueAnomaly(mu, sma, ecc, nu1, nu2);
+            return TimeToTrueAnomaly(mu, l, ecc, nu1, nu2, true);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -618,26 +655,24 @@ namespace MechJebLib.Functions
             }
         }
 
+        /// <summary>
+        ///     The time from true anomaly nu1 back to the last nu2, so negative.  On an ecc ≥ 1 there is only one, so this is positive if
+        ///     it is still to come, and NaN beyond the asymptote.  For a parabola, which has no sma, use the state vectors.
+        /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static double TimeToPrevTrueAnomaly(double mu, double sma, double ecc, double nu1, double nu2)
-        {
-            double meanMotion = MeanMotion(mu, sma);
+        public static double TimeToPrevTrueAnomaly(double mu, double sma, double ecc, double nu1, double nu2) =>
+            TimeToTrueAnomaly(mu, sma * (1 - ecc * ecc), ecc, nu1, nu2, false);
 
-            double manom1 = Angles.MFromNu(nu1, ecc);
-            double manom2 = Angles.MFromNu(nu2, ecc);
-
-            if (ecc < 1)
-                return -Clamp2Pi(manom1 - manom2) / meanMotion;
-
-            return (manom2 - manom1) / meanMotion;
-        }
-
+        /// <summary>
+        ///     The time back to the last true anomaly nu2, so negative.  On an ecc ≥ 1 there is only one, so this is positive if it is
+        ///     still to come, and NaN beyond the asymptote.
+        /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static double TimeToPrevTrueAnomaly(double mu, V3 r, V3 v, double nu2)
         {
-            (double sma, double ecc, _, _, _, double nu1, _) = KeplerianFromStateVectors(mu, r, v);
+            (_, double ecc, _, _, _, double nu1, double l) = KeplerianFromStateVectors(mu, r, v);
 
-            return TimeToPrevTrueAnomaly(mu, sma, ecc, nu1, nu2);
+            return TimeToTrueAnomaly(mu, l, ecc, nu1, nu2, false);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -670,7 +705,7 @@ namespace MechJebLib.Functions
         ///     Kepler's Equation for time since periapsis from the Eccentric Anomaly.
         /// </summary>
         /// <param name="mu">Gravitational parameter</param>
-        /// <param name="sma">Semimajor axis</param>
+        /// <param name="sma">Semimajor axis, or the periapsis radius if the eccentricity is 1, as a parabola has no semimajor axis</param>
         /// <param name="ecc">Eccentricity</param>
         /// <param name="eanom">Eccentric Anomaly</param>
         /// <returns>Time of flight</returns>
@@ -783,79 +818,31 @@ namespace MechJebLib.Functions
             return (sma, ecc, inc, lan, argp, nu, l);
         }
 
-        // Danby's method
+        /// <summary>
+        ///     Solves Kepler's equation on any conic.
+        /// </summary>
+        /// <param name="manom">Mean anomaly, which can be any number of revolutions on an ellipse</param>
+        /// <param name="ecc">Eccentricity</param>
+        /// <returns>The eccentric, parabolic or hyperbolic anomaly, and the true anomaly between -π and π</returns>
         public static (double eanom, double nu) AnomaliesFromMean(double manom, double ecc)
         {
-            double xma = manom - TAU * Truncate(manom / TAU);
-            double eanom, nu;
-
-            if (ecc == 0)
-            {
-                eanom = nu = xma;
-                return (eanom, nu);
-            }
-
-            if (ecc < 1) // elliptic initial guess
-                eanom = xma + 0.85 * Sign(Sin(xma)) * ecc;
-            else // hyperbolic initial guess
-                eanom = Log(2 * xma / ecc + 1.8);
-
-            int n = 0;
-
-            while (true)
-            {
-                double s, c, f, fp, fpp, fppp;
-
-                if (ecc < 1)
-                {
-                    // elliptic orbit
-                    s = ecc * Sin(eanom);
-                    c = ecc * Cos(eanom);
-                    f = eanom - s - xma;
-                    fp = 1 - c;
-                    fpp = s;
-                    fppp = c;
-                }
-                else
-                {
-                    // hyperbolic orbit
-                    s = ecc * Sinh(eanom);
-                    c = ecc * Cosh(eanom);
-                    f = s - eanom - xma;
-                    fp = c - 1;
-                    fpp = s;
-                    fppp = c;
-                }
-
-                if (Abs(f) <= EPS || ++n > 20)
-                    break;
-
-                // update eccentric anomaly
-                double delta = -f / fp;
-                double deltastar = -f / (fp + 0.5 * delta * fpp);
-                double deltak = -f / (fp + 0.5 * deltastar * fpp + deltastar * deltastar * fppp / 6);
-                eanom += deltak;
-            }
-
-            // compute true anomaly
-            double sta, cta;
+            double anom;
 
             if (ecc < 1)
             {
-                // elliptic
-                sta = Sqrt(1 - ecc * ecc) * Sin(eanom);
-                cta = Cos(eanom) - ecc;
+                // unlike ClampPi, this is exact: close to a parabola a tiny mean anomaly is a long way from the periapsis
+                anom = Angles.EFromM(IEEERemainder(manom, TAU), ecc);
+                return (anom, Angles.NuFromE(anom, ecc));
             }
-            else
+
+            if (ecc > 1)
             {
-                // hyperbolic
-                sta = Sqrt(ecc * ecc - 1) * Sinh(eanom);
-                cta = ecc - Cosh(eanom);
+                anom = Angles.FFromM(manom, ecc);
+                return (anom, Angles.NuFromF(anom, ecc));
             }
 
-            nu = Atan2(sta, cta);
-
-            return (eanom, nu);
+            anom = Angles.DFromM(manom);
+            return (anom, Angles.NuFromD(anom));
         }
 
         public static (V3 vNeg, V3 vPos, V3 r, double dt) SingleImpulseHyperbolicBurn(double mu, V3 r0, V3 v0, V3 vInf, bool debug = false) =>
