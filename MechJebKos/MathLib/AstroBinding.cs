@@ -260,9 +260,7 @@ namespace MuMech.MechJebKos
             Number("RADIUSFROMTRUEANOMALY(mu, r, v, nu)", a =>
                 {
                     (double mu, V3 r, V3 v, double nu) = OrbitAndTrueAnomaly(a);
-                    // not Astro.RadiusFromTrueAnomaly, which goes through the SMA and is wrong for a parabola
-                    (double l, double ecc) = Astro.SlrEccFromStateVectors(mu, r, v);
-                    return l / (1 + ecc * Math.Cos(nu));
+                    return Astro.RadiusFromTrueAnomaly(mu, r, v, nu);
                 },
                 "Radius (m) of the orbit at a true anomaly in degrees.");
 
@@ -413,12 +411,10 @@ namespace MuMech.MechJebKos
             return MathLib.ToRaw(Astro.VelocityForInclination(a.Position("r"), a.NonNegative("speed"), a.Angle("inc")));
         }
 
-        // Kepler's equation. Not Astro.AnomaliesFromMean, which is wrong for most hyperbolic mean anomalies.
         private static double TrueFromMean(double manom, double ecc)
         {
-            if (ecc < 1)
-                return Clamp2Pi(Angles.NuFromE(Angles.EFromM(ClampPi(manom), ecc), ecc));
-            return ecc > 1 ? Angles.NuFromF(Angles.FFromM(manom, ecc), ecc) : Angles.NuFromD(Angles.DFromM(manom));
+            (_, double nu) = Astro.AnomaliesFromMean(manom, ecc);
+            return ecc < 1 ? Clamp2Pi(nu) : nu;
         }
 
         private static double MeanFromTrue(double nu, double ecc)

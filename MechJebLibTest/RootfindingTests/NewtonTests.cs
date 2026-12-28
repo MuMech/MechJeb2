@@ -140,5 +140,74 @@ namespace MechJebLibTest.RootfindingTests
             x.ShouldEqual(-1.7692923542386314);
             F5(x, null).ShouldBeZero(1e-15);
         }
+
+        [Fact]
+        private void MultipleRootAtTheMidpoint()
+        {
+            // the function and its derivative are both exactly zero at the first point tried
+            Assert.Equal(0, Newton.Solve(F1, DF1, -1.0, 1.0, null));
+        }
+
+        // Kepler's equation has a long flat stretch at E = 0 as ecc goes to 1
+        private static double Kepler(double E, double ecc, double M)  => E - ecc * Sin(E) - M;
+        private static double DKepler(double E, double ecc, double M) => 1 - ecc * Cos(E);
+
+        [Fact]
+        private void StopsWhenTheBracketCanNotShrink()
+        {
+            // roundoff keeps these from an exact zero, and the last bisection rounds to the same end of the bracket each time
+            foreach ((double ecc, double M) in new[] { (0.05, 2.3), (0.12, 2.9), (0.13, 2.2), (0.13, 2.8), (0.99, 2.2) })
+            {
+                double E = Newton.Solve((x, _) => Kepler(x, ecc, M), (x, _) => DKepler(x, ecc, M), 0, PI, null);
+                Kepler(E, ecc, M).ShouldBeZero(1e-15);
+            }
+        }
+
+        [Fact]
+        private void KeplerSweep()
+        {
+            for (int i = 0; i <= 60; i++)
+            {
+                double ecc = 1 - Pow(10, -0.2 * i);
+
+                for (double M = 0.01; M < PI; M += 0.01)
+                {
+                    double E = Newton.Solve((x, _) => Kepler(x, ecc, M), (x, _) => DKepler(x, ecc, M), 0, PI, null);
+                    Kepler(E, ecc, M).ShouldBeZero(2e-15);
+                }
+            }
+        }
+
+        [Fact]
+        private void AnyGuessConverges()
+        {
+            // plain newton goes back and forth between 0 and 1 from here
+            Newton.Solve(F5, DF5, -3, 3, null, guess: 0).ShouldEqual(-1.7692923542386314);
+            Newton.Solve(F5, DF5, -3, 3, null, guess: 1).ShouldEqual(-1.7692923542386314);
+
+            // the derivative at 0 is 1e-12, which sends plain newton out to 2e12, and the last two are outside of the bounds
+            const double ecc = 1 - 1e-12;
+            foreach (double guess in new[] { 0, 1e-9, 1, PI, -1e9, 1e9 })
+            {
+                double E = Newton.Solve((x, _) => Kepler(x, ecc, 2), (x, _) => DKepler(x, ecc, 2), 0, PI, null, guess: guess);
+                Kepler(E, ecc, 2).ShouldBeZero(1e-15);
+            }
+        }
+
+        [Fact]
+        private void StartsFromTheGuess()
+        {
+            double? first = null;
+
+            // the bounds are tried before it
+            double x = Newton.Solve((y, _) =>
+            {
+                if (y != 0 && y != 3) first ??= y;
+                return F2(y, null);
+            }, DF2, 0, 3, null, guess: 2.5);
+
+            Assert.Equal(2.5, first);
+            x.ShouldEqual(1 + Sqrt(2), 1e-15);
+        }
     }
 }
