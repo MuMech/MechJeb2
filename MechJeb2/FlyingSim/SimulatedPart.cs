@@ -98,7 +98,7 @@ namespace MuMech
         {
             foreach (AttachNode node in p.attachNodes)
             {
-                if (node?.attachedPart == null || !node.attachedPart.IsDecoupledInStage(dropStage))
+                if (node?.attachedPart == null || !node.attachedPart.IsDecoupledByStage(dropStage))
                     continue;
 
                 Vector3 direction = node.orientation.normalized;
@@ -241,7 +241,7 @@ namespace MuMech
                 return null;
             if (!(p.bodyLiftOnlyProvider is ModuleLiftingSurface module) || module.part == null)
                 return null;
-            if (dropStage >= 0 && module.part.IsDecoupledInStage(dropStage))
+            if (dropStage >= 0 && module.part.IsDecoupledByStage(dropStage))
                 return null;
 
             // the centre of mass only matters for a control surface

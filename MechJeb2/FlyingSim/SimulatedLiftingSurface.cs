@@ -120,7 +120,7 @@ namespace MuMech
         /// <param name="module">The surface. Main thread only</param>
         /// <param name="curves">The simulation's own curves</param>
         /// <param name="centerOfMass">Of what is simulated, in the vessel's frame</param>
-        /// <param name="dropStage">The stage that goes before the simulation starts, or -1</param>
+        /// <param name="dropStage">The last stage that goes before the simulation starts, or -1</param>
         /// <param name="surface">The surface to simulate</param>
         public static bool TryMake(ModuleLiftingSurface module, ReentrySimulation.SimCurves curves, Vector3d centerOfMass, int dropStage,
             out SimulatedLiftingSurface surface)
@@ -142,7 +142,7 @@ namespace MuMech
             if (cover == null)
                 return false;
 
-            bool goes = dropStage >= 0 && cover.IsDecoupledInStage(dropStage);
+            bool goes = dropStage >= 0 && cover.IsDecoupledByStage(dropStage);
             return !goes;
         }
 

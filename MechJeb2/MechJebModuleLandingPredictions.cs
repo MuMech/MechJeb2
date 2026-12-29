@@ -486,6 +486,17 @@ namespace MuMech
         }
 
         /// <summary>
+        ///     The whole vessel's shape in FAR at the current body, which shares its answers with the landing's simulations. Null when there is
+        ///     none: without FAR, while FAR is working it out, and when FAR can't be used. The hoverslam then goes on with the estimate from
+        ///     stock's drag cubes, where the landing waits for FAR: an approximate plan is better than a late one.
+        /// </summary>
+        internal FARShape WholeVesselFARShape()
+        {
+            _farShape.TryGet(Vessel, MainBody, out FARShape shape);
+            return shape;
+        }
+
+        /// <summary>
         ///     FAR is installed, but can't be used for this vessel: the simulations estimate its aerodynamics from stock's drag cubes, with a
         ///     small part of the lift it has in FAR and nothing of what turns it.
         /// </summary>

@@ -200,6 +200,9 @@ namespace MechJebLibBindings
 
         public static bool IsLaunchClamp(Part p) => p.FindModuleImplementing<LaunchClamp>() != null;
 
+        /// <summary>
+        ///     The stage decouples it, alone or with a part it hangs from. <see cref="NextStageThatDecouples" /> has the same rules.
+        /// </summary>
         public static bool IsDecoupledInStage(Part p, int stage)
         {
             if (((IsUnfiredDecoupler(p, out Part? decoupledPart) && p == decoupledPart) || IsLaunchClamp(p)) && p.inverseStage == stage) return true;
@@ -207,5 +210,30 @@ namespace MechJebLibBindings
             if (IsUnfiredDecoupler(p.parent, out decoupledPart) && p == decoupledPart && p.parent.inverseStage == stage) return true;
             return IsDecoupledInStage(p.parent, stage);
         }
+
+        /// <summary>
+        ///     The first of the stages to come that decouples it, alone or with a part it hangs from; -1 when none does. The rules are
+        ///     those of <see cref="IsDecoupledInStage" />.
+        /// </summary>
+        public static int NextStageThatDecouples(Part p)
+        {
+            int next = -1;
+            for (Part part = p; part != null; part = part.parent)
+            {
+                // a decoupler releases either itself or the part on the other side of it, and keeps the rest
+                bool releasesItself = IsUnfiredDecoupler(part, out Part? released) && released == part;
+                if (releasesItself || IsLaunchClamp(part))
+                    next = Math.Max(next, StageToCome(part));
+
+                bool parentReleasesIt = part.parent != null && IsUnfiredDecoupler(part.parent, out released) && released == part;
+                if (parentReleasesIt)
+                    next = Math.Max(next, StageToCome(part.parent));
+            }
+
+            return next;
+        }
+
+        // the stage that activates the part, -1 when the vessel is already past it
+        private static int StageToCome(Part p) => p.inverseStage < p.vessel.currentStage ? p.inverseStage : -1;
     }
 }
