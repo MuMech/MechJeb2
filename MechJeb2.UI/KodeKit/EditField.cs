@@ -638,24 +638,8 @@ namespace KodeKit
         static void Align(TMP_Text text, int horizontal)
         {
             if (text == null) return;
-            SetAlignment(text, (TextAlignmentOptions)(((int)text.alignment & ~HorizontalBits) | horizontal));
+            text.alignment = (TextAlignmentOptions)(((int)text.alignment & ~HorizontalBits) | horizontal);
         }
-
-        /// <summary>
-        /// Sets a text's alignment so that it stays when the text wakes later. A TMP text made under an inactive object (a window or a
-        /// panel built hidden) wakes on its first activation, and TMP then reads its alignment as a value of TMP's old enum
-        /// (<c>TMP_Text.LoadDefaultSettings</c>): every value set before comes out TopLeft. Marked as converted already, it keeps the one set.
-        /// </summary>
-        internal static void SetAlignment(TMP_Text text, TextAlignmentOptions alignment)
-        {
-            alignmentConverted?.SetValue(text, True);
-            text.alignment = alignment;
-        }
-
-        // TMP_Text's "alignment already in the new enum" flag, protected in TMP; boxed once
-        static readonly FieldInfo alignmentConverted =
-            typeof(TMP_Text).GetField("m_isAlignmentEnumConverted", BindingFlags.NonPublic | BindingFlags.Instance);
-        static readonly object True = true;
 
         static bool Selected(GameObject go)
         {
@@ -702,8 +686,8 @@ namespace KodeKit
             field.lineType = TMP_InputField.LineType.MultiLineNewline;
             field.textComponent.enableWordWrapping = true;
             // from the top left, as a text is read
-            SetAlignment(field.textComponent, TextAlignmentOptions.TopLeft);
-            if (field.placeholder is TMP_Text placeholder) SetAlignment(placeholder, TextAlignmentOptions.TopLeft);
+            field.textComponent.alignment = TextAlignmentOptions.TopLeft;
+            if (field.placeholder is TMP_Text placeholder) placeholder.alignment = TextAlignmentOptions.TopLeft;
             focus.SetRows(lines);
 
             // a line break is typed in unless it is the Enter of Ctrl+Enter (that chord commits) or the field has its lines; a paste

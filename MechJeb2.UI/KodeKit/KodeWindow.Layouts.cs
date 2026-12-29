@@ -680,8 +680,8 @@ namespace KodeKit
             // the field is the stepper's: it has the stepper's name
             LabelPart(fieldModel, target);
             // a number centred between - and + (FieldKind.Centred), in the middle of the stepper's box, which is taller than the text
-            EditFields.SetAlignment(field.textComponent, TextAlignmentOptions.Center);
-            EditFields.SetAlignment((TMP_Text)field.placeholder, TextAlignmentOptions.Center);
+            field.textComponent.alignment = TextAlignmentOptions.Center;
+            ((TMP_Text)field.placeholder).alignment = TextAlignmentOptions.Center;
             UIButton inc = StepButton(box, "+", () => made.PressButton(1, Modifiers(), Pointer), repeat, target, out StyledPart incPart);
             // while the field has the keyboard (and KodeKit's keyboard lock: these keys don't reach KSP), Up/Down nudge
             field.gameObject.AddComponent<StepperKeys>().Init(made, field, () => made.Text);
