@@ -1,3 +1,4 @@
+using System.Reflection;
 using TMPro;
 using UnityEngine;
 
@@ -13,7 +14,20 @@ namespace KodeUI
             tmpText = gameObject.AddComponent<TextMeshProUGUI>();
             // TMP's glyph quads are tight: under MSAA their edges dim the stems of i and l
             tmpText.extraPadding = true;
+            KeepAlignment(tmpText);
         }
+
+        /// <summary>
+        /// Lets the text keep the alignment it is given while hidden. A text made under an inactive object (a window or a panel built
+        /// hidden) wakes when it is first shown, and TMP then reads its alignment as a value of TMP's old enum
+        /// (<c>TMP_Text.LoadDefaultSettings</c>), which turns every alignment into TopLeft. A text marked as converted keeps its own.
+        /// </summary>
+        static void KeepAlignment(TMP_Text text) => alignmentConverted?.SetValue(text, True);
+
+        // TMP_Text's "alignment already in the new enum" flag, protected in TMP; boxed once
+        static readonly FieldInfo alignmentConverted =
+            typeof(TMP_Text).GetField("m_isAlignmentEnumConverted", BindingFlags.NonPublic | BindingFlags.Instance);
+        static readonly object True = true;
 
         public UIText Text(string text)
         {
