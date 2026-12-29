@@ -1,6 +1,7 @@
 #nullable enable
 
 using MechJebLib.Control;
+using MechJebLibBindings;
 using UnityEngine;
 using static MechJebLib.Utils.Statics;
 
@@ -125,10 +126,47 @@ namespace MuMech
 
         private void UpdateAdjV() => _adjV = VesselState.SurfaceVelocity + Core.Hoverslam.FinalDescentSpeed * VesselState.Up;
 
-        // tested on what INERTIAL_COT turns onto the ignition attitude: the thrust line, or the control forward with differential throttle
-        private bool AlignedForBurn() =>
-            SafeAcos(Vector3d.Dot(Core.Thrust.DifferentialThrottle ? VesselState.Forward : VesselState.ThrustAxis, Core.Hoverslam.IgnitionAttitude)) < Deg2Rad(1) &&
-            Vessel.angularVelocity.magnitude < 0.001;
+        private bool FallsThroughTheAir =>
+            MainBody.atmosphere && VesselState.AltitudeASL < MainBody.atmosphereDepth && VesselState.SpeedVertical < 0;
+
+        // how long before the ignition a coast through the air turns to the ignition attitude
+        private const double AIR_TURN_TIME = 10;
+
+        // Through the air the vessel coasts tail first along the airflow: the ignition attitude is fixed in space, and until shortly
+        // before the ignition it can be far off it.
+        private bool CoastsAlongTheAirflow => FallsThroughTheAir && Core.Hoverslam.IgnitionCountdown > IgnitionLead + AIR_TURN_TIME;
+
+        private void HoldCoastAttitude()
+        {
+            if (CoastsAlongTheAirflow)
+                Core.Attitude.AttitudeTo(Vector3d.back, AttitudeReference.SURFACE_VELOCITY, this);
+            else
+                Core.Attitude.AttitudeTo(Core.Hoverslam.IgnitionAttitude, AttitudeReference.INERTIAL_COT, this);
+        }
+
+        // the air never lets the vessel rest
+        private const double AIRFLOW_ALIGNED_DEGREES = 5;
+
+        private bool AlignedForBurn()
+        {
+            if (CoastsAlongTheAirflow)
+                return Vector3d.Angle(VesselState.Forward, -VesselState.SurfaceVelocity) < AIRFLOW_ALIGNED_DEGREES;
+
+            // what INERTIAL_COT turns onto the ignition attitude: the thrust line, or the control forward with differential throttle
+            Vector3d pointing = Core.Thrust.DifferentialThrottle ? VesselState.Forward : VesselState.ThrustAxis;
+            double offTheIgnitionAttitude = SafeAcos(Vector3d.Dot(pointing, Core.Hoverslam.IgnitionAttitude));
+            return offTheIgnitionAttitude < Deg2Rad(1) && Vessel.angularVelocity.magnitude < 0.001;
+        }
+
+        // how far ahead of its plan, in seconds, a burning vessel goes back to the coast
+        private const double COAST_AGAIN_LEAD = 5;
+
+        // High up and well ahead of the plan, burning on would fly the vessel down on its engine: the plan has time to fall first. The
+        // burn started with the countdown over, so a countdown now is from a run since then. Not with RealFuels, whose engines may
+        // have no ignition left for the next burn.
+        private bool CanCoastAgain() =>
+            Core.Hoverslam.IgnitionCountdown > IgnitionLead + COAST_AGAIN_LEAD && VesselState.AltitudeTrue > BurnSteerHeight &&
+            VesselState.SpeedVertical < 0 && !ReflectionUtils.IsLoadedRealFuels;
 
         // how long the vertical phase's braking law allows for the throttle and the engines to respond: it brakes as if the ground
         // were that many seconds of descent nearer
@@ -153,6 +191,13 @@ namespace MuMech
             return (vs * vs - vf * vf) / VerticalBrakingHeight() >= vfm * vfm / Core.Hoverslam.VerticalAltitude;
         }
 
+        // The air alone brakes the vessel to the final descent speed: the burn is over before it starts, and its velocity error points at
+        // the ground.
+        private bool BrakedByTheAir() => FallsThroughTheAir && VesselState.SpeedSurface <= Core.Hoverslam.FinalDescentSpeed;
+
+        // the burn has nulled it, and pushes it the other way
+        private bool VelocityErrorTurnedOver() => !double.IsNaN(_lastAdjV[0]) && Vector3d.Angle(_lastAdjV, _adjV) > 10.0;
+
         private State DetermineState(State desired)
         {
             // Once burning, the autopilot flies without the simulation. The simulation stops and resets IgnitionUT when the
@@ -168,10 +213,14 @@ namespace MuMech
             double countdown = Core.Hoverslam.IgnitionCountdown;
             if ((desired == State.Coast || desired == State.Align) && IsFinite(countdown) && countdown <= Time.fixedDeltaTime + IgnitionLead)
                 desired = State.Burn;
-            if (desired == State.Burn && (!double.IsNaN(_lastAdjV[0]) && Vector3d.Angle(_lastAdjV, _adjV) > 10.0 || VerticalPhaseDue()))
+            if (desired == State.Burn && (VelocityErrorTurnedOver() || VerticalPhaseDue() || BrakedByTheAir()))
                 desired = State.Vertical;
             if (desired == State.Burn || desired == State.Vertical)
             {
+                // the coast's warp has to wait until the vessel points the right way
+                if (CanCoastAgain())
+                    return State.Align;
+
                 // a burn that starts on the way up, before the apoapsis, has not stopped a descent until there was one
                 if (Vector3d.Dot(VesselState.SurfaceVelocity, VesselState.Up) < 0.0)
                     _descended = true;
@@ -229,14 +278,14 @@ namespace MuMech
 
         private void TickAligning()
         {
-            Core.Attitude.AttitudeTo(Core.Hoverslam.IgnitionAttitude, AttitudeReference.INERTIAL_COT, this);
+            HoldCoastAttitude();
             if (!MuUtils.PhysicsRunning() && VesselState.Time + TimeWarp.fixedDeltaTime > Core.Hoverslam.IgnitionUT)
                 Core.Warp.MinimumWarp(true);
         }
 
         private void TickCoast()
         {
-            Core.Attitude.AttitudeTo(Core.Hoverslam.IgnitionAttitude, AttitudeReference.INERTIAL_COT, this);
+            HoldCoastAttitude();
             // the burn starts IgnitionLead before the ignition time, and the warp has to be over by then
             if (AutoWarp)
             {
@@ -258,7 +307,7 @@ namespace MuMech
             if (_warping || !MuUtils.PhysicsRunning())
                 Core.Warp.MinimumWarp(true);
             _warping = false;
-            _burnThrottle = Core.Hoverslam.PlannedThrottle;
+            _burnThrottle = Core.Hoverslam.TooLate ? 1 : Core.Hoverslam.PlannedThrottle;
             _burnRuns = Core.Hoverslam.RunsPublished;
             Core.Thrust.TargetThrottle = (float)_burnThrottle;
         }
@@ -272,9 +321,9 @@ namespace MuMech
 
         // The plan burns at PlannedThrottle. Each run the simulation publishes during the burn re-plans from the vessel's state: its
         // ignition against that state's time says how far the vessel is ahead of the plan or behind it, and the throttle follows
-        // that, between 1 and as far below the plan as the reserve is above it. With no reserve (throttle-locked engines, or
-        // the reserve set to 0) the burn is at full throttle. Low down the runs plan less than the vertical phase's height away, so
-        // the throttle stays as it was.
+        // that, between 1 and as far below the plan as the reserve is above it. A run that is too late has no ignition to compare: full
+        // throttle. With no reserve (throttle-locked engines, or the reserve set to 0) the burn is at full throttle. Low down the runs
+        // plan less than the vertical phase's height away, so the throttle stays as it was.
         private void TickBurn()
         {
             double f = Core.Hoverslam.PlannedThrottle;
@@ -283,7 +332,9 @@ namespace MuMech
                 _burnRuns = Core.Hoverslam.RunsPublished;
                 bool runsValid = VesselState.AltitudeTrue > BurnSteerHeight;
                 double lead = Core.Hoverslam.PlanLead;
-                if (f < 1 && IsFinite(lead) && runsValid)
+                if (Core.Hoverslam.TooLate && runsValid)
+                    _burnThrottle = 1;
+                else if (f < 1 && IsFinite(lead) && runsValid)
                     _burnThrottle = Clamp(f - BURN_LEAD_GAIN * lead, 2 * f - 1, 1);
                 // too low for the runs: the last steering stays, and BurnSteerFade takes it out
                 if (runsValid) UpdateBurnSteering(f >= 1);
@@ -408,6 +459,10 @@ namespace MuMech
             return wanted * Clamp01((alt - VERTICAL_STEER_FADE_BOTTOM) / (VERTICAL_STEER_FADE_TOP - VERTICAL_STEER_FADE_BOTTOM));
         }
 
+        // The share of the most thrust, for a braking without drag, from which the vertical phase counts less and less on the drag, down
+        // to none at full thrust. The drag fades as the vessel slows down, and the engines then have to give the whole braking.
+        private const double VERTICAL_DRAG_MAX_LOAD = 0.9;
+
         private void TickFinalDescent()
         {
             double v2 = VesselState.SurfaceVelocity.sqrMagnitude;
@@ -415,7 +470,13 @@ namespace MuMech
             double h = VerticalBrakingHeight();
             double vf = TouchdownSpeed;
 
-            double accel = g + 0.5 * (v2 - vf * vf) / h;
+            double braking = 0.5 * (v2 - vf * vf) / h;
+            double needed = g + braking;
+
+            // With the drag on top of a full braking thrust, a long vertical phase would slow down far too early and hang on its engines.
+            double load = needed / VesselState.MaxThrustAcceleration;
+            double dragShare = Clamp01((1 - load) / (1 - VERTICAL_DRAG_MAX_LOAD));
+            double accel = needed - dragShare * VesselState.DragAcceleration;
 
             if (Vector3d.Dot(VesselState.SurfaceVelocity, VesselState.Up) >= -1.0)
             {
