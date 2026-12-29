@@ -26,6 +26,9 @@ namespace MechJebLib.HoverslamSimulation
 
             private readonly List<Phase> _phases = new List<Phase>();
 
+            // one for each phase
+            private readonly List<Lazy<HoverslamAerodynamics>?> _aerodynamics = new List<Lazy<HoverslamAerodynamics>?>();
+
             public HoverslamSimulationManager(bool debug = true)
             {
                 _debug = debug;
@@ -46,6 +49,7 @@ namespace MechJebLib.HoverslamSimulation
                     phase.Dispose();
 
                 _phases.Clear();
+                _aerodynamics.Clear();
 
                 return this;
             }
@@ -80,6 +84,12 @@ namespace MechJebLib.HoverslamSimulation
                 }
 
                 _phases.Clear();
+
+                simulation._aerodynamics.Clear();
+                // AddRange allocates on .NET Framework
+                foreach (Lazy<HoverslamAerodynamics>? aerodynamics in _aerodynamics)
+                    simulation._aerodynamics.Add(aerodynamics);
+                _aerodynamics.Clear();
             }
 
             public HoverslamSimulationManager Initial(V3 r0, V3 v0, double t0, double mu, V3 w)
@@ -96,22 +106,36 @@ namespace MechJebLib.HoverslamSimulation
                 return this;
             }
 
-            public HoverslamSimulationManager AddStage(double m0, double mf, double thrust, double isp, int kspStage, int mjPhase)
+            /// <param name="m0">The mass at the start</param>
+            /// <param name="mf">The mass at the end</param>
+            /// <param name="thrust">In vacuum</param>
+            /// <param name="isp">In vacuum</param>
+            /// <param name="kspStage">The stage in KSP</param>
+            /// <param name="mjPhase">The phase of the fuel flow simulation</param>
+            /// <param name="aerodynamics">
+            ///     What the air does to the vessel in this stage, null in vacuum. Every phase of a landing has one, or none has. It is worked
+            ///     out on the simulation's thread, and only for a stage the landing flies.
+            /// </param>
+            public HoverslamSimulationManager AddStage(double m0, double mf, double thrust, double isp, int kspStage, int mjPhase,
+                Lazy<HoverslamAerodynamics>? aerodynamics = null)
             {
                 if (_debug)
                     PrintDebug($"[MechJebLib.HoverslamSimulationBuilder] AddStage({m0}, {mf}, {thrust}, {isp}, {kspStage}, {mjPhase})");
 
                 _phases.Add(Phase.NewStage(m0, mf, thrust, isp, kspStage, mjPhase));
+                _aerodynamics.Add(aerodynamics);
 
                 return this;
             }
 
-            public HoverslamSimulationManager AddCoast(double m0, double mf, double ct, int kspStage, int mjPhase)
+            public HoverslamSimulationManager AddCoast(double m0, double mf, double ct, int kspStage, int mjPhase,
+                Lazy<HoverslamAerodynamics>? aerodynamics = null)
             {
                 if (_debug)
                     PrintDebug($"[MechJebLib.HoverslamSimulationBuilder] AddCoast({m0}, {ct}, {kspStage}, {mjPhase})");
 
                 _phases.Add(Phase.NewCoast(m0, m0, ct, ct, kspStage, mjPhase));
+                _aerodynamics.Add(aerodynamics);
 
                 return this;
             }
