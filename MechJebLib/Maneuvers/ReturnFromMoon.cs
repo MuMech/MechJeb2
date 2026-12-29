@@ -90,14 +90,14 @@ namespace MechJebLib.Maneuvers
             DualV3 vSoiPos = new DualV3(x[4], x[5], x[6]).sph2cart; // moon scaled
 
             // All moon scaled
-            (DualV3 rBurn, DualV3 vNeg) = Shepperd.Solve(1.0, tBurn, _r0, _v0);
+            (DualV3 rBurn, DualV3 vNeg) = RussellKepler.Solve(1.0, tBurn, _r0, _v0);
 
             (DualV3 vPos, DualV3 vSoiNeg) = Russell.Solve(1.0, rBurn, rSoi, tCoast, _direction);
             DualV3 dv1 = vPos - vNeg;
             DualV3 dv2 = vSoiPos - vSoiNeg;
 
             // All planet scaled
-            (DualV3 moonRsoi, DualV3 moonVsoi) = Shepperd.Solve(1.0, (tBurn + tCoast) / _moonToPlanetScale.TimeScale, _moonR0, _moonV0);
+            (DualV3 moonRsoi, DualV3 moonVsoi) = RussellKepler.Solve(1.0, (tBurn + tCoast) / _moonToPlanetScale.TimeScale, _moonR0, _moonV0);
             DualV3 rsoiPlanet = rSoi / _moonToPlanetScale.LengthScale + moonRsoi;
             DualV3 vsoiPlanet = vSoiPos / _moonToPlanetScale.VelocityScale + moonVsoi;
 
@@ -126,7 +126,7 @@ namespace MechJebLib.Maneuvers
             {
                 Print($"{tSoi}");
                 // propagate moon forward to guessed t_soi time
-                (V3 moonRsoi, V3 moonVsoi) = Shepperd.Solve(1.0, tSoi, _moonR0, _moonV0);
+                (V3 moonRsoi, V3 moonVsoi) = RussellKepler.Solve(1.0, tSoi, _moonR0, _moonV0);
                 // get sma of the transfer orbit
                 double sma = Astro.SmaFromApsides(_peR, moonRsoi.magnitude);
                 // calcuate the earth interface state vectors
@@ -148,7 +148,7 @@ namespace MechJebLib.Maneuvers
                 }
 
                 // find the state vectors at the SOI and use that to construct the vinf approximation
-                (V3 rSoiPlanet, V3 vSoiPlanet) = Shepperd.Solve(1.0, tFictitious, moonRsoi, vApo);
+                (V3 rSoiPlanet, V3 vSoiPlanet) = RussellKepler.Solve(1.0, tFictitious, moonRsoi, vApo);
                 rSoi = rSoiPlanet - moonRsoi;
                 vSoi = vSoiPlanet - moonVsoi;
 

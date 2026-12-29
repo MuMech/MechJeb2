@@ -1828,7 +1828,7 @@ namespace MechJebLib.PSG
                     break;
                 case CoastLeg.ENTRY:
                     _legEnd = _in.Met + entry - WARP_MARGIN;
-                    (V3 r, V3 v) = Shepperd.Solve(solution.Mu, entry, _in.R, _in.V);
+                    (V3 r, V3 v) = RussellKepler.Solve(solution.Mu, entry, _in.R, _in.V);
                     _inertial = solution.Aero.SurfaceVelocity(r, v).normalized;
                     break;
                 default:

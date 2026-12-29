@@ -94,9 +94,9 @@ namespace MechJebLib.Maneuvers
             DualV3 vsoi = vsoiSph.sph2cart;
 
             // propagate initial orbit to burn
-            (DualV3 r0Burn, DualV3 v0Burn) = Shepperd.Solve(1.0, dt1, _r0, _v0);
+            (DualV3 r0Burn, DualV3 v0Burn) = RussellKepler.Solve(1.0, dt1, _r0, _v0);
             // propagate celestial to soi intercept time
-            (DualV3 rf1, DualV3 vf1) = Shepperd.Solve(1.0, dt1 + dt2, _r1, _v1);
+            (DualV3 rf1, DualV3 vf1) = RussellKepler.Solve(1.0, dt1 + dt2, _r1, _v1);
 
             // convert soi intercept to central-body coordinates
             DualV3 rsoi2 = rf1 + rsoi;
@@ -154,8 +154,8 @@ namespace MechJebLib.Maneuvers
             x0[0] = 0;
             x0[1] = tsoi / _planetScale.TimeScale;
 
-            (V3 rsoi2, V3 vsoi2) = Shepperd.Solve(1.0, x0[1], _r0, _v0);
-            (V3 rf1, V3 vf1) = Shepperd.Solve(1.0, x0[1], _r1, _v1);
+            (V3 rsoi2, V3 vsoi2) = RussellKepler.Solve(1.0, x0[1], _r0, _v0);
+            (V3 rf1, V3 vf1) = RussellKepler.Solve(1.0, x0[1], _r1, _v1);
 
             V3 rsoi = rsoi2 - rf1;
             V3 vsoi = vsoi2 - vf1;

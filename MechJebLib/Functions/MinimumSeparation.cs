@@ -189,8 +189,8 @@ namespace MechJebLib.Functions
 
         internal static Sample Evaluate(double mu, V3 ra, V3 va, V3 rb, V3 vb, double t)
         {
-            (V3 raf, V3 vaf) = Shepperd.Solve(mu, t, ra, va);
-            (V3 rbf, V3 vbf) = Shepperd.Solve(mu, t, rb, vb);
+            (V3 raf, V3 vaf) = RussellKepler.Solve(mu, t, ra, va);
+            (V3 rbf, V3 vbf) = RussellKepler.Solve(mu, t, rb, vb);
 
             (V3 aa, V3 ja) = AccelerationAndJerk(mu, raf, vaf);
             (V3 ab, V3 jb) = AccelerationAndJerk(mu, rbf, vbf);

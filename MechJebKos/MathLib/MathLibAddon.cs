@@ -101,7 +101,7 @@ namespace MuMech.MechJebKos
             double mu = a.Positive("mu");
             double dt = a.Scalar("dt");
             (V3 r, V3 v) = a.State();
-            return MathLib.ToRaw(Shepperd.Solve(mu, dt, r, v));
+            return MathLib.ToRaw(RussellKepler.Solve(mu, dt, r, v));
         }
 
         private static ElementsBinding Elements(ArgReader a)

@@ -164,13 +164,13 @@ namespace MechJebLib.Maneuvers
             DualV3 vsoi2 = vsoiSph2.sph2cart;
 
             // propagate initial orbit to burn
-            (DualV3 r0Burn, DualV3 v0Burn) = Shepperd.Solve(1.0, dt1, _r0, _v0);
+            (DualV3 r0Burn, DualV3 v0Burn) = RussellKepler.Solve(1.0, dt1, _r0, _v0);
 
             // propagate source celestial to soi1 intercept time
-            (DualV3 r1soi1, DualV3 v1soi1) = Shepperd.Solve(1.0, (dt1 + dt2) / _sourceToHelioScale.TimeScale, _r1, _v1);
+            (DualV3 r1soi1, DualV3 v1soi1) = RussellKepler.Solve(1.0, (dt1 + dt2) / _sourceToHelioScale.TimeScale, _r1, _v1);
 
             // propagate target celestial to soi2 intercept time
-            (DualV3 r2soi2, DualV3 v2soi2) = Shepperd.Solve(1.0, dt3, _r2, _v2);
+            (DualV3 r2soi2, DualV3 v2soi2) = RussellKepler.Solve(1.0, dt3, _r2, _v2);
 
             // convert soi1 intercept to heliocentric coordinates
             DualV3 rsoi1helio = r1soi1 + rsoi1 / _sourceToHelioScale.LengthScale;
@@ -256,7 +256,7 @@ namespace MechJebLib.Maneuvers
             double arrivalUTscaled = arrivalDT / _helioScale.TimeScale;
 
             // propagate target celestial to soi2 intercept time
-            (V3 r2soi2, V3 v2soi2) = Shepperd.Solve(1.0, arrivalUTscaled, _r2, _v2);
+            (V3 r2soi2, V3 v2soi2) = RussellKepler.Solve(1.0, arrivalUTscaled, _r2, _v2);
 
             // solve the ZSOI heliocentric trajectory from source to target
             (V3 viBootstrap, V3 _) = Russell.Solve(1.0, _r1, r2soi2, arrivalUTscaled, TransferGeometry.Prograde, h: V3.Cross(_r1, _v1));
@@ -265,7 +265,7 @@ namespace MechJebLib.Maneuvers
             (V3 _, V3 vPosBootstrap, V3 rBurnBootstrap, double dt1Bootstrap) = Astro.SingleImpulseHyperbolicBurn(1.0, _r0, _v0, (viBootstrap - _v1) * _sourceToHelioScale.VelocityScale);
             double dt2Bootstrap = Astro.TimeToNextRadius(1.0, rBurnBootstrap, vPosBootstrap, _soi1);
             double dt1HelioBootstrap = (dt1Bootstrap + dt2Bootstrap) / _sourceToHelioScale.TimeScale;
-            (V3 r1soi1, V3 v1soi1) = Shepperd.Solve(1.0, dt1HelioBootstrap, _r1, _v1);
+            (V3 r1soi1, V3 v1soi1) = RussellKepler.Solve(1.0, dt1HelioBootstrap, _r1, _v1);
 
             // re-solve the ZSOI helicentric trajectory with estimated travel time to the first SOI boundary
             (V3 vi, V3 vf) = Russell.Solve(1.0, r1soi1, r2soi2, arrivalUTscaled - dt1HelioBootstrap, TransferGeometry.Prograde, h: V3.Cross(r1soi1, v1soi1));
@@ -285,15 +285,15 @@ namespace MechJebLib.Maneuvers
 
             (V3 _, V3 vPos, V3 rBurn, double dt1) = Astro.SingleImpulseHyperbolicBurn(1.0, _r0, _v0, vsoi1.sph2cart);
             double dt2 = Astro.TimeToNextRadius(1.0, rBurn, vPos, _soi1);
-            (V3 rsoiSph1, V3 vsoiSph1) = Shepperd.Solve(1.0, dt2, rBurn, vPos);
+            (V3 rsoiSph1, V3 vsoiSph1) = RussellKepler.Solve(1.0, dt2, rBurn, vPos);
 
             // midpoint of the heliocentric coast from the soi1 exit point to the target, using the refined departure times
             double dt12Helio = (dt1 + dt2) / _sourceToHelioScale.TimeScale;
-            (V3 r1exit, V3 v1exit) = Shepperd.Solve(1.0, dt12Helio, _r1, _v1);
+            (V3 r1exit, V3 v1exit) = RussellKepler.Solve(1.0, dt12Helio, _r1, _v1);
             V3 rexitHelio = r1exit + rsoiSph1 / _sourceToHelioScale.LengthScale;
             V3 vexitHelio = v1exit + vsoiSph1 / _sourceToHelioScale.VelocityScale;
             (V3 viExit, V3 _) = Russell.Solve(1.0, rexitHelio, r2soi2, arrivalUTscaled - dt12Helio, TransferGeometry.Prograde, h: V3.Cross(rexitHelio, vexitHelio));
-            (V3 rmidHelio, V3 _) = Shepperd.Solve(1.0, 0.5 * (arrivalUTscaled - dt12Helio), rexitHelio, viExit);
+            (V3 rmidHelio, V3 _) = RussellKepler.Solve(1.0, 0.5 * (arrivalUTscaled - dt12Helio), rexitHelio, viExit);
 
             rsoiSph1 = rsoiSph1.cart2sph;
             vsoiSph1 = vsoiSph1.cart2sph;
