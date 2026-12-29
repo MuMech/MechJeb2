@@ -73,7 +73,7 @@ namespace MechJebLib.Maneuvers
             CheckDebug.Finite(v);
             CheckDebug.Finite(dt);
 
-            (V3 r1, V3 v1) = Shepperd.Solve(mu, dt, r, v);
+            (V3 r1, V3 v1) = RussellKepler.Solve(mu, dt, r, v);
             var h = V3.Cross(r1, v1);
             return Astro.CircularVelocityFromHvec(mu, r1, h) - v1;
         }

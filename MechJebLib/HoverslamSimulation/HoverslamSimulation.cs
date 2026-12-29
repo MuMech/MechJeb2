@@ -292,7 +292,7 @@ namespace MechJebLib.HoverslamSimulation
                 {
                     // still rising, advance to the apoapsis
                     double tApoapsis = Astro.TimeToNextApoapsis(1.0, r0, v0);
-                    (V3 rApr, V3 vApr) = Shepperd.Solve(1.0, tApoapsis, r0, v0);
+                    (V3 rApr, V3 vApr) = RussellKepler.Solve(1.0, tApoapsis, r0, v0);
                     return (tApoapsis, tApoapsis + Astro.TimeToNextRadius(1.0, rApr, vApr, height), true);
                 }
 

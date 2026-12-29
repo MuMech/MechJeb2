@@ -125,7 +125,7 @@ namespace MechJebLib.Maths
             int numiter = 35, double rtol = 1e-8)
         {
             (V3 v1M, V3 v2M) = Solve(mu, r1.M, r2.M, tof.M, direction, nrev, h, numiter, rtol);
-            (V3 _, V3 _, M3 stmRfR0, M3 stmRfV0, M3 stmVfR0, M3 stmVfV0) = Shepperd.Solve2(mu, tof.M, r1.M, v1M);
+            (V3 _, V3 _, M3 stmRfR0, M3 stmRfV0, M3 stmVfR0, M3 stmVfV0) = RussellKepler.Solve2(mu, tof.M, r1.M, v1M);
 
             M3 stmRfV0Inv = stmRfV0.inverse;
             M3 stmRfV0InvRfR0 = stmRfV0Inv * stmRfR0;

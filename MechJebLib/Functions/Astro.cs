@@ -646,11 +646,11 @@ namespace MechJebLib.Functions
             }
 
             double tof = BrentRoot.Solve(Chord, 0, hi, null);
-            return Shepperd.Solve(mu, tof, r0, v0);
+            return RussellKepler.Solve(mu, tof, r0, v0);
 
             double Chord(double dt, object? o)
             {
-                (V3 r, V3 _) = Shepperd.Solve(mu, dt, r0, v0);
+                (V3 r, V3 _) = RussellKepler.Solve(mu, dt, r0, v0);
                 return (r - r0).magnitude - distance;
             }
         }

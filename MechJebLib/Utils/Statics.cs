@@ -225,6 +225,67 @@ namespace MechJebLib.Utils
             return x;
         }
 
+        /*
+         * Cbrt() is the simplified version in Go's math package (Copyright 2009 The Go Authors, BSD-3-Clause) of FreeBSD's
+         * lib/msun/src/s_cbrt.c, which came with this notice:
+         *
+         * Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+         *
+         * Developed at SunPro, a Sun Microsystems, Inc. business.
+         * Permission to use, copy, modify, and distribute this
+         * software is freely granted, provided that this notice
+         * is preserved.
+         */
+
+        /// <summary>
+        ///     Cube root, to within 0.667 ulps.  There is no Math.Cbrt() in the .NET Framework.
+        /// </summary>
+        /// <param name="x"></param>
+        /// <returns></returns>
+        public static double Cbrt(double x)
+        {
+            const ulong B1 = 715094163UL << 32; // (682-0.03306235651)*2**20
+            const ulong B2 = 696219795UL << 32; // (664-0.03306235651)*2**20
+
+            const double C = 5.42857142857142815906e-01; //  19/35
+            const double D = -7.05306122448979611050e-01; // -864/1225
+            const double E = 1.41428571428571436819e+00; //  99/70
+            const double F = 1.60714285714285720630e+00; //  45/28
+            const double G = 3.57142857142857150787e-01; //  5/14
+
+            const double SMALLEST_NORMAL = 2.22507385850720138309e-308; // 2**-1022
+
+            if (x == 0 || !IsFinite(x))
+                return x;
+
+            double a = Abs(x);
+
+            // to 5 bits
+            double t = FromBits(ToBits(a) / 3 + B1);
+            if (a < SMALLEST_NORMAL)
+                t = FromBits(ToBits(18014398509481984.0 * a) / 3 + B2); // 2**54 * a
+
+            // to 23 bits
+            double r = t * t / a;
+            double s = C + r * t;
+            t *= G + F / (s + E + D / s);
+
+            // chopped to 22 bits, and larger than the cube root
+            t = FromBits((ToBits(t) & (0xFFFFFFFFCUL << 28)) + (1UL << 30));
+
+            // one Newton iteration to 53 bits
+            s = t * t;
+            r = a / s;
+            r = (r - t) / (t + t + r);
+            t += t * r;
+
+            return x < 0 ? -t : t;
+
+            static ulong ToBits(double v) => unchecked((ulong)BitConverter.DoubleToInt64Bits(v));
+
+            static double FromBits(ulong b) => BitConverter.Int64BitsToDouble(unchecked((long)b));
+        }
+
         /// <summary>
         ///     Raise floating point number to an integral power using exponentiation by squaring.
         /// </summary>

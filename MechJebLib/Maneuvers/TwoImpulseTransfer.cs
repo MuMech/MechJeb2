@@ -50,8 +50,8 @@ namespace MechJebLib.Maneuvers
             V3 r2 = args.R2;
             V3 v2 = args.V2;
 
-            (V3 rburn, V3 vburn) = Shepperd.Solve(1.0, dt, r1, v1);
-            (V3 rf2, V3 vf2) = Shepperd.Solve(1.0, dt + tt + offset, r2, v2);
+            (V3 rburn, V3 vburn) = RussellKepler.Solve(1.0, dt, r1, v1);
+            (V3 rf2, V3 vf2) = RussellKepler.Solve(1.0, dt + tt + offset, r2, v2);
             (V3 vi, V3 vf) = Russell.Solve(1.0, rburn, rf2, tt, TransferGeometry.Prograde, 0, V3.Cross(rburn, vburn));
 
             return (vi - vburn, vf2 - vf);
