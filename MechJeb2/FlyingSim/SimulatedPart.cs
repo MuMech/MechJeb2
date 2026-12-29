@@ -153,8 +153,10 @@ namespace MuMech
             noCubes = p.DragCubes.None;
             dragModel = p.dragModel;
             bool modelReadsCubes = dragModel == Part.DragModel.CUBE || dragModel == Part.DragModel.DEFAULT;
-            // an estimate with FAR installed has no lifting surface to read: a wing's cubes are all there is
-            bool onlyCubesKnown = FARMod.IsInstalled && dragModel == Part.DragModel.NONE;
+            // An estimate with FAR installed has no lifting surface to read on a wing, which FAR took stock's module off: its cubes are
+            // all there is. An airbrake keeps the module, and StockAerodynamics counts its drag from that.
+            bool onlyCubesKnown = FARMod.IsInstalled && dragModel == Part.DragModel.NONE &&
+                p.FindModuleImplementing<ModuleLiftingSurface>() == null;
             dragFromCubes = !noCubes && (modelReadsCubes || onlyCubesKnown);
             bool hasBodyLift = !noCubes && !hasLiftModule;
             needsCubes = dragFromCubes || hasBodyLift;

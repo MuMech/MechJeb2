@@ -84,9 +84,15 @@ namespace MuMech
 
             Vector3d centerOfMass = CenterOfMass();
             if (farShape != null)
-                Aerodynamics = new FARAerodynamics(farShape, centerOfMass);
+            {
+                var noParts = new List<SimulatedPart>();
+                var leftToStock = new StockAerodynamics(v, noParts, simCurves, centerOfMass, dropStage);
+                Aerodynamics = new FARAerodynamics(farShape, centerOfMass, leftToStock);
+            }
             else
+            {
                 Aerodynamics = new StockAerodynamics(v, parts, simCurves, centerOfMass, dropStage);
+            }
         }
 
         // of what is simulated (after a dropped stage, what lands), in the vessel's frame
