@@ -16,7 +16,7 @@ namespace MechJebLib.Maneuvers
     /// </summary>
     public static class LongGlide
     {
-        // a capsule comes down a few degrees past the end of its vacuum flight
+        // a capsule comes down a few degrees past the end of its vacuum flight on a steep entry, and can go further than this on a shallow one
         private const double SHORTEST_LONG_GLIDE = 30;
 
         // this near half a turn or a full one, a push to the side moves the landing less than half as far as it does a quarter turn ahead
