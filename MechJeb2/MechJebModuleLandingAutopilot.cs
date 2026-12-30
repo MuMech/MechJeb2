@@ -893,8 +893,7 @@ namespace MuMech
         {
             if (UseAtmosphereToBrake())
             {
-                return new PoweredCoastDescentSpeedPolicy(MainBody.Radius + DecelerationEndAltitude(), MainBody.GeeASL * 9.81,
-                    VesselState.LimitedMaxThrustAcceleration);
+                return new PoweredCoastDescentSpeedPolicy(MainBody.Radius + DecelerationEndAltitude());
             }
 
             // with keep descending, the speed FinalDescent descends at, at the height the deceleration burn ends above the landing site
@@ -1084,29 +1083,14 @@ namespace MuMech
         }
     }
 
+    /// <summary>The air does the braking: the vessel coasts down to the deceleration end, where the final descent takes over at any speed.</summary>
     internal class PoweredCoastDescentSpeedPolicy : IDescentSpeedPolicy
     {
-        private readonly float _terrainRadius;
-        private readonly float _g;
-        private readonly float _thrust;
+        private readonly double _decelerationEndRadius;
 
-        public PoweredCoastDescentSpeedPolicy(double terrainRadius, double g, double thrust)
-        {
-            _terrainRadius = (float)terrainRadius;
-            _g = (float)g;
-            _thrust = (float)thrust;
-        }
+        public PoweredCoastDescentSpeedPolicy(double decelerationEndRadius) => _decelerationEndRadius = decelerationEndRadius;
 
-        public double MaxAllowedSpeed(Vector3d pos, Vector3d vel)
-        {
-            if (_terrainRadius < pos.magnitude)
-                return double.MaxValue;
-
-            double vSpeed = Vector3d.Dot(vel, pos.normalized);
-            double toF = (vSpeed + Math.Sqrt(vSpeed * vSpeed + 2 * _g * (pos.magnitude - _terrainRadius))) / _g;
-
-            return 0.8 * (_thrust - _g) * toF;
-        }
+        public double MaxAllowedSpeed(Vector3d pos, Vector3d vel) => pos.magnitude > _decelerationEndRadius ? double.MaxValue : 0;
     }
 
     internal class GravityTurnDescentSpeedPolicy : IDescentSpeedPolicy
