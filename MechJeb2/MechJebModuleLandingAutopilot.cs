@@ -648,6 +648,17 @@ namespace MuMech
         internal static float ThrottleForAcceleration(double accel, double minAccel, double maxAccel) =>
             maxAccel - minAccel > 0 ? Mathf.Clamp((float)((accel - minAccel) / (maxAccel - minAccel)), 0.0f, 1.0f) : 0;
 
+        // The radius where the orbit, without air, moves with a burn as the landing does. On a steep entry that is the end radius. A
+        // shallow one brakes high in the air, and its orbit may never come down to the end radius: a burn forward hardly moves the
+        // periapsis, while the landing goes tens of km further.
+        private double VacuumLandingRadius(double endRadius)
+        {
+            double atmosphereRadius = MainBody.Radius + MainBody.RealMaxAtmosphereAltitude();
+            double brakingRadius = 0.5 * (Orbit.PeR + atmosphereRadius);
+            bool stillAbove = brakingRadius < VesselState.Radius;
+            return stillAbove ? Math.Max(endRadius, brakingRadius) : endRadius;
+        }
+
         // Estimate the delta-V of the correction burn that would be required to put us on
         // course for the target
         public Vector3d ComputeCourseCorrection(bool allowPrograde)
@@ -655,18 +666,23 @@ namespace MuMech
             // actualLandingPosition is the predicted actual landing position
             Vector3d actualLandingPosition = _rotatedLandingSite - MainBody.position;
 
-            // orbitLandingPosition is the point where our current orbit intersects the planet
             double endRadius = MainBody.Radius + DecelerationEndAltitude() - 100;
 
-            // Seems we are already landed ? (an ellipse that never rises above the end radius; ApR is negative on a hyperbola, which
-            // always rises again)
-            if ((Orbit.eccentricity < 1 && endRadius > Orbit.ApR) || Vessel.LandedOrSplashed)
+            if (Vessel.LandedOrSplashed)
             {
                 StopLanding();
                 return Vector3d.zero;
             }
 
-            Vector3d orbitLandingPosition = Orbit.WorldBCIPositionAtUT(Orbit.NextTimeOfRadiusOrPeriapsis(VesselState.Time, endRadius));
+            // An ellipse that never rises above the end radius has no landing point to correct: the vessel is below the end of the
+            // braking, where the coast hands over to the descent. The end can also rise above the vessel all at once, when the
+            // predicted landing point jumps onto high ground. ApR is negative on a hyperbola, which always rises again.
+            if (Orbit.eccentricity < 1 && endRadius > Orbit.ApR)
+                return Vector3d.zero;
+
+            // orbitLandingPosition is the point where our current orbit intersects the planet, or passes through its air on a shallow entry
+            double landingRadius = VacuumLandingRadius(endRadius);
+            Vector3d orbitLandingPosition = Orbit.WorldBCIPositionAtUT(Orbit.NextTimeOfRadiusOrPeriapsis(VesselState.Time, landingRadius));
 
             // convertOrbitToActual is a rotation that rotates orbitLandingPosition on actualLandingPosition
             var convertOrbitToActual = Quaternion.FromToRotation(orbitLandingPosition, actualLandingPosition);
@@ -686,7 +702,7 @@ namespace MuMech
                 Orbit perturbedOrbit =
                     Orbit.PerturbedOrbit(VesselState.Time, PERTURBATION_DELTA_V * perturbationDirections[i]); //compute the perturbed orbit
 
-                double perturbedLandingTime = perturbedOrbit.NextTimeOfRadiusOrPeriapsis(VesselState.Time, endRadius);
+                double perturbedLandingTime = perturbedOrbit.NextTimeOfRadiusOrPeriapsis(VesselState.Time, landingRadius);
 
                 Vector3d perturbedLandingPosition = perturbedOrbit.WorldBCIPositionAtUT(perturbedLandingTime); //find where it hits the planet
 
