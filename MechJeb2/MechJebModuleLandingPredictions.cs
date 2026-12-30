@@ -161,6 +161,12 @@ namespace MuMech
         public bool SimulationRunning => _normal.Running;
         public double SimulationRunningTime => SimulationRunning ? _normal.Watch.ElapsedMilliseconds / 1000d : 0;
 
+        /// <summary>
+        ///     The longest it takes until a prediction shows a change of the orbit, in seconds: the run under way ends, the next one starts
+        ///     after its delay and ends too, and the game sees each of these a frame late.
+        /// </summary>
+        internal double TimeToShowAChange => 2 * _normal.LastTime + _normal.Delay / 1000d + 2 * Time.unscaledDeltaTime;
+
         public ManeuverNode aerobrakeNode;
 
         private const double FIRST_DT = 0.2; // the first timestep of a simulation, in seconds; it picks the next ones from its error

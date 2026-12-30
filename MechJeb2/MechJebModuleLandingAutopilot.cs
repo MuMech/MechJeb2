@@ -661,6 +661,17 @@ namespace MuMech
             return stillAbove ? Math.Max(endRadius, brakingRadius) : endRadius;
         }
 
+        // whether the correction ComputeCourseCorrection gave last is for a landing after a long glide
+        private bool _correctsLongGlide;
+
+        /// <summary>
+        ///     Whether a burn can make use of a correction from <see cref="ComputeCourseCorrection" />. After a long glide a small one is worth
+        ///     no burn: even the shortest would move the landing past the target, and the next one back. A burn ends once a prediction shows
+        ///     what it did.
+        /// </summary>
+        internal bool IsWorthABurn(Vector3d correction) =>
+            !_correctsLongGlide || LongGlide.IsWorthABurn(correction.magnitude, Core.Thrust.LeastBurnAcceleration, _predictor.TimeToShowAChange);
+
         // Estimate the delta-V of the correction burn that would be required to put us on
         // course for the target
         public Vector3d ComputeCourseCorrection(bool allowPrograde)
@@ -669,6 +680,8 @@ namespace MuMech
             Vector3d actualLandingPosition = _rotatedLandingSite - MainBody.position;
 
             double endRadius = MainBody.Radius + DecelerationEndAltitude() - 100;
+
+            _correctsLongGlide = false;
 
             if (Vessel.LandedOrSplashed)
             {
@@ -694,8 +707,14 @@ namespace MuMech
             // orbitLandingPosition. The air turns with the body during the glide, and the landing with it: LongGlide takes that turn out.
             double glideTime = _landingUT - orbitLandingTime;
             Vector3d landingBeforeGlideTurn = MainBody.RotationOver(-glideTime) * actualLandingPosition;
-            bool landsPastHalfTurn = LongGlide.LandsPastHalfTurn(VesselState.OrbitalPosition.ToV3(), VesselState.OrbitalVelocity.ToV3(),
-                orbitLandingPosition.ToV3(), landingBeforeGlideTurn.ToV3());
+            double vacuumFlight = LongGlide.AngleAhead(VesselState.OrbitalPosition.ToV3(), VesselState.OrbitalVelocity.ToV3(),
+                orbitLandingPosition.ToV3());
+            double landingAhead = LongGlide.AngleAhead(VesselState.OrbitalPosition.ToV3(), VesselState.OrbitalVelocity.ToV3(),
+                landingBeforeGlideTurn.ToV3());
+            double flightLength = LongGlide.FlightLength(vacuumFlight, landingAhead);
+            _correctsLongGlide = LongGlide.IsLong(vacuumFlight, flightLength);
+            bool landsPastHalfTurn = LongGlide.LandsPastHalfTurn(vacuumFlight, flightLength);
+            bool leavesSidewaysMiss = LongGlide.HasNoSidewaysEffect(vacuumFlight, flightLength);
 
             // Consider the effect small changes in the velocity in each of these three directions
             Vector3d[] perturbationDirections = { VesselState.SurfaceVelocity.normalized, VesselState.RadialPlusSurface, VesselState.NormalPlusSurface };
@@ -773,6 +792,14 @@ namespace MuMech
                 // position has to be controlled by radial+/- burns:
                 downrangeDirection = perturbationDirections[1];
                 downrangeDelta = deltas[1];
+            }
+
+            // The part of the miss along the track, alone: the effect of a push to the side is about zero, and the system below has no
+            // solution. The sideways miss is corrected once the vessel has flown on.
+            if (leavesSidewaysMiss)
+            {
+                double downrangeSpeed = Vector3d.Dot(desiredDelta, downrangeDelta) / downrangeDelta.sqrMagnitude;
+                return downrangeSpeed * downrangeDirection;
             }
 
             // Now solve a 2x2 system of linear equations to determine the linear combination

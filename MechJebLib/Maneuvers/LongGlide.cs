@@ -10,38 +10,65 @@ using static MechJebLib.Utils.Statics;
 namespace MechJebLib.Maneuvers
 {
     /// <summary>
-    ///     What a push does to a landing more than half a turn ahead, which a vessel reaches with a long glide after its vacuum flight. A push
-    ///     to the side turns the plane of the orbit about the vessel. So it moves the orbit to that side for half a turn, and to the other
-    ///     side for the next half: the landing moves the other way than the end of the vacuum flight does. All places are from the body's
-    ///     center.
+    ///     The course correction of a vessel that glides far after its vacuum flight. A push to the side turns the plane of the orbit about
+    ///     the vessel. So it moves the orbit to that side for half a turn, and to the other side for the next half: a landing past half a
+    ///     turn moves the other way than the end of the vacuum flight does. Places are from the body's center, and angles are in degrees.
     /// </summary>
     public static class LongGlide
     {
-        // Near half a turn and near a full one a push to the side moves the landing very little. Counting at least this share of its largest
-        // effect keeps the correction there from growing without limit.
-        private const double LEAST_SIDEWAYS_EFFECT = 0.5;
+        // a capsule comes down a few degrees past the end of its vacuum flight
+        private const double SHORTEST_LONG_GLIDE = 30;
 
-        /// <summary>Whether the vacuum flight ends less than half a turn ahead, and the landing is between half a turn and a full one.</summary>
-        /// <param name="position">Of the vessel</param>
-        /// <param name="velocity">Of the vessel</param>
-        /// <param name="vacuumEnd">Where the vacuum flight ends</param>
-        /// <param name="landing">Where the vessel lands, on the body as it is turned at the end of the vacuum flight</param>
-        public static bool LandsPastHalfTurn(V3 position, V3 velocity, V3 vacuumEnd, V3 landing)
+        // this near half a turn or a full one, a push to the side moves the landing less than half as far as it does a quarter turn ahead
+        private const double NO_SIDEWAYS_EFFECT = 30;
+
+        // A push along the track can move the landing about 2.6 times as far as it moves the end of the vacuum flight, since the glide gets
+        // longer too. The shortest burn then makes the miss larger when the correction is less than 1.3 times that burn.
+        private const double LEAST_BURNS_TO_CORRECT = 1.5;
+
+        /// <summary>How far ahead of the vessel a place is, along the orbit: 0 to 360.</summary>
+        public static double AngleAhead(V3 position, V3 velocity, V3 place)
         {
-            double vacuumFlight = AngleAhead(position, velocity, vacuumEnd);
-            double landingAhead = AngleAhead(position, velocity, landing);
+            V3 up = position.normalized;
+            V3 forward = V3.ProjectOnPlane(velocity, up).normalized;
+            double angle = Rad2Deg(Math.Atan2(V3.Dot(place, forward), V3.Dot(place, up)));
+            return angle < 0 ? angle + 360 : angle;
+        }
 
+        /// <summary>How far the vessel flies to its landing, along the ground track. It can be more than a full turn.</summary>
+        /// <param name="vacuumFlight">How far ahead the vacuum flight ends: 0 to 360</param>
+        /// <param name="landingAhead">How far ahead the landing is, on the body as it is turned at the end of the vacuum flight: 0 to 360</param>
+        public static double FlightLength(double vacuumFlight, double landingAhead)
+        {
             double glide = landingAhead - vacuumFlight;
             if (glide > 180)
                 glide -= 360;
             else if (glide < -180)
                 glide += 360;
 
-            double flightLength = DeorbitHeading.FlightLength(vacuumFlight, glide);
-            return vacuumFlight < 180 && flightLength > 180 && flightLength < 360;
+            return DeorbitHeading.FlightLength(vacuumFlight, glide);
         }
 
-        /// <summary>How far a push moves a landing for which <see cref="LandsPastHalfTurn" /> is true.</summary>
+        /// <summary>Whether the glide is a long one, after a vacuum flight that ends less than half a turn ahead.</summary>
+        public static bool IsLong(double vacuumFlight, double flightLength) =>
+            vacuumFlight < 180 && flightLength - vacuumFlight > SHORTEST_LONG_GLIDE;
+
+        /// <summary>Whether a long glide ends more than half a turn ahead: <see cref="LandingShift" /> gives what a push does there.</summary>
+        public static bool LandsPastHalfTurn(double vacuumFlight, double flightLength) =>
+            IsLong(vacuumFlight, flightLength) && flightLength > 180;
+
+        /// <summary>
+        ///     Whether a long glide ends so near half a turn or a full one that a push to the side hardly moves the landing. The landing gets
+        ///     nearer as the vessel flies on, and such a push gets its effect by itself.
+        /// </summary>
+        public static bool HasNoSidewaysEffect(double vacuumFlight, double flightLength)
+        {
+            bool isNearHalfTurn = Math.Abs(flightLength - 180) < NO_SIDEWAYS_EFFECT;
+            bool isNearFullTurn = Math.Abs(flightLength - 360) < NO_SIDEWAYS_EFFECT;
+            return IsLong(vacuumFlight, flightLength) && (isNearHalfTurn || isNearFullTurn);
+        }
+
+        /// <summary>How far a push moves the landing after a long glide.</summary>
         /// <param name="position">Of the vessel</param>
         /// <param name="velocity">Of the vessel</param>
         /// <param name="push">The change of velocity</param>
@@ -52,7 +79,7 @@ namespace MechJebLib.Maneuvers
         {
             V3 orbitNormal = V3.Cross(position, velocity).normalized;
 
-            // along the track, the landing moves as far as the end of the vacuum flight
+            // along the track, the landing is taken to move as far as the end of the vacuum flight
             V3 trackAtVacuumEnd = V3.Cross(orbitNormal, vacuumEnd).normalized;
             V3 trackAtLanding = V3.Cross(orbitNormal, landing).normalized;
             double alongTrack = V3.Dot(vacuumEndShift, trackAtVacuumEnd);
@@ -60,20 +87,20 @@ namespace MechJebLib.Maneuvers
             // to the side, it moves with the plane of the orbit
             double horizontalSpeed = V3.ProjectOnPlane(velocity, position.normalized).magnitude;
             double planeTurn = V3.Dot(push, orbitNormal) / horizontalSpeed;
-            double effect = Math.Sin(Deg2Rad(AngleAhead(position, velocity, landing)));
-            double countedEffect = Math.Min(effect, -LEAST_SIDEWAYS_EFFECT);
-            double sideways = landing.magnitude * planeTurn * countedEffect;
+            double landingAhead = Deg2Rad(AngleAhead(position, velocity, landing));
+            double sideways = landing.magnitude * planeTurn * Math.Sin(landingAhead);
 
             return alongTrack * trackAtLanding + sideways * orbitNormal;
         }
 
-        // how far ahead of the vessel a place is, along the orbit: 0 to 360 degrees
-        private static double AngleAhead(V3 position, V3 velocity, V3 place)
+        /// <summary>Whether a burn can bring the landing nearer to the target after a long glide: for a small correction it is too coarse.</summary>
+        /// <param name="correction">The change of speed asked, in m/s</param>
+        /// <param name="leastAcceleration">At the lowest throttle of a burn, in m/s²</param>
+        /// <param name="shortestBurnTime">In seconds</param>
+        public static bool IsWorthABurn(double correction, double leastAcceleration, double shortestBurnTime)
         {
-            V3 up = position.normalized;
-            V3 forward = V3.ProjectOnPlane(velocity, up).normalized;
-            double angle = Rad2Deg(Math.Atan2(V3.Dot(place, forward), V3.Dot(place, up)));
-            return angle < 0 ? angle + 360 : angle;
+            double shortestBurn = leastAcceleration * shortestBurnTime;
+            return correction > LEAST_BURNS_TO_CORRECT * shortestBurn;
         }
     }
 }

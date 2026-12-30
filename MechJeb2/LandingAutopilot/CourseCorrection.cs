@@ -95,6 +95,14 @@ namespace MuMech
                 // it can stop the landing
                 if (!Core.Landing.Enabled) return null;
 
+                if (!Core.Landing.IsWorthABurn(deltaV))
+                {
+                    Core.Thrust.ThrustOff();
+                    if (Core.Landing.RCSAdjustment)
+                        Core.RCS.VelocityUsers.Add(Core.Landing);
+                    return new CoastToDeceleration(Core);
+                }
+
                 Status = Localizer.Format("#MechJeb_LandingGuidance_Status3",
                     deltaV.magnitude.ToString("F1")); //"Performing course correction of about " +  + " m/s"
                 Detail = Localizer.Format("#MechJeb_NewUI_LandingCorrecting", deltaV.magnitude.ToString("F1")); //Correcting the course, <<1>> m/s

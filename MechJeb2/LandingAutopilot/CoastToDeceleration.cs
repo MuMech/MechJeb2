@@ -86,6 +86,7 @@ namespace MuMech
                     if (currentError > 1000)
                     {
                         if (!VesselState.ParachuteDeployed && Core.Landing.CanCorrectCourse && !Core.Landing.Entry.TurnDue &&
+                            Core.Landing.IsWorthABurn(_courseCorrection) &&
                             VesselState.DragAcceleration <=
                             0.1) // However if there is already a parachute deployed or drag is high, then do not bother trying to correct the course as we will not have any attitude control anyway.
                         {
