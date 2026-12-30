@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: LicenseRef-PD-hp OR Unlicense OR CC0-1.0 OR 0BSD OR MIT-0 OR MIT OR LGPL-2.1+
  */
 
+using System;
 using MechJebLib.Aerodynamics;
 using Xunit;
 
@@ -115,6 +116,41 @@ namespace MechJebLibTest.AerodynamicsTests
             SteeringAngle.Range(entry, held, 15, out double lowest, out double highest);
             Assert.Equal(expectedLowest, lowest, 9);
             Assert.Equal(expectedHighest, highest, 9);
+        }
+
+        [Fact]
+        public void SimulatesTheEndsAndTheAnglesCloseToTheOneHeld()
+        {
+            // a capsule
+            Assert.Equal(new double[] { -15, -2, 0, 2, 15 }, SteeringAngle.ToSimulate(0, 0, 2, -15, 15));
+            // close to an end
+            Assert.Equal(new double[] { -15, 12, 14, 15 }, SteeringAngle.ToSimulate(14, 14, 2, -15, 15));
+        }
+
+        [Fact]
+        public void SimulatesTheAnglesCloseToTheOneFlown()
+        {
+            // a plane asked for 30 degrees that holds 18
+            Assert.Equal(new double[] { 3, 16, 18, 20, 28, 30, 32, 33 }, SteeringAngle.ToSimulate(30, 18, 2, 3, 33));
+        }
+
+        [Fact]
+        public void ASmallMissIsCorrectedWithASmallChange()
+        {
+            // a plane that holds 18 degrees lands 600 m past the target. It glides less far with less angle, and more so the lower it is.
+            const double HELD = 18;
+
+            double PastTarget(double angle)
+            {
+                double below = HELD - Math.Min(angle, HELD);
+                return 600 - 500 * below - 100 * below * below;
+            }
+
+            double[] angles = SteeringAngle.ToSimulate(33, HELD, 2, 3, 33);
+            double angle = SteeringAngle.ToTarget(angles, Array.ConvertAll(angles, PastTarget), 40);
+
+            Assert.InRange(angle, HELD - 2, HELD);
+            Assert.InRange(PastTarget(angle), -200, 200);
         }
 
         [Theory]

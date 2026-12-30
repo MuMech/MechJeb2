@@ -1,5 +1,4 @@
 using MechJebLib.Aerodynamics;
-using MechJebLib.Utils;
 using UnityEngine;
 
 namespace MuMech
@@ -19,10 +18,10 @@ namespace MuMech
             // that meets the air stays the one the player chose.
             private const double MAX_CHANGE = 15;
 
-            // the lift doesn't grow evenly with the angle, so two of the angles are close to the one held now
+            // degrees from the angle asked for, and from the one flown, to the closest ones simulated (SteeringAngle.ToSimulate)
             private const double NEAR_ANGLE = 2;
 
-            // seconds of real time from the start of a simulation to the next one: a round takes about one
+            // seconds of real time from the start of a simulation to the next one: a round takes one to two
             private const float SIMULATION_INTERVAL = 0.2f;
 
             /// <summary>There is a track left to steer along: the vessel doesn't fall almost straight down. The simulation uses it as well.</summary>
@@ -98,15 +97,8 @@ namespace MuMech
                 double held = double.IsNaN(_heldEntryAngle) ? attitude.AngleOfAttack : _heldEntryAngle;
                 SteeringAngle.Range(attitude.AngleOfAttack, held, MAX_CHANGE, out double lowest, out double highest);
 
-                double[] angles =
-                {
-                    lowest,
-                    Statics.Clamp(Angle - NEAR_ANGLE, lowest, highest),
-                    Statics.Clamp(Angle, lowest, highest),
-                    Statics.Clamp(Angle + NEAR_ANGLE, lowest, highest),
-                    highest
-                };
-                return new Round(attitude, angles);
+                double flown = SteeringAngle.Flown(Angle, attitude.AngleOfAttack, held);
+                return new Round(attitude, SteeringAngle.ToSimulate(Angle, flown, NEAR_ANGLE, lowest, highest));
             }
 
             // false when it can't start yet
