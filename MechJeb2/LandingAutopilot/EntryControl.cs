@@ -1,4 +1,5 @@
 using MechJebLib.Aerodynamics;
+using MechJebLib.Utils;
 using UnityEngine;
 
 namespace MuMech
@@ -21,8 +22,16 @@ namespace MuMech
             // seconds of real time, after the last prediction that gave it.
             private const float WARNING_HOLD = 10;
 
+            // How fast the angle of attack asked for changes in the air, in degrees per second. The steering can want 15 degrees less from one
+            // tick to the next. Control surfaces turn at a limited speed: a jump sends them from one end to the other, always too late, and a
+            // plane without RCS then swings about the new angle for a minute.
+            private const double ANGLE_RATE = 2;
+
             private readonly MechJebCore   _core;
             private readonly RangeSteering _steering;
+
+            // the angle of attack asked for now, in degrees; NaN before the landing's first tick
+            private double _askedAngle = double.NaN;
 
             // when the hold ends, and the entry attitude the warning is about
             private float         _warningEnd;
@@ -52,6 +61,7 @@ namespace MuMech
             public void Reset()
             {
                 _steering.Reset();
+                _askedAngle = double.NaN;
                 ClearWarning();
             }
 
@@ -63,6 +73,8 @@ namespace MuMech
                     _steering.Update();
                 else
                     _steering.Reset();
+
+                UpdateAskedAngle();
 
                 if (VesselState.ParachuteDeployed)
                     ClearWarning();
@@ -107,25 +119,34 @@ namespace MuMech
             /// <summary>The landing only follows the airflow, heat shield first.</summary>
             public bool HoldsRetrograde => Landing.EntryAttitudeIsDefault && !Steers;
 
-            /// <summary>
-            ///     The attitude the attitude control is given: at the angle of the steering or of the entry attitude, or at less when the last
-            ///     prediction found that the vessel can't hold the one of the entry attitude. Asked for more, the control stays at full pitch
-            ///     against the air, far from its target, and lets go of the roll and the yaw: a plane then swings off its track.
-            /// </summary>
-            public EntryAttitude AskedAttitude
+            /// <summary>The attitude the attitude control is given. In the air, its angle moves steadily to the one the landing wants.</summary>
+            public EntryAttitude AskedAttitude => Landing.EntryAttitude.WithAngle(_askedAngle);
+
+            private void UpdateAskedAngle()
             {
-                get
+                double wanted = WantedAngle();
+
+                bool inTheAir = VesselState.DragAcceleration >= 0.01;
+                if (!inTheAir || double.IsNaN(_askedAngle))
                 {
-                    EntryAttitude entry = Landing.EntryAttitude;
-                    double wanted = SteeredAngle ?? entry.AngleOfAttack;
-
-                    bool knowsHeldAngle = Landing.PredictionReady && IsAboutTheEntryAttitude(Landing.Prediction);
-                    if (!knowsHeldAngle)
-                        return entry.WithAngle(wanted);
-
-                    double flown = SteeringAngle.Flown(wanted, entry.AngleOfAttack, Landing.Prediction.HeldEntryAoA);
-                    return entry.WithAngle(flown);
+                    _askedAngle = wanted;
+                    return;
                 }
+
+                double step = ANGLE_RATE * Time.fixedDeltaTime;
+                _askedAngle += Statics.Clamp(wanted - _askedAngle, -step, step);
+            }
+
+            // The angle of the steering or of the entry attitude, or less when the last prediction found that the vessel can't hold the one of
+            // the entry attitude. Asked for more, the control stays at full pitch against the air, far from its target, and lets go of the
+            // roll and the yaw: a plane then swings off its track.
+            private double WantedAngle()
+            {
+                double entryAngle = Landing.EntryAttitude.AngleOfAttack;
+                double wanted = SteeredAngle ?? entryAngle;
+
+                bool knowsHeldAngle = Landing.PredictionReady && IsAboutTheEntryAttitude(Landing.Prediction);
+                return knowsHeldAngle ? SteeringAngle.Flown(wanted, entryAngle, Landing.Prediction.HeldEntryAoA) : wanted;
             }
 
             /// <summary>There is an entry attitude to hold, and the atmosphere is less than the turn's lead away.</summary>
