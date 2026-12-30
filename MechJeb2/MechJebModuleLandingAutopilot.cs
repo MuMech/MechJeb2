@@ -1,7 +1,9 @@
 extern alias JetBrainsAnnotations;
 using System;
 using KSP.Localization;
+using MechJebLib.Maneuvers;
 using MechJebLib.Primitives;
+using MechJebLibBindings;
 using ModuleWheels;
 using MuMech.Landing;
 using UnityEngine;
@@ -682,10 +684,18 @@ namespace MuMech
 
             // orbitLandingPosition is the point where our current orbit intersects the planet, or passes through its air on a shallow entry
             double landingRadius = VacuumLandingRadius(endRadius);
-            Vector3d orbitLandingPosition = Orbit.WorldBCIPositionAtUT(Orbit.NextTimeOfRadiusOrPeriapsis(VesselState.Time, landingRadius));
+            double orbitLandingTime = Orbit.NextTimeOfRadiusOrPeriapsis(VesselState.Time, landingRadius);
+            Vector3d orbitLandingPosition = Orbit.WorldBCIPositionAtUT(orbitLandingTime);
 
             // convertOrbitToActual is a rotation that rotates orbitLandingPosition on actualLandingPosition
             var convertOrbitToActual = Quaternion.FromToRotation(orbitLandingPosition, actualLandingPosition);
+
+            // A long glide can end more than half a turn ahead, where a push to the side moves the landing the other way than it moves
+            // orbitLandingPosition. The air turns with the body during the glide, and the landing with it: LongGlide takes that turn out.
+            double glideTime = _landingUT - orbitLandingTime;
+            Vector3d landingBeforeGlideTurn = MainBody.RotationOver(-glideTime) * actualLandingPosition;
+            bool landsPastHalfTurn = LongGlide.LandsPastHalfTurn(VesselState.OrbitalPosition.ToV3(), VesselState.OrbitalVelocity.ToV3(),
+                orbitLandingPosition.ToV3(), landingBeforeGlideTurn.ToV3());
 
             // Consider the effect small changes in the velocity in each of these three directions
             Vector3d[] perturbationDirections = { VesselState.SurfaceVelocity.normalized, VesselState.RadialPlusSurface, VesselState.NormalPlusSurface };
@@ -710,7 +720,17 @@ namespace MuMech
                 Vector3d landingDelta = perturbedLandingPosition - orbitLandingPosition;
 
                 //rotate that difference vector so that we can now think of it as starting at the actual landing position
-                landingDelta = convertOrbitToActual * landingDelta;
+                if (landsPastHalfTurn)
+                {
+                    Vector3d push = PERTURBATION_DELTA_V * perturbationDirections[i];
+                    V3 shiftBeforeGlideTurn = LongGlide.LandingShift(VesselState.OrbitalPosition.ToV3(), VesselState.OrbitalVelocity.ToV3(),
+                        push.ToV3(), orbitLandingPosition.ToV3(), landingDelta.ToV3(), landingBeforeGlideTurn.ToV3());
+                    landingDelta = MainBody.RotationOver(glideTime) * shiftBeforeGlideTurn.ToVector3d();
+                }
+                else
+                {
+                    landingDelta = convertOrbitToActual * landingDelta;
+                }
 
                 //project the difference vector onto the plane tangent to the actual landing position
                 landingDelta = Vector3d.Exclude(actualLandingPosition, landingDelta);
