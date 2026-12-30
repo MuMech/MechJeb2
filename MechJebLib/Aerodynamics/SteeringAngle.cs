@@ -4,6 +4,8 @@
  */
 
 using System;
+using System.Linq;
+using MechJebLib.Utils;
 
 namespace MechJebLib.Aerodynamics
 {
@@ -62,6 +64,22 @@ namespace MechJebLib.Aerodynamics
                 lowest  = Math.Min(lowest, 0);
                 highest = Math.Min(highest, 0);
             }
+        }
+
+        /// <summary>
+        ///     The angles to simulate the landing for, in increasing order: the two ends, and some close to the angle asked for and to the one
+        ///     the vessel flies, since the landing doesn't move evenly with the angle. The two are far apart when the vessel can't hold what it
+        ///     is asked for: the angle asked for then only matters later, where it can hold more.
+        /// </summary>
+        /// <param name="angle">The angle asked for, in degrees</param>
+        /// <param name="flown">The angle the vessel flies when it is asked for that one (<see cref="Flown" />)</param>
+        /// <param name="near">How far the close ones are, in degrees</param>
+        /// <param name="lowest">In degrees</param>
+        /// <param name="highest">In degrees</param>
+        public static double[] ToSimulate(double angle, double flown, double near, double lowest, double highest)
+        {
+            double[] angles = { lowest, flown - near, flown, flown + near, angle - near, angle, angle + near, highest };
+            return angles.Select(a => Statics.Clamp(a, lowest, highest)).Distinct().OrderBy(a => a).ToArray();
         }
 
         /// <summary>
