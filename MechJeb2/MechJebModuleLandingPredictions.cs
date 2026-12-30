@@ -4,6 +4,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
+using MechJebLib.Aerodynamics;
 using MechJebLib.FuelFlowSimulation;
 using Smooth.Dispose;
 using UnityEngine;
@@ -258,65 +259,53 @@ namespace MuMech
             }
             catch (Exception ex)
             {
-                if (NewFailure(ex))
-                    Debug.LogException(ex);
+                LogFailure(ex);
             }
         }
 
         private string _lastFailure;
 
-        // true the first time a given failure is seen (the main thread and the simulation threads both report here): a failing
-        // simulation is retried every few milliseconds
-        private bool NewFailure(Exception ex)
+        // Only the first time: a failing simulation is retried every few milliseconds. From any thread.
+        private void LogFailure(Exception ex)
         {
             string text = ex.ToString();
             if (text == _lastFailure)
-                return false;
+                return;
             _lastFailure = text;
-            return true;
+            Dispatcher.InvokeAsync(() => Debug.LogException(ex));
         }
 
         public override void OnUpdate() => MaintainAerobrakeNode();
 
         protected void StartSimulation(bool addParachuteError)
         {
-            double altitudeOfPreviousPrediction = 0;
-            double parachuteMultiplierForThisSimulation = parachuteSemiDeployMultiplier;
             RunKind kind = KindOf(addParachuteError);
             kind.Watch.Restart(); //starts a timer that times how long the simulation takes
 
             Orbit patch = GetReenteringPatch() ?? Orbit;
-            // Work out what the landing altitude was of the last prediction, and use that to pass into the next simulation
-            if (Result != null)
+            bool landingEngaged = Core.Landing.Enabled;
+            int chutesStage = landingEngaged && deployChutes ? limitChutesStage : -1;
+            if (!TryMakeInputs(patch, patch.StartUT, dropStage, chutesStage, out ReentrySimulation.Inputs inputs))
             {
-                if (Result.Outcome == ReentrySimulation.Outcome.LANDED && Result.Body != null)
-                {
-                    altitudeOfPreviousPrediction =
-                        Result.EndASL; // Note that we are caling GetResult here to force the it to calculate the endASL, if it has not already done this. It is not allowed to do this previously as we are only allowed to do it from this thread, not the reentry simulation thread.
-                }
+                kind.Watch.Reset(); // due again on the next tick
+                return;
             }
+
+            // the landing turns retrograde under its parachutes
+            bool holdsEntryAttitude = landingEngaged && !VesselState.ParachuteDeployed;
+            if (holdsEntryAttitude)
+                inputs.EntryAttitude = Core.Landing.EntryAttitude;
+            inputs.SteeringAngle = Core.Landing.Entry.SteeredAngle;
+            inputs.SkipsFreefall = !noSkipToFreefall;
 
             // Is this a simulation run with errors added? If so then add some error to the parachute multiple
             if (addParachuteError)
             {
-                parachuteMultiplierForThisSimulation *= 1d + (random.Next(1000000) - 500000d) / 10000000d;
+                inputs.ParachuteMultiplier *= 1d + (random.Next(1000000) - 500000d) / 10000000d;
+                inputs.MultiplierHasError = true;
             }
 
-            // The curves used for the sim are not thread safe so we need a copy used only by the thread
-            var simCurves = ReentrySimulation.SimCurves.Borrow(patch.referenceBody);
-
-            // the drag cube copy of every part is the costly part of a start, and an orbit that does not reenter needs none
-            SimulatedVessel simVessel = ReentrySimulation.OrbitReenters(patch, patch.StartUT, decelEndAltitudeASL)
-                ? SimulatedVessel.Borrow(Vessel, simCurves, patch.StartUT, Core.Landing.Enabled && deployChutes ? limitChutesStage : -1, dropStage)
-                : null;
-            // the entry attitude the landing will hold (CoastToDeceleration): only while it is engaged, and not under open parachutes
-            bool entryAttitude = Core.Landing.Enabled && !Core.Landing.EntryAttitudeIsDefault && !VesselState.ParachuteDeployed;
-            BrakingStage(patch.referenceBody, out double exhaustVelocity, out double stageDeltaV);
-            var sim = ReentrySimulation.Borrow(patch, patch.StartUT, simVessel, simCurves, descentSpeedPolicy, decelEndAltitudeASL,
-                dropStage >= 0 ? 0 : VesselState.LimitedMaxThrustAcceleration, parachuteMultiplierForThisSimulation, altitudeOfPreviousPrediction, addParachuteError,
-                FIRST_DT, Time.fixedDeltaTime, maxOrbits, noSkipToFreefall,
-                entryAttitude && Core.Landing.EntryPrograde, entryAttitude ? Core.Landing.EntryAoADegrees : 0,
-                VesselState.TorqueAvailable.x, exhaustVelocity, stageDeltaV);
+            ReentrySimulation sim = ReentrySimulation.Borrow(inputs);
 
             // running only once it is queued: an exception above (a part mid-decouple, a degenerate orbit) with the flag set would
             // leave it set, and no simulation of that kind would ever start again
@@ -329,14 +318,187 @@ namespace MuMech
             ThreadPool.QueueUserWorkItem(RunSimulation, sim);
         }
 
+        /// <summary>
+        ///     Runs one simulation from now on the thread pool, whether or not the landing is engaged: with the stage it would drop and the
+        ///     parachutes it would open. Main thread.
+        /// </summary>
+        /// <param name="orbit">The vessel's, or one it isn't on yet: the one a deorbit burn made now would give</param>
+        /// <param name="attitude">The entry attitude held</param>
+        /// <param name="done">
+        ///     Called once on the main thread, after this returned true, with the result, which is released after it. Null when the simulation
+        ///     gave no answer: it failed, or the vessel changed during it. The caller asks again then too. Not called when the vessel is gone.
+        /// </param>
+        /// <param name="steeringAngle">An angle of attack to steer with, in degrees, instead of the one of the entry attitude</param>
+        /// <param name="anglesToCheck">
+        ///     The angles <see cref="ReentrySimulation.Result.HoldingAngles" /> is chosen from. The list is the simulation's from then on.
+        /// </param>
+        /// <returns>
+        ///     False when it can't start yet: FAR is working out the vessel's shape, or the start failed. <paramref name="done" /> isn't called,
+        ///     and the caller asks again later, with the orbit and the attitude there are then.
+        /// </returns>
+        internal bool Simulate(Orbit orbit, EntryAttitude attitude, Action<ReentrySimulation.Result> done, double? steeringAngle = null,
+            List<double> anglesToCheck = null)
+        {
+            MechJebModuleLandingAutopilot landing = Core.Landing;
+            try
+            {
+                if (!TryMakeInputs(orbit, VesselState.Time, landing.EntryDropStage, landing.ChutesStage, out ReentrySimulation.Inputs inputs))
+                    return false;
+
+                inputs.EntryAttitude = attitude;
+                inputs.SteeringAngle = steeringAngle;
+                inputs.AnglesToCheck = anglesToCheck;
+
+                ReentrySimulation sim = ReentrySimulation.Borrow(inputs);
+                ThreadPool.QueueUserWorkItem(_ => RunFor(done, sim));
+                return true;
+            }
+            catch (Exception ex)
+            {
+                // a part mid-decouple, a degenerate orbit
+                LogFailure(ex);
+                return false;
+            }
+        }
+
+        // on a thread of the pool
+        private void RunFor(Action<ReentrySimulation.Result> done, ReentrySimulation sim)
+        {
+            ReentrySimulation.Result result = null;
+            try
+            {
+                result = sim.RunSimulation();
+            }
+            catch (Exception ex)
+            {
+                LogFailure(ex);
+            }
+
+            Dispatcher.InvokeAsync(() =>
+            {
+                sim.Release();
+                HandOver(result, done);
+            });
+        }
+
+        private void HandOver(ReentrySimulation.Result result, Action<ReentrySimulation.Result> done)
+        {
+            try
+            {
+                if (result?.Exception != null)
+                    LogFailure(result.Exception);
+
+                if (Vessel == null)
+                    return;
+
+                bool hasAnswer = result != null && result.Outcome != ReentrySimulation.Outcome.ERROR;
+                done(hasAnswer ? result : null);
+            }
+            finally
+            {
+                result?.Release();
+            }
+        }
+
+        // What every simulation starts from: the vessel as it is now, without what goes with the stage to drop (-1 for none), its parachutes
+        // opened by the landing down to chutesStage (-1 when it opens none), and the landing's braking. False while FAR has no aerodynamics
+        // for the vessel yet.
+        private bool TryMakeInputs(Orbit orbit, double ut, int stageToDrop, int chutesStage, out ReentrySimulation.Inputs inputs)
+        {
+            inputs = null;
+            CelestialBody body = orbit.referenceBody;
+
+            // the drag cube copy of every part is the costly part of a start, and an orbit that does not reenter needs none
+            bool reenters = ReentrySimulation.OrbitReenters(orbit, ut, decelEndAltitudeASL);
+            FARShape farShape = null;
+            if (reenters && !TryGetFARShape(body, stageToDrop, out farShape))
+                return false;
+
+            // The curves used for the sim are not thread safe so we need a copy used only by the thread
+            ReentrySimulation.SimCurves curves = ReentrySimulation.SimCurves.Borrow(body);
+            SimulatedVessel vessel = reenters ? SimulatedVessel.Borrow(Vessel, curves, ut, chutesStage, stageToDrop, farShape) : null;
+
+            bool dropsAStage = stageToDrop >= 0;
+            Vector3d torque = EntryTorque(stageToDrop);
+            BrakingStage(body, dropsAStage, out double exhaustVelocity, out double stageDeltaV);
+            bool hasLanding = Result != null && Result.Outcome == ReentrySimulation.Outcome.LANDED && Result.Body != null;
+
+            inputs = new ReentrySimulation.Inputs
+            {
+                Orbit                 = orbit,
+                StartUT               = ut,
+                Vessel                = vessel,
+                Curves                = curves,
+                PitchTorque           = torque.x,
+                YawTorque             = torque.z,
+                DescentSpeedPolicy    = descentSpeedPolicy,
+                DecelerationEndASL    = decelEndAltitudeASL,
+                MaxThrustAcceleration = dropsAStage ? 0 : VesselState.LimitedMaxThrustAcceleration,
+                ExhaustVelocity       = exhaustVelocity,
+                StageDeltaV           = stageDeltaV,
+                ParachuteMultiplier   = parachuteSemiDeployMultiplier,
+                LandingSiteASL        = hasLanding ? Result.EndASL : 0,
+                FirstStep             = FIRST_DT,
+                ShortestStep          = Time.fixedDeltaTime,
+                MaxOrbits             = maxOrbits
+            };
+            return true;
+        }
+
+        // The torque the controls have in the entry, in kN m: x in pitch, z in yaw. Without the control surfaces: what they give depends on
+        // the air, and the simulation works it out as it goes. Without the gimbals of an engine that burns now: it is off in the entry.
+        // Without what goes with the stage to drop, or -1 for none.
+        private Vector3d EntryTorque(int stageToDrop)
+        {
+            Vector6 surfaces = VesselState.TorqueControlSurface;
+            Vector6 gimbals = VesselState.TorqueGimbal;
+            Vector3d torque = VesselState.TorqueAvailable;
+            torque -= Vector3d.Max(surfaces.Positive, surfaces.Negative);
+            torque -= Vector3d.Max(gimbals.Positive, gimbals.Negative);
+            if (stageToDrop < 0)
+                return torque;
+
+            Vector3d kept = Vector3d.zero;
+            foreach (Part part in Vessel.parts)
+            {
+                if (part.IsDecoupledInStage(stageToDrop))
+                    continue;
+
+                foreach (PartModule module in part.Modules)
+                    if (module.isEnabled && (module is ModuleReactionWheel || module is ModuleRCS))
+                    {
+                        ((ITorqueProvider)module).GetPotentialTorque(out Vector3 positive, out Vector3 negative);
+                        kept += Vector3d.Max(positive.Abs(), negative.Abs());
+                    }
+            }
+
+            return Vector3d.Min(torque, kept);
+        }
+
+        private readonly CurrentFARShape _farShape = new CurrentFARShape();
+
+        // The vessel's shape in FAR for a run; null for stock's aerodynamics, which are an estimate with FAR installed: FAR only knows the
+        // whole vessel, not what a stage drop will leave of it. False while FAR is working it out.
+        private bool TryGetFARShape(CelestialBody body, int stageToDrop, out FARShape shape)
+        {
+            shape = null;
+            return stageToDrop >= 0 || _farShape.TryGet(Vessel, body, out shape);
+        }
+
+        /// <summary>
+        ///     FAR is installed, but can't be used for this vessel: the simulations estimate its aerodynamics from stock's drag cubes, with a
+        ///     small part of the lift it has in FAR and nothing of what turns it.
+        /// </summary>
+        internal bool FARIsOnlyEstimated => FARMod.IsInstalled && (!FARMod.IsUsable || _farShape.HasFailed);
+
         // The vacuum exhaust velocity and the Δv left of the stage that will brake (the current one, the last stage with Δv), so the
         // simulation can grow the thrust acceleration as the burn spends mass. Both 0, no growth, on a body with an atmosphere (its
         // braking policy doesn't use it), with a stage to drop first, or before the stage stats exist.
-        private void BrakingStage(CelestialBody body, out double exhaustVelocity, out double stageDeltaV)
+        private void BrakingStage(CelestialBody body, bool dropsAStage, out double exhaustVelocity, out double stageDeltaV)
         {
             exhaustVelocity = 0;
             stageDeltaV     = 0;
-            if (descentSpeedPolicy == null || body.atmosphere || dropStage >= 0)
+            if (descentSpeedPolicy == null || body.atmosphere || dropsAStage)
                 return;
 
             Core.StageStats.RequestUpdate();
@@ -352,76 +514,6 @@ namespace MuMech
                 }
 
                 return;
-            }
-        }
-
-        private readonly object _plannedOrbitLock = new object();
-        private ReentrySimulation.Result _plannedOrbitResult;
-        private bool _plannedOrbitRunning;
-
-        /// <summary>
-        ///     Starts one simulation of <paramref name="orbit" /> from <paramref name="ut" />, an orbit the vessel isn't on yet (the one a
-        ///     deorbit burn made now would give), with the landing's settings, on the thread pool. Does nothing and returns false while one
-        ///     is running. <see cref="TakePlannedOrbitResult" /> gives its result once.
-        /// </summary>
-        public bool SimulatePlannedOrbit(Orbit orbit, double ut)
-        {
-            lock (_plannedOrbitLock)
-            {
-                if (_plannedOrbitRunning) return false;
-                _plannedOrbitRunning = true;
-            }
-
-            double landingASL = Result != null && Result.Outcome == ReentrySimulation.Outcome.LANDED && Result.Body != null ? Result.EndASL : 0;
-            var simCurves = ReentrySimulation.SimCurves.Borrow(orbit.referenceBody);
-            var simVessel = SimulatedVessel.Borrow(Vessel, simCurves, ut, Core.Landing.Enabled && deployChutes ? limitChutesStage : -1, dropStage);
-            bool entryAttitude = Core.Landing.Enabled && !Core.Landing.EntryAttitudeIsDefault && !VesselState.ParachuteDeployed;
-            BrakingStage(orbit.referenceBody, out double exhaustVelocity, out double stageDeltaV);
-            var sim = ReentrySimulation.Borrow(orbit, ut, simVessel, simCurves, descentSpeedPolicy, decelEndAltitudeASL,
-                dropStage >= 0 ? 0 : VesselState.LimitedMaxThrustAcceleration, parachuteSemiDeployMultiplier, landingASL, false, FIRST_DT,
-                Time.fixedDeltaTime, maxOrbits, false, entryAttitude && Core.Landing.EntryPrograde, entryAttitude ? Core.Landing.EntryAoADegrees : 0,
-                VesselState.TorqueAvailable.x, exhaustVelocity, stageDeltaV);
-
-            ThreadPool.QueueUserWorkItem(o =>
-            {
-                var s = (ReentrySimulation)o;
-                ReentrySimulation.Result r = null;
-                try
-                {
-                    r = s.RunSimulation();
-                }
-                catch (Exception ex)
-                {
-                    if (NewFailure(ex))
-                        Dispatcher.InvokeAsync(() => Debug.LogException(ex));
-                }
-                finally
-                {
-                    Dispatcher.InvokeAsync(s.Release); // on the main thread, see ReentrySimulation.RunSimulation
-                }
-
-                ReentrySimulation.Result old;
-                lock (_plannedOrbitLock)
-                {
-                    old = _plannedOrbitResult;
-                    _plannedOrbitResult = r;
-                    _plannedOrbitRunning = false;
-                }
-
-                if (old != null)
-                    Dispatcher.InvokeAsync(old.Release);
-            }, sim);
-            return true;
-        }
-
-        /// <summary>The result of the last <see cref="SimulatePlannedOrbit" />, once (null until it is ready); the caller releases it.</summary>
-        public ReentrySimulation.Result TakePlannedOrbitResult()
-        {
-            lock (_plannedOrbitLock)
-            {
-                ReentrySimulation.Result r = _plannedOrbitResult;
-                _plannedOrbitResult = null;
-                return r;
             }
         }
 
@@ -460,9 +552,7 @@ namespace MuMech
             {
                 // the run is over: let the next one start
                 kind.Running = false;
-
-                if (NewFailure(ex))
-                    Dispatcher.InvokeAsync(() => Debug.LogException(ex));
+                LogFailure(ex);
             }
             finally
             {
@@ -486,7 +576,7 @@ namespace MuMech
                         continue;
                     }
 
-                    // If running the simulation resulted in an error then just ignore it.
+                    // otherwise the last prediction stays until the next one
                     if (newResult.Outcome != ReentrySimulation.Outcome.ERROR)
                     {
                         if (newResult.Body != null)
@@ -509,7 +599,7 @@ namespace MuMech
                     else
                     {
                         if (newResult.Exception != null)
-                            Print("Exception in the last simulation\n" + newResult.Exception.Message + "\n" + newResult.Exception.StackTrace);
+                            LogFailure(newResult.Exception);
                         newResult.Release();
                     }
                 }

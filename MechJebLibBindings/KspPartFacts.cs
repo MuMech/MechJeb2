@@ -24,6 +24,10 @@ namespace MechJebLibBindings
         public static readonly FieldContext  RfUllage          = Assembly("RealFuels").Class("RealFuels.ModuleEnginesRF").Field("ullage");
         public static readonly MethodContext RfUllageStability = Assembly("RealFuels").Class("RealFuels.Ullage.UllageSet").Method("GetUllageStability", BindingFlags.Public | BindingFlags.Instance);
 
+        // the parachute modules of the mods: MuMech.RealChuteParachute and RealChuteLiteParachute read their members from these
+        public static readonly ClassContext RealChuteModule = Assembly("RealChute").Class("RealChute.RealChuteModule");
+        public static readonly ClassContext FARChuteModule  = Assembly("FerramAerospaceResearch").Class("FerramAerospaceResearch.RealChuteLite.RealChuteFAR");
+
         /// <summary>RealFuels is loaded and every member above was found.</summary>
         public static readonly bool IsRealFuelsLoadedCorrectly;
 
@@ -178,7 +182,21 @@ namespace MechJebLibBindings
         /// <summary>IsThrottleLockedEngine(Part) for the part's engine in use, from CurrentEngine.</summary>
         public static bool PartIsThrottleLockedEngine(ModuleEngines? me) => me != null && me.throttleLocked;
 
-        public static bool IsParachute(Part p) => p.FindModuleImplementing<ModuleParachute>() != null;
+        /// <summary>
+        ///     The part has a parachute: stock's, RealChute's or FAR's, also of a version whose parachutes MechJeb can't open. The staging
+        ///     needs no more than that.
+        /// </summary>
+        public static bool IsParachute(Part p)
+        {
+            for (int i = 0; i < p.Modules.Count; i++)
+                if (IsParachute(p.Modules[i]))
+                    return true;
+
+            return false;
+        }
+
+        private static bool IsParachute(PartModule module) =>
+            module is ModuleParachute || RealChuteModule.IsInstance(module) || FARChuteModule.IsInstance(module);
 
         public static bool IsLaunchClamp(Part p) => p.FindModuleImplementing<LaunchClamp>() != null;
 

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using MechJebLib.Parachutes;
 using Smooth.Pools;
 
 namespace MuMech
@@ -7,9 +8,13 @@ namespace MuMech
     {
         public readonly List<SimulatedPart> parts = new List<SimulatedPart>();
         private int count;
+
         public double totalMass;
 
         private ReentrySimulation.SimCurves simCurves;
+
+        /// <summary>FAR's, or stock's.</summary>
+        public IAerodynamics Aerodynamics { get; private set; }
 
         private static readonly Pool<SimulatedVessel> pool = new Pool<SimulatedVessel>(Create, Reset);
 
@@ -23,17 +28,20 @@ namespace MuMech
         {
             SimulatedPart.Release(obj.parts);
             obj.parts.Clear();
+            obj.Aerodynamics = null;
         }
 
         // dropStage: simulate what's left after that stage is activated, or -1 for the whole vessel
-        public static SimulatedVessel Borrow(Vessel v, ReentrySimulation.SimCurves simCurves, double startTime, int limitChutesStage, int dropStage = -1)
+        // farShape: the whole vessel's shape in FAR, or null for stock's aerodynamics
+        public static SimulatedVessel Borrow(Vessel v, ReentrySimulation.SimCurves simCurves, double startTime, int limitChutesStage, int dropStage = -1,
+            FARShape farShape = null)
         {
             SimulatedVessel vessel = pool.Borrow();
-            vessel.Init(v, simCurves, startTime, limitChutesStage, dropStage);
+            vessel.Init(v, simCurves, startTime, limitChutesStage, dropStage, farShape);
             return vessel;
         }
 
-        private void Init(Vessel v, ReentrySimulation.SimCurves _simCurves, double startTime, int limitChutesStage, int dropStage)
+        private void Init(Vessel v, ReentrySimulation.SimCurves _simCurves, double startTime, int limitChutesStage, int dropStage, FARShape farShape)
         {
             totalMass = 0;
 
@@ -53,10 +61,15 @@ namespace MuMech
                 SimulatedPart simulatedPart = null;
                 for (int j = 0; j < oParts[i].Modules.Count; j++)
                 {
-                    var mp = oParts[i].Modules[j] as ModuleParachute;
                     // the chutes are simulated for the body of the reentry, which can differ from the vessel's current body
-                    if (mp != null && simCurves.Body.atmosphere)
+                    if (!simCurves.Body.atmosphere)
+                        break;
+
+                    PartModule module = oParts[i].Modules[j];
+                    if (module is ModuleParachute mp)
                         simulatedPart = SimulatedParachute.Borrow(mp, simCurves, startTime, limitChutesStage);
+                    else if (ParachuteModules.IsModParachute(module))
+                        simulatedPart = SimulatedModParachute.Borrow(module, simCurves, startTime, limitChutesStage);
                 }
 
                 if (simulatedPart == null)
@@ -67,71 +80,42 @@ namespace MuMech
             }
 
             count = parts.Count;
+            UpdateCanopyDragArea();
 
-            // the centre of mass of what is simulated (after a dropped stage, what lands), in the vessel's frame
-            centerOfMass = Vector3d.zero;
+            Vector3d centerOfMass = CenterOfMass();
+            if (farShape != null)
+                Aerodynamics = new FARAerodynamics(farShape, centerOfMass);
+            else
+                Aerodynamics = new StockAerodynamics(v, parts, simCurves, centerOfMass, dropStage);
+        }
+
+        // of what is simulated (after a dropped stage, what lands), in the vessel's frame
+        private Vector3d CenterOfMass()
+        {
+            Vector3d centerOfMass = Vector3d.zero;
             for (int i = 0; i < count; i++)
                 centerOfMass += parts[i].totalMass * parts[i].MassPoint;
-            if (totalMass > 0)
-                centerOfMass /= totalMass;
+            return totalMass > 0 ? centerOfMass / totalMass : centerOfMass;
         }
-
-        private Vector3d centerOfMass;
 
         /// <summary>
-        ///     The aerodynamic moment about the vessel's pitch axis (its x, in the vessel's frame), from each part's drag and lift where
-        ///     stock applies them, in kN m, for an airflow <paramref name="localVelocity" /> in the vessel's frame.
+        ///     The area times the drag coefficient of the open canopies that are not in the parts' drag cubes, in m². Their drag is this
+        ///     times the dynamic pressure, with none of stock's drag curves.
         /// </summary>
-        public double PitchMoment(Vector3d localVelocity, double dynamicPressurekPa, float mach)
-        {
-            double dragFactor = dynamicPressurekPa * PhysicsGlobals.DragCubeMultiplier * PhysicsGlobals.DragMultiplier;
-            double liftFactor = dynamicPressurekPa * simCurves.LiftMachCurve.Evaluate(mach);
-            Vector3d moment = Vector3d.zero;
-            for (int i = 0; i < count; i++)
-            {
-                SimulatedPart part = parts[i];
-                Vector3d drag = part.Drag(localVelocity, dragFactor, mach); // sets the cubes Lift reads
-                Vector3d lift = part.Lift(localVelocity, liftFactor);
-                moment += Vector3d.Cross(part.DragPoint - centerOfMass, drag) + Vector3d.Cross(part.LiftPoint - centerOfMass, lift);
-            }
+        public double CanopyDragArea { get; private set; }
 
-            return moment.x;
+        private void UpdateCanopyDragArea()
+        {
+            CanopyDragArea = 0;
+            for (int i = 0; i < count; i++)
+                CanopyDragArea += parts[i].CanopyDragArea;
         }
 
-        public Vector3d Drag(Vector3d localVelocity, double dynamicPressurekPa, float mach)
-        {
-            Vector3d drag = Vector3d.zero;
-
-            double dragFactor = dynamicPressurekPa * PhysicsGlobals.DragCubeMultiplier * PhysicsGlobals.DragMultiplier;
-
-            for (int i = 0; i < count; i++)
-            {
-                drag += parts[i].Drag(localVelocity, dragFactor, mach);
-            }
-
-            return -localVelocity.normalized * drag.magnitude;
-        }
-
-        public Vector3d Lift(Vector3d localVelocity, float dynamicPressurekPa, float mach)
-        {
-            Vector3d lift = Vector3d.zero;
-
-            double liftFactor = dynamicPressurekPa * simCurves.LiftMachCurve.Evaluate(mach);
-
-            for (int i = 0; i < count; i++)
-            {
-                lift += parts[i].Lift(localVelocity, liftFactor);
-            }
-
-            return lift;
-        }
-
-        public bool WillChutesDeploy(double altAGL, double altASL, double pressure, double shockTemp, double mach, double density, double t,
-            double parachuteSemiDeployMultiplier)
+        public bool WillChutesDeploy(in ChuteConditions air, double time, double semiDeployMultiplier)
         {
             for (int i = 0; i < count; i++)
             {
-                if (parts[i].SimulateAndRollback(altAGL, altASL, pressure, shockTemp, mach, density, t, parachuteSemiDeployMultiplier))
+                if (parts[i].SimulateAndRollback(air, time, semiDeployMultiplier))
                 {
                     return true;
                 }
@@ -140,14 +124,15 @@ namespace MuMech
             return false;
         }
 
-        public bool Simulate(double altATGL, double altASL, double pressure, double shockTemp, double mach, double density, double time,
-            double semiDeployMultiplier)
+        public bool Simulate(in ChuteConditions air, double time, double semiDeployMultiplier)
         {
             bool deploying = false;
             for (int i = 0; i < count; i++)
             {
-                deploying |= parts[i].Simulate(altATGL, altASL, pressure, shockTemp, mach, density, time, semiDeployMultiplier);
+                deploying |= parts[i].Simulate(air, time, semiDeployMultiplier);
             }
+
+            UpdateCanopyDragArea();
 
             return deploying;
         }

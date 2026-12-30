@@ -26,8 +26,9 @@ namespace MuMech
                 if (!Core.Landing.PredictionReady)
                 {
                     Core.Thrust.ThrustOff();
-                    // in the air or under parachutes there is nothing to correct: coast, in the entry attitude, until a landing is predicted
-                    if (VesselState.DragAcceleration > 0.1 || VesselState.ParachuteDeployed)
+                    // in the air or under parachutes there is nothing to correct, and near the air it has to turn: coast, in the entry
+                    // attitude, until a landing is predicted
+                    if (VesselState.DragAcceleration > 0.1 || VesselState.ParachuteDeployed || Core.Landing.Entry.TurnDue)
                         return new CoastToDeceleration(Core);
                     Status = Localizer.Format("#MechJeb_LandingGuidance_Status17"); //"Waiting for a landing prediction"
                     Detail = null;
@@ -45,6 +46,13 @@ namespace MuMech
                     Core.Thrust.ThrustOff();
                     if (Core.Landing.RCSAdjustment)
                         Core.RCS.VelocityUsers.Add(Core.Landing);
+                    return new CoastToDeceleration(Core);
+                }
+
+                // Off course, but the atmosphere is near: it has to turn to the attitude it enters with
+                if (Core.Landing.Entry.TurnDue)
+                {
+                    Core.Thrust.ThrustOff();
                     return new CoastToDeceleration(Core);
                 }
 

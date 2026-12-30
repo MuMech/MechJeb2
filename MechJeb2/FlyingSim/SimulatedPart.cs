@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using MechJebLib.Parachutes;
 using Smooth.Pools;
 using UnityEngine;
 
@@ -20,17 +21,26 @@ namespace MuMech
 
         // Stock gives no body lift to a part whose lift is only for when a node is free (a pod's, bodyLiftOnlyUnattachedLift) while
         // the part on that node lifts (Part.CheckBodyLiftAttachment, FlightIntegrator.UpdateAerodynamics): a pod on its heat shield.
-        // The provider lifts only in the air, so from orbit it is taken as lifting, unless it is in the stage being dropped.
-        private bool liftTakenByProvider;
+        // Null without such a part, or when it can't lift: a heat shield with a stage still on it, or in the stage being dropped.
+        private SimulatedLiftingSurface? liftProvider;
 
-        // A part without drag cubes (struts and fuel lines say DRAG_CUBE { none = True }) gets its drag from its drag model, as
-        // FlightIntegrator.CalculateDragValue gives it, and no body lift. SetDrag does nothing for it, so the pooled DragCubeList
-        // would give the drag and lift of the part it last held.
+        // A part without drag cubes (struts and fuel lines say DRAG_CUBE { none = True }) has no body lift. SetDrag does nothing for it,
+        // so the pooled DragCubeList would give the drag and lift of the part it last held.
         private bool noCubes;
+
+        // Only the drag models CUBE and DEFAULT read the cubes. The stock wings have some, with the drag model NONE: their drag is
+        // their lifting surface's. The other parts get their drag as FlightIntegrator.CalculateDragValue gives it.
+        private bool dragFromCubes;
+
+        // working out the cubes for an airflow is the costly part of a simulation: a wing gets neither drag nor lift from them
+        private bool needsCubes;
         private Part.DragModel dragModel;
         private float minimumDrag;
         private float maximumDrag;
         private Vector3 dragReferenceVector;
+
+        // 0 with FAR installed
+        private double stockDragCubeMultiplier;
 
         private ReentrySimulation.SimCurves simCurves;
 
@@ -138,14 +148,20 @@ namespace MuMech
             noDrag = rigidbody == null && !PhysicsGlobals.ApplyDragToNonPhysicsParts;
             hasLiftModule = p.hasLiftModule;
             bodyLiftMultiplier = p.bodyLiftMultiplier * PhysicsGlobals.BodyLiftMultiplier;
-            liftTakenByProvider = p.bodyLiftOnlyUnattachedLiftActual && p.bodyLiftOnlyProvider is PartModule provider && provider.part != null &&
-                !(dropStage >= 0 && provider.part.IsDecoupledInStage(dropStage));
+            liftProvider = LiftProviderOf(p, _simCurves, dropStage);
 
             noCubes = p.DragCubes.None;
             dragModel = p.dragModel;
+            bool modelReadsCubes = dragModel == Part.DragModel.CUBE || dragModel == Part.DragModel.DEFAULT;
+            // an estimate with FAR installed has no lifting surface to read: a wing's cubes are all there is
+            bool onlyCubesKnown = FARMod.IsInstalled && dragModel == Part.DragModel.NONE;
+            dragFromCubes = !noCubes && (modelReadsCubes || onlyCubesKnown);
+            bool hasBodyLift = !noCubes && !hasLiftModule;
+            needsCubes = dragFromCubes || hasBodyLift;
             minimumDrag = p.minimum_drag;
             maximumDrag = p.maximum_drag;
             dragReferenceVector = p.dragReferenceVector;
+            stockDragCubeMultiplier = PhysicsGlobals.DragCubeMultiplier;
 
             simCurves = _simCurves;
 
@@ -161,27 +177,46 @@ namespace MuMech
             vesselToPart = Quaternion.Inverse(partToVessel);
         }
 
-        public virtual Vector3d Drag(Vector3d vesselVelocity, double dragFactor, float mach)
+        /// <summary>The drag and the body lift, in kN, in the vessel's frame, without the lifting surfaces' (<see cref="SimulatedLiftingSurface" />).</summary>
+        /// <param name="flight">The direction of the vessel's velocity through the air, in its frame</param>
+        /// <param name="dragFactor">The dynamic pressure times stock's drag and drag cube multipliers</param>
+        /// <param name="liftFactor">The dynamic pressure times stock's body lift at this Mach number</param>
+        /// <param name="mach">The Mach number</param>
+        /// <param name="drag">Along the airflow</param>
+        /// <param name="lift">Across it</param>
+        public void Forces(Vector3d flight, double dragFactor, double liftFactor, float mach, out Vector3d drag, out Vector3d lift)
         {
             if (shieldedFromAirstream || noDrag)
-                return Vector3d.zero;
+            {
+                drag = Vector3d.zero;
+                lift = Vector3d.zero;
+                return;
+            }
 
-            Vector3d dragVectorDirLocal = -(vesselToPart * vesselVelocity).normalized;
-
-            // dragFactor holds the drag cube multiplier, which stock applies to the cubes only
-            if (noCubes)
-                return PhysicsGlobals.DragCubeMultiplier > 0
-                    ? -vesselVelocity.normalized * NoCubesDragValue(dragVectorDirLocal) * dragFactor / PhysicsGlobals.DragCubeMultiplier
-                    : Vector3d.zero;
-
-            cubes.SetDrag(dragVectorDirLocal, mach);
-
-            return -vesselVelocity.normalized * cubes.AreaDrag * dragFactor;
+            drag = Drag(flight, dragFactor, mach);
+            lift = Lift(flight, liftFactor);
         }
 
-        // FlightIntegrator.CalculateDragValue for a part without drag cubes. dragVectorDirLocal is in the part's
+        // Works out the cubes for this airflow, which Lift reads. Only Forces calls the two.
+        protected virtual Vector3d Drag(Vector3d flight, double dragFactor, float mach)
+        {
+            Vector3d dragVectorDirLocal = -(vesselToPart * flight).normalized;
+
+            if (needsCubes)
+                cubes.SetDrag(dragVectorDirLocal, mach);
+
+            if (dragFromCubes)
+                return -flight * cubes.AreaDrag * dragFactor;
+
+            // dragFactor holds the drag cube multiplier, which stock applies to the cubes only
+            return stockDragCubeMultiplier > 0
+                ? -flight * DragWithoutCubes(dragVectorDirLocal) * dragFactor / stockDragCubeMultiplier
+                : Vector3d.zero;
+        }
+
+        // FlightIntegrator.CalculateDragValue for a part whose drag isn't its cubes'. dragVectorDirLocal is in the part's
         // frame: minus the velocity through the air, as stock's dragVectorDirLocal.
-        private double NoCubesDragValue(Vector3d dragVectorDirLocal)
+        private double DragWithoutCubes(Vector3d dragVectorDirLocal)
         {
             switch (dragModel)
             {
@@ -193,29 +228,54 @@ namespace MuMech
                 case Part.DragModel.CONIC:
                     return Mathf.Lerp(minimumDrag, maximumDrag, Vector3.Angle(dragReferenceVector, -(Vector3)dragVectorDirLocal) / 180f);
                 default:
-                    // NONE, the model of the stock struts and fuel lines; DEFAULT reads the cubes, which hold nothing
+                    // NONE, the model of the stock wings, struts and fuel lines; DEFAULT reads the cubes, which hold nothing
                     return 0;
             }
         }
 
-        public virtual Vector3d Lift(Vector3d vesselVelocity, double liftFactor)
+        private static SimulatedLiftingSurface? LiftProviderOf(Part p, ReentrySimulation.SimCurves curves, int dropStage)
         {
-            if (shieldedFromAirstream || hasLiftModule || noCubes || liftTakenByProvider)
+            if (!curves.Body.atmosphere || !p.bodyLiftOnlyUnattachedLiftActual)
+                return null;
+            if (!(p.bodyLiftOnlyProvider is ModuleLiftingSurface module) || module.part == null)
+                return null;
+            if (dropStage >= 0 && module.part.IsDecoupledInStage(dropStage))
+                return null;
+
+            // the centre of mass only matters for a control surface
+            bool canLift = SimulatedLiftingSurface.TryMake(module, curves, Vector3d.zero, dropStage, out SimulatedLiftingSurface surface);
+            return canLift ? surface : (SimulatedLiftingSurface?)null;
+        }
+
+        private Vector3d Lift(Vector3d flight, double liftFactor)
+        {
+            if (hasLiftModule || noCubes)
+                return Vector3d.zero;
+
+            bool providerLifts = liftProvider.HasValue && liftProvider.Value.LiftsIn(flight);
+            if (providerLifts)
                 return Vector3d.zero;
 
             // direction of the lift in a vessel centric reference
             Vector3d liftV = partToVessel * ((Vector3d)cubes.LiftForce * bodyLiftMultiplier * liftFactor);
 
-            return liftV.ProjectOnPlane(vesselVelocity);
+            return liftV.ProjectOnPlane(flight);
         }
 
-        public virtual bool SimulateAndRollback(double altATGL, double altASL, double pressure, double shockTemp, double mach, double density,
-            double time, double semiDeployMultiplier) =>
-            false;
+        /// <summary>What it adds to <see cref="SimulatedVessel.CanopyDragArea" />.</summary>
+        public virtual double CanopyDragArea => 0;
 
-        public virtual bool Simulate(double altATGL, double altASL, double pressure, double shockTemp, double mach, double density, double time,
-            double semiDeployMultiplier) =>
-            false;
+        /// <summary>Whether a parachute would open, open fully or be cut in these conditions. Changes nothing.</summary>
+        /// <param name="air">What it reacts to</param>
+        /// <param name="time">In s</param>
+        /// <param name="semiDeployMultiplier">The autopilot opens it below its full deploy altitude times this</param>
+        public virtual bool SimulateAndRollback(in ChuteConditions air, double time, double semiDeployMultiplier) => false;
+
+        /// <summary>
+        ///     Opens, opens fully or cuts a parachute as these conditions make it. True while it is opening. The parameters are those of
+        ///     <see cref="SimulateAndRollback" />.
+        /// </summary>
+        public virtual bool Simulate(in ChuteConditions air, double time, double semiDeployMultiplier) => false;
 
         public static class DragCubePool
         {

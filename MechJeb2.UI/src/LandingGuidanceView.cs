@@ -5,6 +5,7 @@ using KodeKit.Headless;
 using KodeUI;
 using KSP.Localization;
 using MechJebLibBindings;
+using MuMech.Landing;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -279,6 +280,8 @@ namespace MuMech.UI
             if (Core.Landing != null)
                 OptionRows.MinThrottle(g, t, Core.Landing.ThrustLimits, () => ReferenceEquals(t.LimitsOverrideUser, Core.Landing), 50); //"Keep limited throttle over"
 
+            if (Core.Landing != null) EntryWarnings(w, p, Core.Landing.Entry);
+
             Braking(w, p);
 
             // while landing: the autopilot's state in a status bar
@@ -329,6 +332,60 @@ namespace MuMech.UI
             return g.LastRow;
         }
 
+        // the button that sets the angle of attack to the closest one that holds all the way down, and what it found on a row under it
+        static void StableAngleRows(KodeWindow w, KodeWindow.PropertyGrid g, EntryAngleSearch search, Func<bool> atmosphere)
+        {
+            IPart row = g.RowPart();
+            KodeWindow.EmptyCell(row);
+            KodeWindow.Label(row, "#MechJeb_NewUI_StableAngle"); //Closest stable angle
+            IPart find = KodeWindow.Button(row, "#MechJeb_NewUI_StableAngleFind", search.Start); //Find
+            GuidanceUi.Enable(w, find, () => search.CanStart);
+            KodeWindow.Tooltip(row, "#MechJeb_NewUI_StableAngle_tooltip");
+            w.Visible(row, atmosphere);
+
+            IPart found = g.RowPart();
+            KodeWindow.EmptyCell(found);
+            KodeWindow.ToneText(w.BoundLabel(found, KodeWindow.Loc("#MechJeb_NewUI_StableAngleNone"),
+                Memo.Of(() => (int)search.Current, state => StableAngleText((EntryAngleSearch.State)state))), KodeWindow.Tone.Dim);
+            w.Visible(found, () => search.Current != EntryAngleSearch.State.IDLE);
+        }
+
+        static string StableAngleText(EntryAngleSearch.State state)
+        {
+            switch (state)
+            {
+                case EntryAngleSearch.State.SEARCHING: return KodeWindow.Loc("#MechJeb_NewUI_StableAngleSearching"); //Searching…
+                case EntryAngleSearch.State.ALREADY_HOLDS: return KodeWindow.Loc("#MechJeb_NewUI_StableAngleHolds"); //This angle holds all the way down
+                case EntryAngleSearch.State.CHANGED: return KodeWindow.Loc("#MechJeb_NewUI_StableAngleChanged"); //Changed to one that holds all the way down
+                case EntryAngleSearch.State.NO_ANGLE: return KodeWindow.Loc("#MechJeb_NewUI_StableAngleNone"); //No angle holds all the way down
+                case EntryAngleSearch.State.NO_ENTRY: return KodeWindow.Loc("#MechJeb_NewUI_StableAngleNoEntry"); //No entry to check on this orbit
+                case EntryAngleSearch.State.NOT_CHECKED: return KodeWindow.Loc("#MechJeb_NewUI_StableAngleNotChecked"); //The angles could not be checked
+                default: return "";
+            }
+        }
+
+        // what the prediction says of the entry attitude while landing: a tip over to come, or an angle the controls can't hold
+        static void EntryWarnings(KodeWindow w, IPart p, EntryControl entry)
+        {
+            IPart bar = w.StatusBar(p, () => entry.CurrentWarning == EntryControl.Warning.NOT_HELD ? KodeWindow.Tone.Normal : KodeWindow.Tone.Warn);
+            Func<string> altitude = Memo.Of(() => Math.Round(entry.WarningAltitude), km => km.ToString("F0"));
+            w.Wrap(w.BoundLabel(bar, Memo.Of(() => ((int)entry.CurrentWarning, altitude()), warning =>
+                EntryWarningText((EntryControl.Warning)warning.Item1, warning.Item2)), true));
+            w.Visible(bar, () => entry.CurrentWarning != EntryControl.Warning.NONE);
+        }
+
+        static string EntryWarningText(EntryControl.Warning warning, string altitude)
+        {
+            switch (warning)
+            {
+                //Below <<1>> km, a small disturbance can tip the vessel over.
+                case EntryControl.Warning.UNSTABLE: return Localizer.Format("#MechJeb_NewUI_EntryUnstable", altitude);
+                //Below <<1>> km, the air turns the vessel to another angle of attack.
+                case EntryControl.Warning.NOT_HELD: return Localizer.Format("#MechJeb_NewUI_EntryNotHeld", altitude);
+                default: return "";
+            }
+        }
+
         // the entry profile, on a body with an atmosphere: the deorbit's periapsis, the entry angle it gives, and the attitude
         // through the air (nose first or heat shield first, at an angle of attack)
         void EntryRows(KodeWindow w, KodeWindow.PropertyGrid g, MechJebModuleLandingAutopilot l)
@@ -358,6 +415,13 @@ namespace MuMech.UI
             IPart aoa = g.LastRow;
             KodeWindow.Tooltip(aoa, "#MechJeb_NewUI_EntryAoA_tooltip");
             w.Visible(aoa, atmosphere);
+            StableAngleRows(w, g, l.Entry.AngleSearch, atmosphere);
+
+            g.Switch("#MechJeb_NewUI_SteerInAir", () => l.SteerInAir, v => l.SteerInAir = v); //Steer with the angle of attack
+            IPart steer = g.LastRow;
+            KodeWindow.Tooltip(steer, "#MechJeb_NewUI_SteerInAir_tooltip");
+            g.Dim(steer, null, () => !l.Entry.SteeringAvailable);
+            w.Visible(steer, atmosphere);
         }
 
     }

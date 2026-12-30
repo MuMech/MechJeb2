@@ -66,8 +66,8 @@ namespace MuMech
         private readonly IntakeInfo _iinfo = new IntakeInfo();
         public readonly List<EngineWrapper> EngineWrappers = new List<EngineWrapper>();
 
-        // List of parachutes
-        public readonly List<ModuleParachute> Parachutes = new List<ModuleParachute>();
+        // List of parachutes, stock and from mods
+        public readonly List<IParachute> Parachutes = new List<IParachute>();
 
         public readonly Vector6 RCSThrustAvailable = new Vector6(); // thrust available from RCS thrusters
 
@@ -97,7 +97,8 @@ namespace MuMech
             public          int              ModuleCount;
             public          PartModule?      FirstModule;
             public          bool             AllModules;
-            public readonly List<PartModule> Modules = new List<PartModule>();
+            public readonly List<PartModule> Modules    = new List<PartModule>();
+            public readonly List<IParachute> Parachutes = new List<IParachute>();
         }
 
         private readonly Dictionary<Part, AnalyzedModules> _modulesToAnalyze = new Dictionary<Part, AnalyzedModules>();
@@ -106,13 +107,14 @@ namespace MuMech
 
         // The modules of p that AnalyzeParts acts on: every module when a mod has registered a
         // per-module extension (it must see them all), otherwise only those of a type it handles.
-        private List<PartModule> ModulesToAnalyze(Part p)
+        // And p's parachutes, wrapped once and not on every tick.
+        private AnalyzedModules ModulesToAnalyze(Part p)
         {
             bool all   = VesselStatePartModuleExtensions.Count > 0;
             int  count = p.Modules.Count;
             if (_modulesToAnalyze.TryGetValue(p, out AnalyzedModules? cached) && cached.ModuleCount == count && cached.AllModules == all &&
                 (count == 0 || cached.FirstModule == p.Modules[0]))
-                return cached.Modules;
+                return cached;
 
             if (cached == null)
             {
@@ -124,22 +126,24 @@ namespace MuMech
             cached.FirstModule = count > 0 ? p.Modules[0] : null;
             cached.AllModules  = all;
             cached.Modules.Clear();
+            cached.Parachutes.Clear();
             for (int m = 0; m < count; m++)
             {
                 PartModule pm = p.Modules[m];
                 if (all || IsAnalyzedModule(pm))
                     cached.Modules.Add(pm);
+                if (ParachuteModules.IsParachute(pm))
+                    cached.Parachutes.Add(ParachuteModules.Wrap(pm));
             }
 
-            return cached.Modules;
+            return cached;
         }
 
         // Mirrors the type checks in AnalyzeParts' module loop. ModuleRCS is left out: the loop
         // skips it on purpose (RCS is handled earlier), before the generic ITorqueProvider case.
         private static bool IsAnalyzedModule(PartModule pm) =>
             pm is ModuleLiftingSurface || pm is ModuleReactionWheel || pm is ModuleEngines || pm is ModuleResourceIntake ||
-            pm is ModuleParachute || pm is ModuleControlSurface || pm is ModuleGimbal ||
-            (!(pm is ModuleRCS) && pm is ITorqueProvider);
+            pm is ModuleControlSurface || pm is ModuleGimbal || (!(pm is ModuleRCS) && pm is ITorqueProvider);
 
         public readonly List<VesselStatePartExtension> VesselStatePartExtensions = new List<VesselStatePartExtension>();
         public readonly List<VesselStatePartModuleExtension> VesselStatePartModuleExtensions = new List<VesselStatePartModuleExtension>();
@@ -1059,7 +1063,18 @@ namespace MuMech
                 _engines.Clear();
                 _gimbals.Clear();
 
-                List<PartModule> modules = ModulesToAnalyze(p);
+                AnalyzedModules analyzed = ModulesToAnalyze(p);
+                foreach (IParachute parachute in analyzed.Parachutes)
+                {
+                    if (!parachute.IsEnabled)
+                        continue;
+
+                    Parachutes.Add(parachute);
+                    if (parachute.IsOpen)
+                        ParachuteDeployed = true;
+                }
+
+                List<PartModule> modules = analyzed.Modules;
                 for (int mi = 0; mi < modules.Count; mi++)
                 {
                     PartModule pm = modules[mi];
@@ -1098,17 +1113,6 @@ namespace MuMech
                             case ModuleResourceIntake intake:
                                 iinfo.AddIntake(intake);
                                 break;
-                            case ModuleParachute parachute:
-                                {
-                                    Parachutes.Add(parachute);
-                                    if (parachute.deploymentState == ModuleParachute.deploymentStates.DEPLOYED ||
-                                        parachute.deploymentState == ModuleParachute.deploymentStates.SEMIDEPLOYED)
-                                    {
-                                        ParachuteDeployed = true;
-                                    }
-
-                                    break;
-                                }
                             // also does ModuleAeroSurface
                             case ModuleControlSurface surface:
                                 {

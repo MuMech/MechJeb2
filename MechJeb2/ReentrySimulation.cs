@@ -1,5 +1,8 @@
 using System;
 using System.Collections.Generic;
+using MechJebLib.Aerodynamics;
+using MechJebLib.Parachutes;
+using MuMech.Landing;
 using Smooth.Dispose;
 using Smooth.Pools;
 using UnityEngine;
@@ -53,25 +56,45 @@ namespace MuMech
         private double _exhaustVelocity;
         private double _stageDeltaV;
 
+        // the angle of attack the landing steers with, in place of the entry attitude's while there is a track (RangeSteering.HasTrack)
+        private double? _steeringAoA;
+
         // This is the height of the ground at the point we think we will land. It is infact calculated by getting the height of the previous prediction. It is used to decide when the parachutes will be deployed.
         private double _probableLandingSiteASL;
 
         // This is the height of the ground from the centre of the body at the point we think we will land. It is infact calculated by getting the height of the previous prediction. It is used to decide when the parachutes will be deployed, and when we have landed.
         private double _probableLandingSiteRadius;
 
-        private QuaternionD _attitude;
-
-        // the landing's entry attitude (MechJebModuleLandingAutopilot.EntryAxes), held until the parachutes open or the
-        // deceleration burn starts; without it the vessel flies retrograde all the way, at _attitude
-        private bool _entryAttitude;
-        private bool _entryPrograde;
-        private double _entryAoA;
+        // held until the parachutes open or the deceleration burn starts (_entryPhase); without one to hold the vessel follows the airflow
+        // heat shield first all the way
+        private EntryAttitude _entryAttitude;
+        private bool _holdsEntryAttitude;
         private bool _entryPhase;
 
         // the vessel's pitch torque (kN m, reaction wheels and RCS) and the angle of attack it can hold at the current step: below
         // some altitude the airflow's moment beats the torque and the craft sinks towards its trim, with less lift
         private double _entryPitchTorque;
         private double _heldAoA;
+
+        // what the control surfaces follow at the current step to hold it, from -1 to 1
+        private double _pitchCommand;
+
+        // Whether the vessel stays at its attitude is checked at every STABILITY_INTERVAL of the way down, in m, once the air can push
+        // it: each check costs about half a step.
+        private const double STABILITY_INTERVAL = 1000;
+        private const double STABILITY_LEAST_PRESSURE = 0.01; // kPa
+        private double _entryYawTorque;
+        private double _nextStabilityCheckASL;
+
+        // where the checks started to fail, in m; NaN when the last one passed
+        private double _failedCheckASL;
+
+        // Of these angles of attack, those the vessel holds at every check so far, or null when nobody asked.
+        private List<double> _anglesToCheck;
+
+        // the angle of attack asked for at the current step, and how far from it the one held is, in degrees, when that gives a warning
+        private double _askedAoA;
+        private const double WARN_WHEN_OFF_BY = 5;
 
         private bool _orbitReenters;
         // a new one each run: the result keeps it, and the pooled simulation is borrowed again while the result is still drawn
@@ -86,10 +109,13 @@ namespace MuMech
         // Maximum numbers of orbits we want to predict
         private double _maxOrbits;
 
-        private bool _noSKiptoFreefall;
+        private bool _skipsFreefall;
 
         private double _parachuteSemiDeployMultiplier;
         private bool _multiplierHasError;
+
+        // read on the main thread in Init: stock's getter reads the home planet
+        private double _kpaToAtmospheres;
 
         //Dynamical variables
         private Vector3d _x; //coordinate system used is centered on main body
@@ -124,77 +150,73 @@ namespace MuMech
         {
         }
 
-        public static ReentrySimulation Borrow(Orbit initialOrbit, double ut, SimulatedVessel vessel, SimCurves simcurves,
-            IDescentSpeedPolicy descentSpeedPolicy, double decelEndAltitudeASL, double maxThrustAccel, double parachuteSemiDeployMultiplier,
-            double probableLandingSiteASL, bool multiplierHasError, double dt, double minDT, double maxOrbits, bool noSKiptoFreefall,
-            bool entryPrograde = false, double entryAoADegrees = 0, double entryPitchTorque = 0, double exhaustVelocity = 0,
-            double stageDeltaV = 0)
+        /// <summary>Makes a run ready to start; on the main thread.</summary>
+        public static ReentrySimulation Borrow(Inputs inputs)
         {
             ReentrySimulation sim = _pool.Borrow();
-            sim.Init(initialOrbit, ut, vessel, simcurves, descentSpeedPolicy, decelEndAltitudeASL, maxThrustAccel,
-                parachuteSemiDeployMultiplier, probableLandingSiteASL, multiplierHasError, dt, minDT, maxOrbits, noSKiptoFreefall,
-                entryPrograde, entryAoADegrees, entryPitchTorque);
-            sim._exhaustVelocity = exhaustVelocity;
-            sim._stageDeltaV = stageDeltaV;
+            sim.Init(inputs);
             return sim;
         }
 
-        private void Init(Orbit initialOrbit, double ut, SimulatedVessel vessel, SimCurves simcurves, IDescentSpeedPolicy descentSpeedPolicy,
-            double decelEndAltitudeASL, double maxThrustAccel, double parachuteSemiDeployMultiplier, double probableLandingSiteASL,
-            bool multiplierHasError, double dt, double minDT, double maxOrbits, bool noSKiptoFreefall, bool entryPrograde, double entryAoADegrees,
-            double entryPitchTorque)
+        private void Init(Inputs inputs)
         {
-            _startUT = ut;
-            _vessel = vessel;
-            // the vessel attitude relative to the surface vel, retrograde, when there is no entry attitude or once it ends
-            _attitude = Quaternion.Euler(180, 0, 0);
-            _entryAttitude = entryPrograde || entryAoADegrees != 0;
-            _entryPrograde = entryPrograde;
-            _entryAoA = entryAoADegrees;
-            _heldAoA = entryAoADegrees;
-            _entryPitchTorque = entryPitchTorque;
+            _startUT = inputs.StartUT;
+            _vessel = inputs.Vessel;
+            _simCurves = inputs.Curves;
+
+            _entryAttitude = inputs.EntryAttitude;
+            _steeringAoA = inputs.SteeringAngle;
+            _holdsEntryAttitude = _entryAttitude != default || _steeringAoA.HasValue;
             _entryPhase = true;
+            _askedAoA = _steeringAoA ?? _entryAttitude.AngleOfAttack;
+            _heldAoA = _askedAoA;
+            _entryPitchTorque = inputs.PitchTorque;
+            _entryYawTorque = inputs.YawTorque;
+            _anglesToCheck = inputs.AnglesToCheck;
+            _nextStabilityCheckASL = double.PositiveInfinity;
+            _failedCheckASL = double.NaN;
 
-            _minDT = minDT;
-            _dt = dt;
+            _minDT = inputs.ShortestStep;
+            _dt = inputs.FirstStep;
             _steps = 0;
-
-            _maxOrbits = maxOrbits;
-
-            _noSKiptoFreefall = noSKiptoFreefall;
+            _maxOrbits = inputs.MaxOrbits;
+            _skipsFreefall = inputs.SkipsFreefall;
 
             // Get a copy of the original orbit, to be more thread safe
-            _initialOrbit.UpdateFromOrbitAtUT(initialOrbit, ut, initialOrbit.referenceBody);
+            CelestialBody body = inputs.Orbit.referenceBody;
+            _initialOrbit.UpdateFromOrbitAtUT(inputs.Orbit, _startUT, body);
 
-            CelestialBody body = initialOrbit.referenceBody;
             _bodyHasAtmosphere = body.atmosphere;
             _bodyRadius = body.Radius;
             _gravParameter = body.gravParameter;
 
-            _parachuteSemiDeployMultiplier = parachuteSemiDeployMultiplier;
-            _multiplierHasError = multiplierHasError;
+            _parachuteSemiDeployMultiplier = inputs.ParachuteMultiplier;
+            _multiplierHasError = inputs.MultiplierHasError;
+            _kpaToAtmospheres = PhysicsGlobals.KpaToAtmospheres;
 
             _bodyAngularVelocity = body.angularVelocity;
-            _descentSpeedPolicy = descentSpeedPolicy;
+            _descentSpeedPolicy = inputs.DescentSpeedPolicy;
             _brakesWithTheAir = _descentSpeedPolicy is PoweredCoastDescentSpeedPolicy;
-            _decelRadius = _bodyRadius + decelEndAltitudeASL;
+            _decelRadius = _bodyRadius + inputs.DecelerationEndASL;
             _aerobrakedRadius = _bodyRadius + body.RealMaxAtmosphereAltitude();
             _mainBody = body;
             _bodyUp = body.bodyTransform.up;
             _sunFromBody = FlightGlobals.Bodies[0].position - body.position;
             _reentryHeatScale = HighLogic.CurrentGame.Parameters.Difficulty.ReentryHeatScale;
             SetSeasonalTemperatureBias(body);
-            _maxThrustAccel = maxThrustAccel;
-            _probableLandingSiteASL = probableLandingSiteASL;
-            _probableLandingSiteRadius = probableLandingSiteASL + _bodyRadius;
+            _maxThrustAccel = inputs.MaxThrustAcceleration;
+            _exhaustVelocity = inputs.ExhaustVelocity;
+            _stageDeltaV = inputs.StageDeltaV;
+            _probableLandingSiteASL = inputs.LandingSiteASL;
+            _probableLandingSiteRadius = _probableLandingSiteASL + _bodyRadius;
             _referenceFrame = new ReferenceFrame();
-            _referenceFrame.UpdateAtCurrentTime(initialOrbit.referenceBody);
-            _orbitReenters = OrbitReenters(_initialOrbit, ut, decelEndAltitudeASL);
+            _referenceFrame.UpdateAtCurrentTime(body);
+            _orbitReenters = OrbitReenters(_initialOrbit, _startUT, inputs.DecelerationEndASL);
 
             // This calls some Unity function so it should be done outside the thread
             if (_orbitReenters)
             {
-                _t = ut;
+                _t = _startUT;
                 AdvanceToFreefallEnd(_initialOrbit);
                 _startX = _x;
             }
@@ -202,16 +224,15 @@ namespace MuMech
             _maxDragGees = 0;
             _deltaVExpended = 0;
             _trajectory = ListPool<AbsoluteVector>.Instance.Borrow();
-
-            _simCurves = simcurves;
+            _result = Result.Borrow();
         }
 
         private Result _result;
         private static ulong _resultId;
 
+        /// <summary>Once for each <see cref="Borrow" />, on any thread.</summary>
         public Result RunSimulation()
         {
-            _result = Result.Borrow();
             try
             {
                 // What identifies the run goes in before the early return: a pooled result keeps the values of its last use.
@@ -230,6 +251,9 @@ namespace MuMech
                 }
 
                 _result.StartPosition = _referenceFrame.ToAbsolute(_x, _t);
+                _result.EntryAttitude = _entryAttitude;
+                _result.HeldEntryAoA = HeldEntryAoAAtStart();
+                _result.HoldingAngles = _vessel.Aerodynamics.KnowsMoments ? _anglesToCheck : null;
 
                 // Simulate a maximum of maxOrbits periods of a circular orbit at the entry altitude
                 _maxSimulatedTime = _maxOrbits * 2.0 * Math.PI * Math.Sqrt(Math.Pow(Math.Abs(_x.magnitude), 3.0) / _gravParameter);
@@ -239,6 +263,13 @@ namespace MuMech
                 double maxT = _t + _maxSimulatedTime;
                 while (true)
                 {
+                    // the path since then means nothing
+                    if (_vessel.Aerodynamics.IsOutdated)
+                    {
+                        _result.Outcome = Outcome.ERROR;
+                        break;
+                    }
+
                     if (Landed())
                     {
                         _result.Outcome = Outcome.LANDED;
@@ -352,7 +383,7 @@ namespace MuMech
         //A binary search for the first UT, from the start to the next periapsis, at which FreefallEnded is true
         private double FindFreefallEndTime(Orbit initialOrbit)
         {
-            if (_noSKiptoFreefall || FreefallEnded(initialOrbit, _t))
+            if (!_skipsFreefall || FreefallEnded(initialOrbit, _t))
             {
                 return _t;
             }
@@ -393,8 +424,18 @@ namespace MuMech
         {
             bool repeatWithSmallerStep;
 
-            if (_entryAttitude && _entryPhase)
-                _heldAoA = HeldAoA(_x, _v);
+            Vector3d startAirVelocity = SurfaceVelocity(_x, _v);
+            Airflow startAir = AirAt(_x, startAirVelocity, out double startSpeedOfSound);
+
+            _pitchCommand = 0;
+            if (_bodyHasAtmosphere && _entryPhase)
+            {
+                if (_holdsEntryAttitude)
+                    HoldEntryAttitude(startAirVelocity, startAir);
+                CheckStability(startAirVelocity, startAir);
+            }
+
+            Vector3d startAccel = StartAccel(startAirVelocity, startAir, startSpeedOfSound);
 
             const double TOL = 0.01;
             const double D9 = 1d / 9d;
@@ -411,7 +452,7 @@ namespace MuMech
                 Vector3d dx;
                 Vector3d dv;
                 {
-                    Vector3d dv1 = _dt * TotalAccel(_x, _v, true);
+                    Vector3d dv1 = _dt * startAccel;
                     Vector3d dx1 = _dt * _v;
 
                     Vector3d dv2 = _dt * TotalAccel(_x + 0.5 * dx1, _v + 0.5 * dv1);
@@ -443,10 +484,22 @@ namespace MuMech
                 double mach = Math.Min(velocity / speedOfSound, 50f);
                 // the chutes test the vessel's external temperature: the air's, or the shock's when it is hotter, as stock's
                 double shockTemp = Math.Max(GetTemperature(xForChuteSim, altASL), ShockTemperature(velocity, mach));
+                double verticalSpeed = Vector3d.Dot(airVel, (_x + dx).normalized);
 
                 // check if the parachute will open in the next frame or if that frame will be underground
-                bool willChutesOpen = altASL < _probableLandingSiteASL || _vessel.WillChutesDeploy(altAGL, altASL, pressure, shockTemp, mach,
-                    airDensity, _t, _parachuteSemiDeployMultiplier);
+                var chuteConditions = new ChuteConditions
+                {
+                    Altitude      = altAGL,
+                    AltitudeASL   = altASL,
+                    PressurekPa   = pressure,
+                    PressureAtm   = pressure * _kpaToAtmospheres,
+                    Temperature   = shockTemp,
+                    VerticalSpeed = verticalSpeed,
+                    Mach          = mach,
+                    Density       = airDensity
+                };
+                bool willChutesOpen = altASL < _probableLandingSiteASL ||
+                    _vessel.WillChutesDeploy(chuteConditions, _t, _parachuteSemiDeployMultiplier);
 
                 double nextDT;
                 double errorMagnitude = Math.Max(errorv.magnitude, 10e-6);
@@ -508,8 +561,7 @@ namespace MuMech
                 else
                 {
                     _maxDragGees = Math.Max(_maxDragGees, _lastRecordedDrag.magnitude / 9.81f);
-                    bool parachutesDeploying = _vessel.Simulate(altAGL, altASL, pressure, shockTemp, mach, airDensity, _t,
-                        _parachuteSemiDeployMultiplier);
+                    bool parachutesDeploying = _vessel.Simulate(chuteConditions, _t, _parachuteSemiDeployMultiplier);
                     if (parachutesDeploying) _entryPhase = false; // the landing turns retrograde under its parachutes
                     _x += dx;
                     _v += dv;
@@ -616,103 +668,184 @@ namespace MuMech
 
         private void RecordTrajectory() => _trajectory.Add(_referenceFrame.ToAbsolute(_x, _t));
 
-        private Vector3d TotalAccel(Vector3d pos, Vector3d vel, bool record = false)
+        private Vector3d TotalAccel(Vector3d pos, Vector3d vel)
         {
             Vector3d airVel = SurfaceVelocity(pos, vel);
-            double altitude = pos.magnitude - _bodyRadius;
+            Airflow air = AirAt(pos, airVel, out _);
+            AirForces(pos, airVel, air, out Vector3d drag, out Vector3d lift);
+            return GravAccel(pos) + (drag + CanopyDrag(airVel, air) + lift) / _vessel.totalMass;
+        }
 
-            double airDensity = AirDensity(pos, altitude);
-            double pressure = Pressure(pos);
-            double speedOfSound = _mainBody.GetSpeedOfSound(pressure, airDensity);
-            float mach = Mathf.Min((float)(airVel.magnitude / speedOfSound), 50f);
+        // the same where the step starts, which is recorded
+        private Vector3d StartAccel(Vector3d airVel, in Airflow air, double speedOfSound)
+        {
+            AirForces(_x, airVel, air, out Vector3d drag, out Vector3d lift);
 
-            float dynamicPressurekPa = (float)(0.0005 * airDensity * airVel.sqrMagnitude);
-
-            double pseudoReynolds = airDensity * airVel.magnitude;
-            double pseudoReDragMult = _simCurves.DragCurvePseudoReynolds.Evaluate((float)pseudoReynolds);
-
-            Vector3d drag = DragForce(pos, vel, dynamicPressurekPa, mach); // sets the cubes LiftForce reads
-            Vector3d lift = LiftForce(pos, vel, dynamicPressurekPa, mach);
-
-            if (record && _steps == 1)
+            if (_steps == 0)
             {
                 _result.Prediction.FirstDrag = drag.magnitude / 9.81;
                 _result.Prediction.FirstLift = lift.magnitude / 9.81;
-                _result.Prediction.Mach = mach;
+                _result.Prediction.Mach = air.Mach;
                 _result.Prediction.SpeedOfSound = speedOfSound;
-                _result.Prediction.DynamicPressurekPa = dynamicPressurekPa;
+                _result.Prediction.DynamicPressurekPa = air.DynamicPressurekPa;
             }
 
-            Vector3d dragAccel = drag * pseudoReDragMult / _vessel.totalMass;
+            Vector3d dragAccel = (drag + CanopyDrag(airVel, air)) / _vessel.totalMass;
+            _lastRecordedDrag = dragAccel;
 
-            if (record)
-                _lastRecordedDrag = dragAccel;
-
-            return GravAccel(pos) + dragAccel + lift / _vessel.totalMass;
+            return GravAccel(_x) + dragAccel + lift / _vessel.totalMass;
         }
 
         private Vector3d GravAccel(Vector3d pos) => -(_gravParameter / pos.sqrMagnitude) * pos.normalized;
 
-        private Vector3d DragForce(Vector3d pos, Vector3d vel, float dynamicPressurekPa, float mach)
+        // the canopies outside the drag cubes: a mod applies their drag, without stock's drag curves
+        private Vector3d CanopyDrag(Vector3d airVel, in Airflow air) => -airVel.normalized * (air.DynamicPressurekPa * _vessel.CanopyDragArea);
+
+        private Airflow AirAt(Vector3d pos, Vector3d airVel, out double speedOfSound)
         {
-            if (!_bodyHasAtmosphere) return Vector3d.zero;
-
-            Vector3d airVel = SurfaceVelocity(pos, vel);
-
-            Vector3d localVel = EntryFrame(pos, airVel, out QuaternionD entryToWorld)
-                ? QuaternionD.Inverse(entryToWorld) * airVel
-                : _attitude * Vector3d.up * airVel.magnitude;
-
-            // TODO : check if it is forward, back, up or down...
-            // Lift works with a velocity in SHIP coordinate and return a vector in ship coordinate
-            Vector3d shipDrag = _vessel.Drag(localVel, dynamicPressurekPa, mach);
-
-            return -airVel.normalized * shipDrag.magnitude;
-        }
-
-        private Vector3d LiftForce(Vector3d pos, Vector3d vel, float dynamicPressurekPa, float mach)
-        {
-            if (!_bodyHasAtmosphere) return Vector3d.zero;
-
-            Vector3d airVel = SurfaceVelocity(pos, vel);
-
-            if (EntryFrame(pos, airVel, out QuaternionD entryToWorld))
-                return entryToWorld * _vessel.Lift(QuaternionD.Inverse(entryToWorld) * airVel, dynamicPressurekPa, mach);
-
-            Vector3d localVel = _attitude * Vector3d.up * airVel.magnitude;
-
-            Vector3d localLift = _vessel.Lift(localVel, dynamicPressurekPa, mach);
-
-            QuaternionD vesselToWorld = Quaternion.FromToRotation(localVel, airVel); // QuaternionD.FromToRotation is not working in Unity 4.3
-
-            return vesselToWorld * localLift;
-        }
-
-        // the vessel's rotation (its local axes: up the nose, forward the belly) at the entry attitude, while that holds
-        private bool EntryFrame(Vector3d pos, Vector3d airVel, out QuaternionD vesselToWorld)
-        {
-            if (!_entryAttitude || !_entryPhase || airVel.sqrMagnitude < 1e-6)
-            {
-                vesselToWorld = QuaternionD.identity;
-                return false;
-            }
-
-            MechJebModuleLandingAutopilot.EntryAxes(airVel, pos, _entryPrograde, _heldAoA, out Vector3d nose, out Vector3d top);
-            vesselToWorld = QuaternionD.LookRotation(-top, nose);
-            return true;
-        }
-
-        // the angle of attack the vessel can hold here (MechJebModuleLandingAutopilot.HoldableAoA)
-        private double HeldAoA(Vector3d pos, Vector3d vel)
-        {
-            if (!_bodyHasAtmosphere) return _entryAoA;
-            Vector3d airVel = SurfaceVelocity(pos, vel);
             double altitude = pos.magnitude - _bodyRadius;
-            double airDensity = AirDensity(pos, altitude);
-            double speedOfSound = _mainBody.GetSpeedOfSound(Pressure(pos), airDensity);
-            float mach = Mathf.Min((float)(airVel.magnitude / speedOfSound), 50f);
-            double dynamicPressurekPa = 0.0005 * airDensity * airVel.sqrMagnitude;
-            return MechJebModuleLandingAutopilot.HoldableAoA(_vessel, airVel, pos, _entryPrograde, _entryAoA, dynamicPressurekPa, mach, _entryPitchTorque);
+            double pressure = StaticPressure(altitude);
+            double density = FlightGlobals.getAtmDensity(pressure, GetTemperature(pos, altitude), _mainBody);
+            speedOfSound = _mainBody.GetSpeedOfSound(pressure, density);
+
+            double speed = airVel.magnitude;
+            float mach = Mathf.Min((float)(speed / speedOfSound), 50f);
+            double dynamicPressurekPa = 0.0005 * density * speed * speed;
+            double pseudoReynolds = density * speed;
+            double dragFactor = _simCurves.DragCurvePseudoReynolds.Evaluate((float)pseudoReynolds);
+            return new Airflow(altitude, dynamicPressurekPa, mach, dragFactor);
+        }
+
+        // without CanopyDrag, in kN
+        private void AirForces(Vector3d pos, Vector3d airVel, in Airflow air, out Vector3d drag, out Vector3d lift)
+        {
+            drag = Vector3d.zero;
+            lift = Vector3d.zero;
+            if (!_bodyHasAtmosphere)
+                return;
+
+            bool holdsEntryAttitude = _holdsEntryAttitude && _entryPhase && airVel.sqrMagnitude >= 1e-6;
+            EntryAttitude attitude = holdsEntryAttitude ? _entryAttitude.WithAngle(_heldAoA) : default;
+            Vector3d localVelocity = airVel.magnitude * attitude.FlowDirection;
+
+            // nothing holds the roll of a vessel that only follows the airflow
+            QuaternionD vesselToWorld = holdsEntryAttitude
+                ? RotationOf(attitude, airVel, pos)
+                : (QuaternionD)Quaternion.FromToRotation(localVelocity, airVel);
+
+            Vector3d force = vesselToWorld * _vessel.Aerodynamics.Force(localVelocity, air, _pitchCommand);
+            drag = Vector3d.Project(force, airVel);
+            lift = force - drag;
+        }
+
+        // from the vessel's frame (up is the nose, forward is the belly) to the world's
+        private static QuaternionD RotationOf(EntryAttitude attitude, Vector3d airVel, Vector3d up)
+        {
+            attitude.Axes(airVel, up, out Vector3d nose, out Vector3d top);
+            return QuaternionD.LookRotation(-top, nose);
+        }
+
+        // the vessel's velocity in its own frame, at an angle of attack of the entry
+        private Vector3d EntryVelocity(double speed, double angle) => speed * _entryAttitude.WithAngle(angle).FlowDirection;
+
+        // for the angles of attack of the entry
+        private PitchBalance BalanceIn(double speed, Airflow air) =>
+            new PitchBalance(angle => _vessel.Aerodynamics.PitchMoments(EntryVelocity(speed, angle), air, _entryPitchTorque));
+
+        // The angle of attack the vessel holds here, and the pitch command it takes
+        private void HoldEntryAttitude(Vector3d airVel, in Airflow air)
+        {
+            bool steers = _steeringAoA.HasValue && RangeSteering.HasTrack(airVel, _x);
+            _askedAoA = steers ? _steeringAoA.Value : _entryAttitude.AngleOfAttack;
+
+            double speed = airVel.magnitude;
+            PitchBalance balance = BalanceIn(speed, air);
+            _heldAoA = HeldAngle(balance, _askedAoA, speed, air);
+            _pitchCommand = _vessel.Aerodynamics.HasPitchControls ? balance.Command(_heldAoA) : 0;
+        }
+
+        // The angle of attack the vessel holds when asked for one, with its control surfaces and its torque against the moment of the air. As
+        // the air thickens the moment wins, and the vessel turns until it can hold: a capsule sinks towards its trim, with less lift than the
+        // angle asked for gives (a Mk1 pod at 15 degrees held about 8 at 30 km on 3.2x Kerbin). A vessel that no angle holds tips over, which
+        // isn't simulated: it is taken at the angle asked for, and so is one whose moments aren't known.
+        private double HeldAngle(PitchBalance balance, double asked, double speed, in Airflow air)
+        {
+            IAerodynamics aerodynamics = _vessel.Aerodynamics;
+            bool hasMoments = aerodynamics.KnowsMoments && air.DynamicPressurekPa > 0 && speed >= 1;
+            if (!hasMoments)
+                return asked;
+
+            // along the airflow, or with nothing to hold it, a vessel without control surfaces is taken at the angle asked for
+            bool mayBeHeld = aerodynamics.HasPitchControls || (asked != 0 && _entryPitchTorque > 0);
+            return mayBeHeld ? balance.HeldAngle(asked) : asked;
+        }
+
+        // what the vessel can hold of the entry attitude's angle of attack where the run starts; NaN without an entry attitude
+        private double HeldEntryAoAAtStart()
+        {
+            if (!_bodyHasAtmosphere || !_holdsEntryAttitude) return double.NaN;
+
+            Vector3d airVel = SurfaceVelocity(_x, _v);
+            double speed = airVel.magnitude;
+            Airflow air = AirAt(_x, airVel, out _);
+            return HeldAngle(BalanceIn(speed, air), _entryAttitude.AngleOfAttack, speed, air);
+        }
+
+        private void CheckStability(Vector3d airVel, in Airflow air)
+        {
+            if (!_vessel.Aerodynamics.KnowsMoments || air.Altitude > _nextStabilityCheckASL || air.DynamicPressurekPa < STABILITY_LEAST_PRESSURE)
+                return;
+            _nextStabilityCheckASL = air.Altitude - STABILITY_INTERVAL;
+
+            double speed = airVel.magnitude;
+            PitchBalance balance = BalanceIn(speed, air);
+            WarnWhenUnstable(balance, speed, air);
+            WarnWhenNotHeld(air.Altitude);
+            if (_anglesToCheck != null)
+                RemoveAnglesNotHeld(_anglesToCheck, balance, speed, air);
+        }
+
+        // One failed check alone isn't a warning: the vessel is through that kilometre before it turns far.
+        private void WarnWhenUnstable(PitchBalance balance, double speed, in Airflow air)
+        {
+            if (balance.ComesBack(_heldAoA) && ComesBackInYaw(_heldAoA, speed, air))
+                _failedCheckASL = double.NaN;
+            else if (double.IsNaN(_failedCheckASL))
+                _failedCheckASL = air.Altitude;
+            else if (double.IsNaN(_result.UnstableFromASL))
+                _result.UnstableFromASL = _failedCheckASL;
+        }
+
+        private void WarnWhenNotHeld(double altitude)
+        {
+            bool isFarOff = Math.Abs(_heldAoA - _askedAoA) > WARN_WHEN_OFF_BY;
+            if (isFarOff && double.IsNaN(_result.NotHeldFromASL))
+                _result.NotHeldFromASL = altitude;
+        }
+
+        private void RemoveAnglesNotHeld(List<double> angles, PitchBalance balance, double speed, Airflow air)
+        {
+            // a vessel without controls only has to come back: it flies at its own balance, which moves with the speed
+            bool hasControls = _entryPitchTorque > 0 || _vessel.Aerodynamics.HasPitchControls;
+            angles.RemoveAll(angle =>
+            {
+                bool heldInPitch = hasControls ? balance.Holds(angle) : balance.ComesBack(angle);
+                return !heldInPitch || !ComesBackInYaw(angle, speed, air);
+            });
+        }
+
+        // PitchBalance.ComesBack about the axis through the belly, with the reaction wheels and the RCS alone. True when it isn't known.
+        private bool ComesBackInYaw(double angle, double speed, in Airflow air)
+        {
+            Vector3d localVelocity = EntryVelocity(speed, angle);
+            Vector3d fromOneSide = QuaternionD.AngleAxis(-PitchBalance.DISTURBANCE, Vector3d.forward) * localVelocity;
+            Vector3d fromTheOther = QuaternionD.AngleAxis(PitchBalance.DISTURBANCE, Vector3d.forward) * localVelocity;
+            double? oneMoment = _vessel.Aerodynamics.YawMoment(fromOneSide, air);
+            double? otherMoment = _vessel.Aerodynamics.YawMoment(fromTheOther, air);
+            if (oneMoment == null || otherMoment == null)
+                return true;
+
+            return oneMoment.Value - _entryYawTorque < 0 && otherMoment.Value + _entryYawTorque > 0;
         }
 
         private double Pressure(Vector3d pos)
@@ -859,6 +992,10 @@ namespace MuMech
             return newtonianTemperatureFactor * _reentryHeatScale * _mainBody.shockTemperatureMultiplier;
         }
 
+        /// <summary>
+        ///     How a run ended. After ERROR the rest of the result means nothing. It has an exception, or none when the aerodynamics of the run
+        ///     stopped being the vessel's on the way.
+        /// </summary>
         public enum Outcome { LANDED, AEROBRAKED, TIMED_OUT, NO_REENTRY, ERROR }
 
         public struct Prediction
@@ -897,6 +1034,34 @@ namespace MuMech
 
             public double EndASL;
             public List<AbsoluteVector> Trajectory;
+
+            /// <summary>
+            ///     The altitude, in m, below which a small disturbance can turn the vessel away from its entry attitude for good: where
+            ///     <see cref="PitchBalance.ComesBack" />, or the same in yaw, started to fail, twice in a row. NaN when it stays all the way down.
+            /// </summary>
+            public double UnstableFromASL = double.NaN;
+
+            /// <summary>
+            ///     The altitude, in m, below which the air turns the vessel to another angle of attack than the one asked for; NaN when it holds
+            ///     that one all the way down.
+            /// </summary>
+            public double NotHeldFromASL = double.NaN;
+
+            /// <summary>
+            ///     Of <see cref="Inputs.AnglesToCheck" />, those the vessel holds all the way down (<see cref="PitchBalance.Holds" />),
+            ///     in the same order. One failed check leaves an angle out: an angle picked for the player needs more margin than one the
+            ///     player picked. Null when there were none to check, or when the run couldn't check them: it didn't know what turns the vessel
+            ///     (<see cref="IAerodynamics.KnowsMoments" />).
+            /// </summary>
+            public List<double> HoldingAngles;
+
+            /// <summary>The one the run was given.</summary>
+            public EntryAttitude EntryAttitude;
+
+            /// <summary>
+            ///     What the vessel can hold of its angle of attack where the run started, in degrees; NaN when it only follows the airflow.
+            /// </summary>
+            public double HeldEntryAoA = double.NaN;
 
             public double MaxDragGees;
             public double DeltaVExpended;
@@ -938,7 +1103,12 @@ namespace MuMech
                 obj.AeroBrakePosition = default;
                 obj.AeroBrakeVelocity = default;
                 obj.EndASL = 0;
+                obj.EntryAttitude = default;
+                obj.HeldEntryAoA = double.NaN;
                 obj.Trajectory = null;
+                obj.UnstableFromASL = double.NaN;
+                obj.NotHeldFromASL = double.NaN;
+                obj.HoldingAngles = null;
                 obj.MaxDragGees = 0;
                 obj.DeltaVExpended = 0;
                 obj.MultiplierHasError = false;
