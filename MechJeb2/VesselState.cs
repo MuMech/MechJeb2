@@ -152,6 +152,10 @@ namespace MuMech
 
         //FARCalculateVesselAeroForces(vessel,out farForce,out farTorque,surfaceVelocity,altitudeASL);
         private Vector3 _lastFarForce;
+
+        // With FAR, the force of the surfaces it leaves to stock, the airbrakes: its prediction doesn't count them.
+        private Vector3d _stockSurfaceForce;
+
         private Vector3d _lastSurfaceVelocity;
         private bool _farForceCacheInvalid = true; // set when the vessel changed, the cached force is of another configuration
 
@@ -986,6 +990,7 @@ namespace MuMech
 
             PureDragVector = Vector3d.zero;
             PureLiftVector = Vector3d.zero;
+            _stockSurfaceForce = Vector3d.zero;
 
             if (IsFARCorrectlyInitialized)
             {
@@ -1066,6 +1071,10 @@ namespace MuMech
                     {
                         partPureLift += ls.liftForce;
                         partPureDrag += ls.dragForce;
+
+                        // out of the airstream, a surface keeps the forces it had last
+                        if (!p.ShieldedFromAirstream)
+                            _stockSurfaceForce += ls.liftForce + ls.dragForce;
                     }
 
                     var rw = pm as ModuleReactionWheel;
@@ -1299,7 +1308,8 @@ namespace MuMech
 
             if (IsFARCorrectlyInitialized && !Vessel.packed && SurfaceVelocity != Vector3d.zero)
             {
-                CalculateVesselAeroForcesWithCache(Vessel, out Vector3 farForce, SurfaceVelocity, AltitudeASL);
+                CalculateVesselAeroForcesWithCache(Vessel, out Vector3 farPrediction, SurfaceVelocity, AltitudeASL);
+                Vector3d farForce = farPrediction + _stockSurfaceForce;
 
                 Vector3d farDragVector = Vector3d.Dot(farForce, -SurfaceVelocity.normalized) * -SurfaceVelocity.normalized;
                 DragForce = farDragVector.magnitude;
