@@ -72,12 +72,12 @@ namespace MechJebLibTest.ManeuversTests
             Assert.True(PlaneChange(heading) < 15, $"{PlaneChange(heading):F1} degrees of plane change");
         }
 
-        // the great circle the vessel leaves on goes over the target
+        // The great circle the vessel leaves on goes over the target. It is the same one for the opposite direction, which this doesn't check.
         [Theory]
         [InlineData(90)]
         [InlineData(123.5)]
         [InlineData(270)]
-        public void TheNewPlaneHoldsTheTarget(double glide)
+        public void TheTargetIsInTheNewPlane(double glide)
         {
             V3 heading = HeadingAtBurn(TO_PERIAPSIS, glide, OFF_PLANE);
             V3 normal = V3.Cross(_position, heading).normalized;
@@ -119,11 +119,20 @@ namespace MechJebLibTest.ManeuversTests
             Assert.Equal(180, PlaneChange(heading), 6);
         }
 
-        // it goes round to one it has passed by a little more than it flies
+        // the target is a few degrees nearer than the landing: the burn is late, and still goes forward
         [Fact]
-        public void ATargetJustPassedIsReachedTheLongWay()
+        public void ALateBurnGoesForwardTheLongWay()
         {
             V3 heading = DeorbitHeading.ToTarget(_position, _velocity, Target(300, OFF_PLANE), 300, 303.5);
+
+            Assert.True(PlaneChange(heading) < 15, $"{PlaneChange(heading):F1} degrees of plane change");
+        }
+
+        // a late burn whose glide gets longer while it goes on: the landing is past half a turn, the target isn't
+        [Fact]
+        public void ALongerGlideDoesNotTurnTheBurnRound()
+        {
+            V3 heading = DeorbitHeading.ToTarget(_position, _velocity, Target(145, 3), 145, 185);
 
             Assert.True(PlaneChange(heading) < 15, $"{PlaneChange(heading):F1} degrees of plane change");
         }

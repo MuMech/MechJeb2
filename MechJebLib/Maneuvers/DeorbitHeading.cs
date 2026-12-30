@@ -31,13 +31,13 @@ namespace MechJebLib.Maneuvers
         }
 
         /// <summary>
-        ///     The unit vector to fly along. It points at the target when the vessel lands within half a turn, and away from it when the
-        ///     vessel flies the long way round. Where that direction is poor it is the orbit's own, and a later correction has to bring the
-        ///     landing to the target.
+        ///     The unit vector to fly along. It points away from the target when the vessel flies the long way round, with both its landing and
+        ///     the target more than half a turn ahead, and at the target otherwise. Where that direction is poor it is the orbit's own, and a
+        ///     later correction has to bring the landing to the target.
         /// </summary>
         /// <param name="position">Of the vessel, from the body's center</param>
         /// <param name="velocity">Of the vessel</param>
-        /// <param name="target">From the body's center, where it will be at the landing</param>
+        /// <param name="target">From the body's center, where it will be at the end of the vacuum flight</param>
         /// <param name="targetAhead">How far ahead of the vessel the target is, along the orbit: 0 to 360</param>
         /// <param name="flightLength">Of <see cref="FlightLength" /></param>
         public static V3 ToTarget(V3 position, V3 velocity, V3 target, double targetAhead, double flightLength)
@@ -52,7 +52,8 @@ namespace MechJebLib.Maneuvers
 
             V3 shortWay = V3.ProjectOnPlane(target - position, up).normalized;
             bool fliesLongWay = flightLength > 180 && flightLength < 360;
-            return fliesLongWay ? -shortWay : shortWay;
+            bool targetIsPastHalfTurn = targetAhead > 180;
+            return fliesLongWay && targetIsPastHalfTurn ? -shortWay : shortWay;
         }
     }
 }
