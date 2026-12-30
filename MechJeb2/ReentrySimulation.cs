@@ -25,6 +25,9 @@ namespace MuMech
         private SimulatedVessel _vessel;
         private Vector3d _bodyAngularVelocity;
         private IDescentSpeedPolicy _descentSpeedPolicy;
+
+        // the landing coasts down to the deceleration end, and FinalDescentInAir takes over below it
+        private bool _brakesWithTheAir;
         private double _decelRadius;
         private double _aerobrakedRadius;
         private double _startUT;
@@ -173,6 +176,7 @@ namespace MuMech
 
             _bodyAngularVelocity = body.angularVelocity;
             _descentSpeedPolicy = descentSpeedPolicy;
+            _brakesWithTheAir = _descentSpeedPolicy is PoweredCoastDescentSpeedPolicy;
             _decelRadius = _bodyRadius + decelEndAltitudeASL;
             _aerobrakedRadius = _bodyRadius + body.RealMaxAtmosphereAltitude();
             _mainBody = body;
@@ -487,6 +491,15 @@ namespace MuMech
                     nextDT = Math.Min(nextDT, Math.Max(_minDT, cap));
                 }
 
+                // FinalDescentInAir brakes once per step too. Each step goes at most a tenth of the height left above the ground, also above
+                // the deceleration end: a longer one could cross it, and start the braking too low.
+                if (_brakesWithTheAir)
+                {
+                    double heightLeft = (_x + dx).magnitude - _probableLandingSiteRadius;
+                    double speed = SurfaceVelocity(_x + dx, _v + dv).magnitude;
+                    nextDT = Math.Min(nextDT, Math.Max(_minDT, 0.1 * heightLeft / speed));
+                }
+
                 if ((errorMagnitude > TOL || willChutesOpen) && _dt > _minDT)
                 {
                     _dt = nextDT;
@@ -516,9 +529,16 @@ namespace MuMech
             // the landing builds its policy each tick from the thrust acceleration of that tick, which grows as the burn spends mass
             double thrustAccel = ThrustAccelNow();
 
-            if (!_bodyHasAtmosphere && _x.magnitude < _decelRadius)
+            bool belowDecelerationEnd = _x.magnitude < _decelRadius;
+            if (belowDecelerationEnd && !_bodyHasAtmosphere)
             {
                 FinalDescent(surfaceVel, thrustAccel);
+                return;
+            }
+
+            if (belowDecelerationEnd && _brakesWithTheAir)
+            {
+                FinalDescentInAir(surfaceVel, thrustAccel);
                 return;
             }
 
@@ -572,6 +592,21 @@ namespace MuMech
 
             if (dV <= 0) return;
             Brake(surfaceVel, dV);
+        }
+
+        // Below the deceleration end, a landing that brakes with the air falls on until the speed is the most the engine can still stop
+        // above the ground, and brakes from there (FinalDescent's step above its last 300 m). An engine weaker than gravity burns all the way.
+        private void FinalDescentInAir(Vector3d surfaceVel, double thrustAccel)
+        {
+            double g = _gravParameter / _x.sqrMagnitude;
+            double maxAllowedSpeed = thrustAccel > g
+                ? new GravityTurnDescentSpeedPolicy(_probableLandingSiteRadius, g, thrustAccel).MaxAllowedSpeed(_x, surfaceVel)
+                : 0;
+
+            double dV = Math.Min(surfaceVel.magnitude - maxAllowedSpeed, _dt * thrustAccel);
+            // a vessel that doesn't burn keeps its attitude
+            if (dV > 0)
+                Brake(surfaceVel - dV * surfaceVel.normalized, dV);
         }
 
         private double ThrustAccelNow() =>
