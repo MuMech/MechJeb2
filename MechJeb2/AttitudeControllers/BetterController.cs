@@ -44,6 +44,9 @@ namespace MuMech.AttitudeControllers
         // beyond this pointing error (rad) the nose keeps the rotation axis it had
         private const double KEEP_SWING_AXIS = 175 * PI / 180;
 
+        // from here up the actuation counts as all the craft has: the velocity loop's clamp gives 1 to within rounding
+        private const double FULL_ACTUATION = 0.9999;
+
         internal readonly PIDLoop2[] _velPID = { new PIDLoop2(), new PIDLoop2(), new PIDLoop2() };
         internal readonly PIDLoop2[] _posPID = { new PIDLoop2(), new PIDLoop2(), new PIDLoop2() };
         private readonly DirectionTracker _directionTracker = new DirectionTracker();
@@ -353,6 +356,11 @@ namespace MuMech.AttitudeControllers
                         bool hold = UseNosePointing && Abs(_lastError[i] - error) > 0.5 * posKp * Abs(error) * Ac.VesselState.DeltaT;
                         // and while the roll is still to be flown: it can hold their errors still, far from zero
                         if (UseNosePointing && i != 1 && Abs(_error[1]) * Ac.AxisControl.y > Deg2Rad(RollControlRange))
+                            hold = true;
+                        // and while the craft already turns toward the target with all its torque (the last tick's actuation, whose
+                        // sign is opposite to the error's): a larger sum adds no torque, and would keep it at full long after the
+                        // target comes back within reach
+                        if (_actuation[i] * error < 0 && Abs(_actuation[i]) > FULL_ACTUATION)
                             hold = true;
                         _posPID[i].MinIntegral = hold ? _posPID[i].ITerm : double.MinValue;
                         _posPID[i].MaxIntegral = hold ? _posPID[i].ITerm : double.MaxValue;
