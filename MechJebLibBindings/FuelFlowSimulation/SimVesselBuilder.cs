@@ -250,6 +250,10 @@ namespace MechJebLibBindings.FuelFlowSimulation
                     for (int j = 0; j < count; j++)
                     {
                         Transform gimbalTransform = gimbal.gimbalTransforms[j];
+                        // destroyed by a part's mesh switcher, as for the thrust transforms in BuildModuleEngines
+                        if (gimbalTransform == null)
+                            continue;
+
                         _gimbalRotations.Add(new KeyValuePair<Transform, Quaternion>(gimbalTransform, gimbalTransform.localRotation));
                         gimbalTransform.localRotation = gimbal.initRots[j];
                     }
@@ -371,13 +375,18 @@ namespace MechJebLibBindings.FuelFlowSimulation
                 engine.ThrottleUseAlternate = kspEngine.throttleUseAlternate;
 
                 engine.ThrustTransformMultipliers.Clear();
-                foreach (double multiplier in kspEngine.thrustTransformMultipliers)
-                    engine.ThrustTransformMultipliers.Add(multiplier);
-
                 engine.ThrustDirectionVectors.Clear();
-                foreach (Transform transform in kspEngine.thrustTransforms)
+                for (int i = 0; i < kspEngine.thrustTransforms.Count; i++)
+                {
+                    Transform transform = kspEngine.thrustTransforms[i];
+                    // a part's mesh switcher can destroy the transforms of the engines it turns off
+                    if (transform == null)
+                        continue;
+
+                    engine.ThrustTransformMultipliers.Add(kspEngine.thrustTransformMultipliers[i]);
                     // thrust transforms point at the flamey end and we want to point at the pointy end
                     engine.ThrustDirectionVectors.Add(MathExtensions.WorldToV3Rotated(-transform.forward));
+                }
 
                 engine.Propellants.Clear();
                 foreach (Propellant p in kspEngine.propellants)
