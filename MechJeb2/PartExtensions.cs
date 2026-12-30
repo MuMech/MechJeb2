@@ -122,6 +122,16 @@ namespace MuMech
 
         public static bool IsDecoupledInStage(this Part p, int stage) => KspPartFacts.IsDecoupledInStage(p, stage);
 
+        /// <summary>One of the stages from the next one down to <paramref name="stage" /> decouples it.</summary>
+        public static bool IsDecoupledByStage(this Part p, int stage)
+        {
+            int next = p.NextStageThatDecouples();
+            return next >= 0 && next >= stage;
+        }
+
+        /// <summary>The first of the stages to come that decouples it, alone or with a part it hangs from; -1 when none does.</summary>
+        public static int NextStageThatDecouples(this Part p) => KspPartFacts.NextStageThatDecouples(p);
+
         public static bool IsPhysicallySignificant(this Part p)
         {
             bool physicallySignificant = p.physicalSignificance != Part.PhysicalSignificance.NONE;

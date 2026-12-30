@@ -98,7 +98,7 @@ namespace MuMech
         {
             foreach (AttachNode node in p.attachNodes)
             {
-                if (node?.attachedPart == null || !node.attachedPart.IsDecoupledInStage(dropStage))
+                if (node?.attachedPart == null || !node.attachedPart.IsDecoupledByStage(dropStage))
                     continue;
 
                 Vector3 direction = node.orientation.normalized;
@@ -153,8 +153,10 @@ namespace MuMech
             noCubes = p.DragCubes.None;
             dragModel = p.dragModel;
             bool modelReadsCubes = dragModel == Part.DragModel.CUBE || dragModel == Part.DragModel.DEFAULT;
-            // an estimate with FAR installed has no lifting surface to read: a wing's cubes are all there is
-            bool onlyCubesKnown = FARMod.IsInstalled && dragModel == Part.DragModel.NONE;
+            // An estimate with FAR installed has no lifting surface to read on a wing, which FAR took stock's module off: its cubes are
+            // all there is. An airbrake keeps the module, and StockAerodynamics counts its drag from that.
+            bool onlyCubesKnown = FARMod.IsInstalled && dragModel == Part.DragModel.NONE &&
+                p.FindModuleImplementing<ModuleLiftingSurface>() == null;
             dragFromCubes = !noCubes && (modelReadsCubes || onlyCubesKnown);
             bool hasBodyLift = !noCubes && !hasLiftModule;
             needsCubes = dragFromCubes || hasBodyLift;
@@ -239,7 +241,7 @@ namespace MuMech
                 return null;
             if (!(p.bodyLiftOnlyProvider is ModuleLiftingSurface module) || module.part == null)
                 return null;
-            if (dropStage >= 0 && module.part.IsDecoupledInStage(dropStage))
+            if (dropStage >= 0 && module.part.IsDecoupledByStage(dropStage))
                 return null;
 
             // the centre of mass only matters for a control surface

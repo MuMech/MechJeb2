@@ -28,19 +28,30 @@ namespace MechJebLib.HoverslamSimulation
 
         private readonly List<Phase> _phases = new List<Phase>();
 
+        // what the air does to the vessel in each phase, all null in vacuum
+        private readonly List<Lazy<HoverslamAerodynamics>?> _aerodynamics = new List<Lazy<HoverslamAerodynamics>?>();
+
+        private bool InAir => _aerodynamics[0] != null;
+
         public V3 Rf;
         public V3 Vf;
         public double IgnitionUT;
         public V3 IgnitionAttitude;
         public double FinalThrustAccel;
         public double LandingUT;
+
+        // from the ignition, or from now when the ignition is before now
         public double Dv;
+
+        // no ignition lands, not even one before now: the burn from IgnitionUT doesn't end on the target
+        public bool TooLate;
 
         public HoverslamSimulation()
         {
             _eventFunc = AltitudeResidual;
             _rhs = Rhs;
-            _events = new List<Event> { new Event(BurnResidual), new Event(TooLateResidual) };
+            _burnEvents = new List<Event> { new Event(BurnResidual), new Event(TooLateResidual) };
+            _fallEvents = new List<Event> { new Event(FallResidual) };
         }
 
         private void Reset()
@@ -52,6 +63,7 @@ namespace MechJebLib.HoverslamSimulation
             IgnitionAttitude = V3.zero;
             FinalThrustAccel = 0;
             Dv = 0;
+            TooLate = false;
             PathR.Clear();
             PathUT.Clear();
         }
@@ -78,11 +90,22 @@ namespace MechJebLib.HoverslamSimulation
         // ReSharper disable once NullableWarningSuppressionIsUsed
         private Phase _phase = null!;
 
+        // of the phase being propagated, null without drag
+        private HoverslamAerodynamics? _phaseAerodynamics;
+
         private readonly Action<Vec, double, Vec> _rhs;
 
-        private bool PropagatePhase(ref HoverslamLayout x, double t0, ref double tf, Phase phase, bool record = false)
+        private bool PropagatePhase(ref HoverslamLayout x, double t0, ref double tf, Phase phase, Lazy<HoverslamAerodynamics>? aerodynamics,
+            bool record = false)
         {
             _phase = phase;
+            _phaseAerodynamics = aerodynamics?.Value;
+
+            if (!phase.Coast && AirBrakedEnough(x.R, x.V))
+            {
+                tf = t0;
+                return true;
+            }
 
             if (!phase.Coast && VelocityError(x.R, x.V).magnitude <= BurnEndDv(phase, x.M))
             {
@@ -101,7 +124,7 @@ namespace MechJebLib.HoverslamSimulation
             if (phase.Coast)
                 _solver.Solve(_rhs, y0, yf, t0, tf, interpolant);
             else
-                _solver.Solve(_rhs, y0, yf, t0, tf, interpolant, _events);
+                _solver.Solve(_rhs, y0, yf, t0, tf, interpolant, _burnEvents);
             x.CopyFrom(yf);
 
             tf = _solver.T;
@@ -160,7 +183,7 @@ namespace MechJebLib.HoverslamSimulation
 
         private double BurnEndDv(Phase phase, double m) => Math.Max(_burnEndDv, _burnEndTime * phase.VacThrust / m);
 
-        private readonly List<Event> _events;
+        private readonly List<Event> _burnEvents;
 
         private double BurnResidual(IList<double> yin, double t, AbstractIVP i)
         {
@@ -187,11 +210,16 @@ namespace MechJebLib.HoverslamSimulation
             double r = x.R.magnitude;
             V3 rhat = x.R / r;
 
-            // how the error changes without thrust: gravity, less how the target velocity changes as the vessel moves (the
+            double thrustRatio = ThrustRatio(x.R);
+            double thrust = phase.VacThrust * thrustRatio;
+            double exhaustVelocity = phase.VexVacuum * thrustRatio;
+
+            // how the error changes without thrust: gravity and drag, less how the target velocity changes as the vessel moves (the
             // ground's rotation, and the final descent's direction turning with the position)
-            V3 drift = -rhat / (r * r) - V3.Cross(_problem.W, x.V) - _problem.Vfm / r * (x.V - V3.Dot(x.V, rhat) * rhat);
+            V3 drift = -rhat / (r * r) - V3.Cross(_problem.W, x.V) - _problem.Vfm / r * (x.V - V3.Dot(x.V, rhat) * rhat)
+                + DragAcceleration(x.R, x.V, x.M);
             double driftAlong = V3.Dot(dv.normalized, drift);
-            double rate = phase.VacThrust / x.M - driftAlong; // -d|dv|/dt
+            double rate = thrust / x.M - driftAlong; // -d|dv|/dt
 
             // TWR < 1 while already inside the threshold, leave the residual alone
             if (rate <= 0)
@@ -200,7 +228,7 @@ namespace MechJebLib.HoverslamSimulation
             // The most the stage can null, burnt down to a thousandth of its mass.  Far out, where the rotating frame of the target
             // velocity is fast, a burn can run to that point with more error left: leave the residual alone here too.
             double dtMax = 0.999 * x.M / phase.Mdot;
-            double dvMax = phase.VexVacuum * Math.Log(1000) - driftAlong * dtMax;
+            double dvMax = exhaustVelocity * Math.Log(1000) - driftAlong * dtMax;
             if (dvMag > dvMax)
                 return;
 
@@ -210,7 +238,7 @@ namespace MechJebLib.HoverslamSimulation
             for (int i = 0; i < 20; i++)
             {
                 double m = x.M - phase.Mdot * dt;
-                double step = (phase.VexVacuum * Math.Log(x.M / m) - driftAlong * dt - dvMag) / (phase.VacThrust / m - driftAlong);
+                double step = (exhaustVelocity * Math.Log(x.M / m) - driftAlong * dt - dvMag) / (thrust / m - driftAlong);
                 dt -= step;
                 if (Math.Abs(step) <= 1e-12 * dt)
                     break;
@@ -220,7 +248,7 @@ namespace MechJebLib.HoverslamSimulation
 
             x.R += (x.V - 0.5 * dv) * dt;
             x.V = V3.Cross(_problem.W, x.R) + x.R.normalized * _problem.Vfm;
-            x.DV += phase.VexVacuum * Math.Log(x.M / mf);
+            x.DV += exhaustVelocity * Math.Log(x.M / mf);
             x.M = mf;
             t += dt;
         }
@@ -228,9 +256,56 @@ namespace MechJebLib.HoverslamSimulation
         // surface-relative velocity minus the target final velocity, the burn steers retrograde to this
         private V3 VelocityError(V3 r, V3 v) => v - V3.Cross(_problem.W, r) - r.normalized * _problem.Vfm;
 
+        // the air turns with the body
+        private V3 AirVelocity(V3 r, V3 v) => v - V3.Cross(_problem.W, r);
+
+        // The air alone slows the vessel to the final descent speed or below it: there is nothing to burn for, and the velocity error
+        // would steer the thrust at the ground.
+        private bool AirBrakedEnough(V3 r, V3 v) => InAir && AirVelocity(r, v).magnitude <= -_problem.Vfm;
+
+        // where the vessel points for a burn from here: tail first in the airflow when there is nothing to burn for
+        private V3 BurnDirection(V3 r, V3 v)
+        {
+            V3 against = AirBrakedEnough(r, v) ? AirVelocity(r, v) : VelocityError(r, v);
+            return -against.normalized;
+        }
+
+        // the engines' thrust here over their thrust in vacuum, at the same mass flow
+        private double ThrustRatio(V3 r)
+        {
+            if (_phaseAerodynamics == null)
+                return 1;
+
+            return _phaseAerodynamics.ThrustRatio(r.magnitude * _problem.Scale.LengthScale);
+        }
+
+        // normalized
+        private V3 DragAcceleration(V3 r, V3 v, double m)
+        {
+            if (_phaseAerodynamics == null)
+                return V3.zero;
+
+            Scale scale = _problem.Scale;
+            V3 airVelocity = AirVelocity(r, v);
+            double drag = _phaseAerodynamics.Drag(r.magnitude * scale.LengthScale, airVelocity.magnitude * scale.VelocityScale);
+            double deceleration = drag / scale.ForceScale / m;
+
+            return -deceleration * airVelocity.normalized;
+        }
+
+        private HoverslamLayout StartingState() => new HoverslamLayout { R = _problem.R0, V = _problem.V0, M = _phases[0].M0, DV = 0 };
+
+        // the coast's time is normalized already, and it has no thrust or mass to rescale
+        private static Phase NewCoast(double duration)
+        {
+            var coast = Phase.NewCoast(1.0, 1.0, 0, duration, 0, 0);
+            coast.Normalized = true;
+            return coast;
+        }
+
         private TrajectoryResult PropagateTrajectory(double t, bool record = false)
         {
-            var x = new HoverslamLayout { R = _problem.R0, V = _problem.V0, M = _phases[0].M0, DV = 0 };
+            HoverslamLayout x = StartingState();
 
             double t0 = 0;
             double tf = t;
@@ -242,12 +317,14 @@ namespace MechJebLib.HoverslamSimulation
                 AddPathPoint(x.R, 0);
             }
 
-            // the coast's times are normalized already, and it has no thrust or mass to rescale
-            using var coastPhase = Phase.NewCoast(1.0, 1.0, t0, tf, 0, 0);
-            coastPhase.Normalized = true;
-            PropagatePhase(ref x, t0, ref tf, coastPhase, record);
+            // An ignition before now only measures how late the vessel is. The coast back to it is without drag, which going back in time
+            // would speed the vessel up to infinity within seconds.
+            Lazy<HoverslamAerodynamics>? coastAerodynamics = t < 0 ? null : _aerodynamics[0];
 
-            V3 uBurn = -VelocityError(x.R, x.V).normalized;
+            using Phase coastPhase = NewCoast(tf);
+            PropagatePhase(ref x, t0, ref tf, coastPhase, coastAerodynamics, record);
+
+            V3 uBurn = BurnDirection(x.R, x.V);
             double af = 0;
 
             for (int p = 0; p < _phases.Count; p++)
@@ -257,12 +334,12 @@ namespace MechJebLib.HoverslamSimulation
                 t0 = tf;
                 tf = p == _phases.Count - 1 ? t0 + phase.Tau : t0 + phase.Bt;
 
-                bool done = PropagatePhase(ref x, t0, ref tf, phase, record);
+                bool done = PropagatePhase(ref x, t0, ref tf, phase, _aerodynamics[p], record);
 
                 if (record && done)
                     AddPathPoint(x.R, tf);
 
-                af = phase.VacThrust / x.M;
+                af = phase.VacThrust * ThrustRatio(x.R) / x.M;
 
                 if (done)
                     break;
@@ -308,6 +385,50 @@ namespace MechJebLib.HoverslamSimulation
             return (Astro.TimeToLastRadius(1.0, r0, v0, r0.magnitude * 2.0), Astro.TimeToNextRadius(1.0, r0, v0, height), false);
         }
 
+        // How much longer than along its orbit a vessel can take to come down through the air, in seconds. A day is far longer than any
+        // fall, and it ends the coast of a vessel that stays in orbit. The solver gives up earlier on a very slow fall from high up (at
+        // 5 m/s from 80 km): the run fails, and a later one, from lower down, works.
+        private const double AIR_FALL_LIMIT = 86400;
+
+        private readonly List<Event> _fallEvents;
+
+        // zero once the vessel is at the target radius or below it, and no longer rises: the distance above it, or while below it the speed
+        // upwards
+        private double FallResidual(IList<double> yin, double t, AbstractIVP i)
+        {
+            var y = HoverslamLayout.CreateFrom(yin);
+
+            return FallResidual(y.R, y.V);
+        }
+
+        private double FallResidual(V3 r, V3 v) => Math.Max(r.magnitude - _problem.Height, V3.Dot(r.normalized, v));
+
+        // The time the coast through the air comes down to the target radius, and the state there: any later ignition starts below it. Drag
+        // makes it later than orbitFallTime, the time along the orbit. 0 when the vessel is already below the target and falling.
+        private double FallThroughAir(double orbitFallTime, out HoverslamLayout x)
+        {
+            x = StartingState();
+            if (FallResidual(x.R, x.V) <= 0)
+                return 0;
+
+            double limit = Math.Max(orbitFallTime, 0) + AIR_FALL_LIMIT / _problem.Scale.TimeScale;
+
+            using Phase coastPhase = NewCoast(limit);
+            _phase = coastPhase;
+            _phaseAerodynamics = _aerodynamics[0]?.Value;
+
+            using var y0 = Vec.Rent(N);
+            using var yf = Vec.Rent(N);
+            x.CopyTo(y0);
+            _solver.Solve(_rhs, y0, yf, 0, limit, null, _fallEvents);
+            x.CopyFrom(yf);
+
+            if (_solver.Status != AbstractIVP.IVPStatus.EventTerminated)
+                throw new InvalidOperationException("the vessel doesn't come down to the target height");
+
+            return _solver.T;
+        }
+
         public override void Run(object? o = null)
         {
             _solver.CancellationToken = CancelToken;
@@ -333,53 +454,74 @@ namespace MechJebLib.HoverslamSimulation
         {
             (double minT, double maxT, bool rising) = GenerateBracketGuess();
 
-            double fMin = Residual(PropagateTrajectory(minT));
-            Check.Finite(fMin, "the altitude residual at the start of the search");
-            double fMax;
-
-            if (rising && fMin < 0)
+            if (InAir)
             {
-                // the burn from the apoapsis ends below the target: a TWR < 1 stage has to ignite on the way up
-                TrajectoryResult now = PropagateTrajectory(0);
-                double fNow = Residual(now);
+                maxT = FallThroughAir(maxT, out HoverslamLayout arrival);
 
-                if (fNow < 0)
-                {
-                    Report(0);
-                    return;
-                }
-
-                (minT, maxT, fMin, fMax) = (0, minT, fNow, fMin);
-            }
-            else if (fMin < 0)
-            {
-                Report(0);
-                return;
-            }
-            else
-            {
-                TrajectoryResult late = PropagateTrajectory(maxT);
-                fMax = Residual(late);
-
-                // the coast reaches the target radius already at the target velocity, any later ignition starts below it
-                if (fMax >= 0)
+                // The air alone brakes enough: the vessel needs no burn at all. But one that starts below the target can stop rising
+                // before it gets there. The fall ends on the target within a rounding error.
+                bool reachesTheTarget = arrival.R.magnitude > (1 - 1e-9) * _problem.Height;
+                if (reachesTheTarget && AirBrakedEnough(arrival.R, arrival.V))
                 {
                     Report(maxT);
                     return;
                 }
+
+                // a rising vessel can be down before it would reach its orbit's apoapsis
+                minT = Math.Min(minT, maxT);
             }
 
-            // Brent stops within 2 rtol max(|t|, 1), whose floor is one unit of time, several hundred seconds: dividing by the
-            // time scale keeps the floor at the 2e-6 s it was in seconds, for an ignition near now.
-            double t1 = BrentRoot.Solve(_eventFunc, minT, maxT, fMin, fMax, null, rtol: 1e-6 / _problem.Scale.TimeScale);
+            double fMin = Residual(PropagateTrajectory(minT));
+            Check.Finite(fMin, "the altitude residual at the start of the search");
 
-            Report(t1);
+            if (fMin >= 0)
+            {
+                double fMax = Residual(PropagateTrajectory(maxT));
+
+                // the coast reaches the target radius already at the target velocity, any later ignition starts below it
+                if (fMax >= 0)
+                    Report(maxT);
+                else
+                    Report(IgnitionBetween(minT, maxT, fMin, fMax));
+
+                return;
+            }
+
+            if (rising)
+            {
+                // the burn from the apoapsis ends below the target: a TWR < 1 stage has to ignite on the way up
+                double fNow = Residual(PropagateTrajectory(0));
+
+                if (fNow >= 0)
+                {
+                    Report(IgnitionBetween(0, minT, fNow, fMin));
+                    return;
+                }
+            }
+
+            Report(0);
+            TooLate = true; // even when the burn from now ends within LANDED_TOLERANCE of the target
         }
+
+        // The ignition time whose burn ends on the target radius, between two times whose residuals have opposite signs.
+        // Brent stops within 2 rtol max(|t|, 1), whose floor is one unit of time, several hundred seconds: dividing by the
+        // time scale keeps the floor at the 2e-6 s it was in seconds, for an ignition near now.
+        private double IgnitionBetween(double minT, double maxT, double fMin, double fMax) =>
+            BrentRoot.Solve(_eventFunc, minT, maxT, fMin, fMax, null, rtol: 1e-6 / _problem.Scale.TimeScale);
+
+        // How far from the target radius a burn can end and still land, in units of it. With less thrust than weight the residual can jump
+        // over zero, from a burn that ends high up to one that never stops: the search finds that jump, far from the target on both sides.
+        private const double LANDED_TOLERANCE = 1e-5;
 
         // the results, back in SI units, with the path of the trajectory at t: the search's propagations record none
         private void Report(double t)
         {
             TrajectoryResult result = PropagateTrajectory(t, true);
+
+            TooLate = Math.Abs(Residual(result)) > LANDED_TOLERANCE;
+
+            // after a late ignition only the burn from now is left
+            double dv = t < 0 ? PropagateTrajectory(0).X.DV : result.X.DV;
 
             Scale scale = _problem.Scale;
 
@@ -387,7 +529,7 @@ namespace MechJebLib.HoverslamSimulation
             IgnitionAttitude = result.UBurn;
             Rf = result.X.R * scale.LengthScale;
             Vf = result.X.V * scale.VelocityScale;
-            Dv = result.X.DV * scale.VelocityScale;
+            Dv = dv * scale.VelocityScale;
             LandingUT = _problem.T0 + result.Tf * scale.TimeScale;
             FinalThrustAccel = result.Af * scale.AccelScale;
         }
@@ -401,7 +543,7 @@ namespace MechJebLib.HoverslamSimulation
             var y = HoverslamLayout.CreateFrom(yin);
             var dy = new HoverslamLayout();
 
-            double at = _phase.VacThrust / y.M;
+            double at = _phase.VacThrust * ThrustRatio(y.R) / y.M;
 
             double r2 = y.R.sqrMagnitude;
             double r = Math.Sqrt(r2);
@@ -410,7 +552,7 @@ namespace MechJebLib.HoverslamSimulation
             V3 u = -VelocityError(y.R, y.V).normalized;
 
             dy.R = y.V;
-            dy.V = -y.R / r3 + at * u;
+            dy.V = -y.R / r3 + at * u + DragAcceleration(y.R, y.V, y.M);
             dy.M = -_phase.Mdot;
             dy.DV = at;
 

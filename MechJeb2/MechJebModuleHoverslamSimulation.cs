@@ -89,7 +89,6 @@ namespace MuMech
         //       halfway between min and max throttle, even though we can PWM if we have to.
         // TODO: should we be able to disable PWM for throttleable engines to avoid consuming ignitions?
         // TODO: somehow wire up DisengageAutopilot to the ToggleInfoItem
-        // TODO: add aero model for landing on Kerbin/Earth
         // TODO: going to need to have spoolup for RO/RF--on a long enough timeline someone will ask about nuclear landers
         // TODO: principia integration and gravitational harmonics
         // TODO: could we check for the presence of the old suicide burn countdown timer in a user's config and then
@@ -122,6 +121,9 @@ namespace MuMech
         /// </summary>
         internal double PlanLead = double.NaN;
 
+        /// <summary>The last published run found no ignition that lands: the burn needs all the thrust there is.</summary>
+        internal bool TooLate;
+
         /// <summary>Counts the runs published, for a user that acts once per run.</summary>
         internal int RunsPublished;
 
@@ -150,6 +152,7 @@ namespace MuMech
 
         private readonly HoverslamSimulation.HoverslamSimulationManager _manager = new HoverslamSimulation.HoverslamSimulationManager();
         private readonly HoverslamSimulation _hoverslam = new HoverslamSimulation();
+        private readonly HoverslamAirReader _air = new HoverslamAirReader();
 
         // No prediction until a run publishes one. The fields' defaults (LandingUT 0, Lat/Lng 0) read as a finite
         // prediction, and a module that is never enabled never resets them, so the map marker would show at 0°, 0°.
@@ -198,6 +201,7 @@ namespace MuMech
             TerrainAltitude = 0;
             FinalThrustAccel = -1;
             PlanLead = double.NaN;
+            TooLate = false;
             // FinalDescentSpeed and PlannedThrottle stay: the autopilot's burn steers by it after the simulation resets in the last metres
         }
 
@@ -303,8 +307,12 @@ namespace MuMech
                 MainBody.GetLatLngAltAtUT(LandingUT, LandingPosition, out Lat, out Lng, out _);
                 TerrainAltitude = MainBody.TerrainAltitude(Lat, Lng, !MainBody.ocean);
                 Slope = MainBody.GetPQSSlopeDegrees(Lat, Lng);
-                DeltaV = CalculateDeltaV(LandingCountdown - (IgnitionUT < VesselState.Time ? 0 : IgnitionCountdown));
+                // in the air the drag does part of the braking and the pressure takes thrust: only the run knows the delta-v
+                DeltaV = MainBody.atmosphere
+                    ? _hoverslam.Dv
+                    : CalculateDeltaV(LandingCountdown - (IgnitionUT < VesselState.Time ? 0 : IgnitionCountdown));
                 PlanLead = IgnitionUT - _runStartUT;
+                TooLate = _hoverslam.TooLate;
                 RunsPublished++;
                 PublishPath();
             }
@@ -338,6 +346,15 @@ namespace MuMech
             Path.Add(new AbsoluteVector { Latitude = Lat, Longitude = Lng, Radius = MainBody.Radius + TerrainAltitude, UT = touchdownUT });
         }
 
+        // Copies the vessel and the air for the run about to start. The last run is over, so it no longer reads its own copies.
+        private void ReadAir(double groundRadius)
+        {
+            FARShape? farShape = Core.GetComputerModule<MechJebModuleLandingPredictions>()?.WholeVesselFARShape();
+            Vector3d landingSiteUp = IsFinite(LandingUT) ? MainBody.GetSurfaceNVector(Lat, Lng) : VesselState.Up;
+            _air.StartRun(Vessel, farShape, landingSiteUp, groundRadius, VesselState.Time);
+        }
+
+        // only with the last job stopped and marked ready
         private void StartRun(double r)
         {
             _manager.Reset();
@@ -345,9 +362,15 @@ namespace MuMech
             // the plan's stages burn at PlannedThrottle: the same propellant over a longer time
             PlannedThrottle = ReachableThrottle();
 
+            bool canBurn = _vacStats.Exists(stage => stage.DeltaV > 0);
+            if (!canBurn)
+                return;
+
+            if (MainBody.atmosphere)
+                ReadAir(r);
+
             V3 w = 2 * PI / MainBody.rotationPeriod * V3.northpole;
 
-            bool noBurnableStages = true;
             // TODO: if VesselState.LowestUllage drops below 1.0, but we're already doing the burn, we should not re-add ullage computations (but this is a pathological edge-case).
             // TODO: this is relying on the ullage status of the currently active engines, should put ullage status into the fuelsim and check the status of the first dv>0 stage.
             // TODO: should always do the RCS ullage burn since it is part of the plan (don't want to get ahead or behind).
@@ -362,6 +385,8 @@ namespace MuMech
                 if (fuelStats.DeltaV <= 0)
                     continue;
 
+                Lazy<HoverslamAerodynamics>? aerodynamics = MainBody.atmosphere ? _air.AerodynamicsOf(Vessel, fuelStats) : null;
+
                 if (needsRCSUllage && IsFinite(fuelStats.RcsUllageTime) && fuelStats.RcsUllageTime > 0)
                 {
                     double m0 = fuelStats.StartMass * 1000;
@@ -369,7 +394,7 @@ namespace MuMech
                     double isp = fuelStats.RcsISP;
                     double bt = fuelStats.RcsUllageTime;
                     double mf = Astro.MassFromMassThrustIspBurntime(m0, thrust, isp, bt);
-                    _manager.AddStage(m0, mf, thrust, isp, fuelStats.KSPStage, mjPhase);
+                    _manager.AddStage(m0, mf, thrust, isp, fuelStats.KSPStage, mjPhase, aerodynamics);
                     needsRCSUllage = false;
                 }
 
@@ -391,19 +416,15 @@ namespace MuMech
                         stagingDelay += nextDelay * (deltaStage - 1);
                     }
 
-                    _manager.AddCoast(fuelStats.StartMass * 1000, fuelStats.StartMass * 1000, stagingDelay, fuelStats.KSPStage, mjPhase);
+                    _manager.AddCoast(fuelStats.StartMass * 1000, fuelStats.StartMass * 1000, stagingDelay, fuelStats.KSPStage, mjPhase,
+                        aerodynamics);
                 }
 
                 _manager.AddStage(fuelStats.StartMass * 1000, fuelStats.EndMass * 1000, fuelStats.Thrust * 1000 * PlannedThrottle, fuelStats.Isp,
-                    fuelStats.KSPStage, mjPhase);
+                    fuelStats.KSPStage, mjPhase, aerodynamics);
 
                 lastKSPStage = fuelStats.KSPStage;
-
-                noBurnableStages = false;
             }
-
-            if (noBurnableStages)
-                return;
 
             double g = MainBody.gravParameter / (r * r);
             double a = g + Clamp01(VerticalAuthority) * (FinalThrustAccel - g);

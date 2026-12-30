@@ -51,7 +51,7 @@ namespace MuMech
         /// <param name="parts">The simulated ones, whose parachutes open as the simulation goes</param>
         /// <param name="curves">The simulation's copies of stock's curves</param>
         /// <param name="centerOfMass">Of the simulated parts, in the vessel's frame</param>
-        /// <param name="dropStage">The stage that goes before the simulation starts, or -1</param>
+        /// <param name="dropStage">The last stage that goes before the simulation starts, or -1</param>
         public StockAerodynamics(Vessel vessel, List<SimulatedPart> parts, ReentrySimulation.SimCurves curves, Vector3d centerOfMass, int dropStage)
         {
             _parts               = parts;
@@ -64,7 +64,7 @@ namespace MuMech
 
             foreach (Part part in vessel.Parts)
             {
-                bool goes = dropStage >= 0 && part.IsDecoupledInStage(dropStage);
+                bool goes = dropStage >= 0 && part.IsDecoupledByStage(dropStage);
                 if (!goes && !part.ShieldedFromAirstream)
                     AddSurfaces(part, dropStage);
             }

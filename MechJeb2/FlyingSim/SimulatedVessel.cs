@@ -31,7 +31,7 @@ namespace MuMech
             obj.Aerodynamics = null;
         }
 
-        // dropStage: simulate what's left after that stage is activated, or -1 for the whole vessel
+        // dropStage: simulate what's left once the stages down to that one are activated, or -1 for the whole vessel
         // farShape: the whole vessel's shape in FAR, or null for stock's aerodynamics
         public static SimulatedVessel Borrow(Vessel v, ReentrySimulation.SimCurves simCurves, double startTime, int limitChutesStage, int dropStage = -1,
             FARShape farShape = null)
@@ -55,7 +55,7 @@ namespace MuMech
 
             for (int i = 0; i < count; i++)
             {
-                if (dropStage >= 0 && oParts[i].IsDecoupledInStage(dropStage))
+                if (dropStage >= 0 && oParts[i].IsDecoupledByStage(dropStage))
                     continue;
 
                 SimulatedPart simulatedPart = null;
@@ -84,9 +84,15 @@ namespace MuMech
 
             Vector3d centerOfMass = CenterOfMass();
             if (farShape != null)
-                Aerodynamics = new FARAerodynamics(farShape, centerOfMass);
+            {
+                var noParts = new List<SimulatedPart>();
+                var leftToStock = new StockAerodynamics(v, noParts, simCurves, centerOfMass, dropStage);
+                Aerodynamics = new FARAerodynamics(farShape, centerOfMass, leftToStock);
+            }
             else
+            {
                 Aerodynamics = new StockAerodynamics(v, parts, simCurves, centerOfMass, dropStage);
+            }
         }
 
         // of what is simulated (after a dropped stage, what lands), in the vessel's frame
