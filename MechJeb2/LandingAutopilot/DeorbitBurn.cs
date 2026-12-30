@@ -1,5 +1,8 @@
 using System;
 using KSP.Localization;
+using MechJebLib.Maneuvers;
+using MechJebLib.Primitives;
+using MechJebLibBindings;
 using UnityEngine;
 
 // FIXME: use a maneuver node
@@ -70,11 +73,6 @@ namespace MuMech
                     freefallEndTargetRadialVector =
                         freefallPlanetRotation *
                         Core.Landing.TargetAtSeaLevel; //Use this quaternion to find what the vector from the planet center to the target will be when we hit the ground
-                Vector3d freefallEndTargetPosition =
-                    MainBody.position + freefallEndTargetRadialVector; //Then find the actual position of the target at that time
-                Vector3d freefallEndHorizontalToTarget =
-                    Vector3d.Exclude(VesselState.Up, freefallEndTargetPosition - VesselState.CoM)
-                       .normalized; //Find a horizontal unit vector that points toward where the target will be when we hit the ground
                 var currentHorizontalVelocity = Vector3d.Exclude(VesselState.Up, VesselState.OrbitalVelocity); //Find our current horizontal velocity
                 double finalHorizontalSpeed =
                     (currentHorizontalVelocity + horizontalDV).magnitude; //Find the desired horizontal speed after the deorbit burn
@@ -93,10 +91,10 @@ namespace MuMech
                     StartGlide(forwardDeorbitTrajectory, freefallTime);
                 double off = ((ahead - travel - _glide) % 360 + 540) % 360 - 180;
 
-                //Within 30 degrees of the antipode the horizontal direction to the target has almost no length and can point sideways:
-                //steering along it changes the plane by tens of degrees. Keep the orbit's plane there; course correction takes the rest.
-                bool nearAntipode = ahead > 150 && ahead < 210;
-                Vector3d heading = nearAntipode ? currentHorizontalVelocity.normalized : freefallEndHorizontalToTarget;
+                double flightLength = DeorbitHeading.FlightLength(travel, _glide);
+                V3 headingToTarget = DeorbitHeading.ToTarget(currentRadialVector.ToV3(), VesselState.OrbitalVelocity.ToV3(),
+                    freefallEndTargetRadialVector.ToV3(), ahead, flightLength);
+                Vector3d heading = headingToTarget.ToVector3d();
                 Vector3d finalHorizontalVelocity = finalHorizontalSpeed * heading; //The desired velocity after the deorbit burn
 
                 double planeChangeAngle =
