@@ -1940,6 +1940,10 @@ namespace MuMech
                         for (int i = 0; i < gimbal.gimbalTransforms.Count; i++)
                         {
                             Transform gimbalTransform = gimbal.gimbalTransforms[i];
+                            // a part's mesh switcher can destroy the transforms of the engines it turns off
+                            if (gimbalTransform == null)
+                                continue;
+
                             _rotSave.Add(new KeyValuePair<Transform, Quaternion>(gimbalTransform, gimbalTransform.localRotation));
                             gimbalTransform.localRotation = gimbal.initRots[i];
                         }
