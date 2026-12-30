@@ -18,10 +18,10 @@ namespace MechJebLib.Maneuvers
         // the drag never brings a vessel down as far as this before the end of its vacuum flight
         private const double MOST_SHORT = 90;
 
-        /// <summary>How far the vessel flies from the burn to its landing, along the ground track. It can be more than a full turn.</summary>
+        /// <summary>How far the vessel flies from the burn to its landing, along the ground track. It can be more than a full orbit.</summary>
         /// <param name="vacuumFlight">From the burn to where the orbit reaches the ground, or its periapsis above the ground: 0 to 360</param>
         /// <param name="glide">
-        ///     From there to the landing, as an angle between two directions gives it: -180 to 180. A glide longer than half a turn comes as
+        ///     From there to the landing, as an angle between two directions gives it: -180 to 180. A glide longer than half an orbit comes as
         ///     a negative one.
         /// </param>
         public static double FlightLength(double vacuumFlight, double glide)
@@ -32,8 +32,8 @@ namespace MechJebLib.Maneuvers
 
         /// <summary>
         ///     The unit vector to fly along. It points away from the target when the vessel flies the long way round, with both its landing and
-        ///     the target more than half a turn ahead, and at the target otherwise. Where that direction is poor it is the orbit's own, and a
-        ///     later correction has to bring the landing to the target.
+        ///     the target more than half an orbit (180 degrees) ahead, and at the target otherwise. Where that direction is poor it is the
+        ///     orbit's own, and a later correction has to bring the landing to the target.
         /// </summary>
         /// <param name="position">Of the vessel, from the body's center</param>
         /// <param name="velocity">Of the vessel</param>
@@ -46,14 +46,14 @@ namespace MechJebLib.Maneuvers
             V3 alongOrbit = V3.ProjectOnPlane(velocity, up).normalized;
 
             bool targetIsOpposite = Math.Abs(targetAhead - 180) < NO_DIRECTION;
-            bool landsAfterFullTurn = Math.Abs(flightLength - 360) < NO_DIRECTION;
-            if (targetIsOpposite || landsAfterFullTurn)
+            bool landsAfterFullOrbit = Math.Abs(flightLength - 360) < NO_DIRECTION;
+            if (targetIsOpposite || landsAfterFullOrbit)
                 return alongOrbit;
 
             V3 shortWay = V3.ProjectOnPlane(target - position, up).normalized;
             bool fliesLongWay = flightLength > 180 && flightLength < 360;
-            bool targetIsPastHalfTurn = targetAhead > 180;
-            return fliesLongWay && targetIsPastHalfTurn ? -shortWay : shortWay;
+            bool targetIsPastHalfOrbit = targetAhead > 180;
+            return fliesLongWay && targetIsPastHalfOrbit ? -shortWay : shortWay;
         }
     }
 }

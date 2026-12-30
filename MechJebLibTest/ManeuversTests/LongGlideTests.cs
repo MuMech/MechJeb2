@@ -104,17 +104,17 @@ namespace MechJebLibTest.ManeuversTests
         [InlineData(120, 1, 361)]
         [InlineData(95, 90, 90)]
         [InlineData(0.1, 359.9, -0.1)]
-        public void TheFlightCanBeMoreThanAFullTurn(double vacuumFlight, double landingAhead, double expected) =>
+        public void TheFlightCanBeMoreThanAFullOrbit(double vacuumFlight, double landingAhead, double expected) =>
             Assert.Equal(expected, LongGlide.FlightLength(vacuumFlight, landingAhead), 9);
 
         [Theory]
-        // capsules, and an airless body, also with the two places on either side of half a turn
+        // capsules, and an airless body, also with the two places on either side of half an orbit
         [InlineData(50, 60, false)]
         [InlineData(95, 90, false)]
         [InlineData(110, 120, false)]
         [InlineData(179, 181, false)]
         [InlineData(170, 179, false)]
-        // an orbit that itself ends past half a turn has the landing's side already
+        // an orbit that itself ends past half an orbit has the landing's side already
         [InlineData(200, 240, false)]
         // right under the vessel, the air's own wind can carry the landing behind it
         [InlineData(0.1, 359.9, false)]
@@ -130,8 +130,8 @@ namespace MechJebLibTest.ManeuversTests
         [InlineData(120, 181, true)]
         [InlineData(120, 304, true)]
         [InlineData(179, 181, false)]
-        public void TheShiftChangesSidePastHalfATurn(double vacuumFlight, double landingAhead, bool expected) =>
-            Assert.Equal(expected, LongGlide.LandsPastHalfTurn(vacuumFlight, LongGlide.FlightLength(vacuumFlight, landingAhead)));
+        public void TheShiftChangesSidePastHalfAnOrbit(double vacuumFlight, double landingAhead, bool expected) =>
+            Assert.Equal(expected, LongGlide.LandsPastHalfOrbit(vacuumFlight, LongGlide.FlightLength(vacuumFlight, landingAhead)));
 
         [Theory]
         [InlineData(60, 120, false)]
@@ -146,9 +146,9 @@ namespace MechJebLibTest.ManeuversTests
         [InlineData(120, 329, false)]
         [InlineData(120, 345, true)]
         [InlineData(120, 10, true)]
-        // a capsule that comes down near half a turn
+        // a capsule that comes down near half an orbit
         [InlineData(170, 179, false)]
-        public void NoPushToTheSideNearHalfATurnAndAFullOne(double vacuumFlight, double landingAhead, bool expected) =>
+        public void NoPushToTheSideNearHalfAnOrbitAndAFullOne(double vacuumFlight, double landingAhead, bool expected) =>
             Assert.Equal(expected, LongGlide.HasNoSidewaysEffect(vacuumFlight, LongGlide.FlightLength(vacuumFlight, landingAhead)));
 
         // four RAPIERs at a hundredth of their thrust, and a prediction that shows a burn after about half a second

@@ -703,8 +703,9 @@ namespace MuMech
             // convertOrbitToActual is a rotation that rotates orbitLandingPosition on actualLandingPosition
             var convertOrbitToActual = Quaternion.FromToRotation(orbitLandingPosition, actualLandingPosition);
 
-            // A long glide can end more than half a turn ahead, where a push to the side moves the landing the other way than it moves
-            // orbitLandingPosition. The air turns with the body during the glide, and the landing with it: LongGlide takes that turn out.
+            // A long glide can end more than half an orbit ahead, where a push to the side moves the landing the other way than it moves
+            // orbitLandingPosition. The air turns with the body during the glide, and the landing with it: LongGlide needs the place
+            // without that rotation.
             double glideTime = _landingUT - orbitLandingTime;
             Vector3d landingBeforeGlideTurn = MainBody.RotationOver(-glideTime) * actualLandingPosition;
             double vacuumFlight = LongGlide.AngleAhead(VesselState.OrbitalPosition.ToV3(), VesselState.OrbitalVelocity.ToV3(),
@@ -713,7 +714,7 @@ namespace MuMech
                 landingBeforeGlideTurn.ToV3());
             double flightLength = LongGlide.FlightLength(vacuumFlight, landingAhead);
             _correctsLongGlide = LongGlide.IsLong(vacuumFlight, flightLength);
-            bool landsPastHalfTurn = LongGlide.LandsPastHalfTurn(vacuumFlight, flightLength);
+            bool landsPastHalfOrbit = LongGlide.LandsPastHalfOrbit(vacuumFlight, flightLength);
             bool leavesSidewaysMiss = LongGlide.HasNoSidewaysEffect(vacuumFlight, flightLength);
 
             // Consider the effect small changes in the velocity in each of these three directions
@@ -739,7 +740,7 @@ namespace MuMech
                 Vector3d landingDelta = perturbedLandingPosition - orbitLandingPosition;
 
                 //rotate that difference vector so that we can now think of it as starting at the actual landing position
-                if (landsPastHalfTurn)
+                if (landsPastHalfOrbit)
                 {
                     Vector3d push = PERTURBATION_DELTA_V * perturbationDirections[i];
                     V3 shiftBeforeGlideTurn = LongGlide.LandingShift(VesselState.OrbitalPosition.ToV3(), VesselState.OrbitalVelocity.ToV3(),

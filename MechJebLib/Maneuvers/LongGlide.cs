@@ -11,15 +11,16 @@ namespace MechJebLib.Maneuvers
 {
     /// <summary>
     ///     The course correction of a vessel that glides far after its vacuum flight. A push to the side turns the plane of the orbit about
-    ///     the vessel. So it moves the orbit to that side for half a turn, and to the other side for the next half: a landing past half a
-    ///     turn moves the other way than the end of the vacuum flight does. Places are from the body's center, and angles are in degrees.
+    ///     the vessel. So it moves the orbit to that side for the next half orbit (180 degrees around the body), and to the other side for
+    ///     the half after that: a landing more than half an orbit ahead moves the other way than the end of the vacuum flight does. Places
+    ///     are from the body's center, and angles are in degrees.
     /// </summary>
     public static class LongGlide
     {
         // a capsule comes down a few degrees past the end of its vacuum flight on a steep entry, and can go further than this on a shallow one
         private const double SHORTEST_LONG_GLIDE = 30;
 
-        // this near half a turn or a full one, a push to the side moves the landing less than half as far as it does a quarter turn ahead
+        // this near half an orbit or a full one, a push to the side moves the landing less than half as far as it does a quarter orbit ahead
         private const double NO_SIDEWAYS_EFFECT = 30;
 
         // A push along the track can move the landing about 2.6 times as far as it moves the end of the vacuum flight, since the glide gets
@@ -35,7 +36,7 @@ namespace MechJebLib.Maneuvers
             return angle < 0 ? angle + 360 : angle;
         }
 
-        /// <summary>How far the vessel flies to its landing, along the ground track. It can be more than a full turn.</summary>
+        /// <summary>How far the vessel flies to its landing, along the ground track. It can be more than a full orbit.</summary>
         /// <param name="vacuumFlight">How far ahead the vacuum flight ends: 0 to 360</param>
         /// <param name="landingAhead">How far ahead the landing is, on the body as it is turned at the end of the vacuum flight: 0 to 360</param>
         public static double FlightLength(double vacuumFlight, double landingAhead)
@@ -49,23 +50,23 @@ namespace MechJebLib.Maneuvers
             return DeorbitHeading.FlightLength(vacuumFlight, glide);
         }
 
-        /// <summary>Whether the glide is a long one, after a vacuum flight that ends less than half a turn ahead.</summary>
+        /// <summary>Whether the glide is a long one, after a vacuum flight that ends less than half an orbit ahead.</summary>
         public static bool IsLong(double vacuumFlight, double flightLength) =>
             vacuumFlight < 180 && flightLength - vacuumFlight > SHORTEST_LONG_GLIDE;
 
-        /// <summary>Whether a long glide ends more than half a turn ahead: <see cref="LandingShift" /> gives what a push does there.</summary>
-        public static bool LandsPastHalfTurn(double vacuumFlight, double flightLength) =>
+        /// <summary>Whether a long glide ends more than half an orbit ahead: <see cref="LandingShift" /> gives what a push does there.</summary>
+        public static bool LandsPastHalfOrbit(double vacuumFlight, double flightLength) =>
             IsLong(vacuumFlight, flightLength) && flightLength > 180;
 
         /// <summary>
-        ///     Whether a long glide ends so near half a turn or a full one that a push to the side hardly moves the landing. The landing gets
-        ///     nearer as the vessel flies on, and such a push gets its effect by itself.
+        ///     Whether a long glide ends so near half an orbit or a full one that a push to the side hardly moves the landing. The landing
+        ///     gets nearer as the vessel flies on, and such a push gets its effect by itself.
         /// </summary>
         public static bool HasNoSidewaysEffect(double vacuumFlight, double flightLength)
         {
-            bool isNearHalfTurn = Math.Abs(flightLength - 180) < NO_SIDEWAYS_EFFECT;
-            bool isNearFullTurn = Math.Abs(flightLength - 360) < NO_SIDEWAYS_EFFECT;
-            return IsLong(vacuumFlight, flightLength) && (isNearHalfTurn || isNearFullTurn);
+            bool isNearHalfOrbit = Math.Abs(flightLength - 180) < NO_SIDEWAYS_EFFECT;
+            bool isNearFullOrbit = Math.Abs(flightLength - 360) < NO_SIDEWAYS_EFFECT;
+            return IsLong(vacuumFlight, flightLength) && (isNearHalfOrbit || isNearFullOrbit);
         }
 
         /// <summary>How far a push moves the landing after a long glide.</summary>

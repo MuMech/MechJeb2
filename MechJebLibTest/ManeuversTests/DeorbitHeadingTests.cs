@@ -19,7 +19,7 @@ namespace MechJebLibTest.ManeuversTests
 
         private const double BODY_RADIUS = 1500000;
 
-        // a periapsis above the ground is half a turn after the burn
+        // a periapsis above the ground is half an orbit after the burn
         private const double TO_PERIAPSIS = 180;
 
         // the target's distance from the plane of the orbit
@@ -90,7 +90,7 @@ namespace MechJebLibTest.ManeuversTests
         [Theory]
         [InlineData(179)]
         [InlineData(181)]
-        public void KeepsThePlaneAfterAFullTurn(double glide) =>
+        public void KeepsThePlaneAfterAFullOrbit(double glide) =>
             Assert.Equal(0, PlaneChange(HeadingAtBurn(TO_PERIAPSIS, glide, OFF_PLANE)), 6);
 
         [Theory]
@@ -128,7 +128,7 @@ namespace MechJebLibTest.ManeuversTests
             Assert.True(PlaneChange(heading) < 15, $"{PlaneChange(heading):F1} degrees of plane change");
         }
 
-        // a late burn whose glide gets longer while it goes on: the landing is past half a turn, the target isn't
+        // a late burn whose glide gets longer while it goes on: the landing is past half an orbit, the target isn't
         [Fact]
         public void ALongerGlideDoesNotTurnTheBurnRound()
         {
