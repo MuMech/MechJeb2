@@ -85,7 +85,7 @@ namespace MuMech
                     double currentError = Vector3d.Distance(Core.Target.GetPositionTargetPosition(), Core.Landing.LandingSite);
                     if (currentError > 1000)
                     {
-                        if (!VesselState.ParachuteDeployed && Core.Landing.CanCorrectCourse &&
+                        if (!VesselState.ParachuteDeployed && Core.Landing.CanCorrectCourse && !Core.Landing.Entry.TurnDue &&
                             VesselState.DragAcceleration <=
                             0.1) // However if there is already a parachute deployed or drag is high, then do not bother trying to correct the course as we will not have any attitude control anyway.
                         {
@@ -107,21 +107,23 @@ namespace MuMech
 
                 if (Core.Attitude.AttitudeAngleFromTarget() > 5) { _warpReady = false; } // hopefully
 
-                // in the air the attitude needs no prediction: a long entry may have none for a while
-                if (VesselState.DragAcceleration >= 0.01 || Core.Landing.PredictionReady)
+                // in the air and just before it the attitude needs no prediction: a long entry may have none for a while
+                if (VesselState.DragAcceleration >= 0.01 || Core.Landing.PredictionReady || Core.Landing.Entry.TurnDue)
                 {
                     if (VesselState.DragAcceleration < 0.01)
                     {
-                        double decelerationStartTime = Core.Landing.DecelerationStartTime();
+                        double decelerationStartTime = Core.Landing.PredictionReady
+                            ? Core.Landing.DecelerationStartTime()
+                            : Core.Landing.Entry.AtmosphereEntryTime();
                         Vector3d entryPosition = Orbit.WorldPositionAtUT(decelerationStartTime);
                         Vector3d decelerationStartAttitude = Core.Landing.SurfaceRetrogradeAtUT(decelerationStartTime);
                         // turned in vacuum to the attitude it will meet the air with
-                        if (Core.Landing.EntryAttitudeIsDefault)
+                        if (Core.Landing.Entry.HoldsRetrograde)
                             Core.Attitude.AttitudeTo(decelerationStartAttitude, AttitudeReference.INERTIAL, Core.Landing);
                         else
                             Core.Landing.EntryAttitudeTo(-decelerationStartAttitude, entryPosition - MainBody.position);
                     }
-                    else if (Core.Landing.EntryAttitudeIsDefault || VesselState.ParachuteDeployed)
+                    else if (Core.Landing.Entry.HoldsRetrograde || VesselState.ParachuteDeployed)
                     {
                         Core.Attitude.AttitudeTo(Vector3.back, AttitudeReference.SURFACE_VELOCITY, Core.Landing);
                     }

@@ -32,6 +32,9 @@ namespace MuMech
         [Persistent(pass = (int)(Pass.LOCAL | Pass.TYPE | Pass.GLOBAL))]
         public readonly EditableInt LimitChutesStage = EditableRanges.Min(new EditableInt(0), 0);
 
+        /// <summary>The landing opens the parachutes of the stages down to this one; -1 when it opens none.</summary>
+        internal int ChutesStage => DeployChutes ? LimitChutesStage.Val : -1;
+
         [Persistent(pass = (int)(Pass.LOCAL | Pass.TYPE | Pass.GLOBAL))]
         public bool RCSAdjustment = true;
 
@@ -67,8 +70,20 @@ namespace MuMech
         /// <summary>The angle of attack used, in degrees: <see cref="EntryAoA" /> kept within ±90°.</summary>
         public double EntryAoADegrees => MechJebLib.Utils.Statics.Clamp(EntryAoA.Val, -90, 90);
 
+        /// <summary>The one the player chose.</summary>
+        internal EntryAttitude EntryAttitude => new EntryAttitude(EntryPrograde, EntryAoADegrees);
+
         /// <summary>Heat shield first at no angle of attack: the attitude the landing has always held, and the simulation assumed.</summary>
-        public bool EntryAttitudeIsDefault => !EntryPrograde && EntryAoADegrees == 0;
+        public bool EntryAttitudeIsDefault => EntryAttitude == default;
+
+        /// <summary>
+        ///     Through the air, the landing corrects its range with the angle of attack, around the one of the entry attitude.
+        /// </summary>
+        [Persistent(pass = (int)(Pass.LOCAL | Pass.TYPE | Pass.GLOBAL))]
+        public bool SteerInAir;
+
+        /// <summary>The way through the air, on the settings above.</summary>
+        internal readonly EntryControl Entry;
 
         /// <summary>
         ///     Enough thrust for a course correction, one test for both steps: CoastToDeceleration went to CourseCorrection on any thrust
@@ -157,6 +172,31 @@ namespace MuMech
         /// <summary>The periapsis radius the deorbit burns aim for.</summary>
         public double EntryPeriapsisRadius() => CustomEntryPeriapsis ? MainBody.Radius + EntryPeriapsis.Val : 0.9 * MainBody.Radius;
 
+        internal void SetEntryAoA(double degrees)
+        {
+            EntryAoA.Val = degrees;
+            Dirty = true;
+        }
+
+        /// <summary>The orbit of the entry: the current one once it is deorbited, or the one a deorbit burn made now would give.</summary>
+        internal Orbit EntryOrbit()
+        {
+            Vector3d burn = EntryBurn();
+            return burn == Vector3d.zero ? Orbit : Orbit.PerturbedOrbit(VesselState.Time, burn);
+        }
+
+        // the deorbit burn made now, or zero when none is left to make: a periapsis in the atmosphere isn't enough, it may only brake there
+        private Vector3d EntryBurn()
+        {
+            bool deorbitDone = IsDeorbited || Phase > LandingPhase.Deorbit || VesselState.AltitudeASL < MainBody.RealMaxAtmosphereAltitude();
+            return deorbitDone
+                ? Vector3d.zero
+                : OrbitalManeuverCalculator.DeltaVToChangePeriapsis(Orbit, VesselState.Time, EntryPeriapsisRadius());
+        }
+
+        // the periapsis is under the ground, or near the entry periapsis when that is above it: the burns stop a little short
+        private bool IsDeorbited => Orbit.PeA <= (CustomEntryPeriapsis ? Math.Max(EntryPeriapsis.Val, 0) + 5000 : 0);
+
         private float  _entryAngleTime = float.NegativeInfinity;
         private double _entryAngle     = double.NaN;
 
@@ -191,9 +231,7 @@ namespace MuMech
             double radius = r.magnitude;
             if (radius <= atmosphereRadius) return double.NaN;
 
-            Vector3d v = VesselState.OrbitalVelocity;
-            if (Orbit.PeR >= atmosphereRadius)
-                v += OrbitalManeuverCalculator.DeltaVToChangePeriapsis(Orbit, VesselState.Time, EntryPeriapsisRadius());
+            Vector3d v = VesselState.OrbitalVelocity + EntryBurn();
 
             // the speed and its horizontal part at the top of the atmosphere, from the energy and the angular momentum
             double mu = MainBody.gravParameter;
@@ -212,71 +250,13 @@ namespace MuMech
         /// <summary>
         ///     Holds the entry attitude for an airflow <paramref name="airVelocity" /> (the vessel's velocity relative to the air) and
         ///     a local vertical <paramref name="up" />: nose first or heat shield first, nose up by the angle of attack, at the roll of
-        ///     <see cref="EntryAxes" />. The roll is held either way: a drag cube is a box, so even a round pod's lift depends on it, and the
-        ///     reentry simulation assumes this one.
+        ///     <see cref="MuMech.EntryAttitude.Axes" />. The roll is held either way: a drag cube is a box, so even a round pod's lift depends
+        ///     on it, and the reentry simulation assumes this one.
         /// </summary>
         public void EntryAttitudeTo(Vector3d airVelocity, Vector3d up)
         {
-            EntryAxes(airVelocity, up, EntryPrograde, EntryAoADegrees, out Vector3d nose, out Vector3d top);
+            Entry.AskedAttitude.Axes(airVelocity, up, out Vector3d nose, out Vector3d top);
             Core.Attitude.AttitudeTo(QuaternionD.LookRotation(nose, top), AttitudeReference.INERTIAL, this);
-        }
-
-        /// <summary>
-        ///     The nose and the top of a vessel at the entry attitude, in the frame of the airflow: <paramref name="aoaDegrees" /> above
-        ///     the airflow nose first, or above the reverse of it heat shield first, the top up. The reentry simulation uses the same axes.
-        /// </summary>
-        /// <summary>
-        ///     The angle of attack, at most <paramref name="aoaDegrees" />, the vessel can hold with <paramref name="pitchTorque" /> (its
-        ///     reaction wheels and RCS, kN m) against the airflow's pitching moment: as the air thickens, a capsule's attitude control
-        ///     loses to the moment and it sinks towards its trim, with less lift than the angle asked for gives (a Mk1 pod at 15 degrees
-        ///     held about 8 at 30 km on 3.2x Kerbin). Lowered by bisection to where the moment equals the torque.
-        /// </summary>
-        public static double HoldableAoA(SimulatedVessel vessel, Vector3d airVelocity, Vector3d up, bool prograde, double aoaDegrees,
-            double dynamicPressurekPa, float mach, double pitchTorque)
-        {
-            if (aoaDegrees == 0 || pitchTorque <= 0 || dynamicPressurekPa <= 0 || airVelocity.sqrMagnitude < 1)
-                return aoaDegrees;
-
-            double Moment(double aoa)
-            {
-                EntryAxes(airVelocity, up, prograde, aoa, out Vector3d nose, out Vector3d top);
-                QuaternionD toWorld = QuaternionD.LookRotation(-top, nose);
-                return Math.Abs(vessel.PitchMoment(QuaternionD.Inverse(toWorld) * airVelocity, dynamicPressurekPa, mach));
-            }
-
-            if (Moment(aoaDegrees) <= pitchTorque) return aoaDegrees;
-            if (Moment(0) > pitchTorque) return 0; // can't even hold the airflow's axis: what it trims at isn't modelled
-
-            double held = 0, over = aoaDegrees;
-            for (int i = 0; i < 6; i++)
-            {
-                double mid = 0.5 * (held + over);
-                if (Moment(mid) <= pitchTorque) held = mid;
-                else over = mid;
-            }
-
-            return held;
-        }
-
-        public static void EntryAxes(Vector3d airVelocity, Vector3d up, bool prograde, double aoaDegrees, out Vector3d nose, out Vector3d top)
-        {
-            Vector3d f = airVelocity.normalized;
-            Vector3d u = Vector3d.Exclude(f, up);
-            // falling straight down there is no "up" across the airflow: any direction across it will do
-            u = u.sqrMagnitude > 1e-8 ? u.normalized : Vector3d.Exclude(f, Math.Abs(f.x) < 0.9 ? Vector3d.right : Vector3d.forward).normalized;
-
-            double a = aoaDegrees * UtilMath.Deg2Rad;
-            double cos = Math.Cos(a), sin = Math.Sin(a);
-            if (prograde)
-            {
-                nose = cos * f + sin * u;
-                top  = cos * u - sin * f;
-            }
-            else
-            {
-                nose = -cos * f + sin * u;
-                top  = cos * u + sin * f;
-            }
         }
 
         /// <summary>The landing's own Auto-warp: its steps and the burns the node executor flies for it use it while it is engaged.</summary>
@@ -334,6 +314,11 @@ namespace MuMech
         // the stage the jettison fires, the one that was next at engage; -1 for no jettison
         private int _dropStage = -1;
 
+        /// <summary>The stage dropped before the entry, or the one an engaged landing would drop; -1 for none.</summary>
+        internal int EntryDropStage => Enabled ? _dropStage : StageToDrop();
+
+        private int StageToDrop() => JettisonBeforeEntry && MainBody.atmosphere && NextStageDropsParts() ? Vessel.currentStage - 1 : -1;
+
         // the jettison has to happen at normal speed
         public bool NearJettison => _dropStage >= 0 &&VesselState.AltitudeASL < MainBody.RealMaxAtmosphereAltitude() + 30000;
 
@@ -346,7 +331,7 @@ namespace MuMech
         private MechJebModuleLandingPredictions _predictor;
         public ReentrySimulation.Result Prediction => _predictor.Result;
 
-        /// <summary>The landing's predictor, for a simulation of an orbit the vessel isn't on yet (the deorbit burn's glide).</summary>
+        /// <summary>The landing's predictor, for a simulation of its own: the deorbit burn's glide, the steering's angles.</summary>
         internal MechJebModuleLandingPredictions Predictor => _predictor;
 
         private ReentrySimulation.Result _errorPrediction => _predictor.GetErrorResult();
@@ -482,6 +467,7 @@ namespace MuMech
         public MechJebModuleLandingAutopilot(MechJebCore core)
             : base(core)
         {
+            Entry = new EntryControl(core);
         }
 
         public override void OnStart(PartModule.StartState state) => _predictor = Core.GetComputerModule<MechJebModuleLandingPredictions>();
@@ -551,10 +537,12 @@ namespace MuMech
             _predictor.Users.Add(this);
 
             _deployedGears = false;
-            _dropStage = JettisonBeforeEntry && MainBody.atmosphere && NextStageDropsParts() ? Vessel.currentStage - 1 : -1;
+            _dropStage = StageToDrop();
 
             // Create a new parachute plan
             _parachutePlan = new ParachutePlan(this);
+
+            Entry.Reset();
         }
 
         public void StopLanding()
@@ -584,7 +572,8 @@ namespace MuMech
             _predictor.decelEndAltitudeASL = DecelerationEndAltitude();
             _predictor.parachuteSemiDeployMultiplier = _parachutePlan.Multiplier;
             // a shallow or lifting entry can fly longer than half an orbit, or skip out and come back down
-            _predictor.maxOrbits = HasEntryProfile ? 2 : 0.5;
+            bool mayFlyLong = HasEntryProfile || Entry.Steers;
+            _predictor.maxOrbits = mayFlyLong ? 2 : 0.5;
             _predictor.noSkipToFreefall = false;
             _predictor.deployChutes = DeployChutes;
             _predictor.limitChutesStage = LimitChutesStage;
@@ -602,6 +591,7 @@ namespace MuMech
         public override void OnFixedUpdate()
         {
             _vesselAverageDrag = VesselAverageDrag();
+            Entry.Update();
             base.OnFixedUpdate();
             DeployParachutes();
             JettisonIfDue();
@@ -621,6 +611,7 @@ namespace MuMech
 
         protected override void OnModuleDisabled()
         {
+            Entry.Reset();
             ReleaseHoverslam();
             Core.Attitude.AttitudeDeactivate();
             _predictor.Users.Remove(this);
@@ -807,9 +798,7 @@ namespace MuMech
 
         private void JettisonIfDue()
         {
-            // deorbited: the periapsis under the ground, or near the entry periapsis when it is above it (the burns stop a little short)
-            double deorbitedPeA = CustomEntryPeriapsis ? Math.Max(EntryPeriapsis.Val, 0) + 5000 : 0;
-            if (_dropStage < 0 || Orbit.PeA > deorbitedPeA || VesselState.AltitudeASL > MainBody.RealMaxAtmosphereAltitude() + 4000)
+            if (_dropStage < 0 || !IsDeorbited || VesselState.AltitudeASL > MainBody.RealMaxAtmosphereAltitude() + 4000)
                 return;
 
             // still burning towards the target, or not at normal speed yet
@@ -826,24 +815,37 @@ namespace MuMech
             KSP.UI.Screens.StageManager.ActivateNextStage();
         }
 
+        // Opens each stowed chute below its planned altitude, once it is safe: the rule the simulated chutes follow
+        // (SimulatedParachute.NextState, CanopyPack.Step). Over ground higher than the landing site a chute can open earlier than they do.
         private void DeployParachutes()
         {
             if (!(MainBody.atmosphere && DeployChutes)) return;
 
             for (int i = 0; i < VesselState.Parachutes.Count; i++)
             {
-                ModuleParachute p = VesselState.Parachutes[i];
+                IParachute p = VesselState.Parachutes[i];
+                if (p.Part.inverseStage < LimitChutesStage || !p.IsStowed)
+                    continue;
+
+                double fullDeployAltitude = p.FullDeployAltitude;
+                if (fullDeployAltitude <= 0)
+                    continue;
+
                 // what is the ASL at which we should deploy this parachute? It is the actual deployment height above the surface + the ASL of the predicted landing point.
                 double landingSiteASL = _landingAltitude;
-                double parachuteDeployAboveGroundAtLandingSite = p.deployAltitude * _parachutePlan.Multiplier;
+                double parachuteDeployAboveGroundAtLandingSite = fullDeployAltitude * _parachutePlan.Multiplier;
 
                 double aslDeployAltitude = parachuteDeployAboveGroundAtLandingSite + landingSiteASL;
 
-                if (p.part.inverseStage >= LimitChutesStage && p.deploymentState == ModuleParachute.deploymentStates.STOWED &&
-                    aslDeployAltitude > VesselState.AltitudeASL && p.deploymentSafeState == ModuleParachute.deploymentSafeStates.SAFE)
-                {
-                    p.Deploy();
-                }
+                // the ground here can be higher than at the landing site
+                double lowestDeployAltitude = fullDeployAltitude * ParachutePlan.MIN_MULTIPLIER;
+
+                double fallDuringDelay = p.OpeningDelay * Math.Max(0, -VesselState.SpeedVertical);
+
+                bool isDue = VesselState.AltitudeASL < aslDeployAltitude + fallDuringDelay ||
+                    VesselState.AltitudeTrue < lowestDeployAltitude + fallDuringDelay;
+                if (isDue && p.IsSafeToOpen)
+                    p.Open();
             }
         }
 
@@ -855,9 +857,9 @@ namespace MuMech
 
             for (int i = 0; i < VesselState.Parachutes.Count; i++)
             {
-                ModuleParachute p = VesselState.Parachutes[i];
+                IParachute p = VesselState.Parachutes[i];
                 // the stage test DeployParachutes, the drag estimate and the simulated chutes make: a chute they leave out is not deployable
-                if (p.part.inverseStage >= LimitChutesStage && p.deploymentState == ModuleParachute.deploymentStates.STOWED)
+                if (p.Part.inverseStage >= LimitChutesStage && p.IsStowed && p.FullDeployAltitude > 0)
                 {
                     return true;
                 }
@@ -953,7 +955,8 @@ namespace MuMech
                 landingSiteDragLength < 0.7 * MainBody.RealMaxAtmosphereAltitude(); // the ratio is totally arbitrary until I get something better
         }
 
-        // Get an average drag for the whole vessel. Far from precise but fast.
+        // Get an average drag for the whole vessel, over its six sides. Far from precise but fast. It is from stock's drag cubes with FAR too:
+        // FAR's own drag is for one attitude, and a plane that flies straight has so little that the air would seem unable to brake it.
         private double VesselAverageDrag()
         {
             float dragCoef = 0;
@@ -975,46 +978,40 @@ namespace MuMech
                 dragCoef += partAreaDrag / 6;
             }
 
-            return dragCoef * PhysicsGlobals.DragCubeMultiplier;
+            return dragCoef * FARMod.DragCubeMultiplier;
         }
 
-        // The drag area the chutes add once fully open, averaged over the six faces as VesselAverageDrag averages a part: the DEPLOYED
-        // cube's area times its drag coefficient, less what the chute counts for there now. This is not the exact number, but it's good
-        // enough for our use
+        // reading a mod's parachutes makes garbage, and a landing asks several times per physics tick
+        private double _parachuteAddedDragAreaCached;
+        private float  _parachuteAddedDragAreaTime = -1;
+
         private double ParachuteAddedDragArea()
         {
-            if (!MainBody.atmosphere || !DeployChutes) return 0;
+            // ReSharper disable once CompareOfFloatsByEqualityOperator
+            if (_parachuteAddedDragAreaTime != Time.fixedTime)
+            {
+                _parachuteAddedDragAreaCached = ComputeParachuteAddedDragArea();
+                _parachuteAddedDragAreaTime   = Time.fixedTime;
+            }
+
+            return _parachuteAddedDragAreaCached;
+        }
+
+        // The drag area the chutes add to VesselAverageDrag once fully open: those the autopilot opens, and those the player already did
+        private double ComputeParachuteAddedDragArea()
+        {
+            if (!MainBody.atmosphere) return 0;
 
             double addedDragArea = 0;
             for (int i = 0; i < VesselState.Parachutes.Count; i++)
             {
-                ModuleParachute p = VesselState.Parachutes[i];
-                if (p.part.inverseStage < LimitChutesStage || p.deploymentState == ModuleParachute.deploymentStates.CUT) continue;
-
-                DragCubeList cubes = p.part.DragCubes;
-
-                float deployedArea = 0;
-                for (int c = 0; c < cubes.Cubes.Count; c++)
-                {
-                    DragCube dragCube = cubes.Cubes[c];
-                    if (dragCube.Name != "DEPLOYED")
-                        continue;
-
-                    for (int f = 0; f < 6; f++)
-                        deployedArea += dragCube.Area[f] * dragCube.Drag[f];
-                }
-
-                float currentArea = 0;
-                if (!cubes.None && !p.part.ShieldedFromAirstream)
-                {
-                    for (int f = 0; f < 6; f++)
-                        currentArea += cubes.WeightedDrag[f] * cubes.AreaOccluded[f];
-                }
-
-                addedDragArea += Math.Max(0, deployedArea - currentArea) / 6;
+                IParachute p = VesselState.Parachutes[i];
+                bool autopilotOpensIt = DeployChutes && p.Part.inverseStage >= LimitChutesStage;
+                if (autopilotOpensIt || !p.IsStowed)
+                    addedDragArea += p.AddedDragArea();
             }
 
-            return addedDragArea * PhysicsGlobals.DragCubeMultiplier;
+            return addedDragArea;
         }
 
         // where the two routes cost the same delta-v: a 150 km orbit of the 3.2x Mun at a TWR of about 2.6
@@ -1179,10 +1176,11 @@ namespace MuMech
         private readonly MechJebModuleLandingAutopilot _autoPilot;
         private readonly double _maxMultiplier;
 
-        private const int DATA_SET_SIZE = 40;
+        // The lowest opening, so that no correction leaves a chute too little height: a large RealChute takes about 8 s to open, and one
+        // opened right at its full deploy altitude would be open only just above the ground.
+        public const double MIN_MULTIPLIER = 1.5;
 
-        // kPa in one atm, the conversion ModuleParachute uses
-        private const double KPA_PER_ATM = 101.325;
+        private const int DATA_SET_SIZE = 40;
 
         public double Multiplier { get; private set; }
 
@@ -1260,7 +1258,7 @@ namespace MuMech
                 }
 
                 // Impose sensible limits on the multiplier
-                if (Multiplier < 1 || double.IsNaN(Multiplier)) { Multiplier = 1; }
+                if (Multiplier < MIN_MULTIPLIER || double.IsNaN(Multiplier)) { Multiplier = MIN_MULTIPLIER; }
 
                 if (Multiplier > _maxMultiplier) { Multiplier = _maxMultiplier; }
             }
@@ -1274,43 +1272,35 @@ namespace MuMech
             // Take a reference to the landing autopilot module that we are working for.
             _autoPilot = autopilot;
 
-            // what is the highest point at which we could semi deploy? - look at all the parachutes in the craft, and consider the lowest semi deployment pressure.
-            float minSemiDeployPressure = 0;
-            float maxFullDeployHeight = 0;
+            // The highest point at which every parachute opens if asked to, and the highest at which one opens fully.
+            double maxSemiDeployHeight = double.MaxValue;
+            double maxFullDeployHeight = 0;
 
             // TODO should we check if each of these parachutes is withing the staging limit?
             for (int i = 0; i < _autoPilot.VesselState.Parachutes.Count; i++)
             {
-                ModuleParachute p = _autoPilot.VesselState.Parachutes[i];
-                if (p.minAirPressureToOpen > minSemiDeployPressure)
-                    // Although this is called "minSemiDeployPressure" we want to find the largest value for each of our parachutes. This can be used to calculate the corresponding height, and hence a height at which we can be guarenteed that all our parachutes will deploy if asked to.
-                {
-                    minSemiDeployPressure = p.minAirPressureToOpen;
-                }
+                IParachute p = _autoPilot.VesselState.Parachutes[i];
+                if (p.FullDeployAltitude <= 0)
+                    continue;
 
-                if (p.deployAltitude > maxFullDeployHeight)
-                {
-                    maxFullDeployHeight = p.deployAltitude;
-                }
+                maxSemiDeployHeight = Math.Min(maxSemiDeployHeight, p.HighestOpeningAltitude(_autoPilot.Orbit.referenceBody));
+                maxFullDeployHeight = Math.Max(maxFullDeployHeight, p.FullDeployAltitude);
             }
 
             // If parachutes are present on the craft then work out the max / min semideployment heights and the starting value.
-            if (_autoPilot.VesselState.Parachutes.Count > 0)
+            if (maxFullDeployHeight > 0)
             {
                 // TODO is there benefit in running an initial simulation to calculate the height at which the ratio between vertical and horizontal velocity would be the best for being able to deply the chutes to control the landing site?
-
-                // At what ASL height does the reference body have this pressure? minAirPressureToOpen is in atm, as ModuleParachute compares it.
-                double maxSemiDeployHeight = _autoPilot.Orbit.referenceBody.AltitudeForPressure(minSemiDeployPressure * KPA_PER_ATM);
 
                 // We have to have semi deployed by the time we fully deploy.
                 double minSemiDeployHeight = maxFullDeployHeight;
 
-                // A thin atmosphere reaches the opening pressure below the deploy altitude, where the chutes open on altitude anyway:
-                // the multiplier stays at least 1, as AddResult keeps it.
-                _maxMultiplier = Math.Max(1, maxSemiDeployHeight / minSemiDeployHeight);
+                // A thin atmosphere reaches the opening pressure below the lowest opening: the chutes are then asked to open there, and do
+                // as soon as they can.
+                _maxMultiplier = Math.Max(MIN_MULTIPLIER, maxSemiDeployHeight / minSemiDeployHeight);
 
                 // Set the inital multiplier to be the mid point.
-                Multiplier = Math.Max(1, _maxMultiplier / 2);
+                Multiplier = (MIN_MULTIPLIER + _maxMultiplier) / 2;
             }
         }
     }

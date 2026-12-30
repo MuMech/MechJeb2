@@ -1,4 +1,5 @@
 using System;
+using MechJebLib.Parachutes;
 using Smooth.Pools;
 using UnityEngine;
 
@@ -101,7 +102,7 @@ namespace MuMech
 
         // Stock turns the canopy into the airflow and rotates the drag vector with it before reading the cube (ModuleParachute.LateUpdate,
         // DragCubeList.SetDrag), so an open parachute reads the side faces of its cube: 52.6 m2 instead of 115 for the big one.
-        public override Vector3d Drag(Vector3d vesselVelocity, double dragFactor, float mach)
+        protected override Vector3d Drag(Vector3d vesselVelocity, double dragFactor, float mach)
         {
             if (state != ModuleParachute.deploymentStates.SEMIDEPLOYED && state != ModuleParachute.deploymentStates.DEPLOYED)
                 return base.Drag(vesselVelocity, dragFactor, mach);
@@ -153,15 +154,16 @@ namespace MuMech
 
         // Stock's ShouldDeploy: below the deploy altitude above sea level or above the ground. It semi deploys an armed chute on this or
         // on the pressure, and deploys it fully on this.
-        private bool BelowDeployAltitude(double altATGL, double altASL) => altATGL < para.deployAltitude || altASL < para.deployAltitude;
+        private bool BelowDeployAltitude(in ChuteConditions air) =>
+            air.Altitude < para.deployAltitude || air.AltitudeASL < para.deployAltitude;
 
         // Stock opens an armed chute only in a deploy-safe state its automateSafeDeploy allows (SAFE by default). SAFE is this heat test;
         // RISKY depends on the chute's own temperature, which the simulation does not follow, so it counts as unsafe here.
         private bool SafeToOpen(double heatedTemp) =>
             para.automateSafeDeploy >= (int)ModuleParachute.deploymentSafeStates.UNSAFE || heatedTemp <= para.chuteMaxTemp * para.safeMult;
 
-        private bool ShouldSemiDeploy(double altATGL, double altASL, double pressure, double heatedTemp) =>
-            (pressure * ATM_PER_KPA >= para.minAirPressureToOpen || BelowDeployAltitude(altATGL, altASL)) && SafeToOpen(heatedTemp);
+        private bool ShouldSemiDeploy(in ChuteConditions air, double heatedTemp) =>
+            (air.PressurekPa * ATM_PER_KPA >= para.minAirPressureToOpen || BelowDeployAltitude(air)) && SafeToOpen(heatedTemp);
 
         // the chute's heat multiplier in the simulated air, as ModuleParachute.SetConvectiveStats computes it from the Mach number and density
         private double MachHeatMult(double mach, double density)
@@ -177,25 +179,25 @@ namespace MuMech
 
         // The state the parachute takes in the simulated air at this time: activated, semi deployed or deployed when its conditions are
         // met, the state it has otherwise.
-        private ModuleParachute.deploymentStates NextState(double altATGL, double altASL, double pressure, double shockTemp, double mach,
-            double density, double time, double semiDeployMultiplier)
+        private ModuleParachute.deploymentStates NextState(in ChuteConditions air, double time, double semiDeployMultiplier)
         {
-            double heatedTemp = shockTemp * MachHeatMult(mach, density);
+            double heatedTemp = air.Temperature * MachHeatMult(air.Mach, air.Density);
             switch (state)
             {
                 case ModuleParachute.deploymentStates.STOWED:
-                    if (willDeploy && altATGL < semiDeployMultiplier * para.deployAltitude && heatedTemp < para.chuteMaxTemp * para.safeMult)
+                    if (willDeploy && air.Altitude < semiDeployMultiplier * para.deployAltitude &&
+                        heatedTemp < para.chuteMaxTemp * para.safeMult)
                         // Immediately check to see if the parachute should be semi deployed, rather than waiting for another iteration.
-                        return ShouldSemiDeploy(altATGL, altASL, pressure, heatedTemp)
+                        return ShouldSemiDeploy(air, heatedTemp)
                             ? ModuleParachute.deploymentStates.SEMIDEPLOYED
                             : ModuleParachute.deploymentStates.ACTIVE;
                     break;
                 case ModuleParachute.deploymentStates.ACTIVE:
-                    if (ShouldSemiDeploy(altATGL, altASL, pressure, heatedTemp))
+                    if (ShouldSemiDeploy(air, heatedTemp))
                         return ModuleParachute.deploymentStates.SEMIDEPLOYED;
                     break;
                 case ModuleParachute.deploymentStates.SEMIDEPLOYED:
-                    if (BelowDeployAltitude(altATGL, altASL) && time - openningTime >= semiDeployDuration)
+                    if (BelowDeployAltitude(air) && time - openningTime >= semiDeployDuration)
                         return ModuleParachute.deploymentStates.DEPLOYED;
                     break;
             }
@@ -205,16 +207,13 @@ namespace MuMech
 
         // Consider activating, semi deploying or deploying a parachute, but do not actually make any changes. returns true if the state
         // would change
-        public override bool SimulateAndRollback(double altATGL, double altASL, double pressure, double shockTemp, double mach, double density,
-            double time, double semiDeployMultiplier) =>
-            NextState(altATGL, altASL, pressure, shockTemp, mach, density, time, semiDeployMultiplier) != state;
+        public override bool SimulateAndRollback(in ChuteConditions air, double time, double semiDeployMultiplier) =>
+            NextState(air, time, semiDeployMultiplier) != state;
 
         // Consider activating, semi deploying or deploying a parachute. returns true while it is opening
-        public override bool Simulate(double altATGL, double altASL, double pressure, double shockTemp, double mach, double density, double time,
-            double semiDeployMultiplier)
+        public override bool Simulate(in ChuteConditions air, double time, double semiDeployMultiplier)
         {
-            ModuleParachute.deploymentStates nextState =
-                NextState(altATGL, altASL, pressure, shockTemp, mach, density, time, semiDeployMultiplier);
+            ModuleParachute.deploymentStates nextState = NextState(air, time, semiDeployMultiplier);
             if (nextState != state)
             {
                 state = nextState;

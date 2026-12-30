@@ -168,6 +168,10 @@ namespace MechJebLibBindings
             }
 
             public bool IsInstance(object o) => _type != null && _type.IsInstanceOfType(o);
+
+            /// <summary>For a member only some versions of the mod have: unlike <see cref="Method" />, logs nothing when it is missing.</summary>
+            public bool HasMethod(string methodName, BindingFlags flags, Type[] args) =>
+                _type != null && _type.GetMethod(methodName, flags, null, args, null) != null;
         }
 
         public class MethodContext
@@ -187,6 +191,10 @@ namespace MechJebLibBindings
             }
 
             public MethodInfo? MethodInfo() => _method;
+
+            /// <summary>Whether it was found, takes nothing and returns this type.</summary>
+            public bool CanCall(Type returnType) =>
+                _method != null && _method.ReturnType == returnType && _method.GetParameters().Length == 0;
 
             public object Invoke(object? o, object[] parameters)
             {
@@ -245,6 +253,19 @@ namespace MechJebLibBindings
             }
 
             public FieldInfo? FieldInfo() => _field;
+
+            /// <summary>Whether it was found and <see cref="GetValue{T}" />, which converts between number types, can read it.</summary>
+            public bool CanRead<T>()
+            {
+                if (_field == null)
+                    return false;
+
+                Type type = _field.FieldType;
+                if (type.IsPrimitive && typeof(T).IsPrimitive)
+                    return true;
+
+                return typeof(T).IsAssignableFrom(type);
+            }
 
             public T GetValue<T>(object e)
             {

@@ -5,7 +5,7 @@ namespace MuMech
     public partial class ReentrySimulation
     {
         // FloatCurve (Unity Animation curve) are not thread safe so we need a local copy of the curves for the thread
-        public class SimCurves
+        public partial class SimCurves
         {
             private static readonly Pool<SimCurves> _simcurvesPool = new Pool<SimCurves>(CreateSimCurve, ResetSimCurve);
 
