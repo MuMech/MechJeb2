@@ -86,11 +86,17 @@ namespace MuMech
                     if (currentError > 1000)
                     {
                         if (!VesselState.ParachuteDeployed && Core.Landing.CanCorrectCourse && !Core.Landing.Entry.TurnDue &&
-                            Core.Landing.IsWorthABurn(_courseCorrection) &&
                             VesselState.DragAcceleration <=
                             0.1) // However if there is already a parachute deployed or drag is high, then do not bother trying to correct the course as we will not have any attitude control anyway.
                         {
-                            return LeaveFor(new CourseCorrection(Core));
+                            // worked out here and not taken from Drive, which KSP doesn't call in time warp on rails
+                            Vector3d correctionNow = Core.Landing.ComputeCourseCorrection(true);
+
+                            // it can stop the landing
+                            if (!Core.Landing.Enabled) return null;
+
+                            if (Core.Landing.IsWorthABurn(correctionNow))
+                                return LeaveFor(new CourseCorrection(Core));
                         }
                     }
                     else
