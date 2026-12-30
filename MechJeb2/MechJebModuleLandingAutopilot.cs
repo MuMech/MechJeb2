@@ -602,6 +602,8 @@ namespace MuMech
 
         protected override void OnModuleEnabled()
         {
+            // the first Drive comes before the first OnFixedUpdate, and already chooses between the air and the engine to brake
+            _vesselAverageDrag = VesselAverageDrag();
             Core.Thrust.SetLimitsOverride(this, ThrustLimits);
             Core.Node.SetAutowarpOverride(this, _autowarp ??= () => Autowarp);
             _transKillHBeforeLanding = Core.Thrust.TransKillH;
