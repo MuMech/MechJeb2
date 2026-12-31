@@ -100,6 +100,14 @@ namespace MuMech.UI
             return KodeWindow.AlignRight(LivePart(w, row, template, false, fill, active));
         }
 
+        /// <summary>A <see cref="Pair"/> that is there only while <paramref name="visible"/> holds, its label with it.</summary>
+        public static void PairWhile(KodeWindow w, IPart parent, Func<bool> visible, string key, string template, Action<CharText> fill)
+        {
+            IPart own = KodeWindow.Panel(parent);
+            w.Visible(own, visible);
+            Pair(w, own, key, template, fill, visible);
+        }
+
         /// <summary>The text before and after the &lt;&lt;1&gt;&gt; of a localized string, so a number can be appended without Localizer.Format.</summary>
         public sealed class Parts
         {
