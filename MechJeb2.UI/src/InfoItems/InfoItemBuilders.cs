@@ -221,7 +221,7 @@ namespace MuMech.UI
             string[] labels =
             {
                 "#MechJeb_NewUI_TorqueWheels", "RCS", "#MechJeb_NewUI_TorqueSurfaces", "#MechJeb_NewUI_TorqueGimbal", //Reaction wheels, Control surfaces, Gimbal
-                "#MechJeb_NewUI_TorqueDiffThrottle", "#MechJeb_NewUI_TorqueOthers" //Differential throttle, Others (FAR)
+                "#MechJeb_NewUI_TorqueDiffThrottle", "#MechJeb_NewUI_TorqueOthers" //Differential throttle, Others
             };
             var chars = new CharText[labels.Length];
             for (int i = 0; i < labels.Length; i++)

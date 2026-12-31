@@ -20,6 +20,18 @@ namespace MuMech
         private readonly List<SimulatedLiftingSurface> _pitchControls = new List<SimulatedLiftingSurface>();
         private readonly List<SimulatedLiftingSurface> _otherSurfaces = new List<SimulatedLiftingSurface>();
 
+        // an airbrake the landing will open
+        private class PlannedAirbrake
+        {
+            // of the shut one in the other surfaces, which the open one replaces
+            public int Index;
+
+            public SimulatedLiftingSurface Open;
+            public AirbrakeOpening         Opening;
+        }
+
+        private readonly List<PlannedAirbrake> _plannedAirbrakes = new List<PlannedAirbrake>();
+
         // What doesn't depend on the pitch command
         private struct FixedLoads
         {
@@ -34,7 +46,7 @@ namespace MuMech
         }
 
         // The drag cubes are the costly part of a simulation, and a step asks for the force right after the moments in the same air. The
-        // parts only change between two steps, and the air with them.
+        // parts only change between two steps, and the air with them. An airbrake that opens drops these loads itself.
         private FixedLoads _lastLoads;
         private Vector3d   _lastVelocity;
         private Airflow    _lastAir;
@@ -52,7 +64,9 @@ namespace MuMech
         /// <param name="curves">The simulation's copies of stock's curves</param>
         /// <param name="centerOfMass">Of the simulated parts, in the vessel's frame</param>
         /// <param name="dropStage">The last stage that goes before the simulation starts, or -1</param>
-        public StockAerodynamics(Vessel vessel, List<SimulatedPart> parts, ReentrySimulation.SimCurves curves, Vector3d centerOfMass, int dropStage)
+        /// <param name="airbrakesToOpen">Those the landing opens on the way down, or null for none. The others stay as they are now</param>
+        public StockAerodynamics(Vessel vessel, List<SimulatedPart> parts, ReentrySimulation.SimCurves curves, Vector3d centerOfMass, int dropStage,
+            List<ModuleAeroSurface> airbrakesToOpen)
         {
             _parts               = parts;
             _curves              = curves;
@@ -66,11 +80,11 @@ namespace MuMech
             {
                 bool goes = dropStage >= 0 && part.IsDecoupledByStage(dropStage);
                 if (!goes && !part.ShieldedFromAirstream)
-                    AddSurfaces(part, dropStage);
+                    AddSurfaces(part, dropStage, airbrakesToOpen);
             }
         }
 
-        private void AddSurfaces(Part part, int dropStage)
+        private void AddSurfaces(Part part, int dropStage, List<ModuleAeroSurface> airbrakesToOpen)
         {
             for (int i = 0; i < part.Modules.Count; i++)
             {
@@ -82,6 +96,57 @@ namespace MuMech
                     _pitchControls.Add(surface);
                 else
                     _otherSurfaces.Add(surface);
+
+                // Each airbrake is among the other surfaces: stock turns it for the pitch command too (ModuleAeroSurface.CtrlSurfaceUpdate),
+                // but the simulation doesn't.
+                if (airbrakesToOpen != null && module is ModuleAeroSurface airbrake && airbrakesToOpen.Contains(airbrake))
+                    PlanAirbrake(airbrake, dropStage);
+            }
+        }
+
+        // the airbrake is the last of the other surfaces
+        private void PlanAirbrake(ModuleAeroSurface airbrake, int dropStage)
+        {
+            if (!SimulatedLiftingSurface.TryMake(airbrake, _curves, _centerOfMass, dropStage, out SimulatedLiftingSurface open, true))
+                return;
+
+            // stock turns it at a steady speed, or by a share of what is left
+            double travelTime = airbrake.useExponentialSpeed ? 2 / airbrake.actuatorSpeed : airbrake.aeroDeployAngle / airbrake.actuatorSpeed;
+            _plannedAirbrakes.Add(new PlannedAirbrake
+            {
+                Index   = _otherSurfaces.Count - 1,
+                Open    = open,
+                Opening = new AirbrakeOpening(airbrake.uncasedTemp, travelTime)
+            });
+        }
+
+        // stock's wings remember nothing
+        public void StepTo(Vector3d localVelocity, in Airflow air) { }
+
+        public bool WillAirbrakesChange(double externalTemperature, bool slowingDown, double time)
+        {
+            for (int i = 0; i < _plannedAirbrakes.Count; i++)
+            {
+                if (_plannedAirbrakes[i].Opening.WillChange(externalTemperature, slowingDown, time))
+                    return true;
+            }
+
+            return false;
+        }
+
+        public void StepAirbrakes(double externalTemperature, bool slowingDown, double time)
+        {
+            for (int i = 0; i < _plannedAirbrakes.Count; i++)
+            {
+                PlannedAirbrake airbrake = _plannedAirbrakes[i];
+                bool didBrake = airbrake.Opening.Brakes;
+                airbrake.Opening.Step(externalTemperature, slowingDown, time);
+                bool startsToBrake = airbrake.Opening.Brakes && !didBrake;
+                if (!startsToBrake)
+                    continue;
+
+                _otherSurfaces[airbrake.Index] = airbrake.Open;
+                _hasLastLoads                  = false;
             }
         }
 

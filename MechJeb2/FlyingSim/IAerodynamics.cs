@@ -34,6 +34,26 @@ namespace MuMech
     /// </summary>
     public interface IAerodynamics
     {
+        /// <summary>
+        ///     The simulated vessel flies in this airflow now: wings that remember their stall take it from here. Once for each accepted step of
+        ///     the simulation, where it starts, and never for a trial of the integrator.
+        /// </summary>
+        /// <param name="localVelocity">The velocity</param>
+        /// <param name="air">The air</param>
+        void StepTo(Vector3d localVelocity, in Airflow air);
+
+        /// <summary>
+        ///     <see cref="StepAirbrakes" /> with these values would open an airbrake, or be the first where one brakes. The parameters are
+        ///     those of <see cref="AirbrakeOpening.Step" />.
+        /// </summary>
+        bool WillAirbrakesChange(double externalTemperature, bool slowingDown, double time);
+
+        /// <summary>
+        ///     Opens the airbrakes the landing opens, as it does. Once for each accepted step of the simulation, where it ends, and never for
+        ///     a trial of the integrator. The parameters are those of <see cref="AirbrakeOpening.Step" />.
+        /// </summary>
+        void StepAirbrakes(double externalTemperature, bool slowingDown, double time);
+
         /// <summary>Lift and drag together, in kN.</summary>
         /// <param name="localVelocity">The velocity</param>
         /// <param name="air">The air</param>
@@ -53,7 +73,8 @@ namespace MuMech
         bool KnowsMoments { get; }
 
         /// <summary>
-        ///     It has control surfaces that pitch it, whose moments are in <see cref="PitchMoments" />. In FAR they stay at neutral and don't count.
+        ///     It has control surfaces that pitch it, stock's or FAR's. Their moments are in <see cref="PitchMoments" />, and what they do at the
+        ///     pitch command is in <see cref="Force" />.
         /// </summary>
         bool HasPitchControls { get; }
 

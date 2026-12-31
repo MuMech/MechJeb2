@@ -168,6 +168,7 @@ namespace MuMech
             _steeringAoA = inputs.SteeringAngle;
             _holdsEntryAttitude = _entryAttitude != default || _steeringAoA.HasValue;
             _entryPhase = true;
+            _brakedByBurn = false;
             _askedAoA = _steeringAoA ?? _entryAttitude.AngleOfAttack;
             _heldAoA = _askedAoA;
             _entryPitchTorque = inputs.PitchTorque;
@@ -428,11 +429,16 @@ namespace MuMech
             Airflow startAir = AirAt(_x, startAirVelocity, out double startSpeedOfSound);
 
             _pitchCommand = 0;
-            if (_bodyHasAtmosphere && _entryPhase)
+            if (_bodyHasAtmosphere)
             {
-                if (_holdsEntryAttitude)
+                if (_entryPhase && _holdsEntryAttitude)
                     HoldEntryAttitude(startAirVelocity, startAir);
-                CheckStability(startAirVelocity, startAir);
+
+                // at the angle just chosen, and before the trials below, which start from the wings as they are here
+                _vessel.Aerodynamics.StepTo(LocalVelocity(startAirVelocity), startAir);
+
+                if (_entryPhase)
+                    CheckStability(startAirVelocity, startAir);
             }
 
             Vector3d startAccel = StartAccel(startAirVelocity, startAir, startSpeedOfSound);
@@ -483,7 +489,7 @@ namespace MuMech
                 double velocity = airVel.magnitude;
                 double mach = Math.Min(velocity / speedOfSound, 50f);
                 // the chutes test the vessel's external temperature: the air's, or the shock's when it is hotter, as stock's
-                double shockTemp = Math.Max(GetTemperature(xForChuteSim, altASL), ShockTemperature(velocity, mach));
+                double shockTemp = Math.Max(GetTemperature(xForChuteSim, altASL), _mainBody.ShockTemperature(velocity, mach, _reentryHeatScale));
                 double verticalSpeed = Vector3d.Dot(airVel, (_x + dx).normalized);
 
                 // check if the parachute will open in the next frame or if that frame will be underground
@@ -501,15 +507,23 @@ namespace MuMech
                 bool willChutesOpen = altASL < _probableLandingSiteASL ||
                     _vessel.WillChutesDeploy(chuteConditions, _t, _parachuteSemiDeployMultiplier);
 
+                // The airbrakes open by the rule of the landing autopilot (OpenAirbrakes), but for the temperature of their skin, which isn't
+                // simulated: with a skin that is still hot they open earlier here than in the landing.
+                bool inTheAir = altASL < _mainBody.atmosphereDepth;
+                bool slower = _brakedByBurn || velocity < SurfaceVelocity(_x, _v).magnitude;
+                bool slowingDown = inTheAir && verticalSpeed < 0 && slower;
+                bool willAirbrakesChange = _vessel.Aerodynamics.WillAirbrakesChange(shockTemp, slowingDown, _t + _dt);
+                bool needsSmallStep = willChutesOpen || willAirbrakesChange;
+
                 double nextDT;
                 double errorMagnitude = Math.Max(errorv.magnitude, 10e-6);
-                if (!willChutesOpen)
+                if (!needsSmallStep)
                 {
                     nextDT = _dt * 0.9 * Math.Pow(TOL / errorMagnitude, 1 / 3d);
                 }
                 else
                 {
-                    // The chute will open at the next dt so we want to make it shorter so they don't
+                    // The chute or the airbrake will open at the next dt so we want to make it shorter so they don't
                     // until we have dt = min_dt and we can safely open them
                     // The same system avoids skiping the ground with a large dt
                     nextDT = _dt * 0.5;
@@ -553,7 +567,7 @@ namespace MuMech
                     nextDT = Math.Min(nextDT, Math.Max(_minDT, 0.1 * heightLeft / speed));
                 }
 
-                if ((errorMagnitude > TOL || willChutesOpen) && _dt > _minDT)
+                if ((errorMagnitude > TOL || needsSmallStep) && _dt > _minDT)
                 {
                     _dt = nextDT;
                     repeatWithSmallerStep = true;
@@ -562,6 +576,7 @@ namespace MuMech
                 {
                     _maxDragGees = Math.Max(_maxDragGees, _lastRecordedDrag.magnitude / 9.81f);
                     bool parachutesDeploying = _vessel.Simulate(chuteConditions, _t, _parachuteSemiDeployMultiplier);
+                    _vessel.Aerodynamics.StepAirbrakes(shockTemp, slowingDown, _t + _dt);
                     if (parachutesDeploying) _entryPhase = false; // the landing turns retrograde under its parachutes
                     _x += dx;
                     _v += dv;
@@ -572,9 +587,13 @@ namespace MuMech
             } while (repeatWithSmallerStep);
         }
 
+        // The last LimitSpeed braked. A step of BS34Step doesn't have that burn: the vessel can speed up in it and still get slower.
+        private bool _brakedByBurn;
+
         //enforce the descent speed policy
         private void LimitSpeed()
         {
+            _brakedByBurn = false;
             if (_descentSpeedPolicy == null) return;
 
             Vector3d surfaceVel = SurfaceVelocity(_x, _v);
@@ -607,7 +626,8 @@ namespace MuMech
         // Applies a burn of dV that left the surface velocity at surfaceVel: the landing turns retrograde.
         private void Brake(Vector3d surfaceVel, double dV)
         {
-            _entryPhase = false;
+            _entryPhase   = false;
+            _brakedByBurn = true;
             _deltaVExpended += dV;
             _v = surfaceVel + Vector3d.Cross(_bodyAngularVelocity, _x);
         }
@@ -724,19 +744,25 @@ namespace MuMech
             if (!_bodyHasAtmosphere)
                 return;
 
-            bool holdsEntryAttitude = _holdsEntryAttitude && _entryPhase && airVel.sqrMagnitude >= 1e-6;
-            EntryAttitude attitude = holdsEntryAttitude ? _entryAttitude.WithAngle(_heldAoA) : default;
-            Vector3d localVelocity = airVel.magnitude * attitude.FlowDirection;
+            Vector3d localVelocity = LocalVelocity(airVel);
 
             // nothing holds the roll of a vessel that only follows the airflow
-            QuaternionD vesselToWorld = holdsEntryAttitude
-                ? RotationOf(attitude, airVel, pos)
+            QuaternionD vesselToWorld = HoldsEntryAttitudeIn(airVel)
+                ? RotationOf(AttitudeIn(airVel), airVel, pos)
                 : (QuaternionD)Quaternion.FromToRotation(localVelocity, airVel);
 
             Vector3d force = vesselToWorld * _vessel.Aerodynamics.Force(localVelocity, air, _pitchCommand);
             drag = Vector3d.Project(force, airVel);
             lift = force - drag;
         }
+
+        // without speed there is no airflow to hold an angle to
+        private bool HoldsEntryAttitudeIn(Vector3d airVel) => _holdsEntryAttitude && _entryPhase && airVel.sqrMagnitude >= 1e-6;
+
+        private EntryAttitude AttitudeIn(Vector3d airVel) => HoldsEntryAttitudeIn(airVel) ? _entryAttitude.WithAngle(_heldAoA) : default;
+
+        // through the air, in the vessel's own frame, at the attitude it has at this step
+        private Vector3d LocalVelocity(Vector3d airVel) => airVel.magnitude * AttitudeIn(airVel).FlowDirection;
 
         // from the vessel's frame (up is the nose, forward is the belly) to the world's
         private static QuaternionD RotationOf(EntryAttitude attitude, Vector3d airVel, Vector3d up)
@@ -972,24 +998,6 @@ namespace MuMech
             temperature += _simCurves.AtmosphereTemperatureSunMultCurve.Evaluate((float)altitude) * atmosphereTemperatureOffset;
 
             return temperature;
-        }
-
-        private double ShockTemperature(double velocity, double mach)
-        {
-            double newtonianTemperatureFactor = velocity * PhysicsGlobals.NewtonianTemperatureFactor;
-            double convectiveMachLerp =
-                Math.Pow(
-                    UtilMath.Clamp01((mach - PhysicsGlobals.NewtonianMachTempLerpStartMach) /
-                        (PhysicsGlobals.NewtonianMachTempLerpEndMach - PhysicsGlobals.NewtonianMachTempLerpStartMach)),
-                    PhysicsGlobals.NewtonianMachTempLerpExponent);
-            if (convectiveMachLerp > 0)
-            {
-                double machTemperatureScalar =
-                    PhysicsGlobals.MachTemperatureScalar * Math.Pow(velocity, PhysicsGlobals.MachTemperatureVelocityExponent);
-                newtonianTemperatureFactor = UtilMath.LerpUnclamped(newtonianTemperatureFactor, machTemperatureScalar, convectiveMachLerp);
-            }
-
-            return newtonianTemperatureFactor * _reentryHeatScale * _mainBody.shockTemperatureMultiplier;
         }
 
         /// <summary>
