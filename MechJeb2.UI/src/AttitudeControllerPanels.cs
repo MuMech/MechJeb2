@@ -442,7 +442,7 @@ namespace MuMech.UI
 
             IPart options = p.W.Section(p.Parent, "#MechJeb_NewUI_BetterOptions", true, "BetterControllerOptions"); //Options
             var s = new Panel<BetterController>(p.W, options, p.Att);
-            s.Tog(options, "#MechJeb_NewUI_BetterNoseFirst", c => c.UseNosePointing, (c, v) => c.UseNosePointing = v); //Nose first, roll blended in
+            s.Tog(options, "#MechJeb_NewUI_BetterSwingTwist", c => c.UseSwingTwist, (c, v) => c.UseSwingTwist = v); //Swing-twist error, roll blended in
             s.Edit("#MechJeb_NewUI_BetterRollFade", c => c.RollFadeAngle, 50); //Roll fade angle
 
             IPart diag = Diagnostics(p, "BetterControllerDiagnostics");
