@@ -206,6 +206,9 @@ namespace MechJebLib.Throttle
         // the angle in degrees as KSP's Vector3d.Angle takes it: the arccosine of the clamped cosine
         private static double AngleDegrees(V3 from, V3 to) => SafeAcos(V3.Dot(from.normalized, to.normalized)) * (180.0 / Math.PI);
 
+        /// <summary>The lowest throttle of <see cref="ThrottleForDv" />.</summary>
+        public const double LEAST_BURN_THROTTLE = 0.01;
+
         /// <summary>
         ///     The throttle for a burn with dV delta-V left along an axis. timeConstant sets how quickly the throttle comes down toward the
         ///     end of the burn; the engines' response time is added to it, and the delta-V they give while they spool down is taken off.
@@ -225,10 +228,10 @@ namespace MechJebLib.Throttle
             // with no thrust along the axis there is no ratio to take: full throttle while dV is wanted, as a ratio over a tiny
             // positive thrust gives, and never NaN or a throttle stuck at the floor from a tiny negative one
             if (maxAccelAlong <= 0)
-                return desiredAcceleration > 0 ? 1.00 : 0.01;
+                return desiredAcceleration > 0 ? 1.00 : LEAST_BURN_THROTTLE;
 
             // the module rounds this to its float throttle, which is the float clamp of the rounded ratio: rounding keeps the order
-            return Clamp(desiredAcceleration / maxAccelAlong, 0.01, 1.00);
+            return Clamp(desiredAcceleration / maxAccelAlong, LEAST_BURN_THROTTLE, 1.00);
         }
 
         /// <summary>

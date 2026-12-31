@@ -329,6 +329,9 @@ namespace MuMech
             TargetThrottle = (float)SpeedHold.ThrottleForDv(dV, timeConstant, VesselState.MaxEngineResponseTime,
                 VesselState.MaxThrustAccelerationAlong(axis), VesselState.CurrentThrustAccelerationAlong(axis));
 
+        /// <summary>The acceleration at the lowest throttle <see cref="ThrustForDv(double, double)" /> sets, in m/s².</summary>
+        internal double LeastBurnAcceleration => VesselState.ThrustAccel(SpeedHold.LEAST_BURN_THROTTLE);
+
         /* the current throttle limit, this may include transient condition such as limiting to zero due to unstable propellants in RF */
         [UsedImplicitly]
         public float ThrottleLimit { get; set; } = 1;
