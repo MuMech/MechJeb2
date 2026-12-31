@@ -19,12 +19,12 @@ namespace MechJebLibTest.AerodynamicsTests
         private static readonly double[] _machs     = { 0.5, 1, 2, 5 };
         private static readonly double[] _altitudes = { 0, 40000, 50000, 80000 };
 
-        // linear along each axis, so the grid must give it back exactly between its points
-        private static AeroAreas Linear(double mach, double altitude, double angle) => new AeroAreas
+        // linear along each axis, and along 1/Mach above Mach 1, so the grid must give it back exactly between its points
+        private static AeroAreas Linear(double mach, double altitude, double angle)
         {
-            Force       = new V3(angle, -10 - mach, altitude / 1000),
-            PitchMoment = 3 * angle - mach
-        };
+            double alongMach = mach <= 1 ? mach : 2 - 1 / mach;
+            return new AeroAreas { Force = new V3(angle, -10 - alongMach, altitude / 1000), PitchMoment = 3 * angle - alongMach };
+        }
 
         private static AeroAreas? LinearPoint(double mach, int altitude, double angle) => Linear(mach, _altitudes[altitude], angle);
 
@@ -56,6 +56,47 @@ namespace MechJebLibTest.AerodynamicsTests
         [InlineData(4.99, 79999, 272.5)]
         public void IsLinearBetweenItsPoints(double mach, double altitude, double angle) =>
             AssertAreas(Linear(mach, altitude, angle), LinearGrid().At(mach, altitude, angle));
+
+        // a grid over Mach numbers alone, of one number
+        private static double At(double[] machs, Func<double, double> liftAt, double mach)
+        {
+            var grid = new AeroGrid(machs, _altitudes, ANGLE_STEP,
+                (machOfPoint, altitude, angle) => new AeroAreas { Force = new V3(0, 0, liftAt(machOfPoint)) });
+            AeroAreas? areas = grid.At(mach, 0, 0);
+            Assert.NotNull(areas);
+            return areas!.Value.Force.z;
+        }
+
+        [Theory]
+        [InlineData(7)]
+        [InlineData(8)]
+        [InlineData(9.9)]
+        [InlineData(12)]
+        [InlineData(14)]
+        public void ALiftThatFallsAsOneOverMachIsReadExactly(double mach) =>
+            Assert.Equal(60 / mach, At(new[] { 1.0, 6, 10, 15 }, machOfPoint => 60 / machOfPoint, mach), 9);
+
+        [Theory]
+        [InlineData(0.6)]
+        [InlineData(0.85)]
+        [InlineData(0.95)]
+        public void UpToMachOneItIsLinearInTheMachNumber(double mach) =>
+            Assert.Equal(5 + 2 * mach, At(new[] { 0.5, 0.9, 1, 1.1 }, machOfPoint => 5 + 2 * machOfPoint, mach), 9);
+
+        [Fact]
+        public void BetweenAPointBelowMachOneAndOneAboveItIsLinearToo() =>
+            Assert.Equal(2, At(new[] { 0.5, 1.5 }, machOfPoint => 2 * machOfPoint, 1), 9);
+
+        [Fact]
+        public void ItHasNoJumpAtMachOne()
+        {
+            double[] machs = { 0.9, 1, 1.1 };
+            double LiftAt(double mach) => 10 * mach * mach;
+
+            Assert.Equal(10, At(machs, LiftAt, 1), 12);
+            Assert.Equal(10, At(machs, LiftAt, 1 - 1e-9), 6);
+            Assert.Equal(10, At(machs, LiftAt, 1 + 1e-9), 6);
+        }
 
         [Fact]
         public void KeepsItsEdgeValuesOutside()
