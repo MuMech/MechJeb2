@@ -31,8 +31,32 @@ namespace MechJebLibTest
             ObjectPoolBase.UseGlobal = false;
         }
 
+        protected override ITestFrameworkDiscoverer CreateDiscoverer(IAssemblyInfo assemblyInfo) =>
+            new RowDiscoverer(assemblyInfo, SourceInformationProvider, DiagnosticMessageSink);
+
         protected override ITestFrameworkExecutor CreateExecutor(AssemblyName assemblyName) =>
             new LoggingExecutor(assemblyName, SourceInformationProvider, DiagnosticMessageSink);
+    }
+
+    /// <summary>
+    ///     Makes each row of a theory a test case of its own, so that the rows can run side by side. xunit's console runner
+    ///     asks for one test case per theory, whatever its configuration says.
+    /// </summary>
+    internal class RowDiscoverer : XunitTestFrameworkDiscoverer
+    {
+        private const string ONE_CASE_PER_ROW = "xunit.discovery.PreEnumerateTheories";
+
+        public RowDiscoverer(IAssemblyInfo assemblyInfo, ISourceInformationProvider sourceProvider, IMessageSink diagnosticMessageSink)
+            : base(assemblyInfo, sourceProvider, diagnosticMessageSink)
+        {
+        }
+
+        protected override bool FindTestsForType(ITestClass testClass, bool includeSourceInformation, IMessageBus messageBus,
+            ITestFrameworkDiscoveryOptions discoveryOptions)
+        {
+            discoveryOptions.SetValue<bool?>(ONE_CASE_PER_ROW, true);
+            return base.FindTestsForType(testClass, includeSourceInformation, messageBus, discoveryOptions);
+        }
     }
 
     internal class LoggingExecutor : XunitTestFrameworkExecutor
@@ -96,7 +120,7 @@ namespace MechJebLibTest
             new LoggingMethodRunner(testMethod, Class, method, testCases, DiagnosticMessageSink, MessageBus,
                 new ExceptionAggregator(Aggregator), CancellationTokenSource, constructorArguments).RunAsync();
 
-        // xunit runs the methods of a class one after another: for a [ParallelTestMethods] class, start them all at once,
+        // xunit runs the methods of a class one after another: for a [ParallelTestMethods] class, start all tests at once,
         // the way XunitTestAssemblyRunner starts the classes.
         protected override async Task<RunSummary> RunTestMethodsAsync()
         {
@@ -113,17 +137,17 @@ namespace MechJebLibTest
             else
                 start = code => Task.Run(code);
 
-            // each method gets its own copy of the arguments: xunit puts a test's ITestOutputHelper into them
+            // Each row of a theory is a test case of its own, and starts on its own.
+            // It gets its own copy of the arguments: xunit puts a test's ITestOutputHelper into them.
             object[] constructorArguments = CreateTestClassConstructorArguments();
-            Task<RunSummary>[] methods = TestCaseOrderer.OrderTestCases(TestCases)
-               .GroupBy(tc => tc.TestMethod.Method.Name)
-               .Select(cases => start(() => RunTestMethodAsync(cases.First().TestMethod, (IReflectionMethodInfo)cases.First().TestMethod.Method,
-                    cases, (object[])constructorArguments.Clone())))
+            Task<RunSummary>[] tests = TestCaseOrderer.OrderTestCases(TestCases)
+               .Select(test => start(() => RunTestMethodAsync(test.TestMethod, (IReflectionMethodInfo)test.TestMethod.Method,
+                    new[] { test }, (object[])constructorArguments.Clone())))
                .ToArray();
 
             var summary = new RunSummary();
-            foreach (RunSummary method in await Task.WhenAll(methods))
-                summary.Aggregate(method);
+            foreach (RunSummary test in await Task.WhenAll(tests))
+                summary.Aggregate(test);
             return summary;
         }
     }
