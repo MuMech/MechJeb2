@@ -291,7 +291,8 @@ namespace MuMech
             Orbit patch = GetReenteringPatch() ?? Orbit;
             bool landingEngaged = Core.Landing.Enabled;
             int chutesStage = landingEngaged && deployChutes ? limitChutesStage : -1;
-            if (!TryMakeInputs(patch, patch.StartUT, dropStage, chutesStage, out ReentrySimulation.Inputs inputs))
+            List<ModuleAeroSurface> airbrakesToOpen = landingEngaged ? Core.Landing.AirbrakesToOpen() : null;
+            if (!TryMakeInputs(patch, patch.StartUT, dropStage, chutesStage, airbrakesToOpen, out ReentrySimulation.Inputs inputs))
             {
                 kind.Watch.Reset(); // due again on the next tick
                 return;
@@ -325,8 +326,8 @@ namespace MuMech
         }
 
         /// <summary>
-        ///     Runs one simulation from now on the thread pool, whether or not the landing is engaged: with the stage it would drop and the
-        ///     parachutes it would open. Main thread.
+        ///     Runs one simulation from now on the thread pool, whether or not the landing is engaged: with the stage it would drop, and the
+        ///     parachutes and airbrakes it would open. Main thread.
         /// </summary>
         /// <param name="orbit">The vessel's, or one it isn't on yet: the one a deorbit burn made now would give</param>
         /// <param name="attitude">The entry attitude held</param>
@@ -348,7 +349,8 @@ namespace MuMech
             MechJebModuleLandingAutopilot landing = Core.Landing;
             try
             {
-                if (!TryMakeInputs(orbit, VesselState.Time, landing.EntryDropStage, landing.ChutesStage, out ReentrySimulation.Inputs inputs))
+                if (!TryMakeInputs(orbit, VesselState.Time, landing.EntryDropStage, landing.ChutesStage, landing.AirbrakesToOpen(),
+                        out ReentrySimulation.Inputs inputs))
                     return false;
 
                 inputs.EntryAttitude = attitude;
@@ -407,9 +409,10 @@ namespace MuMech
         }
 
         // What every simulation starts from: the vessel as it is now, without what goes with the stage to drop (-1 for none), its parachutes
-        // opened by the landing down to chutesStage (-1 when it opens none), and the landing's braking. False while FAR has no aerodynamics
-        // for the vessel yet.
-        private bool TryMakeInputs(Orbit orbit, double ut, int stageToDrop, int chutesStage, out ReentrySimulation.Inputs inputs)
+        // opened by the landing down to chutesStage (-1 when it opens none), its airbrakes to open (null for none), and the landing's
+        // braking. False while FAR has no aerodynamics for the vessel yet.
+        private bool TryMakeInputs(Orbit orbit, double ut, int stageToDrop, int chutesStage, List<ModuleAeroSurface> airbrakesToOpen,
+            out ReentrySimulation.Inputs inputs)
         {
             inputs = null;
             CelestialBody body = orbit.referenceBody;
@@ -422,7 +425,9 @@ namespace MuMech
 
             // The curves used for the sim are not thread safe so we need a copy used only by the thread
             ReentrySimulation.SimCurves curves = ReentrySimulation.SimCurves.Borrow(body);
-            SimulatedVessel vessel = reenters ? SimulatedVessel.Borrow(Vessel, curves, ut, chutesStage, stageToDrop, farShape) : null;
+            SimulatedVessel vessel = reenters
+                ? SimulatedVessel.Borrow(Vessel, curves, ut, chutesStage, stageToDrop, farShape, airbrakesToOpen)
+                : null;
 
             bool dropsAStage = stageToDrop >= 0;
             Vector3d torque = EntryTorque(stageToDrop);

@@ -33,15 +33,17 @@ namespace MuMech
 
         // dropStage: simulate what's left once the stages down to that one are activated, or -1 for the whole vessel
         // farShape: the whole vessel's shape in FAR, or null for stock's aerodynamics
+        // airbrakesToOpen: those the landing opens on the way down, or null for none. The others stay as they are now
         public static SimulatedVessel Borrow(Vessel v, ReentrySimulation.SimCurves simCurves, double startTime, int limitChutesStage, int dropStage = -1,
-            FARShape farShape = null)
+            FARShape farShape = null, List<ModuleAeroSurface> airbrakesToOpen = null)
         {
             SimulatedVessel vessel = pool.Borrow();
-            vessel.Init(v, simCurves, startTime, limitChutesStage, dropStage, farShape);
+            vessel.Init(v, simCurves, startTime, limitChutesStage, dropStage, farShape, airbrakesToOpen);
             return vessel;
         }
 
-        private void Init(Vessel v, ReentrySimulation.SimCurves _simCurves, double startTime, int limitChutesStage, int dropStage, FARShape farShape)
+        private void Init(Vessel v, ReentrySimulation.SimCurves _simCurves, double startTime, int limitChutesStage, int dropStage, FARShape farShape,
+            List<ModuleAeroSurface> airbrakesToOpen)
         {
             totalMass = 0;
 
@@ -82,27 +84,29 @@ namespace MuMech
             count = parts.Count;
             UpdateCanopyDragArea();
 
-            Vector3d centerOfMass = CenterOfMass();
+            centerOfMass = CenterOfMass();
             if (farShape != null)
             {
                 var noParts = new List<SimulatedPart>();
-                var leftToStock = new StockAerodynamics(v, noParts, simCurves, centerOfMass, dropStage);
-                Aerodynamics = new FARAerodynamics(farShape, centerOfMass, leftToStock);
+                var leftToStock = new StockAerodynamics(v, noParts, simCurves, centerOfMass, dropStage, airbrakesToOpen);
+                Aerodynamics = new FARAerodynamics(farShape, centerOfMass, leftToStock, FARMod.AreWingsStalled(v));
             }
             else
             {
-                Aerodynamics = new StockAerodynamics(v, parts, simCurves, centerOfMass, dropStage);
+                Aerodynamics = new StockAerodynamics(v, parts, simCurves, centerOfMass, dropStage, airbrakesToOpen);
             }
         }
 
         // of what is simulated (after a dropped stage, what lands), in the vessel's frame
         private Vector3d CenterOfMass()
         {
-            Vector3d centerOfMass = Vector3d.zero;
+            Vector3d sum = Vector3d.zero;
             for (int i = 0; i < count; i++)
-                centerOfMass += parts[i].totalMass * parts[i].MassPoint;
-            return totalMass > 0 ? centerOfMass / totalMass : centerOfMass;
+                sum += parts[i].totalMass * parts[i].MassPoint;
+            return totalMass > 0 ? sum / totalMass : sum;
         }
+
+        private Vector3d centerOfMass;
 
         /// <summary>
         ///     The area times the drag coefficient of the open canopies that are not in the parts' drag cubes, in m². Their drag is this
@@ -115,6 +119,33 @@ namespace MuMech
             CanopyDragArea = 0;
             for (int i = 0; i < count; i++)
                 CanopyDragArea += parts[i].CanopyDragArea;
+        }
+
+        /// <summary>
+        ///     The force of the air on the parts, in kN, and its moment about the centre of mass, in kN m, both in the vessel's frame,
+        ///     without what the lifting surfaces' own modules give: a wing's drag is among that.
+        /// </summary>
+        public void Loads(Vector3d localVelocity, double dynamicPressurekPa, float mach, out Vector3d force, out Vector3d moment) =>
+            Loads(localVelocity, dynamicPressurekPa, mach, out force, out moment, out _);
+
+        /// <summary>The same, and the drag alone, which is part of the force.</summary>
+        public void Loads(Vector3d localVelocity, double dynamicPressurekPa, float mach, out Vector3d force, out Vector3d moment,
+            out Vector3d dragForce)
+        {
+            double dragFactor = dynamicPressurekPa * PhysicsGlobals.DragCubeMultiplier * PhysicsGlobals.DragMultiplier;
+            double liftFactor = dynamicPressurekPa * simCurves.LiftMachCurve.Evaluate(mach);
+            Vector3d flight = localVelocity.normalized;
+            force     = Vector3d.zero;
+            moment    = Vector3d.zero;
+            dragForce = Vector3d.zero;
+            for (int i = 0; i < count; i++)
+            {
+                SimulatedPart part = parts[i];
+                part.Forces(flight, dragFactor, liftFactor, mach, out Vector3d drag, out Vector3d lift);
+                dragForce += drag;
+                force     += drag + lift;
+                moment    += Vector3d.Cross(part.DragPoint - centerOfMass, drag) + Vector3d.Cross(part.LiftPoint - centerOfMass, lift);
+            }
         }
 
         public bool WillChutesDeploy(in ChuteConditions air, double time, double semiDeployMultiplier)

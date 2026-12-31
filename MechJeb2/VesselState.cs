@@ -80,9 +80,9 @@ namespace MuMech
         public readonly Dictionary<int, ResourceInfo> Resources = new Dictionary<int, ResourceInfo>();
 
         //public Vector6 torqueRcs = new Vector6();            // torque available from RCS from stock code (not working properly ATM)
-        public readonly Vector6 TorqueControlSurface = new Vector6(); // torque available from Aerodynamic control surfaces
+        public readonly Vector6 TorqueControlSurface = new Vector6(); // torque available from Aerodynamic control surfaces, FAR's too
         public readonly Vector6 TorqueGimbal = new Vector6(); // torque available from Gimbaled engines
-        public readonly Vector6 TorqueOthers = new Vector6(); // torque available from Mostly FAR
+        public readonly Vector6 TorqueOthers = new Vector6(); // torque available from other mods' parts
 
         // Torque from different components
         public readonly Vector6 TorqueReactionWheel = new Vector6(); // torque available from Reaction wheels
@@ -1180,8 +1180,9 @@ namespace MuMech
 
                                         // Stock has two conventions: reaction wheels and gimbals give two magnitudes, control
                                         // surfaces two signed torques. As magnitudes per side, both count once.
-                                        TorqueOthers.Add(pos.Abs());
-                                        TorqueOthers.Add(-neg.Abs());
+                                        Vector6 total = FARMod.IsControlSurface(provider) ? TorqueControlSurface : TorqueOthers;
+                                        total.Add(pos.Abs());
+                                        total.Add(-neg.Abs());
                                     }
                                     catch (Exception e)
                                     {
@@ -1241,7 +1242,7 @@ namespace MuMech
 
             TorqueAvailable += Vector3d.Max(TorqueGimbal.Positive, TorqueGimbal.Negative);
 
-            TorqueAvailable += Vector3d.Max(TorqueOthers.Positive, TorqueOthers.Negative); // Mostly FAR
+            TorqueAvailable += Vector3d.Max(TorqueOthers.Positive, TorqueOthers.Negative);
 
             TorqueDifferentialThrottle = Vector3d.Max(einfo.TorqueDifferentialThrottle.Positive, einfo.TorqueDifferentialThrottle.Negative);
             TorqueDifferentialThrottle.y = 0;
@@ -1454,7 +1455,7 @@ namespace MuMech
             FieldGetter<ModuleControlSurface, float>("deflectionDirection");
 
         // compiled, so that reading a number doesn't box it as FieldInfo.GetValue does
-        private static Func<TOwner, TValue> FieldGetter<TOwner, TValue>(string name)
+        internal static Func<TOwner, TValue> FieldGetter<TOwner, TValue>(string name)
         {
             FieldInfo field  = typeof(TOwner).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!;
             var       getter = new DynamicMethod("get_" + name, typeof(TValue), new[] { typeof(TOwner) }, typeof(TOwner), true);

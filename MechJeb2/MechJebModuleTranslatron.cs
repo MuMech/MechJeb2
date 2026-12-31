@@ -104,9 +104,10 @@ namespace MuMech
 
         // PANIC takes the vessel from every autopilot that flies it: they stop, and give back the throttle and the attitude, before
         // the abort takes them. The rendezvous autopilot stops before the node executor it runs, and the landing autopilot that the
-        // abort engages later starts afresh.
-        private void StopOtherAutopilots()
+        // abort engages later starts afresh. The plane autopilot takes the vessel the same way.
+        internal void StopOtherAutopilots()
         {
+            Stop(Core.Plane);
             Stop(Core.GetComputerModule<MechJebModuleRendezvousAutopilot>());
             Stop(Core.GetComputerModule<MechJebModuleDockingAutopilot>());
             Stop(Core.GetComputerModule<MechJebModuleAscentClassicAutopilot>());

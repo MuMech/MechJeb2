@@ -12,6 +12,11 @@ namespace MechJebLib.Aerodynamics
     ///     The aerodynamics of a vessel by Mach number, altitude (m) and the angle its velocity makes with its nose (degrees), interpolated
     ///     between the points of a grid. A point is worked out the first time it is asked for, and kept. The angles go all the way round
     ///     the vessel; outside the Mach numbers and the altitudes it keeps the value at the edge. Any number of threads can read it.
+    ///     <para>
+    ///         Between two points it follows a straight line along each axis, except between two Mach numbers from 1 on, where the line is
+    ///         along 1/Mach: the lift of a wing falls nearly as 1/Mach there, and a line along Mach itself would be above it, between points
+    ///         at Mach 6 and 10 by up to 7 %.
+    ///     </para>
     /// </summary>
     public sealed class AeroGrid
     {
@@ -73,13 +78,16 @@ namespace MechJebLib.Aerodynamics
             _points        = new Point?[machs.Length, altitudes.Length, _anglesInATurn];
         }
 
+        /// <summary>Between two angles of the grid, in degrees.</summary>
+        internal double AngleStep => _angleStep;
+
         /// <summary>The aerodynamics between the up to eight points around, or null when the source couldn't work out one of them.</summary>
         /// <param name="mach">The Mach number</param>
         /// <param name="altitude">In m</param>
         /// <param name="angle">In degrees, any number of turns either way</param>
         public AeroAreas? At(double mach, double altitude, double angle)
         {
-            Neighbours machs = NeighboursOf(mach, _machs);
+            Neighbours machs = NeighbouringMachs(mach);
             Neighbours altitudes = NeighboursOf(altitude, _altitudes);
             Neighbours angles = NeighbouringAngles(angle);
 
@@ -142,6 +150,20 @@ namespace MechJebLib.Aerodynamics
             return new Neighbours(low, high, weightOfHigh);
         }
 
+        private Neighbours NeighbouringMachs(double mach)
+        {
+            Neighbours alongMach = NeighboursOf(mach, _machs);
+            double low = _machs[alongMach.Low];
+            double high = _machs[alongMach.High];
+
+            bool atAPointOrOutside = alongMach.Low == alongMach.High;
+            if (atAPointOrOutside || low < 1)
+                return alongMach;
+
+            double weightOfHigh = (1 / mach - 1 / low) / (1 / high - 1 / low);
+            return new Neighbours(alongMach.Low, alongMach.High, weightOfHigh);
+        }
+
         private Neighbours NeighbouringAngles(double angle)
         {
             double steps = angle / _angleStep;
@@ -157,7 +179,7 @@ namespace MechJebLib.Aerodynamics
             return remainder < 0 ? remainder + _anglesInATurn : remainder;
         }
 
-        private static void CheckIncreasing(double[] points, string name)
+        internal static void CheckIncreasing(double[] points, string name)
         {
             if (points.Length == 0)
                 throw new ArgumentException("no points", name);

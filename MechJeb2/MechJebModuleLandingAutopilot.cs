@@ -1,6 +1,8 @@
 extern alias JetBrainsAnnotations;
 using System;
+using System.Collections.Generic;
 using KSP.Localization;
+using MechJebLib.Aerodynamics;
 using MechJebLib.Maneuvers;
 using MechJebLib.Primitives;
 using MechJebLibBindings;
@@ -36,6 +38,13 @@ namespace MuMech
 
         /// <summary>The landing opens the parachutes of the stages down to this one; -1 when it opens none.</summary>
         internal int ChutesStage => DeployChutes ? LimitChutesStage.Val : -1;
+
+        /// <summary>
+        ///     Opens the airbrakes once the air is cool enough for them, and counts them in the prediction. Not a default for new craft: one
+        ///     with airbrakes at the wrong end would tip over.
+        /// </summary>
+        [Persistent(pass = (int)(Pass.LOCAL | Pass.TYPE))]
+        public bool DeployAirbrakes;
 
         [Persistent(pass = (int)(Pass.LOCAL | Pass.TYPE | Pass.GLOBAL))]
         public bool RCSAdjustment = true;
@@ -539,6 +548,9 @@ namespace MuMech
             _predictor.Users.Add(this);
 
             _deployedGears = false;
+            _openedAirbrakes.Clear();
+            _airbrakesVessel = null;
+            _lastAirspeed    = 0;
             _dropStage = StageToDrop();
 
             // Create a new parachute plan
@@ -596,6 +608,7 @@ namespace MuMech
             Entry.Update();
             base.OnFixedUpdate();
             DeployParachutes();
+            OpenAirbrakes();
             JettisonIfDue();
         }
 
@@ -912,6 +925,88 @@ namespace MuMech
                     VesselState.AltitudeTrue < lowestDeployAltitude + fallDuringDelay;
                 if (isDue && p.IsSafeToOpen)
                     p.Open();
+            }
+        }
+
+        // the vessel's airbrakes, listed again when its parts change
+        private readonly List<ModuleAeroSurface> _airbrakes = new List<ModuleAeroSurface>();
+        private          Vessel                  _airbrakesVessel;
+        private          int                     _airbrakesPartCount;
+
+        private List<ModuleAeroSurface> Airbrakes()
+        {
+            int partCount = Vessel == null ? 0 : Vessel.parts.Count;
+            if (_airbrakesVessel == Vessel && _airbrakesPartCount == partCount)
+                return _airbrakes;
+
+            _airbrakesVessel    = Vessel;
+            _airbrakesPartCount = partCount;
+            _airbrakes.Clear();
+            for (int i = 0; i < partCount; i++)
+            {
+                PartModuleList modules = Vessel.parts[i].Modules;
+                for (int j = 0; j < modules.Count; j++)
+                {
+                    if (modules[j] is ModuleAeroSurface airbrake)
+                        _airbrakes.Add(airbrake);
+                }
+            }
+
+            return _airbrakes;
+        }
+
+        internal bool HasAirbrakes => Airbrakes().Count > 0;
+
+        // The landing opens each once, or finds it open when it would: one the player shuts afterwards stays shut.
+        private readonly HashSet<ModuleAeroSurface> _openedAirbrakes = new HashSet<ModuleAeroSurface>();
+
+        private readonly List<ModuleAeroSurface> _airbrakesToOpen = new List<ModuleAeroSurface>();
+
+        /// <summary>The airbrakes this landing opens later, or the next one when none is engaged. The list is used again by the next call.</summary>
+        internal List<ModuleAeroSurface> AirbrakesToOpen()
+        {
+            _airbrakesToOpen.Clear();
+            if (!DeployAirbrakes)
+                return _airbrakesToOpen;
+
+            foreach (ModuleAeroSurface airbrake in Airbrakes())
+            {
+                bool openedBefore = Enabled && _openedAirbrakes.Contains(airbrake);
+                if (!airbrake.deploy && !openedBefore && !airbrake.part.ShieldedFromAirstream)
+                    _airbrakesToOpen.Add(airbrake);
+            }
+
+            return _airbrakesToOpen;
+        }
+
+        private double _lastAirspeed;
+
+        // The simulated airbrakes follow this rule (ReentrySimulation.BS34Step), but for the temperature of the skin, which isn't simulated:
+        // with a skin that is still hot the prediction opens them earlier than the landing does. Not with the Brakes action group, which
+        // would lock the wheels.
+        private void OpenAirbrakes()
+        {
+            double airspeed = VesselState.SpeedSurface;
+            bool slower = airspeed < _lastAirspeed;
+            _lastAirspeed = airspeed;
+
+            bool inTheAir = MainBody.atmosphere && VesselState.AltitudeASL < MainBody.atmosphereDepth;
+            bool slowingDown = inTheAir && VesselState.SpeedVertical < 0 && slower;
+            bool stageLeftToDrop = _dropStage >= 0;
+            if (!DeployAirbrakes || !slowingDown || stageLeftToDrop)
+                return;
+
+            foreach (ModuleAeroSurface airbrake in Airbrakes())
+            {
+                if (_openedAirbrakes.Contains(airbrake) || airbrake.part.ShieldedFromAirstream)
+                    continue;
+
+                // its skin can still be hotter than the air
+                if (!AirbrakeOpening.CanOpen(airbrake.uncasedTemp, Vessel.externalTemperature, airbrake.part.skinTemperature))
+                    continue;
+
+                airbrake.deploy = true;
+                _openedAirbrakes.Add(airbrake);
             }
         }
 

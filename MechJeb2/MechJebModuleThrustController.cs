@@ -887,7 +887,8 @@ namespace MuMech
 
             // "Use RCS for rotation" off: the thrusters don't rotate the vessel, whether the pilot or the attitude controller (SmartASS and
             // every autopilot) does the turning
-            bool disableThrusters = (_userCommandingRotation || Core.Attitude.Enabled) && !Core.RCS.rcsForRotation;
+            bool autopilotTurns = Core.Attitude.Enabled || Core.Plane.Enabled;
+            bool disableThrusters = (_userCommandingRotation || autopilotTurns) && !Core.RCS.rcsForRotation;
 
             int rcsRotationOff = disableThrusters ? 2 : command.GimbalOnly ? 1 : 0;
             if (rcsRotationOff != _lastRcsRotationOff || (rcsRotationOff > 0 && Vessel.parts.Count != _rcsPartCount))

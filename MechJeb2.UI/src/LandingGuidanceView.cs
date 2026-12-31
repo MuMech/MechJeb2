@@ -266,6 +266,13 @@ namespace MuMech.UI
             });
             IPart chutes = StageField(g, "#MechJeb_NewUI_ChuteStageLimit", () => Core.Landing?.LimitChutesStage); //Lowest parachute stage: chutes of lower stages stay packed
             g.Dim(chutes, null, () => Core.Landing == null || !Core.Landing.DeployChutes);
+            g.Switch("#MechJeb_NewUI_DeployAirbrakes", () => Core.Landing != null && Core.Landing.DeployAirbrakes, v => //Open airbrakes
+            {
+                if (Core.Landing != null) Core.Landing.DeployAirbrakes = v;
+            });
+            IPart airbrakes = g.LastRow;
+            KodeWindow.Tooltip(airbrakes, "#MechJeb_NewUI_DeployAirbrakes_tooltip");
+            w.Visible(airbrakes, () => Core.Landing != null && Core.Landing.HasAirbrakes);
             g.Switch("#MechJeb_LandingGuidance_jettison", () => Core.Landing != null && Core.Landing.JettisonBeforeEntry, v => //Jettison stage before entry
             {
                 if (Core.Landing != null) Core.Landing.JettisonBeforeEntry = v;

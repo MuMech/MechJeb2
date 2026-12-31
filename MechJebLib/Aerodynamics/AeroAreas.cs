@@ -16,6 +16,24 @@ namespace MechJebLib.Aerodynamics
         /// <summary>The moment about the vessel's pitch axis over the dynamic pressure, in m³.</summary>
         public double PitchMoment;
 
+        public static AeroAreas operator +(AeroAreas a, AeroAreas b) => new AeroAreas
+        {
+            Force       = a.Force + b.Force,
+            PitchMoment = a.PitchMoment + b.PitchMoment
+        };
+
+        public static AeroAreas operator -(AeroAreas a, AeroAreas b) => new AeroAreas
+        {
+            Force       = a.Force - b.Force,
+            PitchMoment = a.PitchMoment - b.PitchMoment
+        };
+
+        public static AeroAreas operator *(double factor, AeroAreas areas) => new AeroAreas
+        {
+            Force       = factor * areas.Force,
+            PitchMoment = factor * areas.PitchMoment
+        };
+
         internal static AeroAreas Mix(AeroAreas a, AeroAreas b, double weightOfB) => new AeroAreas
         {
             Force       = (1 - weightOfB) * a.Force + weightOfB * b.Force,

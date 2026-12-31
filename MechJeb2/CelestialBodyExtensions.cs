@@ -26,6 +26,29 @@ namespace MuMech
             return derotated;
         }
 
+        /// <summary>
+        ///     The temperature (K) stock gives the air a vessel heats at a speed, in its FlightIntegrator.CalculateShockTemperature. Any thread.
+        /// </summary>
+        /// <param name="body">The body the vessel flies over</param>
+        /// <param name="speed">Through the air, in m/s</param>
+        /// <param name="mach">The Mach number</param>
+        /// <param name="reentryHeatScale">The game's difficulty setting</param>
+        public static double ShockTemperature(this CelestialBody body, double speed, double mach, double reentryHeatScale)
+        {
+            double machRange = PhysicsGlobals.NewtonianMachTempLerpEndMach - PhysicsGlobals.NewtonianMachTempLerpStartMach;
+            double pastTheStart = UtilMath.Clamp01((mach - PhysicsGlobals.NewtonianMachTempLerpStartMach) / machRange);
+            double hypersonicShare = Math.Pow(pastTheStart, PhysicsGlobals.NewtonianMachTempLerpExponent);
+
+            double temperature = speed * PhysicsGlobals.NewtonianTemperatureFactor;
+            if (hypersonicShare > 0)
+            {
+                double hypersonic = PhysicsGlobals.MachTemperatureScalar * Math.Pow(speed, PhysicsGlobals.MachTemperatureVelocityExponent);
+                temperature = UtilMath.LerpUnclamped(temperature, hypersonic, hypersonicShare);
+            }
+
+            return temperature * reentryHeatScale * body.shockTemperatureMultiplier;
+        }
+
         // The turn of the body over the given time, in the world frame: about its axis (world down, as CelestialBody.angularVelocity
         // is), by an angle signed as rotationPeriod is, so a body that rotates retrograde turns the other way. A body that does not
         // rotate gives the identity.

@@ -56,7 +56,8 @@ namespace MuMech
         private readonly double _fullDeflection;
         private readonly double _largest;
 
-        private SimulatedLiftingSurface(ModuleLiftingSurface module, ReentrySimulation.SurfaceCurves curves, Vector3d centerOfMass)
+        private SimulatedLiftingSurface(ModuleLiftingSurface module, ReentrySimulation.SurfaceCurves curves, Vector3d centerOfMass,
+            bool airbrakeOpen)
         {
             Part part = module.part;
             Transform vessel = part.vessel.GetTransform();
@@ -88,7 +89,7 @@ namespace MuMech
 
             if (surface is ModuleAeroSurface airbrake)
             {
-                _deployed = DeployedAngle(airbrake);
+                _deployed = airbrake.deploy || airbrakeOpen ? OpenAngle(airbrake) : 0;
                 return;
             }
 
@@ -98,13 +99,8 @@ namespace MuMech
         }
 
         // ModuleAeroSurface.CtrlSurfaceUpdate
-        private static double DeployedAngle(ModuleAeroSurface airbrake)
-        {
-            if (!airbrake.deploy)
-                return 0;
-
-            return airbrake.deployInvert ? -airbrake.aeroDeployAngle : airbrake.aeroDeployAngle;
-        }
+        private static double OpenAngle(ModuleAeroSurface airbrake) =>
+            airbrake.deployInvert ? -airbrake.aeroDeployAngle : airbrake.aeroDeployAngle;
 
         // ModuleControlSurface.FixedCtrlSurfaceUpdate, for the pitch alone
         private static double FullDeflection(ModuleControlSurface surface, Vector3 centerOfMass)
@@ -122,14 +118,15 @@ namespace MuMech
         /// <param name="centerOfMass">Of what is simulated, in the vessel's frame</param>
         /// <param name="dropStage">The last stage that goes before the simulation starts, or -1</param>
         /// <param name="surface">The surface to simulate</param>
+        /// <param name="airbrakeOpen">For an airbrake, as it is once open, whatever it is now</param>
         public static bool TryMake(ModuleLiftingSurface module, ReentrySimulation.SimCurves curves, Vector3d centerOfMass, int dropStage,
-            out SimulatedLiftingSurface surface)
+            out SimulatedLiftingSurface surface, bool airbrakeOpen = false)
         {
             surface = default;
             if (!module.isEnabled || !module.enabled || IsCovered(module, dropStage))
                 return false;
 
-            surface = new SimulatedLiftingSurface(module, curves.CurvesOf(module), centerOfMass);
+            surface = new SimulatedLiftingSurface(module, curves.CurvesOf(module), centerOfMass, airbrakeOpen);
             return true;
         }
 

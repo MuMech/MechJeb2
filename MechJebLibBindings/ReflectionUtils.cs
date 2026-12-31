@@ -167,6 +167,14 @@ namespace MechJebLibBindings
                 return new FieldContext(_assemblyName, _className, fieldName, field);
             }
 
+            /// <summary>For a field only some versions of the mod have: unlike <see cref="Field" />, logs nothing when it is missing.</summary>
+            public FieldContext OptionalField(string fieldName, BindingFlags flags) =>
+                new FieldContext(_assemblyName, _className, fieldName, _type?.GetField(fieldName, flags));
+
+            /// <summary>For a method only some versions of the mod have: unlike <see cref="Method" />, logs nothing when it is missing.</summary>
+            public MethodContext OptionalMethod(string methodName, BindingFlags flags) =>
+                new MethodContext(_assemblyName, _className, methodName, _type?.GetMethod(methodName, flags));
+
             public bool IsInstance(object o) => _type != null && _type.IsInstanceOfType(o);
 
             /// <summary>For a member only some versions of the mod have: unlike <see cref="Method" />, logs nothing when it is missing.</summary>

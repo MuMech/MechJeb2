@@ -55,6 +55,10 @@ namespace MuMech
         public MechJebModuleSpinupController Spinup;
         public MechJebModuleHoverslamSimulation Hoverslam;
         public MechJebModuleSmartASS SmartASS;
+        public MechJebModulePlaneAutopilot Plane;
+        public MechJebModulePlaneRoute PlaneRoute;
+        public MechJebModulePlaneLanding PlaneLanding;
+        public MechJebModulePlaneTakeoff PlaneTakeoff;
         public IAscentAutopilot Ascent => AscentSettings.AscentAutopilot;
 
         public VesselState VesselState;
@@ -883,6 +887,10 @@ namespace MuMech
             Spinup = GetComputerModule<MechJebModuleSpinupController>();
             Hoverslam = GetComputerModule<MechJebModuleHoverslamSimulation>();
             SmartASS = GetComputerModule<MechJebModuleSmartASS>();
+            Plane = GetComputerModule<MechJebModulePlaneAutopilot>();
+            PlaneRoute = GetComputerModule<MechJebModulePlaneRoute>();
+            PlaneLanding = GetComputerModule<MechJebModulePlaneLanding>();
+            PlaneTakeoff = GetComputerModule<MechJebModulePlaneTakeoff>();
         }
 
         public override void OnLoad(ConfigNode sfsNode)
